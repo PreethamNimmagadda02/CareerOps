@@ -28,13 +28,57 @@ function escapeRegex(s: string): string {
  * case-insensitive word-boundary regex. Returns null when the list is empty
  * so callers can distinguish "not configured" from "no match".
  */
-function keywordRegex(words: string[] | undefined): RegExp | null {
-  const cleaned = (words ?? [])
+function compileKeywordRegex(words: string[]): RegExp | null {
+  const cleaned = words
     .map((w) => w.trim())
     .filter(Boolean)
     .slice(0, MAX_KEYWORDS);
   if (cleaned.length === 0) return null;
   return new RegExp(`\\b(${cleaned.map(escapeRegex).join("|")})\\b`, "i");
+}
+
+/**
+ * Compiled matchers, keyed by the keyword list's contents.
+ *
+ * A scan calls the matchers for every posting in the corpus with the same
+ * handful of keyword lists, and building + escaping the regex was ~80% of the
+ * sweep's CPU time (profiled at 60k postings). Keying on contents — not on the
+ * array or prefs object — keeps this correct even if a caller builds a fresh
+ * array per call or edits a list in place. The regexes carry no `g`/`y` flag,
+ * so `test()` holds no state and one instance is safe to share.
+ */
+const regexCache = new Map<string, RegExp | null>();
+const REGEX_CACHE_MAX = 256;
+
+/**
+ * Fast path for the common case — the same prefs arrays passed for every
+ * posting: remember each array with a copy of what it held, and reuse its
+ * regex while the contents still match (no string building per call).
+ */
+const regexByList = new WeakMap<string[], { snapshot: string[]; regex: RegExp | null }>();
+
+function sameList(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function keywordRegex(words: string[] | undefined): RegExp | null {
+  if (!words || words.length === 0) return null;
+  const seen = regexByList.get(words);
+  if (seen && sameList(seen.snapshot, words)) return seen.regex;
+
+  // U+0000 can't appear in typed keywords, so distinct lists never collide.
+  const key = words.join("\u0000");
+  let compiled = regexCache.get(key);
+  if (compiled === undefined) {
+    compiled = compileKeywordRegex(words);
+    // Bounded: many users' lists in one long-lived process can't grow it forever.
+    if (regexCache.size >= REGEX_CACHE_MAX) regexCache.clear();
+    regexCache.set(key, compiled);
+  }
+  regexByList.set(words, { snapshot: words.slice(), regex: compiled });
+  return compiled;
 }
 
 /** Generic remote-work markers — not candidate-specific. */
@@ -153,20 +197,23 @@ export function engineeringMatch(title: string, prefs: MatchingPrefs): Engineeri
  */
 export function locationMatch(location: string | undefined, prefs: MatchingPrefs): LocationMatch {
   const text = String(location || "");
-  const preferred = keywordRegex(prefs.preferred_locations)?.test(text) ?? false;
+  const preferredRe = keywordRegex(prefs.preferred_locations);
+  const preferred = preferredRe?.test(text) ?? false;
   const remote = REMOTE_RE.test(text);
 
   const restriction = remoteRestriction(text);
   const restrictedCountries = restriction ?? [];
-  const eligibleRe = keywordRegex([
-    ...(prefs.preferred_locations ?? []),
-    ...(prefs.eligible_locations ?? []),
-  ]);
+  // "Can work there" = a preferred OR an eligible location. Testing the two
+  // lists' regexes separately gives the same answer as one regex over both
+  // lists, without building a new combined list for every posting.
+  const eligibleRe = keywordRegex(prefs.eligible_locations);
   // Worldwide remote (no restriction) needs no visa; country-restricted
   // remote only counts if the user can legally work in one of those countries.
   const restrictionOk =
     restrictedCountries.length === 0 ||
-    restrictedCountries.some((c) => eligibleRe?.test(c) ?? false);
+    restrictedCountries.some(
+      (c) => (preferredRe?.test(c) ?? false) || (eligibleRe?.test(c) ?? false),
+    );
 
   const remoteEligible = prefs.remote_ok && remote && restrictionOk;
   const eligible = preferred || remoteEligible;

@@ -31,7 +31,7 @@ import { getProfile } from "../lib/profile-store.js";
 import { validateMatchingReadiness } from "../lib/profile-validation.js";
 import { normalizeUrl } from "../lib/text.js";
 import { validateJobUrls } from "../lib/url-validator.js";
-import { db } from "../lib/db.js";
+import { closeDb, db } from "../lib/db.js";
 import type { Job, RelevantJob } from "../types.js";
 
 async function main(): Promise<void> {
@@ -127,7 +127,27 @@ async function main(): Promise<void> {
   );
 
   if (browserValidate && shortlist.length > 0) {
-    shortlist = await validateJobUrls(shortlist, browserConcurrency);
+    // Only postings this user doesn't track yet can be added below
+    // (Application is unique on userId + url, and the insert skips
+    // duplicates), so only those are worth a browser visit. Checking a tracked
+    // one changed nothing, but cost a page load plus a fixed wait every scan.
+    const tracked = new Set(
+      (
+        await db.application.findMany({
+          where: { userId, url: { in: shortlist.map((j) => j.url) } },
+          select: { url: true },
+        })
+      ).map((a) => a.url),
+    );
+    const untracked = shortlist.filter((j) => !tracked.has(j.url));
+    if (tracked.size > 0) {
+      log.info(`   ⏭️  ${tracked.size} shortlisted job(s) already tracked — not re-checking them.`);
+    }
+    const stillOpen = new Set(
+      (await validateJobUrls(untracked, browserConcurrency)).map((j) => j.url),
+    );
+    // Keep the shortlist's order (used for the summary below).
+    shortlist = shortlist.filter((j) => tracked.has(j.url) || stillOpen.has(j.url));
   }
 
   // ── 1. Upsert the shortlist into the user's Applications (URL-deduped) ────
@@ -223,7 +243,10 @@ function printCompact(shortlist: RelevantJob[], _verbose: boolean): void {
   log.info("");
 }
 
-main().catch((err: unknown) => {
-  log.error(`❌ Fatal: ${(err as Error).message}`);
-  process.exit(1);
-});
+main()
+  // Release DB connections so the process exits now (see closeDb).
+  .then(closeDb)
+  .catch((err: unknown) => {
+    log.error(`❌ Fatal: ${(err as Error).message}`);
+    process.exit(1);
+  });

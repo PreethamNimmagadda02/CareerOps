@@ -20,6 +20,7 @@ import { createSemaphore } from "../lib/concurrency.js";
 import { loadEnv } from "../lib/env.js";
 import { fetchJD, isJdOk } from "../lib/jd.js";
 import { callLLM, resolveProvider } from "../lib/llm.js";
+import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { buildPrompt } from "../lib/prompt.js";
 import { parseEvaluation } from "../lib/evaluation.js";
@@ -260,7 +261,10 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  log.error(`❌ Fatal: ${(err as Error).message}`);
-  process.exit(1);
-});
+main()
+  // Release DB connections so the process exits now (see closeDb).
+  .then(closeDb)
+  .catch((err: unknown) => {
+    log.error(`❌ Fatal: ${(err as Error).message}`);
+    process.exit(1);
+  });

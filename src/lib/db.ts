@@ -7,6 +7,9 @@ declare global {
   var prisma: PrismaClient | undefined;
 }
 
+/** This process's connection pool, so closeDb can end it. */
+let pool: Pool | undefined;
+
 function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
   // Pool size must be tuned per deployment topology, not left at the pg default
@@ -20,7 +23,7 @@ function createPrismaClient() {
   // down. Same AWS-presence signal already used by resolveMinioClient()
   // (web/lib/reports.ts) to distinguish real S3 from local MinIO.
   const isAws = Boolean(process.env.AWS_REGION || process.env.AWS_EXECUTION_ENV);
-  const pool = new Pool({
+  pool = new Pool({
     connectionString,
     max: poolMax,
     // Reap idle connections so a scaled-in instance releases them promptly.
@@ -33,6 +36,22 @@ function createPrismaClient() {
 }
 
 export const db = global.prisma || createPrismaClient();
+
+/**
+ * Close the database connections so a one-shot CLI (scan, evaluate, the
+ * portal scan) exits as soon as its work is done.
+ *
+ * Without this, the pool's idle connections keep Node running until
+ * `DATABASE_POOL_IDLE_MS` (30s) reaps them — and the worker marks a job
+ * finished only when its CLI exits, so every scan and evaluation looked busy
+ * for ~30s after it had actually finished. Not for long-running processes
+ * (the worker, the web server). Never throws: the work already succeeded.
+ */
+export async function closeDb(): Promise<void> {
+  await db.$disconnect().catch(() => {});
+  // Prisma doesn't end a pg pool it was handed, so end ours too.
+  await pool?.end().catch(() => {});
+}
 
 if (process.env.NODE_ENV !== "production") {
   global.prisma = db;

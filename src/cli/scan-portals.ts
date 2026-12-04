@@ -13,6 +13,7 @@
  */
 import { Args } from "../lib/args.js";
 import { runGlobalScan } from "../lib/global-scan.js";
+import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 
 async function main(): Promise<void> {
@@ -34,7 +35,10 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((err: unknown) => {
-  log.error(`❌ Fatal: ${(err as Error).message}`);
-  process.exit(1);
-});
+main()
+  // Release DB connections so the process exits now (see closeDb).
+  .then(closeDb)
+  .catch((err: unknown) => {
+    log.error(`❌ Fatal: ${(err as Error).message}`);
+    process.exit(1);
+  });
