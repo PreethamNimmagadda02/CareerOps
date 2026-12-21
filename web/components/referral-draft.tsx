@@ -6,10 +6,8 @@ import { Copy, Handshake } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { buildReferralDraft, canCopyReferral, referralHints } from "@/lib/referral-draft";
+import { canAskForReferral } from "@/lib/tracker-rules";
 import type { Application } from "@/lib/types";
-
-/** Verdicts strong enough to be worth asking someone for a referral. */
-const REFERRAL_VERDICTS = ["APPLY_NOW", "APPLY_WITH_TWEAKS"];
 
 /**
  * A referral request the candidate edits and copies to send themselves; nothing
@@ -30,7 +28,7 @@ export function ReferralDraft({
   const [text, setText] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
 
-  if (!app.recommendation || !REFERRAL_VERDICTS.includes(app.recommendation)) return null;
+  if (!canAskForReferral(app)) return null;
 
   const hints = referralHints(app.dimensions);
   const draft = text ?? "";

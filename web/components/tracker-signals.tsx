@@ -4,6 +4,7 @@ import * as React from "react";
 import { BellRing, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { showsAppliedLine, showsClosedNotice } from "@/lib/tracker-rules";
 import type { Application } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
 import { followUpState } from "../../src/lib/follow-up";
@@ -11,18 +12,6 @@ import { followUpState } from "../../src/lib/follow-up";
 /** Words for a posting the employer's board stopped listing. */
 function closedNotice(closedAt: string): string {
   return `Taken down from the employer's site around ${formatShortDate(closedAt)}`;
-}
-
-/** Statuses past the point where a taken-down posting is worth flagging. */
-const NO_CLOSED_NOTICE = ["interview", "offer", "discarded", "rejected"];
-
-/**
- * Whether to tell the candidate the employer took the posting down. Not once
- * they're in a live process (interview, offer) or the job is already settled
- * (discarded, rejected). Shared by the row line and the panel so they agree.
- */
-function showsClosedNotice(app: Application): app is Application & { postingClosedAt: string } {
-  return Boolean(app.postingClosedAt) && !NO_CLOSED_NOTICE.includes(app.normStatus);
 }
 
 /**
@@ -41,7 +30,7 @@ export function RowSignal({ app }: { app: Application }) {
   if (followUpState(app, new Date()).due) {
     return <span className="mt-0.5 block text-xs font-medium text-foreground">Follow-up due</span>;
   }
-  if (app.appliedAt) {
+  if (showsAppliedLine(app)) {
     return (
       <span className="mt-0.5 block text-xs text-muted-foreground/80">
         Applied {formatShortDate(app.appliedAt)}
