@@ -7,9 +7,13 @@
  * uploads the report to MinIO, and updates the Postgres row with a real score.
  *
  * Usage:
- *   career-ops-evaluate [--limit N] [--job N] [--dry-run]
+ *   career-ops-evaluate [--limit N] [--job N] [--dry-run] [--recheck]
  *                       [--provider zen|nvidia|<custom>] [--model NAME]
  *                       [--concurrency N]
+ *
+ *   --recheck  also re-evaluate jobs that already have a score and report
+ *              (e.g. after the prompt or model changes). Overwrites their
+ *              score, verdict and report link; never changes their status.
  */
 import "dotenv/config";
 import { chromium, type Browser } from "playwright";
@@ -40,6 +44,7 @@ async function main(): Promise<void> {
   const providerArg = args.string("--provider", process.env.CAREER_OPS_PROVIDER || "nvidia");
   const modelArg = args.get("--model") ?? process.env.CAREER_OPS_MODEL ?? null;
   const concurrency = args.number("--concurrency", 8);
+  const recheck = args.has("--recheck");
 
   loadEnv();
 
@@ -56,7 +61,7 @@ async function main(): Promise<void> {
   log.info(`🤖 evaluate-agent`);
   log.info(`   provider    : ${providerArg}  (${provider.baseURL})`);
   log.info(`   model       : ${model}`);
-  log.info(`   limit       : ${limit}  dry-run=${dryRun}`);
+  log.info(`   limit       : ${limit}  dry-run=${dryRun}  recheck=${recheck}`);
   log.info(`   concurrency : ${concurrency}\n`);
 
   const userId = await resolveOwnerUserId();
@@ -86,9 +91,11 @@ async function main(): Promise<void> {
     const hasScore = /^\d+(\.\d+)?\/5$/.test(j.score.trim());
     return hasReport && hasScore;
   };
-  let targets = allJobs.filter((j) => !isComplete(j));
+  let targets = recheck ? allJobs : allJobs.filter((j) => !isComplete(j));
   const alreadyComplete = allJobs.length - targets.length;
-  if (alreadyComplete > 0) {
+  if (recheck) {
+    log.info(`🔁 Re-checking all ${allJobs.length} application(s), including scored ones.`);
+  } else if (alreadyComplete > 0) {
     log.info(
       `⏭️  Skipping ${alreadyComplete} application(s) that already have a report and score.`,
     );

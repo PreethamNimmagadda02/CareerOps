@@ -178,8 +178,40 @@ describe("parseRecommendation", () => {
     expect(recommendation).toBe("MONITOR");
   });
 
+  it("prefers the VERDICT line over a copied list of score bands", () => {
+    const { recommendation, note } = parseRecommendation(
+      [
+        "## RECOMMENDATION",
+        "- 4.2 or higher: APPLY NOW",
+        "- 3.6 to 4.1: APPLY WITH TWEAKS",
+        "- 3.0 to 3.5: MONITOR",
+        "**VERDICT:** **MONITOR** — some fit, but the role is two levels up.",
+      ].join("\n"),
+    );
+    expect(recommendation).toBe("MONITOR");
+    expect(note).toBe("some fit, but the role is two levels up.");
+  });
+
+  it("reads a plain VERDICT line", () => {
+    const { recommendation } = parseRecommendation(
+      "## RECOMMENDATION\nVERDICT: APPLY WITH TWEAKS — lead with the API work.",
+    );
+    expect(recommendation).toBe("APPLY_WITH_TWEAKS");
+  });
+
   it("returns null when absent", () => {
     expect(parseRecommendation("nothing useful").recommendation).toBeNull();
+  });
+});
+
+describe("buildPrompt verdict rules", () => {
+  it("ties each verdict to a score band and asks for one VERDICT line", () => {
+    const prompt = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
+    expect(prompt).toContain("4.2 or higher: APPLY NOW");
+    expect(prompt).toContain("3.6 to 4.1: APPLY WITH TWEAKS");
+    expect(prompt).toContain("3.0 to 3.5: MONITOR");
+    expect(prompt).toContain("below 3.0: SKIP");
+    expect(prompt).toContain("VERDICT: <APPLY NOW | APPLY WITH TWEAKS | MONITOR | SKIP>");
   });
 });
 

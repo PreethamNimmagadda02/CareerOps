@@ -73,7 +73,19 @@ it pitched at their level. Compute the weighted average exactly:
 (Tech 35% + Level 30% + Location 15% + Growth 10% + Domain 10%)
 
 ## RECOMMENDATION
-APPLY NOW | APPLY WITH TWEAKS | MONITOR | SKIP — one sentence.`;
+Decide OVERALL_SCORE first and never change it to reach a verdict. Then take the
+verdict from the band the score falls in:
+- 4.2 or higher: APPLY NOW (a strong fit; worth applying this week)
+- 3.6 to 4.1: APPLY WITH TWEAKS (a real fit once the section E changes are made)
+- 3.0 to 3.5: MONITOR (some fit, but not worth an application now)
+- below 3.0: SKIP
+A hard blocker overrides the band and means SKIP: the candidate can't legally
+work where the role is based and it isn't open to remote work from where they
+are, the role is in a different discipline, or it is two or more levels above
+or below the candidate. If you use a blocker, name it.
+
+Write exactly one line in this form, then nothing else in this section:
+VERDICT: <APPLY NOW | APPLY WITH TWEAKS | MONITOR | SKIP> — <one sentence on why>`;
 }
 
 /**

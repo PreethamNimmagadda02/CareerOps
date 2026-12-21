@@ -159,6 +159,17 @@ export function parseRecommendation(text: string): {
 } {
   const scope = section(text, "RECOMMENDATION") ?? text.slice(-2000);
 
+  // The prompt asks for one `VERDICT: …` line. Prefer it, so a copy of the
+  // score bands in the answer (one verdict per line) can't be mistaken for
+  // the verdict. Older reports have no such line and fall through below.
+  const verdict = scope.match(
+    /^[\s*_>-]*VERDICT\s*:?[\s*_]*(APPLY\s+WITH\s+TWEAKS|APPLY\s+NOW|MONITOR|SKIP)\b(.*)$/im,
+  );
+  if (verdict) {
+    const token = (verdict[1] as string).replace(/\s+/g, "_").toUpperCase() as Recommendation;
+    return { recommendation: token, note: clean(verdict[2] as string) || null };
+  }
+
   // Drop any echo of the choice list itself ("APPLY NOW | APPLY WITH TWEAKS | …").
   const lines = scope
     .split("\n")
