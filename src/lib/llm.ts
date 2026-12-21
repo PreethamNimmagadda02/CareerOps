@@ -14,7 +14,9 @@ const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
   },
   nvidia: {
     baseURL: "https://integrate.api.nvidia.com/v1",
-    defaultModel: "nvidia/nemotron-3-super-120b-a12b",
+    // NVIDIA retired nemotron-3-super-120b-a12b (requests now get HTTP 410);
+    // this is its successor, same size.
+    defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     authEnvVar: "NVIDIA_API_KEY",
   },
 };
@@ -22,14 +24,19 @@ const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
 /**
  * Extra request-body fields a specific model needs, keyed by model id.
  *
- * Nemotron 3 Super reasons by default, and reasoning tokens count against
- * `max_tokens`: on the résumé prompt it spent 5,962 of 6,000 thinking and the
- * JSON answer was cut off after 111 characters. With thinking off the same
- * request finishes in ~10s. Keyed by model rather than provider because other
- * NVIDIA-hosted models aren't known to accept this flag.
+ * Nemotron Super reasons by default, and reasoning tokens count against
+ * `max_tokens`: on the résumé prompt Nemotron 3 Super spent 5,962 of 6,000
+ * thinking and the JSON answer was cut off after 111 characters. With thinking
+ * off the same request finishes in ~10s. Nemotron 3.5 Super VL accepts the same
+ * switch (checked 2026-12-21: no reasoning returned, about half the latency).
+ * Keyed by model rather than provider because other NVIDIA-hosted models
+ * aren't known to accept this flag. The retired model's entry stays for anyone
+ * pinning it with CAREER_OPS_MODEL until NVIDIA's 410 makes them move.
  */
+const THINKING_OFF = { chat_template_kwargs: { enable_thinking: false } };
 const MODEL_EXTRA_BODY: Record<string, Record<string, unknown>> = {
-  "nvidia/nemotron-3-super-120b-a12b": { chat_template_kwargs: { enable_thinking: false } },
+  "nvidia/nemotron-3.5-super-vl-120b-a12b": THINKING_OFF,
+  "nvidia/nemotron-3-super-120b-a12b": THINKING_OFF,
 };
 
 /** Read and parse `~/.config/opencode/opencode.jsonc`, stripping comments. */
@@ -117,7 +124,9 @@ export async function callLLM(opts: {
   maxTokens?: number;
 }): Promise<string> {
   const maxRetries = Number(process.env.CAREER_OPS_LLM_MAX_RETRIES ?? 4);
-  const timeout = Number(process.env.CAREER_OPS_LLM_TIMEOUT_MS ?? 60_000);
+  // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
+  // running (6-8k chars of output); 60s cut slower answers off under load.
+  const timeout = Number(process.env.CAREER_OPS_LLM_TIMEOUT_MS ?? 120_000);
   // We manage retries ourselves (maxRetries: 0) so backoff is explicit + logged.
   const client = new OpenAI({ apiKey: opts.apiKey, baseURL: opts.baseURL, maxRetries: 0, timeout });
 

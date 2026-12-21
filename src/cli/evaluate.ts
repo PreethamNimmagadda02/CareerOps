@@ -259,6 +259,12 @@ async function main(): Promise<void> {
     log.info(`☁️  Reports  → MinIO / ${process.env.MINIO_BUCKET ?? "careerops"}/`);
     log.info(`📋 Tracker  → Postgres (Application table)`);
   }
+
+  // Every attempt failed (e.g. the model was retired and each call got a
+  // 410): fail the run, so the job shows as failed instead of "checked".
+  if (results.evaluated === 0 && results.errors > 0) {
+    throw new Error(`No jobs could be checked — all ${results.errors} attempt(s) failed.`);
+  }
 }
 
 main()
