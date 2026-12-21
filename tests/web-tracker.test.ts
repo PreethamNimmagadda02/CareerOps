@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/lib/db.js", () => ({
   db: {
-    posting: { findFirst: vi.fn() },
+    posting: { findFirst: vi.fn(), findMany: vi.fn() },
     application: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
       updateMany: vi.fn(),
     },
@@ -19,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "../src/lib/db.js";
 import {
   addManualApplication,
+  readApplications,
   recordFollowUp,
   recordReferralDraft,
   saveJobDescription,
@@ -39,6 +41,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(lookup).mockResolvedValue([{ address: "104.18.32.7", family: 4 }] as never);
   vi.mocked(db.posting.findFirst).mockResolvedValue(null);
+  vi.mocked(db.posting.findMany).mockResolvedValue([]);
+  vi.mocked(db.application.findMany).mockResolvedValue([]);
   vi.mocked(db.application.findFirst).mockResolvedValue(null);
   vi.mocked(db.application.create).mockResolvedValue({ id: ROW_ID } as never);
   vi.mocked(db.$transaction).mockImplementation((async (fn: (tx: unknown) => unknown) =>
@@ -505,5 +509,132 @@ describe("follow-ups and copied referral drafts", () => {
     expect(db.application.updateMany).not.toHaveBeenCalled();
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("readApplications: dates and the taken-down notice", () => {
+  const APPLIED = new Date("2026-12-09T10:00:00.000Z");
+  const FOLLOWED_UP = new Date("2026-12-16T10:00:00.000Z");
+
+  /** A stored job row with just enough fields for `readApplications`. */
+  function row(id: string, url: string | null, extra: Record<string, unknown> = {}) {
+    return {
+      id,
+      userId: USER,
+      url,
+      status: "Applied",
+      manual: false,
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
+      appliedAt: null,
+      lastFollowUpAt: null,
+      ...extra,
+    };
+  }
+
+  /** The tracker finds the page of jobs, then looks them up on the employers' boards. */
+  function pageIs(rows: Array<ReturnType<typeof row>>) {
+    vi.mocked(db.application.findMany).mockResolvedValue(rows as never);
+  }
+
+  it("shows when a tracked job was taken down", async () => {
+    const url = "https://boards.greenhouse.io/groww/jobs/123";
+    const closedAt = new Date("2026-12-12T08:30:00.000Z");
+    pageIs([row("a1", url)]);
+    vi.mocked(db.posting.findMany).mockResolvedValue([
+      { url, active: false, closedAt, lastSeenAt: new Date("2026-12-05T00:00:00.000Z") },
+    ] as never);
+
+    const { applications } = await readApplications(USER);
+
+    expect(applications[0]?.postingClosedAt).toBe(closedAt.toISOString());
+  });
+
+  it("falls back to the last time it was seen for postings closed before this release", async () => {
+    const url = "https://boards.greenhouse.io/groww/jobs/456";
+    const lastSeenAt = new Date("2026-11-20T06:00:00.000Z");
+    pageIs([row("a1", url)]);
+    vi.mocked(db.posting.findMany).mockResolvedValue([
+      { url, active: false, closedAt: null, lastSeenAt },
+    ] as never);
+
+    const { applications } = await readApplications(USER);
+
+    expect(applications[0]?.postingClosedAt).toBe(lastSeenAt.toISOString());
+  });
+
+  it("never shows a job as taken down while its posting is still listed", async () => {
+    const url = "https://boards.greenhouse.io/groww/jobs/789";
+    pageIs([row("a1", url)]);
+    vi.mocked(db.posting.findMany).mockResolvedValue([
+      {
+        url,
+        active: true,
+        closedAt: new Date("2026-12-01T00:00:00.000Z"),
+        lastSeenAt: new Date("2026-12-20T00:00:00.000Z"),
+      },
+    ] as never);
+
+    const { applications } = await readApplications(USER);
+
+    expect(applications[0]?.postingClosedAt).toBeNull();
+  });
+
+  it("a hand-added job outside the corpus never shows as taken down", async () => {
+    pageIs([row("a1", "https://jobs.example.com/1", { manual: true, appliedAt: APPLIED })]);
+    vi.mocked(db.posting.findMany).mockResolvedValue([]);
+
+    const { applications } = await readApplications(USER);
+
+    expect(applications[0]).toMatchObject({
+      postingClosedAt: null,
+      appliedAt: APPLIED.toISOString(),
+    });
+  });
+
+  it("returns the applied and follow-up dates, or null when there are none", async () => {
+    pageIs([row("a1", null, { appliedAt: APPLIED, lastFollowUpAt: FOLLOWED_UP }), row("a2", null)]);
+
+    const { applications } = await readApplications(USER);
+
+    expect(applications[0]).toMatchObject({
+      appliedAt: APPLIED.toISOString(),
+      lastFollowUpAt: FOLLOWED_UP.toISOString(),
+    });
+    expect(applications[1]).toMatchObject({ appliedAt: null, lastFollowUpAt: null });
+  });
+
+  it("looks up postings once per page, not once per row", async () => {
+    pageIs([
+      row("a1", "https://boards.greenhouse.io/groww/jobs/1"),
+      row("a2", "https://boards.greenhouse.io/groww/jobs/2"),
+      row("a3", null),
+      row("a4", ""),
+      row("a5", "https://boards.greenhouse.io/groww/jobs/1"),
+    ]);
+
+    await readApplications(USER);
+
+    expect(db.posting.findMany).toHaveBeenCalledTimes(1);
+    expect(db.posting.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          url: {
+            in: [
+              "https://boards.greenhouse.io/groww/jobs/1",
+              "https://boards.greenhouse.io/groww/jobs/2",
+            ],
+          },
+        },
+      }),
+    );
+  });
+
+  it("skips the posting lookup when no job on the page has a link", async () => {
+    pageIs([row("a1", null), row("a2", "")]);
+
+    const { applications } = await readApplications(USER);
+
+    expect(db.posting.findMany).not.toHaveBeenCalled();
+    expect(applications.map((a) => a.postingClosedAt)).toEqual([null, null]);
   });
 });

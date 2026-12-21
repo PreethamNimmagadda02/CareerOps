@@ -30,6 +30,12 @@ export interface Application {
    * unscored until the candidate pastes the description.
    */
   jdError: string | null;
+  /** ISO date the candidate first applied (first moved to applied or later); null if never. */
+  appliedAt: string | null;
+  /** ISO date the candidate last said they followed up; null if never. */
+  lastFollowUpAt: string | null;
+  /** ISO date the employer's board stopped listing the job; null while listed or off the board. */
+  postingClosedAt: string | null;
   /** Lightweight enrichment pulled from the report header/summary. */
   archetype?: string;
   tldr?: string;

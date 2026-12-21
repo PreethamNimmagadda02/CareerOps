@@ -80,6 +80,19 @@ export async function readApplications(
   const pageRows = hasMore ? dbApps.slice(0, limit) : dbApps;
   const nextCursor = hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null;
 
+  // One lookup for the whole page: which of these jobs the employer has taken
+  // down. Jobs added by hand outside the corpus have no posting row, so they
+  // never show a closed notice.
+  const urls = [...new Set(pageRows.map((app) => app.url).filter((url): url is string => !!url))];
+  const postings =
+    urls.length > 0
+      ? await db.posting.findMany({
+          where: { url: { in: urls } },
+          select: { url: true, active: true, closedAt: true, lastSeenAt: true },
+        })
+      : [];
+  const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
+
   const apps: Application[] = [];
 
   for (const app of pageRows) {
@@ -89,6 +102,10 @@ export async function readApplications(
     const reportCell = app.reportName ?? "";
     const numMatch = reportCell.match(reReportNum);
     const stored = readInsights(app.insights);
+    const posting = app.url ? postingByUrl.get(app.url) : undefined;
+    // Postings closed before `closedAt` existed fall back to the last scan that saw them.
+    const postingClosedAt =
+      posting && !posting.active ? (posting.closedAt ?? posting.lastSeenAt) : null;
 
     apps.push({
       num: app.id,
@@ -109,6 +126,9 @@ export async function readApplications(
       notes: app.notes ?? null,
       manual: app.manual,
       jdError: app.jdError ?? null,
+      appliedAt: app.appliedAt?.toISOString() ?? null,
+      lastFollowUpAt: app.lastFollowUpAt?.toISOString() ?? null,
+      postingClosedAt: postingClosedAt?.toISOString() ?? null,
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,
