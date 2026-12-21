@@ -73,13 +73,16 @@ export async function upsertPostings(jobs: Job[], seenAt: Date): Promise<number>
  *
  * `companies` scopes both steps to boards that were SUCCESSFULLY scanned this
  * run, so a transient fetch failure for a board neither counts a miss against,
- * nor closes, any of that company's still-open postings.
+ * nor closes, any of that company's still-open postings. An empty array means
+ * no board scanned successfully: nothing is counted or closed and 0 is returned
+ * without touching the database. Only `undefined` means "all boards".
  */
 export async function deactivatePostingsNotSeenSince(
   scanStartedAt: Date,
   companies?: string[],
 ): Promise<number> {
-  const scope = companies && companies.length ? { company: { in: companies } } : {};
+  if (companies && companies.length === 0) return 0;
+  const scope = companies ? { company: { in: companies } } : {};
 
   await db.posting.updateMany({
     where: { active: true, lastSeenAt: { lt: scanStartedAt }, ...scope },

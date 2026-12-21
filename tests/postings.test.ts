@@ -63,6 +63,13 @@ describe("deactivatePostingsNotSeenSince", () => {
     expect(close.data).toEqual({ active: false, closedAt: expect.any(Date) });
   });
 
+  it("does nothing when no board scanned successfully", async () => {
+    const closed = await deactivatePostingsNotSeenSince(SCAN_START, []);
+
+    expect(closed).toBe(0);
+    expect(db.posting.updateMany).not.toHaveBeenCalled();
+  });
+
   it("leaves both queries unscoped by company when no board list is given", async () => {
     vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 0 } as never);
 
