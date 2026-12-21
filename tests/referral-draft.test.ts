@@ -48,15 +48,31 @@ describe("buildReferralDraft", () => {
 
 describe("canCopyReferral", () => {
   it("can't be copied until every placeholder is replaced", () => {
+    // senderName null, so all three placeholders are present in the raw draft.
     const raw = buildReferralDraft({ company: "Acme", role: "Analyst", senderName: null });
     expect(canCopyReferral(raw)).toBe(false);
 
+    // Only [Name] replaced: the fit placeholder and [Your name] still block copying.
+    expect(canCopyReferral(raw.replace("[Name]", "Sam"))).toBe(false);
+
+    // Each placeholder left on its own must block copying.
     const onlyNameLeft = raw
-      .replace("[Name]", "Sam")
-      .replace(REFERRAL_FIT_PLACEHOLDER, "I ship dashboards.");
+      .replace(REFERRAL_FIT_PLACEHOLDER, "I ship dashboards.")
+      .replace("[Your name]", "Priya");
     expect(canCopyReferral(onlyNameLeft)).toBe(false);
 
-    const allReplaced = onlyNameLeft.replace("[Your name]", "Priya");
+    const onlyFitLeft = raw.replace("[Name]", "Sam").replace("[Your name]", "Priya");
+    expect(canCopyReferral(onlyFitLeft)).toBe(false);
+
+    const onlySenderLeft = raw
+      .replace("[Name]", "Sam")
+      .replace(REFERRAL_FIT_PLACEHOLDER, "I ship dashboards.");
+    expect(canCopyReferral(onlySenderLeft)).toBe(false);
+
+    const allReplaced = raw
+      .replace("[Name]", "Sam")
+      .replace(REFERRAL_FIT_PLACEHOLDER, "I ship dashboards.")
+      .replace("[Your name]", "Priya");
     expect(canCopyReferral(allReplaced)).toBe(true);
 
     expect(canCopyReferral("   ")).toBe(false);
