@@ -19,7 +19,8 @@ import { Prisma } from "@prisma/client";
 import { db } from "./db.js";
 import {
   COMPANY_STALE_AGE_DAYS,
-  OPEN_ENDED_PATTERN,
+  OPEN_ENDED_JD_PATTERN,
+  OPEN_ENDED_TITLE_PATTERN,
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
   groupKeyFor,
@@ -168,7 +169,7 @@ const BACKFILL_PAGE = 1000;
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 const TRUST_WRITE_CHUNK = 500;
 const DAY_MS = 86_400_000;
-/** Postgres `\s` may not match a non-breaking space, which cached JDs often contain. */
+/** Postgres `\s` may not match a non-breaking space, which cached JDs and titles often contain. */
 const NBSP = "\u00a0";
 
 /**
@@ -268,7 +269,8 @@ export async function refreshPostingTrust(
     SELECT p.id, p.company, p."trustLevel", p."trustReasons",
            COALESCE(s.reposts, 0) AS reposts,
            COALESCE(s."listedSince", LEAST(p."postedAt", p."firstSeenAt")) AS "listedSince",
-           COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_PATTERN}, false) AS "openEnded"
+           (translate(p.title, ${NBSP}, ' ') ~* ${OPEN_ENDED_TITLE_PATTERN}
+            OR COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_JD_PATTERN}, false)) AS "openEnded"
     FROM "Posting" p
     LEFT JOIN runs r ON r.id = p.id
     LEFT JOIN stats s ON s."groupKey" = r."groupKey" AND s.run = r.run

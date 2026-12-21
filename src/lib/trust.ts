@@ -46,7 +46,7 @@ export interface TrustSignals {
   ageDays: number;
   /** URLs in the run dated at least REPOST_MIN_GAP_DAYS after its earliest date; 0 when groupKey is "". */
   reposts: number;
-  /** The cached job description matches OPEN_ENDED_PATTERN. */
+  /** The title matches OPEN_ENDED_TITLE_PATTERN or the cached job description OPEN_ENDED_JD_PATTERN. */
   openEnded: boolean;
   /** 0..1, share of the company's active postings older than COMPANY_STALE_AGE_DAYS. */
   companyStaleShare: number;
@@ -66,17 +66,33 @@ export const REPOST_RUN_GAP_DAYS = 30;
 export const COMPANY_STALE_AGE_DAYS = 90;
 export const COMPANY_STALE_SHARE = 0.5;
 
-/** Regex sources; a space stands for any run of whitespace. Groups, alternation and \s only: valid in JS and Postgres ARE. */
-export const OPEN_ENDED_PATTERNS = [
-  "talent pool",
-  "future opportunities",
-  "evergreen (role|position|requisition|req|posting|opening)",
-  "general application",
-  "pipeline role",
-] as const;
+/**
+ * Joins regex sources by "|", each space → "\\s+" (any run of whitespace). Sources use
+ * groups, alternation, "?" and escaped parentheses only, so the result is valid in JS and
+ * Postgres ARE. Used case-insensitively in both.
+ */
+const wordingPattern = (sources: string[]): string =>
+  sources.map((p) => p.replace(/ /g, "\\s+")).join("|");
 
-/** Patterns joined by "|", each space → "\\s+". Used case-insensitively in JS and Postgres. */
-export const OPEN_ENDED_PATTERN = OPEN_ENDED_PATTERNS.map((p) => p.replace(/ /g, "\\s+")).join("|");
+/** A posting title that asks for applicants for future openings. */
+export const OPEN_ENDED_TITLE_PATTERN = wordingPattern([
+  "talent pool",
+  "talent community",
+  "future opportunit(y|ies)",
+  "general (application|interest)",
+  "evergreen (role|position|requisition|req|posting|opening)",
+  "\\(evergreen\\)",
+  "pipeline role",
+]);
+
+/**
+ * Job-description wording about the posting itself. The title phrases are left out here:
+ * in descriptions they are mostly boilerplate (job-board footers, equal-opportunity text).
+ */
+export const OPEN_ENDED_JD_PATTERN = wordingPattern([
+  "evergreen (role|position|requisition|req|posting|opening)",
+  "(not|rather than) (for )?(an? )?(immediate|current|specific) (hire|opening|vacancy|role|position)",
+]);
 
 const DAY_MS = 86_400_000;
 

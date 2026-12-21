@@ -19,7 +19,8 @@ import {
   upsertPostings,
 } from "../src/lib/postings.js";
 import {
-  OPEN_ENDED_PATTERN,
+  OPEN_ENDED_JD_PATTERN,
+  OPEN_ENDED_TITLE_PATTERN,
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
   groupKeyFor,
@@ -223,8 +224,14 @@ describe("the trust pass", () => {
       .mocked(db.$queryRaw)
       .mock.calls.find((call) => sqlOf(call).includes("PARTITION BY"))!;
     expect(pass.slice(1)).toEqual(
-      expect.arrayContaining([REPOST_MIN_GAP_DAYS, REPOST_RUN_GAP_DAYS, OPEN_ENDED_PATTERN]),
+      expect.arrayContaining([
+        REPOST_MIN_GAP_DAYS,
+        REPOST_RUN_GAP_DAYS,
+        OPEN_ENDED_TITLE_PATTERN,
+        OPEN_ENDED_JD_PATTERN,
+      ]),
     );
+    expect(sqlOf(pass)).toContain("translate(p.title, ");
     expect(db.$executeRaw).toHaveBeenCalledTimes(1);
     const [strings, values] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [
       string[],

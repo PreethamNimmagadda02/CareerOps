@@ -91,11 +91,14 @@ describe("listing trust (live Postgres)", () => {
     const E = job(company, "Data Engineer", "Remote", daysBefore(now, 5));
     const F = job(company, "Site Reliability Engineer", "Remote", daysBefore(now, 4));
     const G = job(company, "Frontend Engineer", "Remote", daysBefore(now, 2));
-    await upsertPostings([B, C, D, E, F, G], now);
-    await setPostingJD(C.url, "…join our talent\npool…");
+    const H = job(company, "Join our Talent Pool", "Remote", daysBefore(now, 2));
+    const I = job(company, "QA Engineer", "Remote", daysBefore(now, 2));
+    await upsertPostings([B, C, D, E, F, G, H, I], now);
+    await setPostingJD(C.url, "…we keep this evergreen\nrole open…");
     await setPostingJD(E.url, "Evergreen Health is hiring a data engineer.");
     await setPostingJD(F.url, "This is an evergreen requisition.");
-    await setPostingJD(G.url, "join our talent\u00a0pool for future roles");
+    await setPostingJD(G.url, "This is an evergreen\u00a0position: we hire for it all year.");
+    await setPostingJD(I.url, "Apply now. Get future opportunities sent straight to your email.");
 
     await refreshPostingTrust(now);
 
@@ -110,10 +113,10 @@ describe("listing trust (live Postgres)", () => {
       level: "low",
       reasons: ["Listed for 2 years", "Posted again once"],
     });
-    for (const medium of [C, F, G]) {
+    for (const medium of [C, F, G, H]) {
       expect(await trustOf(medium.url)).toEqual({ level: "medium", reasons: [FUTURE_OPENINGS] });
     }
-    for (const high of [D, E]) {
+    for (const high of [D, E, I]) {
       expect(await trustOf(high.url)).toEqual({ level: "high", reasons: [] });
     }
     expect((await trustOf(A.url)).level).toBeNull();

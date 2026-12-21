@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  OPEN_ENDED_PATTERN,
+  OPEN_ENDED_JD_PATTERN,
+  OPEN_ENDED_TITLE_PATTERN,
   REPOST_RUN_GAP_DAYS,
   assessTrust,
   ageInDays,
@@ -159,28 +160,46 @@ describe("assessTrust", () => {
   });
 });
 
-describe("OPEN_ENDED_PATTERN", () => {
-  it("spots open-ended wording across line breaks and case, but not near misses", () => {
-    const re = new RegExp(OPEN_ENDED_PATTERN, "i");
-    expect(OPEN_ENDED_PATTERN).toBe(
-      "talent\\s+pool|future\\s+opportunities|evergreen\\s+(role|position|requisition|req|posting|opening)|general\\s+application|pipeline\\s+role",
+describe("open-ended wording", () => {
+  const title = new RegExp(OPEN_ENDED_TITLE_PATTERN, "i");
+  const jd = new RegExp(OPEN_ENDED_JD_PATTERN, "i");
+
+  it("spots a title that asks for applicants for future openings, but not near misses", () => {
+    expect(OPEN_ENDED_TITLE_PATTERN).toBe(
+      "talent\\s+pool|talent\\s+community|future\\s+opportunit(y|ies)|general\\s+(application|interest)|evergreen\\s+(role|position|requisition|req|posting|opening)|\\(evergreen\\)|pipeline\\s+role",
     );
     for (const t of [
-      "Join our Talent\n  Pool today",
-      "considered for FUTURE opportunities",
-      "This is an evergreen requisition",
-      "an evergreen role",
-      "an Evergreen\nPosition",
-      "submit a general application",
+      "Join our Talent Pool",
+      "Talent Community (General Application)",
+      "Enterprise Account Executive - U.S. (Evergreen Role)",
+      "Future Opportunities: Partner Sales",
+      "General Interest – Future Opportunities",
+      "Software Engineer (Evergreen)",
     ])
-      expect(re.test(t), t).toBe(true);
+      expect(title.test(t), t).toBe(true);
+    for (const t of ["Pipeline Engineer", "Store Manager - Evergreen Park"])
+      expect(title.test(t), t).toBe(false);
+  });
+
+  it("spots a description that says the posting itself is open-ended, not boilerplate", () => {
+    expect(OPEN_ENDED_JD_PATTERN).toBe(
+      "evergreen\\s+(role|position|requisition|req|posting|opening)|(not|rather\\s+than)\\s+(for\\s+)?(an?\\s+)?(immediate|current|specific)\\s+(hire|opening|vacancy|role|position)",
+    );
     for (const t of [
-      "Evergreen Health is hiring",
-      "evergreen content",
-      "talent acquisition partner",
-      "We build data pipelines",
+      "This is an evergreen requisition.",
+      "an Evergreen\n  Position",
+      "This posting is for future openings rather than an immediate hire.",
+      "This role is not for immediate hire.",
     ])
-      expect(re.test(t), t).toBe(false);
+      expect(jd.test(t), t).toBe(true);
+    for (const t of [
+      "Get future opportunities sent straight to your email.",
+      "committed to working with the broadest talent pool possible",
+      "operated in a commission-driven, self-generated pipeline role before",
+      "general application security",
+      "Evergreen Health is hiring a data engineer.",
+    ])
+      expect(jd.test(t), t).toBe(false);
   });
 });
 
