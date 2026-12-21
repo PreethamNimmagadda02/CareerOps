@@ -66,6 +66,13 @@ const RAIL_STEPS: { name: string; icon: React.ComponentType<{ className?: string
   { name: "Matches", icon: PartyPopper },
 ];
 
+/** Up to three missing profile details, then how many more: "A; B; C; 2 more". */
+function missingSummary(missing: string[]): string {
+  const shown = missing.slice(0, 3);
+  if (missing.length > 3) shown.push(`${missing.length - 3} more`);
+  return shown.join("; ");
+}
+
 function phaseFor(o: OnboardingState): Phase {
   if (!o.profile.done || !o.keywords.done) return "profile";
   if (!o.scan.done || !o.evaluate.done) return "scan";
@@ -751,11 +758,22 @@ export function OnboardingFlow({
             )}
             {!profileReady && !onboarding.profile.done && (
               <p className="text-sm text-muted-foreground">
-                {resumeState === "done" ? "Almost — your profile still needs " : "We still need "}
-                {onboarding.profile.missing.slice(0, 3).join(", ") || "a few details"}.{" "}
-                <Link href="/profile" className="font-medium text-primary underline underline-offset-2">
-                  {resumeState === "done" ? "Finish it →" : "Fill it in →"}
-                </Link>
+                {onboarding.profile.started ? (
+                  <>
+                    {resumeState === "done" && "Almost there. "}
+                    Still missing: {missingSummary(onboarding.profile.missing)}.{" "}
+                    <Link href="/profile" className="font-medium text-primary underline underline-offset-2">
+                      Finish your profile →
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    Upload your résumé above, or{" "}
+                    <Link href="/profile" className="font-medium text-primary underline underline-offset-2">
+                      fill in your profile yourself →
+                    </Link>
+                  </>
+                )}
               </p>
             )}
           </div>

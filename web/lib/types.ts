@@ -83,8 +83,11 @@ export type OnboardingStep = "profile" | "keywords" | "scan" | "evaluate";
  * can surface a single "do this next" action in one request.
  */
 export interface OnboardingState {
-  /** Profile + CV have the minimum fields required to evaluate. */
-  profile: { done: boolean; missing: string[] };
+  /**
+   * Profile + CV have the minimum fields required to evaluate. `started`: a
+   * profile or CV has been saved at all, even an incomplete one.
+   */
+  profile: { done: boolean; missing: string[]; started: boolean };
   /** At least one positive ("Include") title keyword exists. */
   keywords: { done: boolean; count: number };
   /** At least one role has been discovered (count = total roles). */

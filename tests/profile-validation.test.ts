@@ -58,8 +58,8 @@ describe("validateCandidateReadiness", () => {
   it("reports both records when profile and CV are null", () => {
     const r = validateCandidateReadiness(null, null);
     expect(r.ok).toBe(false);
-    expect(r.missing).toContain("Your profile has not been set up yet");
-    expect(r.missing).toContain("Your CV details have not been set up yet");
+    expect(r.missing).toContain("Your profile (not set up yet)");
+    expect(r.missing).toContain("Your CV details (not set up yet)");
   });
 
   it("flags a missing full name", () => {
@@ -159,7 +159,7 @@ describe("validateMatchingReadiness", () => {
   it("reports when the profile is null", () => {
     const r = validateMatchingReadiness(null);
     expect(r.ok).toBe(false);
-    expect(r.missing).toContain("Your profile has not been set up yet");
+    expect(r.missing).toContain("Your profile (not set up yet)");
   });
 
   it("reports when matching is missing", () => {

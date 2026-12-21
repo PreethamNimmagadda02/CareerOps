@@ -108,7 +108,7 @@ export async function getOnboardingState(userId: string): Promise<OnboardingStat
   else if (!evaluateDone) nextStep = "evaluate";
 
   return {
-    profile: { done: profileDone, missing: readiness.missing },
+    profile: { done: profileDone, missing: readiness.missing, started: Boolean(profile || cv) },
     keywords: { done: keywordsDone, count: roleIndicatorCount },
     scan: { done: scanDone, count: totalRoles },
     evaluate: { done: evaluateDone, count: evaluatedRoles, strong: strongMatches },

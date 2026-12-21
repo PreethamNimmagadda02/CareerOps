@@ -102,7 +102,7 @@ describe("preflightPipeline — evaluate", () => {
 
     const msg = await preflightPipeline("evaluate", "user-1");
     expect(msg).toMatch(/Evaluate skipped/);
-    expect(msg).toContain("Your profile has not been set up yet");
+    expect(msg).toContain("Your profile (not set up yet)");
   });
 
   it("applies to evaluate:dry as well", async () => {

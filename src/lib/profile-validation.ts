@@ -29,7 +29,7 @@ export function validateCandidateReadiness(
   const missing: string[] = [];
 
   if (!profile) {
-    missing.push("Your profile has not been set up yet");
+    missing.push("Your profile (not set up yet)");
   } else {
     if (!filled(profile.candidate?.full_name)) missing.push("Full name (Personal Info)");
     if (!filled(profile.narrative?.headline))
@@ -39,7 +39,7 @@ export function validateCandidateReadiness(
   }
 
   if (!cv) {
-    missing.push("Your CV details have not been set up yet");
+    missing.push("Your CV details (not set up yet)");
   } else {
     const hasSummary = filled(cv.summary);
     const hasExperience = (cv.experience?.length ?? 0) > 0;
@@ -64,7 +64,7 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
   const missing: string[] = [];
 
   if (!profile) {
-    missing.push("Your profile has not been set up yet");
+    missing.push("Your profile (not set up yet)");
     return { ok: false, missing };
   }
 
