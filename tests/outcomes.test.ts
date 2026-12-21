@@ -90,14 +90,61 @@ describe("summariseOutcomes", () => {
       event("a", "Offer", "APPLY_NOW", new Date("2026-12-10T10:00:00Z")),
       event("a", "Applied", "APPLY_NOW", new Date("2026-12-05T10:00:00Z")),
       event("a", "Applied", "SKIP", new Date("2026-12-07T10:00:00Z")),
-      // A reply that came before the application doesn't count as one.
+      // The reply is the first move into an applied-or-later status, so it is
+      // where the job starts, and it counts as a reply itself.
       event("b", "Responded", "MONITOR", new Date("2026-12-01T10:00:00Z")),
       event("b", "Applied", "MONITOR", new Date("2026-12-02T10:00:00Z")),
     ]);
 
     expect(rows).toEqual([
       { grade: "APPLY_NOW", applied: 1, replied: 1, interviewed: 1, offered: 1 },
-      { grade: "MONITOR", applied: 1, replied: 0, interviewed: 0, offered: 0 },
+      { grade: "MONITOR", applied: 1, replied: 1, interviewed: 0, offered: 0 },
     ]);
+  });
+
+  it("counts a job that went straight to interview", () => {
+    const rows = summariseOutcomes([
+      event("a", "Evaluated", "APPLY_NOW"),
+      event("a", "Interview", "APPLY_NOW"),
+    ]);
+
+    expect(rows).toEqual([
+      { grade: "APPLY_NOW", applied: 1, replied: 1, interviewed: 1, offered: 0 },
+    ]);
+  });
+
+  it("counts a job that went straight to a reply, or straight to an offer", () => {
+    const rows = summariseOutcomes([
+      event("a", "Evaluated", "MONITOR"),
+      event("a", "Responded", "MONITOR"),
+      event("b", "Evaluated", "MONITOR"),
+      event("b", "Offer", "MONITOR"),
+    ]);
+
+    expect(rows).toEqual([
+      { grade: "MONITOR", applied: 2, replied: 2, interviewed: 1, offered: 1 },
+    ]);
+  });
+
+  it("takes the grade from the first applied-or-later event, not from an earlier Evaluated one", () => {
+    const rows = summariseOutcomes([
+      event("a", "Evaluated", "SKIP"),
+      event("a", "Interview", "APPLY_NOW"),
+    ]);
+
+    expect(rows).toEqual([
+      { grade: "APPLY_NOW", applied: 1, replied: 1, interviewed: 1, offered: 0 },
+    ]);
+  });
+
+  it("still skips a job that was only rejected or discarded without ever being applied to", () => {
+    const rows = summariseOutcomes([
+      event("a", "Evaluated", "APPLY_NOW"),
+      event("a", "Rejected", "APPLY_NOW"),
+      event("b", "Evaluated", "APPLY_NOW"),
+      event("b", "Discarded", "APPLY_NOW"),
+    ]);
+
+    expect(rows).toEqual([]);
   });
 });

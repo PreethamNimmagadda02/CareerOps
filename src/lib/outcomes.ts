@@ -23,6 +23,8 @@ const UNSCORED = "Unscored";
 /** Grades in the order they are shown; any other grade follows, then "Unscored". */
 const KNOWN_GRADES = ["APPLY_NOW", "APPLY_WITH_TWEAKS", "MONITOR", "SKIP"];
 
+/** Moves that mean the candidate applied: a job can reach one straight from Evaluated. */
+const APPLIED = new Set(["Applied", "Responded", "Interview", "Offer"]);
 const REPLIED = new Set(["Responded", "Interview", "Offer", "Rejected"]);
 const INTERVIEWED = new Set(["Interview", "Offer"]);
 
@@ -44,9 +46,10 @@ function compareGrades(a: string, b: string): number {
 
 /**
  * One row per grade that has at least one application. An application's grade is
- * the recommendation on its first move into Applied; applications that were never
- * applied to are left out. A reply, interview or offer only counts when it came
- * after that move.
+ * the recommendation on its first move into Applied, Responded, Interview or
+ * Offer (a job can skip straight to a reply or an interview); applications with
+ * no such move are left out. A reply, interview or offer counts when it is that
+ * first move or came after it.
  */
 export function summariseOutcomes(events: OutcomeEvent[]): OutcomeRow[] {
   const byApplication = new Map<string, OutcomeEvent[]>();
@@ -60,20 +63,22 @@ export function summariseOutcomes(events: OutcomeEvent[]): OutcomeRow[] {
   for (const list of byApplication.values()) {
     // Array.prototype.sort is stable, so events with the same time keep their input order.
     const ordered = [...list].sort((a, b) => a.at.getTime() - b.at.getTime());
-    const appliedIndex = ordered.findIndex((event) => event.toStatus === "Applied");
+    const appliedIndex = ordered.findIndex(
+      (event) => event.toStatus !== null && APPLIED.has(event.toStatus),
+    );
     if (appliedIndex === -1) continue;
 
     const grade = gradeOf((ordered[appliedIndex] as OutcomeEvent).recommendation);
-    const later = ordered.slice(appliedIndex + 1);
+    const fromApplied = ordered.slice(appliedIndex);
     const row = rows.get(grade) ?? { grade, applied: 0, replied: 0, interviewed: 0, offered: 0 };
     row.applied += 1;
-    if (later.some((event) => event.toStatus !== null && REPLIED.has(event.toStatus))) {
+    if (fromApplied.some((event) => event.toStatus !== null && REPLIED.has(event.toStatus))) {
       row.replied += 1;
     }
-    if (later.some((event) => event.toStatus !== null && INTERVIEWED.has(event.toStatus))) {
+    if (fromApplied.some((event) => event.toStatus !== null && INTERVIEWED.has(event.toStatus))) {
       row.interviewed += 1;
     }
-    if (later.some((event) => event.toStatus === "Offer")) row.offered += 1;
+    if (fromApplied.some((event) => event.toStatus === "Offer")) row.offered += 1;
     rows.set(grade, row);
   }
 
