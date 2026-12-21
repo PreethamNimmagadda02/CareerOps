@@ -16,6 +16,7 @@ import { loadPortals } from "./portals-db.js";
 import {
   deactivatePostingsNotSeenSince,
   getPostingsNeedingJD,
+  refreshPostingTrust,
   setPostingJD,
   upsertPostings,
 } from "./postings.js";
@@ -51,6 +52,7 @@ export interface GlobalScanStats {
   deactivated: number;
   jdFetched: number;
   jdFailed: number;
+  trustAssessed: number;
   seconds: number;
 }
 
@@ -136,6 +138,16 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     }
   }
 
+  // ── Listing trust: rate every active posting once the corpus is up to date
+  // (saved, closed, JDs cached). It reads the whole corpus, so it also runs on
+  // capped scans. Best-effort — a failure is logged and the scan still finishes.
+  let trustAssessed = 0;
+  try {
+    trustAssessed = (await refreshPostingTrust(new Date())).assessed;
+  } catch (err) {
+    log.warn(`⚠️  Listing trust pass failed: ${(err as Error).message}`);
+  }
+
   const stats: GlobalScanStats = {
     portals: companies.length,
     structuredOk,
@@ -145,13 +157,15 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     deactivated,
     jdFetched,
     jdFailed,
+    trustAssessed,
     seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
   };
 
   log.step(
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
       `${stats.upserted} upserted, ${stats.deactivated} retired, ${stats.failed} board(s) failed, ` +
-      `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed`,
+      `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
+      `${stats.trustAssessed} listing(s) rated`,
   );
   return stats;
 }
