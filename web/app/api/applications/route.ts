@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import {
   addManualApplication,
   readApplications,
+  recordFollowUp,
+  recordReferralDraft,
   saveJobDescription,
   updateApplicationNotes,
   updateApplicationStatus,
@@ -66,15 +68,25 @@ export async function PATCH(request: Request) {
       newStatus?: string;
       notes?: unknown;
       jdText?: unknown;
+      followUp?: unknown;
+      referralCopied?: unknown;
     };
-    // Any combination of the three updates may arrive in one request.
+    // Any combination of the updates may arrive in one request.
     const notes = bodyText(body.notes) ?? null;
     const jdText = bodyText(body.jdText) ?? null;
     const newStatus = body.newStatus || null;
+    const followUp = body.followUp ?? null;
+    const referralCopied = body.referralCopied === true;
 
-    if (newStatus === null && notes === null && jdText === null) {
+    if (
+      newStatus === null &&
+      notes === null &&
+      jdText === null &&
+      followUp === null &&
+      !referralCopied
+    ) {
       return NextResponse.json(
-        { error: "Send newStatus, notes or jdText to update." },
+        { error: "Send newStatus, notes, jdText, followUp or referralCopied to update." },
         { status: 400 },
       );
     }
@@ -84,10 +96,13 @@ export async function PATCH(request: Request) {
         { status: 400 },
       );
     }
+    if (followUp !== null && followUp !== "done" && followUp !== "dismiss") {
+      return NextResponse.json({ error: "Unknown follow-up action." }, { status: 400 });
+    }
     if (newStatus !== null && body.num === undefined && !body.reportNumber) {
       return NextResponse.json({ error: "Provide either num or reportNumber" }, { status: 400 });
     }
-    if ((notes !== null || jdText !== null) && !body.num) {
+    if ((notes !== null || jdText !== null || followUp !== null || referralCopied) && !body.num) {
       return NextResponse.json({ error: "num is required" }, { status: 400 });
     }
     if (notes !== null && notes.length > NOTES_MAX_CHARS) {
@@ -101,7 +116,9 @@ export async function PATCH(request: Request) {
 
     const notFound = () => NextResponse.json({ error: "Application not found" }, { status: 404 });
     // One response for every field that was sent; each field adds its own key.
-    const response: { ok: true; appliedAt?: string | null } = { ok: true };
+    const response: { ok: true; appliedAt?: string | null; lastFollowUpAt?: string } = {
+      ok: true,
+    };
     if (newStatus !== null) {
       const changed = await updateApplicationStatus({
         userId,
@@ -116,6 +133,14 @@ export async function PATCH(request: Request) {
       return notFound();
     }
     if (jdText !== null && !(await saveJobDescription({ userId, num: body.num!, jdText }))) {
+      return notFound();
+    }
+    if (followUp !== null) {
+      const stamped = await recordFollowUp({ userId, num: body.num!, action: followUp });
+      if (!stamped) return notFound();
+      response.lastFollowUpAt = stamped.toISOString();
+    }
+    if (referralCopied && !(await recordReferralDraft({ userId, num: body.num! }))) {
       return notFound();
     }
 

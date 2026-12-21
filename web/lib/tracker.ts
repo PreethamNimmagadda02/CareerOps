@@ -245,6 +245,81 @@ export async function updateApplicationStatus(opts: {
 }
 
 /**
+ * Note that the candidate followed up on a job they applied to.
+ *
+ * - "done" means they did it; "dismiss" means "not now". Both stamp
+ *   `lastFollowUpAt`, which is what holds the next nudge back.
+ * - "done" also logs a `follow_up` event with the job's grade at that moment;
+ *   "dismiss" logs nothing, since no outcome happened.
+ * - Only a job that is still Applied can be followed up on. The stamp and the
+ *   event are written together, and only when the stamp landed.
+ *
+ * Returns the new `lastFollowUpAt`, or null when the signed-in user has no
+ * Applied job with this id. Database errors propagate.
+ */
+export async function recordFollowUp(opts: {
+  userId: string;
+  num: string;
+  action: "done" | "dismiss";
+}): Promise<Date | null> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return null;
+
+  const now = new Date();
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.application.updateMany({
+      where: { id: opts.num, userId: opts.userId, status: AppStatus.Applied },
+      data: { lastFollowUpAt: now },
+    });
+    if (count === 0) return null;
+    if (opts.action === "done") {
+      const row = await tx.application.findFirst({
+        where: { id: opts.num, userId: opts.userId },
+        select: { scoreNumeric: true, recommendation: true },
+      });
+      await tx.applicationEvent.create({
+        data: {
+          userId: opts.userId,
+          applicationId: opts.num,
+          kind: "follow_up",
+          fromStatus: null,
+          toStatus: null,
+          scoreNumeric: row?.scoreNumeric ?? null,
+          recommendation: row?.recommendation ?? null,
+        },
+      });
+    }
+    return now;
+  });
+}
+
+/**
+ * Log that the candidate copied a referral request for one of their jobs, with
+ * the job's grade at that moment. Nothing is sent by CareerOps; this only
+ * records the copy. Returns true when the signed-in user's job exists and the
+ * copy was logged.
+ */
+export async function recordReferralDraft(opts: { userId: string; num: string }): Promise<boolean> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return false;
+  const row = await db.application.findFirst({
+    where: { id: opts.num, userId: opts.userId },
+    select: { id: true, scoreNumeric: true, recommendation: true },
+  });
+  if (!row) return false;
+  await db.applicationEvent.create({
+    data: {
+      userId: opts.userId,
+      applicationId: row.id,
+      kind: "referral_draft",
+      fromStatus: null,
+      toStatus: null,
+      scoreNumeric: row.scoreNumeric,
+      recommendation: row.recommendation,
+    },
+  });
+  return true;
+}
+
+/**
  * Save the candidate's private notes on one of their applications.
  * Returns true when a row was updated (scoped to the user).
  */

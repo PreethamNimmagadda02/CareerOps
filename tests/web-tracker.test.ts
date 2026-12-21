@@ -19,6 +19,8 @@ import { Prisma } from "@prisma/client";
 import { db } from "../src/lib/db.js";
 import {
   addManualApplication,
+  recordFollowUp,
+  recordReferralDraft,
   saveJobDescription,
   updateApplicationNotes,
   updateApplicationStatus,
@@ -374,5 +376,134 @@ describe("status changes", () => {
 
     expect(result).toBeNull();
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("follow-ups and copied referral drafts", () => {
+  /** What `findFirst` finds when the job's grade is read for the log. */
+  function gradeIs(grade: { scoreNumeric: number | null; recommendation: string | null }) {
+    vi.mocked(db.application.findFirst).mockResolvedValue({ id: ROW_ID, ...grade } as never);
+  }
+
+  /** The one `application.updateMany` call. */
+  function theUpdate(): { where: Record<string, unknown>; data: Record<string, unknown> } {
+    const calls = vi.mocked(db.application.updateMany).mock.calls;
+    expect(calls).toHaveLength(1);
+    return calls[0]?.[0] as { where: Record<string, unknown>; data: Record<string, unknown> };
+  }
+
+  describe("recordFollowUp", () => {
+    beforeEach(() => {
+      vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as never);
+    });
+
+    it("recording a follow-up stamps the date and logs it", async () => {
+      gradeIs({ scoreNumeric: 4.3, recommendation: "APPLY_NOW" });
+
+      const result = await recordFollowUp({ userId: USER, num: ROW_ID, action: "done" });
+
+      // Only this user's Applied row is stamped, and the date returned is the one stored.
+      expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Applied" });
+      expect(theUpdate().data).toEqual({ lastFollowUpAt: expect.any(Date) });
+      expect(result).toBe(theUpdate().data.lastFollowUpAt);
+      // The grade is read for the user's own row.
+      expect(db.application.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: ROW_ID, userId: USER } }),
+      );
+      expect(db.applicationEvent.create).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toEqual({
+        userId: USER,
+        applicationId: ROW_ID,
+        kind: "follow_up",
+        fromStatus: null,
+        toStatus: null,
+        scoreNumeric: 4.3,
+        recommendation: "APPLY_NOW",
+      });
+    });
+
+    it("dismissing a nudge stamps the date without logging an outcome", async () => {
+      const result = await recordFollowUp({ userId: USER, num: ROW_ID, action: "dismiss" });
+
+      expect(result).toBeInstanceOf(Date);
+      expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Applied" });
+      expect(theUpdate().data).toEqual({ lastFollowUpAt: result });
+      expect(db.applicationEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("a follow-up on a job that isn't Applied does nothing", async () => {
+      vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
+
+      for (const action of ["done", "dismiss"] as const) {
+        expect(await recordFollowUp({ userId: USER, num: ROW_ID, action })).toBeNull();
+      }
+      expect(db.applicationEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("never touches another user's job", async () => {
+      vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
+
+      expect(
+        await recordFollowUp({ userId: "someone-else", num: ROW_ID, action: "done" }),
+      ).toBeNull();
+      expect(theUpdate().where).toEqual({
+        id: ROW_ID,
+        userId: "someone-else",
+        status: "Applied",
+      });
+      expect(db.applicationEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("lets a real database error through instead of calling the job missing", async () => {
+      vi.mocked(db.$transaction).mockRejectedValue(new Error("connection lost"));
+
+      await expect(recordFollowUp({ userId: USER, num: ROW_ID, action: "done" })).rejects.toThrow(
+        "connection lost",
+      );
+    });
+  });
+
+  describe("recordReferralDraft", () => {
+    it("a copied referral draft is logged for the user's own row only", async () => {
+      gradeIs({ scoreNumeric: 4.3, recommendation: "APPLY_NOW" });
+
+      expect(await recordReferralDraft({ userId: USER, num: ROW_ID })).toBe(true);
+
+      expect(db.application.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: ROW_ID, userId: USER } }),
+      );
+      expect(db.applicationEvent.create).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toEqual({
+        userId: USER,
+        applicationId: ROW_ID,
+        kind: "referral_draft",
+        fromStatus: null,
+        toStatus: null,
+        scoreNumeric: 4.3,
+        recommendation: "APPLY_NOW",
+      });
+    });
+
+    it("logs nothing when the user has no such job", async () => {
+      vi.mocked(db.application.findFirst).mockResolvedValue(null);
+
+      expect(await recordReferralDraft({ userId: "someone-else", num: ROW_ID })).toBe(false);
+
+      expect(db.application.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: ROW_ID, userId: "someone-else" } }),
+      );
+      expect(db.applicationEvent.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it("both reject a malformed id without querying", async () => {
+    expect(await recordFollowUp({ userId: USER, num: "not-a-uuid", action: "done" })).toBeNull();
+    expect(await recordFollowUp({ userId: USER, num: "1 OR 1=1", action: "dismiss" })).toBeNull();
+    expect(await recordReferralDraft({ userId: USER, num: "not-a-uuid" })).toBe(false);
+
+    expect(db.application.findFirst).not.toHaveBeenCalled();
+    expect(db.application.updateMany).not.toHaveBeenCalled();
+    expect(db.applicationEvent.create).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
