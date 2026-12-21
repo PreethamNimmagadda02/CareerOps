@@ -202,9 +202,23 @@ model Posting {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  /// The employer's own publish date: Greenhouse `first_published`, Lever
+  /// `createdAt`, Ashby `publishedAt`. Null when the board gives none.
+  postedAt     DateTime?
+  /// Repost group: `company|normalised title|normalised location`. Empty when
+  /// the title normalises to nothing, so unrelated jobs never share a group.
+  groupKey     String    @default("")
+  /// How much the listing can be trusted to be open: "high", "medium" or "low".
+  /// Recomputed after each shared scan; null until the first one.
+  trustLevel   String?
+  /// Plain-sentence reasons behind `trustLevel` (a string array). Recomputed
+  /// after each shared scan.
+  trustReasons Json?
+
   // Per-user matching queries the active corpus.
   @@index([active])
   @@index([company])
+  @@index([groupKey])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
