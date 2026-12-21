@@ -155,15 +155,39 @@ export async function findAppIdByReportNumber(
 }
 
 /**
- * Update an application's status in Postgres.
- * Returns true when a row was updated.
+ * Application ids are UUIDs. Anything else can't name a row, and Postgres
+ * rejects it outright, so check before querying instead of surfacing a raw
+ * database error.
+ */
+const APPLICATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Statuses that mean the candidate has applied; the first move into one sets `appliedAt`. */
+export const APPLIED_OR_LATER: AppStatus[] = [
+  AppStatus.Applied,
+  AppStatus.Responded,
+  AppStatus.Interview,
+  AppStatus.Offer,
+];
+
+/**
+ * Move an application to a new status, stamp the dates and log the change.
+ *
+ * - `statusChangedAt` is set on every real change.
+ * - `appliedAt` is set once, the first time the job reaches an applied-or-later
+ *   status, and never cleared or moved afterwards.
+ * - Every real change also writes a `status` event carrying the job's grade at
+ *   that moment. A request for the status the job already has writes nothing.
+ *
+ * Returns the job's `appliedAt` after the change, or null when the signed-in
+ * user has no matching row. Unexpected database errors are not swallowed: they
+ * propagate so the caller answers with a server error, not a false "not found".
  */
 export async function updateApplicationStatus(opts: {
   userId: string;
   num?: string;
   reportNumber?: string;
   newStatus: AppStatus;
-}): Promise<boolean> {
+}): Promise<{ appliedAt: Date | null } | null> {
   let targetId = opts.num;
 
   if (targetId === undefined && opts.reportNumber) {
@@ -171,27 +195,43 @@ export async function updateApplicationStatus(opts: {
       (await findAppIdByReportNumber(opts.userId, parseInt(opts.reportNumber, 10))) ?? undefined;
   }
 
-  if (targetId === undefined) return false;
+  if (targetId === undefined || !APPLICATION_ID_RE.test(targetId)) return null;
 
-  try {
-    // `updateMany` with the userId in the filter guarantees a user can only
-    // ever mutate their own rows, even if they guess another row's id.
-    const { count } = await db.application.updateMany({
-      where: { id: targetId, userId: opts.userId },
-      data: { status: opts.newStatus, updatedAt: new Date() },
+  // The userId in the filter guarantees a user can only ever change their own
+  // rows, even if they guess another row's id.
+  const row = await db.application.findFirst({
+    where: { id: targetId, userId: opts.userId },
+    select: { id: true, status: true, appliedAt: true, scoreNumeric: true, recommendation: true },
+  });
+  if (!row) return null;
+  if (row.status === opts.newStatus) return { appliedAt: row.appliedAt };
+
+  const now = new Date();
+  const firstApplied = row.appliedAt === null && APPLIED_OR_LATER.includes(opts.newStatus);
+
+  await db.$transaction(async (tx) => {
+    await tx.application.update({
+      where: { id: row.id, userId: opts.userId },
+      data: {
+        status: opts.newStatus,
+        statusChangedAt: now,
+        ...(firstApplied ? { appliedAt: now } : {}),
+      },
     });
-    return count > 0;
-  } catch {
-    return false;
-  }
+    await tx.applicationEvent.create({
+      data: {
+        userId: opts.userId,
+        applicationId: row.id,
+        kind: "status",
+        fromStatus: row.status,
+        toStatus: opts.newStatus,
+        scoreNumeric: row.scoreNumeric,
+        recommendation: row.recommendation,
+      },
+    });
+  });
+  return { appliedAt: firstApplied ? now : row.appliedAt };
 }
-
-/**
- * Application ids are UUIDs. Anything else can't name a row, and Postgres
- * rejects it outright, so check before querying instead of surfacing a raw
- * database error.
- */
-const APPLICATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Save the candidate's private notes on one of their applications.

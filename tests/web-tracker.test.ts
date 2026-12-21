@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/lib/db.js", () => ({
   db: {
     posting: { findFirst: vi.fn() },
-    application: { findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+    application: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    applicationEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
@@ -15,6 +22,7 @@ import {
   addManualApplication,
   saveJobDescription,
   updateApplicationNotes,
+  updateApplicationStatus,
 } from "../web/lib/tracker.ts";
 
 const USER = "user-1";
@@ -32,6 +40,8 @@ beforeEach(() => {
   vi.mocked(db.posting.findFirst).mockResolvedValue(null);
   vi.mocked(db.application.findFirst).mockResolvedValue(null);
   vi.mocked(db.application.create).mockResolvedValue({ id: ROW_ID } as never);
+  vi.mocked(db.$transaction).mockImplementation((async (fn: (tx: unknown) => unknown) =>
+    fn(db)) as never);
 });
 
 describe("addManualApplication", () => {
@@ -162,5 +172,154 @@ describe("notes and pasted descriptions", () => {
         data: expect.objectContaining({ jdText: "text", jdError: null }),
       }),
     );
+  });
+});
+
+describe("status changes", () => {
+  const D1 = new Date("2026-12-01T10:00:00.000Z");
+
+  /** What `findFirst` finds for the row being moved. */
+  function rowIs(row: { status: string; appliedAt: Date | null }) {
+    vi.mocked(db.application.findFirst).mockResolvedValue({
+      id: ROW_ID,
+      scoreNumeric: 4.3,
+      recommendation: "APPLY_NOW",
+      ...row,
+    } as never);
+  }
+
+  /** The `data` of the one `application.update` call. */
+  function updateData(): Record<string, unknown> {
+    const calls = vi.mocked(db.application.update).mock.calls;
+    expect(calls).toHaveLength(1);
+    return (calls[0]?.[0] as { data: Record<string, unknown> }).data;
+  }
+
+  it("stamps appliedAt the first time a job moves to Applied and logs the change with its grade", async () => {
+    rowIs({ status: "Evaluated", appliedAt: null });
+    vi.mocked(db.application.update).mockResolvedValue({} as never);
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Applied",
+    });
+
+    expect(result).toEqual({ appliedAt: expect.any(Date) });
+    expect(updateData()).toMatchObject({
+      status: "Applied",
+      statusChangedAt: expect.any(Date),
+      appliedAt: expect.any(Date),
+    });
+    expect(db.applicationEvent.create).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toEqual({
+      userId: USER,
+      applicationId: ROW_ID,
+      kind: "status",
+      fromStatus: "Evaluated",
+      toStatus: "Applied",
+      scoreNumeric: 4.3,
+      recommendation: "APPLY_NOW",
+    });
+  });
+
+  it("keeps the first applied date when the job moves on to Interview", async () => {
+    rowIs({ status: "Applied", appliedAt: D1 });
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Interview",
+    });
+
+    expect(result).toEqual({ appliedAt: D1 });
+    expect(updateData()).not.toHaveProperty("appliedAt");
+    expect(updateData()).toMatchObject({ status: "Interview" });
+    expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toMatchObject({
+      fromStatus: "Applied",
+      toStatus: "Interview",
+    });
+  });
+
+  it("keeps appliedAt when a job is moved back to Evaluated", async () => {
+    rowIs({ status: "Applied", appliedAt: D1 });
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Evaluated",
+    });
+
+    expect(result).toEqual({ appliedAt: D1 });
+    expect(updateData()).not.toHaveProperty("appliedAt");
+    expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toMatchObject({
+      fromStatus: "Applied",
+      toStatus: "Evaluated",
+    });
+  });
+
+  it("does not stamp appliedAt for a move that isn't an application (Evaluated to Rejected)", async () => {
+    rowIs({ status: "Evaluated", appliedAt: null });
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Rejected",
+    });
+
+    expect(result).toEqual({ appliedAt: null });
+    expect(updateData()).not.toHaveProperty("appliedAt");
+    expect(db.applicationEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing when the status is unchanged", async () => {
+    rowIs({ status: "Applied", appliedAt: D1 });
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Applied",
+    });
+
+    expect(result).toEqual({ appliedAt: D1 });
+    expect(db.application.update).not.toHaveBeenCalled();
+    expect(db.applicationEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("only touches the signed-in user's row", async () => {
+    vi.mocked(db.application.findFirst).mockResolvedValue(null);
+
+    const result = await updateApplicationStatus({
+      userId: "someone-else",
+      num: ROW_ID,
+      newStatus: "Applied",
+    });
+
+    expect(result).toBeNull();
+    expect(db.application.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: ROW_ID, userId: "someone-else" } }),
+    );
+    expect(db.application.update).not.toHaveBeenCalled();
+    expect(db.applicationEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("treats a malformed id as not found instead of sending it to Postgres", async () => {
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: "not-a-uuid",
+      newStatus: "Applied",
+    });
+
+    expect(result).toBeNull();
+    expect(db.application.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("lets a real database error through instead of calling the job missing", async () => {
+    rowIs({ status: "Evaluated", appliedAt: null });
+    vi.mocked(db.$transaction).mockRejectedValue(new Error("connection lost"));
+
+    await expect(
+      updateApplicationStatus({ userId: USER, num: ROW_ID, newStatus: "Applied" }),
+    ).rejects.toThrow("connection lost");
   });
 });

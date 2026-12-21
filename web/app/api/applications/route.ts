@@ -85,10 +85,7 @@ export async function PATCH(request: Request) {
       );
     }
     if (newStatus !== null && body.num === undefined && !body.reportNumber) {
-      return NextResponse.json(
-        { error: "Provide either num or reportNumber" },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Provide either num or reportNumber" }, { status: 400 });
     }
     if ((notes !== null || jdText !== null) && !body.num) {
       return NextResponse.json({ error: "num is required" }, { status: 400 });
@@ -103,14 +100,17 @@ export async function PATCH(request: Request) {
     if (jdProblem) return NextResponse.json({ error: jdProblem }, { status: 400 });
 
     const notFound = () => NextResponse.json({ error: "Application not found" }, { status: 404 });
+    // One response for every field that was sent; each field adds its own key.
+    const response: { ok: true; appliedAt?: string | null } = { ok: true };
     if (newStatus !== null) {
-      const ok = await updateApplicationStatus({
+      const changed = await updateApplicationStatus({
         userId,
         num: body.num,
         reportNumber: body.reportNumber,
         newStatus: newStatus as AppStatus,
       });
-      if (!ok) return notFound();
+      if (!changed) return notFound();
+      response.appliedAt = changed.appliedAt?.toISOString() ?? null;
     }
     if (notes !== null && !(await updateApplicationNotes({ userId, num: body.num!, notes }))) {
       return notFound();
@@ -119,7 +119,7 @@ export async function PATCH(request: Request) {
       return notFound();
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(response);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
