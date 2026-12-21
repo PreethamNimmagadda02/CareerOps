@@ -3,18 +3,12 @@
 import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
-import { friendlyError } from "@/lib/errors";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import type { PipelineCommand } from "@/lib/pipeline";
 
-export type RunOutcome = "Succeeded" | "Failed" | "Canceled" | null;
-
 interface RunOptions {
-  /** Fired once the run finishes (success or error) — e.g. to refresh data.
-   * Receives the terminal status (null if the job vanished). */
-  onDone?: (outcome: RunOutcome) => void;
-  /** Skip the success toast — for a run that immediately chains another. */
-  quietSuccess?: boolean;
+  /** Fired once the run finishes (success or error) — e.g. to refresh data. */
+  onDone?: () => void;
 }
 
 interface PipelineContextValue {
@@ -76,7 +70,7 @@ export function usePipeline(): PipelineContextValue {
 }
 
 function commandLabel(command: PipelineCommand): string {
-  return command === "scan" || command === "scan:fallback" ? "Job search" : "Fit check";
+  return command === "scan" || command === "scan:fallback" ? "Scan" : "Evaluation";
 }
 
 const POLL_INTERVAL_MS = 1500;
@@ -152,28 +146,13 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
         setRunning(null);
 
         if (final?.status === "Succeeded") {
-          if (!opts?.quietSuccess) {
-            toast.success(
-              command.startsWith("evaluate") ? "Your jobs are checked" : `${label} finished`,
-              command.startsWith("evaluate")
-                ? "Each new job now shows how well it fits you."
-                : "Your job list is up to date.",
-            );
-          }
+          toast.success(`${label} complete`, "Your roles are up to date.");
         } else if (final?.status === "Canceled") {
-          toast.info(`${label} stopped`, "Nothing else will change.");
+          toast.info(`${label} canceled`, "The run was stopped.");
         } else if (final) {
-          // The worker's own error text is for logs, not people.
-          toast.error(
-            `${label} didn't finish`,
-            "Something went wrong on our side. Please try again in a few minutes.",
-          );
+          toast.error(`${label} failed`, final.error ?? "Please try again.");
         }
-        opts?.onDone?.(
-          final?.status === "Succeeded" || final?.status === "Failed" || final?.status === "Canceled"
-            ? final.status
-            : null,
-        );
+        opts?.onDone?.();
       })();
     },
     [toast],
@@ -197,7 +176,7 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           runningRef.current = null;
           setRunning(null);
-          toast.error(`${label} didn't start`, friendlyError(err));
+          toast.error(`${label} failed`, (err as Error).message);
           return;
         }
         const data = (await res.json().catch(() => ({}))) as { jobId?: string; error?: string };
@@ -205,32 +184,19 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
         if (res.status === 422) {
           runningRef.current = null;
           setRunning(null);
-          // The server explains what's missing in developer terms; say it
-          // plainly and point at the one place to fix it.
-          const isScan = command.startsWith("scan");
-          toast.info(
-            `${label} not started`,
-            isScan
-              ? "First tell us what jobs you're looking for in My profile."
-              : "Your profile is missing a few details. Finish it in My profile first.",
-            {
-              label: "Go to my profile",
-              onClick: () =>
-                window.location.assign(isScan ? "/profile#section-matching" : "/profile"),
-            },
-          );
+          toast.info(`${label} skipped`, data.error);
           return;
         }
         if (res.status === 429) {
           runningRef.current = null;
           setRunning(null);
-          toast.info("Please wait a moment", "You just started one. Try again in a minute.");
+          toast.info("Slow down", data.error);
           return;
         }
         if (!res.ok || !data.jobId) {
           runningRef.current = null;
           setRunning(null);
-          toast.error(`${label} didn't start`, "Please try again in a moment.");
+          toast.error(`${label} failed`, data.error ?? "Could not queue the run.");
           return;
         }
 

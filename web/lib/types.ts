@@ -53,23 +53,14 @@ export interface Metrics {
   scored: number;
 }
 
-/**
- * Counts backing the dashboard's filter tabs, computed server-side in SQL.
- * The groups don't overlap — apply + review + progress + skip + rejected
- * always adds up to `all` — so the numbers on the tabs never disagree.
- */
+/** Counts backing the dashboard's filter tabs, computed server-side in SQL. */
 export interface TabCounts {
   all: number;
-  /** Not acted on yet, and our advice is to apply now. */
   apply: number;
-  /** Not acted on yet, any other advice (or not checked yet). */
-  review: number;
-  /** Applied, heard back, interviewing or offer. */
-  progress: number;
-  /** Marked "Not for me" (skipped or archived). */
+  evaluated: number;
+  applied: number;
+  interview: number;
   skip: number;
-  /** Not selected by the employer. */
-  rejected: number;
 }
 
 /** The four sequential gates a user clears to activate the pipeline. */
