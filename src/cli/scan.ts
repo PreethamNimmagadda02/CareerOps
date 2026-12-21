@@ -26,6 +26,7 @@ import {
   normalizeMatchingPrefs,
 } from "../lib/matching.js";
 import { getActivePostings, postingCorpusStatus } from "../lib/postings.js";
+import { pruneableApplicationsWhere } from "../lib/prune.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
 import { getProfile } from "../lib/profile-store.js";
 import { validateMatchingReadiness } from "../lib/profile-validation.js";
@@ -191,25 +192,8 @@ async function main(): Promise<void> {
   // back within this run for an unrelated reason), a role that's already been
   // delivered to the user must not vanish out from under them. It should only
   // ever be removed once the underlying posting is genuinely gone.
-  const ACTIVE_STATUSES: AppStatus[] = [
-    AppStatus.Applied,
-    AppStatus.Responded,
-    AppStatus.Interview,
-    AppStatus.Offer,
-    AppStatus.Rejected,
-  ];
-  // Jobs the candidate added by hand (or rows with no URL) weren't sourced
-  // from the corpus — there's no posting to check them against, so leave them
-  // alone entirely rather than treating "nothing to compare" as "stale."
-  // Rows holding the candidate's own notes or pasted description are kept too:
-  // deleting the row would delete what they wrote.
-  const pruneWhere = {
-    userId,
-    status: { notIn: ACTIVE_STATUSES },
-    manual: false,
-    notes: null,
-    jdText: null,
-  };
+  // Which rows are safe to delete is decided in `pruneableApplicationsWhere`.
+  const pruneWhere = pruneableApplicationsWhere(userId);
   const pruneable = (
     await db.application.findMany({ where: pruneWhere, select: { id: true, url: true } })
   ).filter((a): a is { id: string; url: string } => a.url !== null && a.url !== "");
