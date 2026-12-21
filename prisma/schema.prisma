@@ -104,6 +104,14 @@ model Application {
   /// Why the last scoring attempt couldn't read the job description; null
   /// once it was read. Such rows stay unscored until the text is pasted.
   jdError   String?
+  /// When the candidate first moved this job into Applied, Responded,
+  /// Interview or Offer. Null until then (and for rows from before this was
+  /// tracked, whose real date is unknown).
+  appliedAt       DateTime?
+  /// When the status last changed, whichever way. Null until the first change.
+  statusChangedAt DateTime?
+  /// When the candidate last said they followed up on this application.
+  lastFollowUpAt  DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -123,10 +131,35 @@ model Application {
   insights       Json?
   evaluatedAt    DateTime?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events ApplicationEvent[]
 
   @@unique([userId, url])
   @@index([userId])
+}
+
+/// One thing that happened to an application (a status change, a follow-up, a
+/// drafted referral). Deleted together with its application.
+model ApplicationEvent {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String
+  applicationId  String     @db.Uuid
+  /// "status" | "follow_up" | "referral_draft"
+  kind           String
+  /// The status before a "status" event; null for other kinds.
+  fromStatus     AppStatus?
+  /// The status after a "status" event; null for other kinds.
+  toStatus       AppStatus?
+  /// The application's grade at the time of the event (mirrors `Application.scoreNumeric`).
+  scoreNumeric   Float?
+  /// The application's recommendation at the time of the event.
+  recommendation String?
+  at             DateTime   @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([applicationId])
 }
 
 /// A scan target — global, shared across all users.
@@ -153,6 +186,10 @@ model Posting {
   location    String    @default("")
   source      String    @default("")
   active      Boolean   @default(true)
+  /// How many successful board scans in a row did not list this posting.
+  missedScans Int       @default(0)
+  /// When this posting was marked closed; null while it is open.
+  closedAt    DateTime?
   /// Cached job-description text, fetched once globally so per-user evaluation
   /// doesn't re-scrape the same posting N times.
   jd          String?   @db.Text
