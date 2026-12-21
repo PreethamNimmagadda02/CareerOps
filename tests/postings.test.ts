@@ -4,6 +4,7 @@ vi.mock("../src/lib/db.js", () => ({
   db: {
     posting: { updateMany: vi.fn() },
     $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }));
 
@@ -12,10 +13,12 @@ import { Prisma } from "@prisma/client";
 import { db } from "../src/lib/db.js";
 import {
   CLOSE_AFTER_MISSED_SCANS,
+  backfillGroupKeys,
   deactivatePostingsNotSeenSince,
+  refreshPostingTrust,
   upsertPostings,
 } from "../src/lib/postings.js";
-import { groupKeyFor } from "../src/lib/trust.js";
+import { OPEN_ENDED_PATTERN, REPOST_MIN_GAP_DAYS, groupKeyFor } from "../src/lib/trust.js";
 import type { Job } from "../src/types.js";
 
 const SCAN_START = new Date("2026-12-22T06:00:00Z");
@@ -140,5 +143,112 @@ describe("upsertPostings", () => {
 
     const [, rows] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [string[], Prisma.Sql];
     expect(rows.values).toContain("");
+  });
+});
+
+describe("the trust pass", () => {
+  const NOW = new Date("2026-12-22T12:00:00Z");
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000);
+  const A = "00000000-0000-4000-8000-00000000000a";
+  const B = "00000000-0000-4000-8000-00000000000b";
+  const P1 = "00000000-0000-4000-8000-000000000001";
+  const P2 = "00000000-0000-4000-8000-000000000002";
+  const STALE_CO = "Most of this company's listings are over 3 months old";
+
+  const sqlOf = (call: unknown[]) => (call[0] as unknown as string[]).join("?");
+  const p1 = (id: string) => ({
+    id,
+    company: "Stripe",
+    listedSince: ago(150),
+    reposts: 3,
+    openEnded: false,
+    trustLevel: null,
+    trustReasons: null,
+  });
+  const p2 = {
+    id: P2,
+    company: "Stripe",
+    listedSince: ago(3),
+    reposts: 0,
+    openEnded: false,
+    trustLevel: "high",
+    trustReasons: [],
+  };
+
+  /** Routes $queryRaw results by SQL text, so the order of the calls doesn't matter. */
+  function mockQueries(results: { backfill?: unknown[]; company?: unknown[]; pass?: unknown[] }) {
+    vi.mocked(db.$queryRaw).mockImplementation((async (...args: unknown[]) => {
+      const sql = sqlOf(args);
+      if (sql.includes("\"groupKey\" = ''")) return results.backfill ?? [];
+      if (sql.includes("GROUP BY company")) return results.company ?? [];
+      if (sql.includes("PARTITION BY")) return results.pass ?? [];
+      throw new Error(`unexpected query: ${sql}`);
+    }) as never);
+    vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
+  }
+
+  it("fills group keys for postings saved before this release, skipping titles that normalise to nothing", async () => {
+    mockQueries({
+      backfill: [
+        {
+          id: A,
+          company: "Stripe",
+          title: "Legal Entity Controller (R-1001)",
+          location: "Bangalore",
+        },
+        { id: B, company: "Acme", title: "R-12345", location: "" },
+      ],
+    });
+
+    expect(await backfillGroupKeys()).toBe(1);
+
+    const [, values] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [string[], Prisma.Sql];
+    expect(values.values).toEqual([A, "Stripe|legal entity controller|bangalore"]);
+  });
+
+  it("assesses every active posting and writes only the changed ones", async () => {
+    mockQueries({
+      company: [{ company: "Stripe", active: 4, old: 3 }],
+      pass: [p1(P1), p2],
+    });
+
+    expect(await refreshPostingTrust(NOW)).toEqual({ assessed: 2, changed: 1 });
+
+    const pass = vi
+      .mocked(db.$queryRaw)
+      .mock.calls.find((call) => sqlOf(call).includes("PARTITION BY"))!;
+    expect(pass.slice(1)).toEqual(
+      expect.arrayContaining([REPOST_MIN_GAP_DAYS, OPEN_ENDED_PATTERN]),
+    );
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, values] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [
+      string[],
+      Prisma.Sql,
+    ];
+    expect(strings.join("?")).toContain('"trustReasons" = v.reasons::jsonb');
+    expect(values.values).toEqual([
+      P1,
+      "low",
+      JSON.stringify(["Listed for 5 months", "Posted again 3 times", STALE_CO]),
+    ]);
+  });
+
+  it("writes changes 500 rows at a time", async () => {
+    mockQueries({
+      company: [{ company: "Stripe", active: 4, old: 3 }],
+      pass: Array.from({ length: 501 }, (_, i) =>
+        p1(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`),
+      ),
+    });
+
+    expect(await refreshPostingTrust(NOW)).toEqual({ assessed: 501, changed: 501 });
+    expect(db.$executeRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes nothing when nothing changed", async () => {
+    mockQueries({ company: [{ company: "Stripe", active: 4, old: 3 }], pass: [p2] });
+
+    expect(await refreshPostingTrust(NOW)).toEqual({ assessed: 1, changed: 0 });
+    expect(db.$executeRaw).not.toHaveBeenCalled();
   });
 });

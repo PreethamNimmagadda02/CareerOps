@@ -9,6 +9,8 @@ import {
   isTrustLevel,
   listingAgeLabel,
   normaliseGroupPart,
+  planTrustUpdates,
+  type TrustRow,
 } from "../src/lib/trust.js";
 
 describe("normaliseGroupPart", () => {
@@ -205,5 +207,59 @@ describe("isTrustLevel", () => {
     expect(["high", "medium", "low"].every(isTrustLevel)).toBe(true);
     expect(isTrustLevel("unknown")).toBe(false);
     expect(isTrustLevel(null)).toBe(false);
+  });
+});
+
+describe("planTrustUpdates", () => {
+  const NOW = new Date("2026-12-22T12:00:00Z");
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000);
+  const row = (o: Partial<TrustRow>): TrustRow => ({
+    id: "p1",
+    company: "Stripe",
+    listedSince: ago(3),
+    reposts: 0,
+    openEnded: false,
+    trustLevel: null,
+    trustReasons: null,
+    ...o,
+  });
+  const STALE_CO = "Most of this company's listings are over 3 months old";
+
+  it("rates every posting that has no level yet", () => {
+    expect(planTrustUpdates([row({})], new Map(), NOW)).toEqual([
+      { id: "p1", level: "high", reasons: [] },
+    ]);
+  });
+
+  it("uses the group's first listing date and its repost count", () => {
+    expect(planTrustUpdates([row({ listedSince: ago(150), reposts: 3 })], new Map(), NOW)).toEqual([
+      { id: "p1", level: "low", reasons: ["Listed for 5 months", "Posted again 3 times"] },
+    ]);
+  });
+
+  it("skips rows whose level and reasons haven't changed, and rewrites ones whose reasons have", () => {
+    const company = new Map([["Stripe", 0.75]]);
+    const same = row({
+      listedSince: ago(90),
+      trustLevel: "medium",
+      trustReasons: ["Listed for 3 months", STALE_CO],
+    });
+    const older = row({
+      id: "p2",
+      listedSince: ago(150),
+      trustLevel: "medium",
+      trustReasons: ["Listed for 4 months", STALE_CO],
+    });
+    expect(planTrustUpdates([same, older], company, NOW).map((u) => u.id)).toEqual(["p2"]);
+  });
+
+  it("treats a company missing from the staleness numbers as not stale", () => {
+    expect(
+      planTrustUpdates(
+        [row({ company: "Unknown", listedSince: ago(61) })],
+        new Map([["Stripe", 1]]),
+        NOW,
+      )[0]?.reasons,
+    ).toEqual(["Listed for 2 months"]);
   });
 });

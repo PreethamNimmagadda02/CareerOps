@@ -9,11 +9,22 @@
  * (`active = false`, `closedAt` stamped) only once it has been missed on
  * `CLOSE_AFTER_MISSED_SCANS` successful scans in a row. Listing it again
  * reopens it and resets the count.
+ *
+ * `refreshPostingTrust` is the trust pass that runs once after each shared scan:
+ * it rates every active posting high, medium or low from SQL group stats and
+ * writes back only the ratings that changed.
  */
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
-import { groupKeyFor } from "./trust.js";
+import {
+  COMPANY_STALE_AGE_DAYS,
+  OPEN_ENDED_PATTERN,
+  REPOST_MIN_GAP_DAYS,
+  groupKeyFor,
+  planTrustUpdates,
+  type TrustRow,
+} from "./trust.js";
 import type { Job } from "../types.js";
 
 /**
@@ -150,4 +161,100 @@ export async function setPostingJD(url: string, jd: string): Promise<void> {
 export async function getPostingJD(url: string): Promise<string | null> {
   const row = await db.posting.findUnique({ where: { url }, select: { jd: true } });
   return row?.jd ?? null;
+}
+
+const BACKFILL_PAGE = 1000;
+const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
+const TRUST_WRITE_CHUNK = 500;
+const DAY_MS = 86_400_000;
+/** Postgres `\s` may not match a non-breaking space, which cached JDs often contain. */
+const NBSP = "\u00a0";
+
+/**
+ * Gives a repost group key to postings saved before group keys existed, which
+ * matters most for closed ones: they're what reposts count. Pages by id, so
+ * titles that normalise to nothing are passed over, not revisited. Returns the
+ * number of rows given a non-empty key.
+ */
+export async function backfillGroupKeys(): Promise<number> {
+  let filled = 0;
+  let after = ZERO_UUID;
+  for (;;) {
+    const page = await db.$queryRaw<
+      { id: string; company: string; title: string; location: string }[]
+    >`SELECT id, company, title, location FROM "Posting" WHERE "groupKey" = '' AND id > ${after}::uuid ORDER BY id LIMIT 1000`;
+
+    const keyed = page
+      .map((row) => ({ id: row.id, key: groupKeyFor(row) }))
+      .filter((row) => row.key !== "");
+    if (keyed.length > 0) {
+      const values = keyed.map((row) => Prisma.sql`(${row.id}::uuid, ${row.key})`);
+      await db.$executeRaw`
+        UPDATE "Posting" AS p SET "groupKey" = v.key
+        FROM (VALUES ${Prisma.join(values)}) AS v(id, key)
+        WHERE p.id = v.id
+      `;
+      filled += keyed.length;
+    }
+
+    if (page.length < BACKFILL_PAGE) return filled;
+    after = page[page.length - 1].id;
+  }
+}
+
+/**
+ * Rates every active posting high, medium or low and stores the result. Group
+ * keys are backfilled first; then one query counts each company's old listings,
+ * one pass reads each active posting with its group's stats and wording flag,
+ * and only the rows whose rating changed are written back (`updatedAt` is left
+ * alone). Wording is matched in Postgres, so JD text never leaves the database.
+ */
+export async function refreshPostingTrust(
+  now: Date,
+): Promise<{ assessed: number; changed: number }> {
+  await backfillGroupKeys();
+
+  const staleBefore = new Date(now.getTime() - COMPANY_STALE_AGE_DAYS * DAY_MS);
+  const companies = await db.$queryRaw<{ company: string; active: number; old: number }[]>`
+    SELECT company, COUNT(*)::int AS active,
+           COUNT(*) FILTER (WHERE COALESCE("postedAt", "firstSeenAt") < ${staleBefore})::int AS old
+    FROM "Posting" WHERE active GROUP BY company
+  `;
+  const staleShare = new Map(
+    companies.map((c) => [c.company, c.active > 0 ? c.old / c.active : 0]),
+  );
+
+  // The group subquery covers closed postings too: a repost replaces a link that has since closed.
+  // A listing inside the gap is another opening of the same job, and the earliest never counts.
+  const rows = await db.$queryRaw<TrustRow[]>`
+    SELECT p.id, p.company, p."trustLevel", p."trustReasons",
+           COALESCE(g.reposts, 0) AS reposts,
+           COALESCE(g."listedSince", p."postedAt", p."firstSeenAt") AS "listedSince",
+           COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_PATTERN}, false) AS "openEnded"
+    FROM "Posting" p
+    LEFT JOIN (
+      SELECT "groupKey", MIN(listed) AS "listedSince",
+             COUNT(*) FILTER (WHERE listed >= first + make_interval(days => ${REPOST_MIN_GAP_DAYS}::int))::int AS reposts
+      FROM (
+        SELECT "groupKey", COALESCE("postedAt", "firstSeenAt") AS listed,
+               MIN(COALESCE("postedAt", "firstSeenAt")) OVER (PARTITION BY "groupKey") AS first
+        FROM "Posting" WHERE "groupKey" <> ''
+      ) dated
+      GROUP BY "groupKey"
+    ) g ON g."groupKey" = p."groupKey"
+    WHERE p.active
+  `;
+
+  const updates = planTrustUpdates(rows, staleShare, now);
+  for (let i = 0; i < updates.length; i += TRUST_WRITE_CHUNK) {
+    const values = updates
+      .slice(i, i + TRUST_WRITE_CHUNK)
+      .map((u) => Prisma.sql`(${u.id}::uuid, ${u.level}, ${JSON.stringify(u.reasons)})`);
+    await db.$executeRaw`
+      UPDATE "Posting" AS p SET "trustLevel" = v.level, "trustReasons" = v.reasons::jsonb
+      FROM (VALUES ${Prisma.join(values)}) AS v(id, level, reasons)
+      WHERE p.id = v.id
+    `;
+  }
+  return { assessed: rows.length, changed: updates.length };
 }

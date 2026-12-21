@@ -111,6 +111,53 @@ export function assessTrust(signals: TrustSignals): TrustAssessment {
   return { level, reasons };
 }
 
+/** One active posting as the trust pass reads it from SQL. */
+export interface TrustRow {
+  id: string;
+  company: string;
+  /** The group's earliest COALESCE(postedAt, firstSeenAt); the posting's own when groupKey is "". */
+  listedSince: Date;
+  /** URLs in the group dated at least REPOST_MIN_GAP_DAYS after listedSince; 0 when groupKey is "". */
+  reposts: number;
+  openEnded: boolean;
+  /** As stored. */
+  trustLevel: string | null;
+  /** As stored. */
+  trustReasons: unknown;
+}
+
+export interface TrustUpdate {
+  id: string;
+  level: TrustLevel;
+  reasons: string[];
+}
+
+/**
+ * Rates each row and returns only the ones whose level or reasons differ from
+ * what is stored. `companyStaleShare` maps a company to its share (0..1) of
+ * active postings older than COMPANY_STALE_AGE_DAYS; a missing company counts as 0.
+ */
+export function planTrustUpdates(
+  rows: TrustRow[],
+  companyStaleShare: Map<string, number>,
+  now: Date,
+): TrustUpdate[] {
+  const updates: TrustUpdate[] = [];
+  for (const row of rows) {
+    const { level, reasons } = assessTrust({
+      ageDays: ageInDays(row.listedSince, now),
+      reposts: row.reposts,
+      openEnded: row.openEnded,
+      companyStaleShare: companyStaleShare.get(row.company) ?? 0,
+    });
+    if (level === row.trustLevel && JSON.stringify(reasons) === JSON.stringify(row.trustReasons)) {
+      continue;
+    }
+    updates.push({ id: row.id, level, reasons });
+  }
+  return updates;
+}
+
 /** "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov"; null when there is no date. */
 export function listingAgeLabel(
   postedAt: Date | null,
