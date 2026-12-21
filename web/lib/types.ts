@@ -1,5 +1,7 @@
 /** Shared types for the web dashboard (mirrors the tracker + report formats). */
 
+import type { TrustLevel } from "../../src/lib/trust";
+
 export interface Application {
   /** UUID primary key (`Application.id`). */
   num: string;
@@ -36,6 +38,17 @@ export interface Application {
   lastFollowUpAt: string | null;
   /** ISO date the employer's board stopped listing the job; null while listed or off the board. */
   postingClosedAt: string | null;
+  /**
+   * How much to trust the listing still being live, from the shared scan.
+   * Null while the listing is closed, outside the corpus, or not yet assessed.
+   */
+  trustLevel: TrustLevel | null;
+  /** Plain-sentence reasons behind `trustLevel`; empty for a closed or unknown listing. */
+  trustReasons: string[];
+  /** ISO date the employer published the open listing; null when unknown or closed. */
+  postingPostedAt: string | null;
+  /** ISO date the scan first saw the open listing; null when closed or outside the corpus. */
+  postingFirstSeenAt: string | null;
   /** Lightweight enrichment pulled from the report header/summary. */
   archetype?: string;
   tldr?: string;

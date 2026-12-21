@@ -599,6 +599,10 @@ describe("readApplications: dates and the taken-down notice", () => {
         active: true,
         closedAt: new Date("2026-12-01T00:00:00.000Z"),
         lastSeenAt: new Date("2026-12-20T00:00:00.000Z"),
+        postedAt: null,
+        firstSeenAt: new Date("2026-12-01T00:00:00.000Z"),
+        trustLevel: null,
+        trustReasons: null,
       },
     ] as never);
 
@@ -664,5 +668,117 @@ describe("readApplications: dates and the taken-down notice", () => {
 
     expect(db.posting.findMany).not.toHaveBeenCalled();
     expect(applications.map((a) => a.postingClosedAt)).toEqual([null, null]);
+  });
+
+  describe("listing trust", () => {
+    const url = "https://boards.greenhouse.io/groww/jobs/321";
+    const P = new Date("2026-08-01T00:00:00.000Z");
+    const F = new Date("2026-10-15T00:00:00.000Z");
+    const L = new Date("2026-12-20T00:00:00.000Z");
+
+    /** A posting row as `readApplications` reads it, with its trust columns. */
+    function postingRow(extra: Record<string, unknown>) {
+      return {
+        url,
+        active: true,
+        closedAt: null,
+        lastSeenAt: L,
+        postedAt: P,
+        firstSeenAt: F,
+        trustLevel: "low",
+        trustReasons: ["Listed for 5 months", "Posted again 3 times"],
+        ...extra,
+      };
+    }
+
+    it("returns the listing's trust with a tracked job whose posting is open", async () => {
+      vi.mocked(db.application.findMany).mockResolvedValue([
+        {
+          id: "a1",
+          userId: USER,
+          url,
+          status: "Applied",
+          manual: false,
+          createdAt: new Date("2026-12-01T00:00:00.000Z"),
+          appliedAt: null,
+          lastFollowUpAt: null,
+        },
+      ] as never);
+      vi.mocked(db.posting.findMany).mockResolvedValue([postingRow({})] as never);
+
+      const { applications } = await readApplications(USER);
+
+      expect(applications[0]).toMatchObject({
+        trustLevel: "low",
+        trustReasons: ["Listed for 5 months", "Posted again 3 times"],
+        postingPostedAt: P.toISOString(),
+        postingFirstSeenAt: F.toISOString(),
+      });
+      expect(db.posting.findMany).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(db.posting.findMany).mock.calls[0]?.[0]).toMatchObject({
+        select: expect.objectContaining({
+          postedAt: true,
+          firstSeenAt: true,
+          trustLevel: true,
+          trustReasons: true,
+        }),
+      });
+    });
+
+    it("shows no trust for a taken-down posting or a job outside the corpus", async () => {
+      const expectedNone = {
+        trustLevel: null,
+        trustReasons: [],
+        postingPostedAt: null,
+        postingFirstSeenAt: null,
+      };
+
+      vi.mocked(db.application.findMany).mockResolvedValue([
+        {
+          id: "a1",
+          userId: USER,
+          url,
+          status: "Applied",
+          manual: false,
+          createdAt: new Date("2026-12-01T00:00:00.000Z"),
+          appliedAt: null,
+          lastFollowUpAt: null,
+        },
+      ] as never);
+      vi.mocked(db.posting.findMany).mockResolvedValue([
+        postingRow({ active: false, closedAt: L }),
+      ] as never);
+      expect((await readApplications(USER)).applications[0]).toMatchObject(expectedNone);
+
+      vi.mocked(db.posting.findMany).mockResolvedValue([]);
+      expect((await readApplications(USER)).applications[0]).toMatchObject(expectedNone);
+    });
+
+    it("drops trust values it doesn't recognise", async () => {
+      vi.mocked(db.application.findMany).mockResolvedValue([
+        {
+          id: "a1",
+          userId: USER,
+          url,
+          status: "Applied",
+          manual: false,
+          createdAt: new Date("2026-12-01T00:00:00.000Z"),
+          appliedAt: null,
+          lastFollowUpAt: null,
+        },
+      ] as never);
+
+      vi.mocked(db.posting.findMany).mockResolvedValue([
+        postingRow({ trustLevel: "unknown", trustReasons: [1, "Posted again once", null] }),
+      ] as never);
+      const withBadLevel = (await readApplications(USER)).applications[0];
+      expect(withBadLevel).toMatchObject({ trustLevel: null, trustReasons: ["Posted again once"] });
+
+      vi.mocked(db.posting.findMany).mockResolvedValue([
+        postingRow({ trustLevel: "high", trustReasons: {} }),
+      ] as never);
+      const withObjectReasons = (await readApplications(USER)).applications[0];
+      expect(withObjectReasons).toMatchObject({ trustLevel: "high", trustReasons: [] });
+    });
   });
 });

@@ -1,5 +1,6 @@
 import { db } from "../../src/lib/db";
 import { checkJobUrl } from "../../src/lib/job-url";
+import { isTrustLevel } from "../../src/lib/trust";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
 import { normalizeStatus } from "./status";
 import type { Application, ScoreDimensionView } from "./types";
@@ -27,6 +28,13 @@ interface StoredInsights {
   dimensions?: ScoreDimensionView[];
   gaps?: string[];
   recommendationNote?: string | null;
+}
+
+/** Keeps the string entries of a stored `trustReasons` array; anything else gives []. */
+function readTrustReasons(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((reason): reason is string => typeof reason === "string")
+    : [];
 }
 
 /** Safely unwrap the `insights` JSON column. */
@@ -81,14 +89,23 @@ export async function readApplications(
   const nextCursor = hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null;
 
   // One lookup for the whole page: which of these jobs the employer has taken
-  // down. Jobs added by hand outside the corpus have no posting row, so they
-  // never show a closed notice.
+  // down, and each open listing's trust. Jobs added by hand outside the corpus
+  // have no posting row, so they never show a closed notice or any trust.
   const urls = [...new Set(pageRows.map((app) => app.url).filter((url): url is string => !!url))];
   const postings =
     urls.length > 0
       ? await db.posting.findMany({
           where: { url: { in: urls } },
-          select: { url: true, active: true, closedAt: true, lastSeenAt: true },
+          select: {
+            url: true,
+            active: true,
+            closedAt: true,
+            lastSeenAt: true,
+            postedAt: true,
+            firstSeenAt: true,
+            trustLevel: true,
+            trustReasons: true,
+          },
         })
       : [];
   const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
@@ -106,6 +123,8 @@ export async function readApplications(
     // Postings closed before `closedAt` existed fall back to the last scan that saw them.
     const postingClosedAt =
       posting && !posting.active ? (posting.closedAt ?? posting.lastSeenAt) : null;
+    // Trust describes an open listing only; a closed or unknown one shows none.
+    const openPosting = posting?.active ? posting : undefined;
 
     apps.push({
       num: app.id,
@@ -129,6 +148,11 @@ export async function readApplications(
       appliedAt: app.appliedAt?.toISOString() ?? null,
       lastFollowUpAt: app.lastFollowUpAt?.toISOString() ?? null,
       postingClosedAt: postingClosedAt?.toISOString() ?? null,
+      trustLevel:
+        openPosting && isTrustLevel(openPosting.trustLevel) ? openPosting.trustLevel : null,
+      trustReasons: openPosting ? readTrustReasons(openPosting.trustReasons) : [],
+      postingPostedAt: openPosting?.postedAt?.toISOString() ?? null,
+      postingFirstSeenAt: openPosting?.firstSeenAt.toISOString() ?? null,
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,
