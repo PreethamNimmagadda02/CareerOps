@@ -250,6 +250,9 @@ describe("publish dates", () => {
       "1999-12-31T00:00:00Z",
       1786469891 /* seconds */,
       NaN,
+      1e16 /* past the largest Date */,
+      Infinity,
+      "9999-12-31T00:00:00Z",
     ])
       expect(parsePublishDate(v), String(v)).toBeNull();
   });
