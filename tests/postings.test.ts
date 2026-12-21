@@ -18,7 +18,12 @@ import {
   refreshPostingTrust,
   upsertPostings,
 } from "../src/lib/postings.js";
-import { OPEN_ENDED_PATTERN, REPOST_MIN_GAP_DAYS, groupKeyFor } from "../src/lib/trust.js";
+import {
+  OPEN_ENDED_PATTERN,
+  REPOST_MIN_GAP_DAYS,
+  REPOST_RUN_GAP_DAYS,
+  groupKeyFor,
+} from "../src/lib/trust.js";
 import type { Job } from "../src/types.js";
 
 const SCAN_START = new Date("2026-12-22T06:00:00Z");
@@ -118,8 +123,8 @@ describe("upsertPostings", () => {
     expect(rows.values).toEqual(expect.arrayContaining([postedAt, groupKeyFor(JOB)]));
   });
 
-  it("keeps a known publish date when a later scan has none", async () => {
-    // Review Focus 2
+  it("keeps a known publish date when a later scan has none or a later one", async () => {
+    // Review Focus 2. LEAST ignores a null, and a board can't re-stamp a later date.
     vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
 
     await upsertPostings([JOB], new Date()); // no postedAt
@@ -129,7 +134,7 @@ describe("upsertPostings", () => {
       Prisma.Sql,
     ];
     expect(strings.join("?")).toContain(
-      '"postedAt" = COALESCE(EXCLUDED."postedAt", "Posting"."postedAt")',
+      '"postedAt" = LEAST(EXCLUDED."postedAt", "Posting"."postedAt")',
     );
     expect(rows.values).toContain(null);
   });
@@ -218,7 +223,7 @@ describe("the trust pass", () => {
       .mocked(db.$queryRaw)
       .mock.calls.find((call) => sqlOf(call).includes("PARTITION BY"))!;
     expect(pass.slice(1)).toEqual(
-      expect.arrayContaining([REPOST_MIN_GAP_DAYS, OPEN_ENDED_PATTERN]),
+      expect.arrayContaining([REPOST_MIN_GAP_DAYS, REPOST_RUN_GAP_DAYS, OPEN_ENDED_PATTERN]),
     );
     expect(db.$executeRaw).toHaveBeenCalledTimes(1);
     const [strings, values] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [
@@ -231,6 +236,20 @@ describe("the trust pass", () => {
       "low",
       JSON.stringify(["Listed for 5 months", "Posted again 3 times", STALE_CO]),
     ]);
+  });
+
+  it("dates every posting by the earlier of its publish and first-seen dates", async () => {
+    mockQueries({ company: [{ company: "Stripe", active: 4, old: 3 }], pass: [p2] });
+
+    await refreshPostingTrust(NOW);
+
+    const calls = vi.mocked(db.$queryRaw).mock.calls.map(sqlOf);
+    const company = calls.find((sql) => sql.includes("GROUP BY company"))!;
+    const pass = calls.find((sql) => sql.includes("PARTITION BY"))!;
+    for (const sql of [company, pass]) {
+      expect(sql).toContain('LEAST("postedAt", "firstSeenAt")');
+      expect(sql).not.toContain('COALESCE("postedAt", "firstSeenAt")');
+    }
   });
 
   it("writes changes 500 rows at a time", async () => {

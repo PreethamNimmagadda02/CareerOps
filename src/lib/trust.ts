@@ -12,7 +12,11 @@ const REQUISITION_IDS = [
   /\b\d{5,}\b/gu, // bare 5+ digit ids (keeps years like 2027)
 ];
 
-/** Normalises one job-title or location part so reposts compare equal. */
+/**
+ * Normalises one job-title or location part so reposts compare equal.
+ * Changing it needs a migration that sets "groupKey" = '' so the next trust
+ * pass re-keys every row: closed rows are never upserted again.
+ */
 export function normaliseGroupPart(text: string): string {
   let s = text.normalize("NFKC").toLowerCase();
   for (const [pattern, replacement] of TECH_NAMES) {
@@ -38,9 +42,9 @@ export function isTrustLevel(value: unknown): value is TrustLevel {
 }
 
 export interface TrustSignals {
-  /** Whole days since the group's earliest date. */
+  /** Whole days since the earliest date in the posting's repost run. */
   ageDays: number;
-  /** URLs in the group dated at least REPOST_MIN_GAP_DAYS after its earliest date; 0 when groupKey is "". */
+  /** URLs in the run dated at least REPOST_MIN_GAP_DAYS after its earliest date; 0 when groupKey is "". */
   reposts: number;
   /** The cached job description matches OPEN_ENDED_PATTERN. */
   openEnded: boolean;
@@ -57,6 +61,8 @@ export const TRUST_AGE_MEDIUM_DAYS = 60;
 export const TRUST_AGE_LOW_DAYS = 120;
 export const TRUST_REPOSTS_LOW = 3;
 export const REPOST_MIN_GAP_DAYS = 14;
+/** A listing that goes up more than 30 days after every earlier listing of the same job was last seen starts afresh: a re-hire, not a repost. */
+export const REPOST_RUN_GAP_DAYS = 30;
 export const COMPANY_STALE_AGE_DAYS = 90;
 export const COMPANY_STALE_SHARE = 0.5;
 
@@ -115,9 +121,9 @@ export function assessTrust(signals: TrustSignals): TrustAssessment {
 export interface TrustRow {
   id: string;
   company: string;
-  /** The group's earliest COALESCE(postedAt, firstSeenAt); the posting's own when groupKey is "". */
+  /** The earliest LEAST(postedAt, firstSeenAt) in the posting's repost run; its own when groupKey is "". */
   listedSince: Date;
-  /** URLs in the group dated at least REPOST_MIN_GAP_DAYS after listedSince; 0 when groupKey is "". */
+  /** URLs in the run dated at least REPOST_MIN_GAP_DAYS after listedSince; 0 when groupKey is "". */
   reposts: number;
   openEnded: boolean;
   /** As stored. */
@@ -158,15 +164,22 @@ export function planTrustUpdates(
   return updates;
 }
 
-/** "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov"; null when there is no date. */
+/**
+ * "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov"; null when there is no date.
+ * A publish date more than a day after we first saw the listing was re-stamped by the
+ * board, so the first-seen date is used instead.
+ */
 export function listingAgeLabel(
   postedAt: Date | null,
   firstSeenAt: Date | null,
   now: Date,
 ): string | null {
-  const since = postedAt ?? firstSeenAt;
+  const posted =
+    postedAt !== null &&
+    (firstSeenAt === null || postedAt.getTime() <= firstSeenAt.getTime() + DAY_MS);
+  const since = posted ? postedAt : firstSeenAt;
   if (!since) return null;
-  const verb = postedAt ? "Posted" : "First seen";
+  const verb = posted ? "Posted" : "First seen";
   const days = ageInDays(since, now);
   if (days === 0) return `${verb} today`;
   if (days === 1) return `${verb} yesterday`;

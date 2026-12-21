@@ -21,6 +21,7 @@ import {
   COMPANY_STALE_AGE_DAYS,
   OPEN_ENDED_PATTERN,
   REPOST_MIN_GAP_DAYS,
+  REPOST_RUN_GAP_DAYS,
   groupKeyFor,
   planTrustUpdates,
   type TrustRow,
@@ -72,7 +73,7 @@ export async function upsertPostings(jobs: Job[], seenAt: Date): Promise<number>
         "lastSeenAt" = EXCLUDED."lastSeenAt",
         "updatedAt" = now(),
         "groupKey" = EXCLUDED."groupKey",
-        "postedAt" = COALESCE(EXCLUDED."postedAt", "Posting"."postedAt")
+        "postedAt" = LEAST(EXCLUDED."postedAt", "Posting"."postedAt")
     `;
   }
   return written;
@@ -205,7 +206,7 @@ export async function backfillGroupKeys(): Promise<number> {
 /**
  * Rates every active posting high, medium or low and stores the result. Group
  * keys are backfilled first; then one query counts each company's old listings,
- * one pass reads each active posting with its group's stats and wording flag,
+ * one pass reads each active posting with its repost run's stats and wording flag,
  * and only the rows whose rating changed are written back (`updatedAt` is left
  * alone). Wording is matched in Postgres, so JD text never leaves the database.
  */
@@ -217,31 +218,60 @@ export async function refreshPostingTrust(
   const staleBefore = new Date(now.getTime() - COMPANY_STALE_AGE_DAYS * DAY_MS);
   const companies = await db.$queryRaw<{ company: string; active: number; old: number }[]>`
     SELECT company, COUNT(*)::int AS active,
-           COUNT(*) FILTER (WHERE COALESCE("postedAt", "firstSeenAt") < ${staleBefore})::int AS old
+           COUNT(*) FILTER (WHERE LEAST("postedAt", "firstSeenAt") < ${staleBefore})::int AS old
     FROM "Posting" WHERE active GROUP BY company
   `;
   const staleShare = new Map(
     companies.map((c) => [c.company, c.active > 0 ? c.old / c.active : 0]),
   );
 
-  // The group subquery covers closed postings too: a repost replaces a link that has since closed.
-  // A listing inside the gap is another opening of the same job, and the earliest never counts.
+  // A posting's date is the earlier of its employer date and our first sighting: a
+  // first-publish date can't be later than that, so a later one was re-stamped.
+  // Groups cover closed postings too: a repost replaces a link that has since closed.
+  // Each group splits into runs: a listing more than REPOST_RUN_GAP_DAYS after every
+  // earlier one was last seen is a re-hire and starts a new run. Within a run, a listing
+  // inside the gap is another opening of the same job, and the earliest never counts.
+  // A listing dated only by first sighting counts only if that sighting is also past the
+  // gap, so links first crawled together aren't reposts of an older employer date.
   const rows = await db.$queryRaw<TrustRow[]>`
+    WITH dated AS (
+      SELECT id, "groupKey", "postedAt", "firstSeenAt",
+             LEAST("postedAt", "firstSeenAt") AS listed,
+             MAX("lastSeenAt") OVER (
+               PARTITION BY "groupKey" ORDER BY LEAST("postedAt", "firstSeenAt"), id
+               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+             ) AS "earlierLastSeen"
+      FROM "Posting" WHERE "groupKey" <> ''
+    ),
+    runs AS (
+      SELECT id, "groupKey", "postedAt", "firstSeenAt", listed,
+             SUM(CASE WHEN "earlierLastSeen" IS NULL
+                        OR listed > "earlierLastSeen" + make_interval(days => ${REPOST_RUN_GAP_DAYS}::int)
+                      THEN 1 ELSE 0 END)
+               OVER (PARTITION BY "groupKey" ORDER BY listed, id ROWS UNBOUNDED PRECEDING) AS run
+      FROM dated
+    ),
+    stats AS (
+      SELECT "groupKey", run, MIN(listed) AS "listedSince",
+             COUNT(*) FILTER (
+               WHERE listed >= "runFirst" + make_interval(days => ${REPOST_MIN_GAP_DAYS}::int)
+                 AND ("postedAt" < "firstSeenAt"
+                      OR "firstSeenAt" >= "runFirstSeen" + make_interval(days => ${REPOST_MIN_GAP_DAYS}::int))
+             )::int AS reposts
+      FROM (
+        SELECT "groupKey", run, "postedAt", "firstSeenAt", listed,
+               MIN(listed) OVER r AS "runFirst", MIN("firstSeenAt") OVER r AS "runFirstSeen"
+        FROM runs WINDOW r AS (PARTITION BY "groupKey", run)
+      ) ranged
+      GROUP BY "groupKey", run
+    )
     SELECT p.id, p.company, p."trustLevel", p."trustReasons",
-           COALESCE(g.reposts, 0) AS reposts,
-           COALESCE(g."listedSince", p."postedAt", p."firstSeenAt") AS "listedSince",
+           COALESCE(s.reposts, 0) AS reposts,
+           COALESCE(s."listedSince", LEAST(p."postedAt", p."firstSeenAt")) AS "listedSince",
            COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_PATTERN}, false) AS "openEnded"
     FROM "Posting" p
-    LEFT JOIN (
-      SELECT "groupKey", MIN(listed) AS "listedSince",
-             COUNT(*) FILTER (WHERE listed >= first + make_interval(days => ${REPOST_MIN_GAP_DAYS}::int))::int AS reposts
-      FROM (
-        SELECT "groupKey", COALESCE("postedAt", "firstSeenAt") AS listed,
-               MIN(COALESCE("postedAt", "firstSeenAt")) OVER (PARTITION BY "groupKey") AS first
-        FROM "Posting" WHERE "groupKey" <> ''
-      ) dated
-      GROUP BY "groupKey"
-    ) g ON g."groupKey" = p."groupKey"
+    LEFT JOIN runs r ON r.id = p.id
+    LEFT JOIN stats s ON s."groupKey" = r."groupKey" AND s.run = r.run
     WHERE p.active
   `;
 

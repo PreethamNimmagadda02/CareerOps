@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   OPEN_ENDED_PATTERN,
+  REPOST_RUN_GAP_DAYS,
   assessTrust,
   ageInDays,
   groupKeyFor,
@@ -194,11 +195,23 @@ describe("listingAgeLabel", () => {
     expect(listingAgeLabel(null, ago(1), NOW)).toBe("First seen yesterday");
     expect(listingAgeLabel(null, null, NOW)).toBeNull();
   });
+  it("uses the first-seen date when the board's date is more than a day later", () => {
+    // A first-publish date can't be after we first saw the listing: the board re-stamped it.
+    expect(listingAgeLabel(ago(9), ago(10), NOW)).toBe("Posted 9 days ago");
+    expect(listingAgeLabel(ago(8), ago(10), NOW)).toBe("First seen 10 days ago");
+    expect(listingAgeLabel(ago(2), ago(20), NOW)).toBe("First seen 20 days ago");
+  });
   it("treats a publish date in the future as today", () => {
     expect(ageInDays(new Date(NOW.getTime() + 2 * 3_600_000), NOW)).toBe(0);
     expect(listingAgeLabel(new Date(NOW.getTime() + 2 * 3_600_000), null, NOW)).toBe(
       "Posted today",
     );
+  });
+});
+
+describe("REPOST_RUN_GAP_DAYS", () => {
+  it("starts a fresh run 30 days after every earlier listing was last seen", () => {
+    expect(REPOST_RUN_GAP_DAYS).toBe(30);
   });
 });
 

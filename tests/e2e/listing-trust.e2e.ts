@@ -31,6 +31,30 @@ const job = (
   postedAt,
 });
 
+/** A posting written straight to the table, for dates and states `upsertPostings` can't set. */
+const saved = (
+  company: string,
+  title: string,
+  dates: { firstSeenAt: Date; lastSeenAt: Date; active?: boolean },
+) =>
+  db.posting.create({
+    data: {
+      url: `https://e2e.example/${randomUUID()}`,
+      company,
+      title,
+      location: "Remote",
+      source: "e2e",
+      active: dates.active ?? false,
+      postedAt: null,
+      firstSeenAt: dates.firstSeenAt,
+      lastSeenAt: dates.lastSeenAt,
+    },
+  });
+
+/** A new listing at the company, so at most half its open listings are old and the company reason stays off. */
+const fresh = (company: string, now: Date) =>
+  job(company, "Office Manager", "Remote", daysBefore(now, 1));
+
 async function trustOf(url: string) {
   const row = await db.posting.findUniqueOrThrow({
     where: { url },
@@ -164,5 +188,77 @@ describe("listing trust (live Postgres)", () => {
     for (const posting of jobs) {
       expect(await trustOf(posting.url)).toEqual({ level: "high", reasons: [] });
     }
+  });
+
+  it("a link closed before this release is not a repost of an opening listed with it", async () => {
+    const now = new Date();
+    const company = companyFor("legacy-closed");
+    // Closed before the release, so it has no employer date: it's dated by the first crawl.
+    await saved(company, "Account Manager", { firstSeenAt: now, lastSeenAt: now });
+    const open = job(company, "Account Manager", "Remote", daysBefore(now, 200));
+    await upsertPostings([open, fresh(company, now)], now);
+
+    await refreshPostingTrust(now);
+
+    expect(await trustOf(open.url)).toEqual({ level: "medium", reasons: ["Listed for 6 months"] });
+  });
+
+  it("a role listed again long after its last listing closed starts afresh", async () => {
+    const now = new Date();
+    const company = companyFor("rehire");
+    await saved(company, "Account Executive", {
+      firstSeenAt: daysBefore(now, 400),
+      lastSeenAt: daysBefore(now, 300),
+    });
+    const open = job(company, "Account Executive", "Remote", daysBefore(now, 3));
+    await upsertPostings([open], now);
+
+    await refreshPostingTrust(now);
+
+    expect(await trustOf(open.url)).toEqual({ level: "high", reasons: [] });
+  });
+
+  it("a role listed again within 30 days of its last listing keeps its age and reposts", async () => {
+    const now = new Date();
+    const company = companyFor("chain");
+    await saved(company, "Solutions Engineer", {
+      firstSeenAt: daysBefore(now, 200),
+      lastSeenAt: daysBefore(now, 100),
+    });
+    await saved(company, "Solutions Engineer", {
+      firstSeenAt: daysBefore(now, 105),
+      lastSeenAt: daysBefore(now, 40),
+    });
+    const open = job(company, "Solutions Engineer", "Remote", daysBefore(now, 45));
+    await upsertPostings([open], now);
+
+    await refreshPostingTrust(now);
+
+    expect(await trustOf(open.url)).toEqual({
+      level: "low",
+      reasons: ["Listed for 6 months", "Posted again 2 times"],
+    });
+  });
+
+  it("a board date later than our first sighting doesn't make a listing look new", async () => {
+    const now = new Date();
+    const company = companyFor("restamped");
+    const seen = await saved(company, "Product Designer", {
+      firstSeenAt: daysBefore(now, 100),
+      lastSeenAt: daysBefore(now, 1),
+      active: true,
+    });
+    const postedAt = daysBefore(now, 2);
+    const restamped = { ...job(company, "Product Designer", "Remote", postedAt), url: seen.url };
+    await upsertPostings([restamped, fresh(company, now)], now);
+
+    await refreshPostingTrust(now);
+
+    const stored = await db.posting.findUniqueOrThrow({
+      where: { url: seen.url },
+      select: { postedAt: true },
+    });
+    expect(stored.postedAt).toEqual(postedAt);
+    expect(await trustOf(seen.url)).toEqual({ level: "medium", reasons: ["Listed for 3 months"] });
   });
 });
