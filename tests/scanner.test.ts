@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   BROWSER_JOB_CAP,
   companiesSafeToRetire,
   hasStructuredApi,
+  parsePublishDate,
+  scanCompany,
   slugFromAshby,
   slugFromLever,
 } from "../src/lib/scanner.js";
@@ -109,5 +111,146 @@ describe("companiesSafeToRetire", () => {
     ];
 
     expect(companiesSafeToRetire(structured, browser)).toEqual(["Acme", "Globex"]);
+  });
+});
+
+describe("publish dates", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const GREENHOUSE = {
+    jobs: [
+      {
+        absolute_url: "https://stripe.com/jobs/search?gh_jid=8332467",
+        id: 8332467,
+        internal_job_id: 3601697,
+        location: { name: "San Francisco, CA" },
+        title: "Account Executive, AI Sales",
+        company_name: "Stripe",
+        updated_at: "2026-12-15T17:31:50-05:00",
+        first_published: "2026-11-06T10:32:55-05:00",
+        requisition_id: "See Opening ID",
+        metadata: null,
+        language: "en",
+      },
+      // Same real job, `first_published` removed: older or custom Greenhouse-style boards omit it.
+      {
+        absolute_url: "https://stripe.com/jobs/search?gh_jid=6209187",
+        id: 6209187,
+        location: { name: "Bangalore" },
+        title: "Legal Entity Controller",
+        updated_at: "2026-12-01T09:00:00-05:00",
+      },
+    ],
+    meta: { total: 2 },
+  };
+  const LEVER = [
+    {
+      id: "6ed76ce8-4156-4b60-b120-403538bd66cd",
+      text: "Administrative Business Partner",
+      categories: {
+        commitment: "Full-time",
+        location: "Singapore, Singapore",
+        team: "Administrative",
+        allLocations: ["Singapore, Singapore"],
+      },
+      country: "SG",
+      workplaceType: "hybrid",
+      createdAt: 1786469891368,
+      hostedUrl: "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd",
+      applyUrl: "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd/apply",
+    },
+  ];
+  const ASHBY = {
+    apiVersion: "1",
+    jobs: [
+      {
+        id: "d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+        title: "Senior / Staff Fullstack Engineer",
+        department: "Product",
+        team: "Engineering",
+        employmentType: "FullTime",
+        location: "Europe",
+        secondaryLocations: [],
+        publishedAt: "2021-04-27T20:13:45.158+00:00",
+        isListed: true,
+        isRemote: true,
+        workplaceType: "Remote",
+        jobUrl: "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+        applyUrl:
+          "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff/application",
+      },
+    ],
+  };
+
+  function stubFetch(body: unknown) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
+    );
+  }
+
+  it("keeps Greenhouse's first_published, and null when a board omits it", async () => {
+    stubFetch(GREENHOUSE);
+    const r = await scanCompany({
+      name: "Stripe",
+      careers_url: "https://boards.greenhouse.io/stripe",
+    });
+    expect(r.jobs).toEqual([
+      {
+        company: "Stripe",
+        title: "Account Executive, AI Sales",
+        url: "https://stripe.com/jobs/search?gh_jid=8332467",
+        location: "San Francisco, CA",
+        source: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs",
+        postedAt: new Date("2026-11-06T15:32:55.000Z"),
+      },
+      expect.objectContaining({ title: "Legal Entity Controller", postedAt: null }),
+    ]);
+  });
+
+  it("keeps Lever's createdAt", async () => {
+    stubFetch(LEVER);
+    const r = await scanCompany({
+      name: "Palantir",
+      careers_url: "https://jobs.lever.co/palantir",
+    });
+    expect(r.jobs[0]).toEqual({
+      company: "Palantir",
+      title: "Administrative Business Partner",
+      url: "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd",
+      location: "Singapore, Singapore",
+      source: "https://api.lever.co/v0/postings/palantir?mode=json",
+      postedAt: new Date("2026-08-11T17:38:11.368Z"),
+    });
+  });
+
+  it("keeps Ashby's publishedAt", async () => {
+    stubFetch(ASHBY);
+    const r = await scanCompany({ name: "Linear", careers_url: "https://jobs.ashbyhq.com/linear" });
+    expect(r.jobs[0]).toEqual({
+      company: "Linear",
+      title: "Senior / Staff Fullstack Engineer",
+      url: "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+      location: "Europe",
+      source: "https://api.ashbyhq.com/posting-api/job-board/linear",
+      postedAt: new Date("2021-04-27T20:13:45.158Z"),
+    });
+  });
+
+  it("ignores publish dates it can't trust", () => {
+    for (const v of [
+      undefined,
+      null,
+      "",
+      "not a date",
+      {},
+      [],
+      "1999-12-31T00:00:00Z",
+      1786469891 /* seconds */,
+      NaN,
+    ])
+      expect(parsePublishDate(v), String(v)).toBeNull();
   });
 });

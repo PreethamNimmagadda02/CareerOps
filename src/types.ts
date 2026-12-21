@@ -20,6 +20,8 @@ export interface Job {
   url: string;
   location: string;
   source: string;
+  /** The employer's own publish date from the job-board API, when it has one. */
+  postedAt?: Date | null;
 }
 
 /** Result of scanning a single company. */

@@ -13,6 +13,24 @@ export const BROWSER_JOB_CAP = 80;
 
 type StructuredMethod = "greenhouse" | "ashby" | "lever";
 
+/** Earliest believable publish date. Anything older is a unit or parsing mistake. */
+const EARLIEST_PUBLISH_MS = Date.UTC(2000, 0, 1);
+
+/**
+ * Turn a publish-date field from a job-board API into a Date. A finite number is
+ * epoch milliseconds (Lever); a non-empty string is parsed (Greenhouse, Ashby).
+ * Returns null for anything else, for NaN, and for dates before 2000, so a seconds
+ * value is never read as a 1970 date.
+ */
+export function parsePublishDate(value: unknown): Date | null {
+  let ms: number;
+  if (typeof value === "number" && Number.isFinite(value)) ms = value;
+  else if (typeof value === "string" && value.trim() !== "") ms = Date.parse(value);
+  else return null;
+  if (Number.isNaN(ms) || ms < EARLIEST_PUBLISH_MS) return null;
+  return new Date(ms);
+}
+
 /** Extract the Ashby board slug from a careers URL, if present. */
 export function slugFromAshby(url: string | undefined): string | null {
   const match = url?.match(/jobs\.ashbyhq\.com\/([^/?#]+)/);
@@ -95,6 +113,7 @@ async function fetchStructuredJobs(
           url: job.jobUrl || job.applyUrl || `${company.careers_url}/${job.id || ""}`,
           location: (job.location || job.locationName || "").trim(),
           source,
+          postedAt: parsePublishDate(job.publishedAt),
         });
       }
     } else if (method === "lever") {
@@ -105,6 +124,7 @@ async function fetchStructuredJobs(
           url: job.hostedUrl || job.applyUrl,
           location: (job.categories?.location || "").trim(),
           source,
+          postedAt: parsePublishDate(job.createdAt),
         });
       }
     } else {
@@ -115,6 +135,7 @@ async function fetchStructuredJobs(
           url: job.absolute_url || job.url,
           location: (job.location?.name || "").trim(),
           source,
+          postedAt: parsePublishDate(job.first_published),
         });
       }
     }
