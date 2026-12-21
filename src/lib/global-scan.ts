@@ -19,7 +19,12 @@ import {
   setPostingJD,
   upsertPostings,
 } from "./postings.js";
-import { hasStructuredApi, scanCompany, scanCompanyBrowser } from "./scanner.js";
+import {
+  companiesSafeToRetire,
+  hasStructuredApi,
+  scanCompany,
+  scanCompanyBrowser,
+} from "./scanner.js";
 import type { Job, ScanResult } from "../types.js";
 
 export interface GlobalScanOptions {
@@ -90,11 +95,12 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   const jobs: Job[] = all.flatMap((r) => r.jobs);
   const upserted = await upsertPostings(jobs, scanStartedAt);
 
-  // Retire postings that didn't reappear — but only for boards we successfully
-  // scanned this run (skip entirely on a capped/test scan, which is partial).
+  // Retire postings that didn't reappear — but only for boards we are sure we
+  // read in full this run (see `companiesSafeToRetire`). Skip entirely on a
+  // capped/test scan, which is partial.
   let deactivated = 0;
   if (!opts.limitPortals) {
-    const scannedOkCompanies = [...new Set(all.filter((r) => !r.error).map((r) => r.company.name))];
+    const scannedOkCompanies = companiesSafeToRetire(results, browserResults);
     deactivated = await deactivatePostingsNotSeenSince(scanStartedAt, scannedOkCompanies);
   }
 

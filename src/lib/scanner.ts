@@ -5,6 +5,12 @@ import type { Company, Job, ScanResult } from "../types.js";
 const FETCH_TIMEOUT_MS = 16_000;
 const PAGE_TIMEOUT_MS = 25_000;
 
+/**
+ * Most jobs a browser scrape keeps from one careers page. A scrape that reaches
+ * it may have been cut short, so it is never proof that a posting is gone.
+ */
+export const BROWSER_JOB_CAP = 80;
+
 type StructuredMethod = "greenhouse" | "ashby" | "lever";
 
 /** Extract the Ashby board slug from a careers URL, if present. */
@@ -125,6 +131,39 @@ export async function scanCompany(company: Company): Promise<ScanResult> {
   return fetchStructuredJobs(company, resolved.source, resolved.method);
 }
 
+const STRUCTURED_METHODS: ReadonlySet<ScanResult["method"]> = new Set([
+  "greenhouse",
+  "ashby",
+  "lever",
+]);
+
+/**
+ * Names of the companies whose postings may be retired after this scan, because
+ * their board was read in full and anything missing from it is really gone.
+ *
+ * - A company on the structured list qualifies when its structured call worked.
+ *   If that call failed it never qualifies this run, even when a browser
+ *   fallback worked: a scrape isn't proof a posting is gone.
+ * - A browser-only company qualifies when its scrape had no error and found at
+ *   least one job but fewer than the cap. No jobs usually means the page didn't
+ *   render, and a full cap means the list may have been cut off.
+ */
+export function companiesSafeToRetire(
+  structuredResults: ScanResult[],
+  browserResults: ScanResult[],
+): string[] {
+  const structuredNames = new Set(structuredResults.map((r) => r.company.name));
+  const safe = new Set<string>();
+  for (const r of structuredResults) {
+    if (!r.error && STRUCTURED_METHODS.has(r.method)) safe.add(r.company.name);
+  }
+  for (const r of browserResults) {
+    if (structuredNames.has(r.company.name)) continue;
+    if (!r.error && r.jobs.length >= 1 && r.jobs.length < BROWSER_JOB_CAP) safe.add(r.company.name);
+  }
+  return [...safe];
+}
+
 /** Known ATS link patterns to sniff for on an otherwise-bespoke careers page. */
 const ATS_DISCOVERY: Array<{ method: StructuredMethod; regex: RegExp }> = [
   { method: "ashby", regex: /jobs\.ashbyhq\.com\/([^/?#"]+)/i },
@@ -173,7 +212,10 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
     });
     await page.waitForTimeout(3500);
 
-    const jobs = await page.evaluate((companyName: string) => {
+    // The page function runs in the browser, so it can't see this module's
+    // constants: they travel in as its argument.
+    const scrapeArg = { companyName: company.name, jobCap: BROWSER_JOB_CAP };
+    const jobs = await page.evaluate(({ companyName, jobCap }: typeof scrapeArg) => {
       const words =
         /(engineer|architect|developer|machine learning|software|backend|platform|solutions|forward deployed|deployed|ai|ml|llm|agent|automation)/i;
       // Occupational nouns that mark real job titles specifically — unlike
@@ -335,9 +377,9 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
       }
 
       return [...byHref.values()]
-        .slice(0, 80)
+        .slice(0, jobCap)
         .map(({ fromAnchorText: _fromAnchorText, ...row }) => row);
-    }, company.name);
+    }, scrapeArg);
 
     // A linked-out ATS board (e.g. a custom domain embedding a Greenhouse
     // board) beats the DOM heuristic — but a coincidental, genuinely SMALLER
