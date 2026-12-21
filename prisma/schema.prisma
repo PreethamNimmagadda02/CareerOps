@@ -177,7 +177,9 @@ model Portal {
 /// shared scan fetches every portal ONCE and upserts postings here; each user's
 /// "scan" then just matches this corpus against their own preferences (cheap,
 /// no scraping) instead of re-fetching all ~685 boards per user. `active` is
-/// flipped false for postings not seen in the latest scan (i.e. filled/removed).
+/// flipped false once a posting has been missed by two successful scans of its
+/// board in a row (`missedScans` counts them, `closedAt` records when it
+/// closed); a posting listed again is reopened and the count resets.
 model Posting {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   url         String    @unique
