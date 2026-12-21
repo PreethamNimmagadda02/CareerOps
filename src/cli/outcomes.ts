@@ -6,7 +6,7 @@
  * user applied, shows how many got a reply, an interview and an offer.
  *
  * Usage:
- *   career-ops-outcomes [--user <id>]
+ *   npm run outcomes -- [--user <id>]
  */
 import { Args } from "../lib/args.js";
 import { db, closeDb } from "../lib/db.js";
@@ -45,7 +45,7 @@ async function main(): Promise<void> {
   if (args.has("--user")) {
     const value = args.get("--user");
     if (value === undefined || value.trim() === "" || value.startsWith("--")) {
-      log.error("❌ --user needs a user id. Usage: career-ops-outcomes [--user <id>]");
+      log.error("❌ --user needs a user id. Usage: npm run outcomes -- [--user <id>]");
       process.exit(1);
     }
     userId = value;
