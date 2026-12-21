@@ -216,8 +216,14 @@ describe("status changes", () => {
     });
 
     expect(result).toEqual({ appliedAt: expect.any(Date) });
-    // The write is limited to this user's row, in the status that was read.
-    expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Evaluated" });
+    // The write is limited to this user's row, in the status that was read, and
+    // only lands if nobody stamped the applied date in the meantime.
+    expect(theUpdate().where).toEqual({
+      id: ROW_ID,
+      userId: USER,
+      status: "Evaluated",
+      appliedAt: null,
+    });
     expect(updateData()).toMatchObject({
       status: "Applied",
       statusChangedAt: expect.any(Date),
@@ -247,6 +253,28 @@ describe("status changes", () => {
     expect(result).toEqual({ appliedAt: D1 });
     expect(updateData()).not.toHaveProperty("appliedAt");
     expect(updateData()).toMatchObject({ status: "Interview" });
+    // Not a first apply, so the write doesn't wait on the applied date.
+    expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Applied" });
+    expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toMatchObject({
+      fromStatus: "Applied",
+      toStatus: "Interview",
+    });
+  });
+
+  it("doesn't invent a date for a job already applied to before dates were tracked", async () => {
+    // Applied before `appliedAt` existed: the status says so, the date is blank.
+    rowIs({ status: "Applied", appliedAt: null });
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Interview",
+    });
+
+    expect(result).toEqual({ appliedAt: null });
+    expect(updateData()).not.toHaveProperty("appliedAt");
+    expect(updateData()).toMatchObject({ status: "Interview" });
+    expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Applied" });
     expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toMatchObject({
       fromStatus: "Applied",
       toStatus: "Interview",

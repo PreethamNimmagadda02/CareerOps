@@ -194,7 +194,8 @@ export const APPLIED_OR_LATER: AppStatus[] = [
  *
  * - `statusChangedAt` is set on every real change.
  * - `appliedAt` is set once, the first time the job reaches an applied-or-later
- *   status, and never cleared or moved afterwards.
+ *   status, and never cleared or moved afterwards. A job already applied-or-later
+ *   with no date (applied to before dates were tracked) stays dateless.
  * - Every real change also writes a `status` event carrying the job's grade at
  *   that moment. A request for the status the job already has writes nothing.
  *
@@ -227,13 +228,24 @@ export async function updateApplicationStatus(opts: {
   if (row.status === opts.newStatus) return { appliedAt: row.appliedAt };
 
   const now = new Date();
-  const firstApplied = row.appliedAt === null && APPLIED_OR_LATER.includes(opts.newStatus);
+  // A job that is already applied-or-later but has no date was applied to before
+  // dates were tracked: don't make one up now.
+  const firstApplied =
+    row.appliedAt === null &&
+    APPLIED_OR_LATER.includes(opts.newStatus) &&
+    !APPLIED_OR_LATER.includes(row.status);
 
-  // The write only lands if the job still has the status we read. A request that
-  // lost the race (another change, or the row was deleted) writes no event.
+  // The write only lands if the job still has the status we read, and, on a
+  // first apply, still has no applied date. A request that lost the race
+  // (another change, or the row was deleted) writes no event.
   const changed = await db.$transaction(async (tx) => {
     const { count } = await tx.application.updateMany({
-      where: { id: row.id, userId: opts.userId, status: row.status },
+      where: {
+        id: row.id,
+        userId: opts.userId,
+        status: row.status,
+        ...(firstApplied ? { appliedAt: null } : {}),
+      },
       data: {
         status: opts.newStatus,
         statusChangedAt: now,
