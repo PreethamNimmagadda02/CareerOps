@@ -89,6 +89,8 @@ export interface ApplicationRow {
   reportName: string;
   reportUrl: string | null;
   url: string | null;
+  /** Job description the candidate pasted; scoring uses it instead of the link. */
+  jdText?: string | null;
 }
 
 /** A resolved LLM provider configuration. */

@@ -90,6 +90,20 @@ model Application {
   reportName    String
   reportUrl String?
   url       String?
+  /// Where the role is based, as the job board lists it (copied from the
+  /// matched Posting at scan time, or entered when a job is added by hand).
+  location  String?
+  /// The candidate's own private notes (recruiter, interview dates, …).
+  notes     String?   @db.Text
+  /// True when the candidate added this job themselves (not from a scan).
+  /// Such rows are never pruned for being absent from the shared corpus.
+  manual    Boolean   @default(false)
+  /// A job description the candidate pasted (e.g. the link needs a login).
+  /// Scoring uses it instead of fetching the link.
+  jdText    String?   @db.Text
+  /// Why the last scoring attempt couldn't read the job description; null
+  /// once it was read. Such rows stay unscored until the text is pasted.
+  jdError   String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 

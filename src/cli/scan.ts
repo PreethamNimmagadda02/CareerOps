@@ -160,6 +160,7 @@ async function main(): Promise<void> {
         company: job.company,
         role: job.title,
         url: job.url,
+        location: job.location || null,
         score: "N/A",
         status: AppStatus.Evaluated,
         pdf: "❌",
@@ -197,14 +198,20 @@ async function main(): Promise<void> {
     AppStatus.Offer,
     AppStatus.Rejected,
   ];
-  // Rows with no URL weren't sourced from the corpus (e.g. manually added) —
-  // there's no posting to check them against, so leave them alone entirely
-  // rather than treating "nothing to compare" as "stale."
+  // Jobs the candidate added by hand (or rows with no URL) weren't sourced
+  // from the corpus — there's no posting to check them against, so leave them
+  // alone entirely rather than treating "nothing to compare" as "stale."
+  // Rows holding the candidate's own notes or pasted description are kept too:
+  // deleting the row would delete what they wrote.
+  const pruneWhere = {
+    userId,
+    status: { notIn: ACTIVE_STATUSES },
+    manual: false,
+    notes: null,
+    jdText: null,
+  };
   const pruneable = (
-    await db.application.findMany({
-      where: { userId, status: { notIn: ACTIVE_STATUSES } },
-      select: { id: true, url: true },
-    })
+    await db.application.findMany({ where: pruneWhere, select: { id: true, url: true } })
   ).filter((a): a is { id: string; url: string } => a.url !== null && a.url !== "");
   if (pruneable.length > 0) {
     const activePostings = await db.posting.findMany({
@@ -214,8 +221,11 @@ async function main(): Promise<void> {
     const activeUrls = new Set(activePostings.map((p) => p.url));
     const stale = pruneable.filter((a) => !activeUrls.has(a.url));
     if (stale.length > 0) {
-      await db.application.deleteMany({ where: { id: { in: stale.map((a) => a.id) } } });
-      log.step(`🗑️  Pruned ${stale.length} application(s) whose postings are no longer active.`);
+      // Re-check the conditions: the candidate may have written a note since.
+      const { count } = await db.application.deleteMany({
+        where: { ...pruneWhere, id: { in: stale.map((a) => a.id) } },
+      });
+      log.step(`🗑️  Pruned ${count} application(s) whose postings are no longer active.`);
     } else {
       log.step("All tracked jobs are still active in the corpus.");
     }

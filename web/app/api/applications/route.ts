@@ -1,9 +1,36 @@
 import { NextResponse } from "next/server";
 
-import { readApplications, updateApplicationStatus } from "@/lib/tracker";
+import {
+  addManualApplication,
+  readApplications,
+  saveJobDescription,
+  updateApplicationNotes,
+  updateApplicationStatus,
+} from "@/lib/tracker";
+import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
 import { requireUserId } from "@/lib/session";
 import { STATUS_OPTIONS } from "@/lib/status";
 import { AppStatus } from "@prisma/client";
+
+/**
+ * A string field from the request body, minus NUL characters: Postgres can't
+ * store them, so one would fail the whole save with a server error.
+ */
+function bodyText(value: unknown): string | undefined {
+  return typeof value === "string" ? value.replace(/\u0000/g, "") : undefined;
+}
+
+/** Why a pasted job description can't be saved, or null when it can. */
+function jdTextProblem(jdText: string): string | null {
+  const length = jdText.trim().length;
+  if (length < JD_PASTE_MIN_CHARS) {
+    return `Paste the whole job description (at least ${JD_PASTE_MIN_CHARS} characters).`;
+  }
+  if (length > JD_PASTE_MAX_CHARS) {
+    return `That's over ${JD_PASTE_MAX_CHARS.toLocaleString("en-US")} characters. Paste just the job description.`;
+  }
+  return null;
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,36 +64,98 @@ export async function PATCH(request: Request) {
       num?: string;
       reportNumber?: string;
       newStatus?: string;
+      notes?: unknown;
+      jdText?: unknown;
     };
+    // Any combination of the three updates may arrive in one request.
+    const notes = bodyText(body.notes) ?? null;
+    const jdText = bodyText(body.jdText) ?? null;
+    const newStatus = body.newStatus || null;
 
-    if (!body.newStatus) {
-      return NextResponse.json({ error: "newStatus is required" }, { status: 400 });
+    if (newStatus === null && notes === null && jdText === null) {
+      return NextResponse.json(
+        { error: "Send newStatus, notes or jdText to update." },
+        { status: 400 },
+      );
     }
-    if (!(STATUS_OPTIONS as readonly string[]).includes(body.newStatus)) {
+    if (newStatus !== null && !(STATUS_OPTIONS as readonly string[]).includes(newStatus)) {
       return NextResponse.json(
         { error: `Invalid status. Allowed: ${STATUS_OPTIONS.join(", ")}` },
         { status: 400 },
       );
     }
-    if (body.num === undefined && !body.reportNumber) {
+    if (newStatus !== null && body.num === undefined && !body.reportNumber) {
       return NextResponse.json(
         { error: "Provide either num or reportNumber" },
         { status: 400 },
       );
     }
+    if ((notes !== null || jdText !== null) && !body.num) {
+      return NextResponse.json({ error: "num is required" }, { status: 400 });
+    }
+    if (notes !== null && notes.length > NOTES_MAX_CHARS) {
+      return NextResponse.json(
+        { error: `Notes can be at most ${NOTES_MAX_CHARS.toLocaleString("en-US")} characters.` },
+        { status: 400 },
+      );
+    }
+    const jdProblem = jdText !== null ? jdTextProblem(jdText) : null;
+    if (jdProblem) return NextResponse.json({ error: jdProblem }, { status: 400 });
 
-    const ok = await updateApplicationStatus({
-      userId,
-      num: body.num,
-      reportNumber: body.reportNumber,
-      newStatus: body.newStatus as AppStatus,
-    });
-
-    if (!ok) {
-      return NextResponse.json({ error: "Application not found" }, { status: 404 });
+    const notFound = () => NextResponse.json({ error: "Application not found" }, { status: 404 });
+    if (newStatus !== null) {
+      const ok = await updateApplicationStatus({
+        userId,
+        num: body.num,
+        reportNumber: body.reportNumber,
+        newStatus: newStatus as AppStatus,
+      });
+      if (!ok) return notFound();
+    }
+    if (notes !== null && !(await updateApplicationNotes({ userId, num: body.num!, notes }))) {
+      return notFound();
+    }
+    if (jdText !== null && !(await saveJobDescription({ userId, num: body.num!, jdText }))) {
+      return notFound();
     }
 
     return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+  }
+}
+
+/** POST /api/applications — track a job the user found themselves. */
+export async function POST(request: Request) {
+  const userId = await requireUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    const body = (await request.json().catch(() => ({}))) as {
+      url?: unknown;
+      company?: unknown;
+      role?: unknown;
+      location?: unknown;
+      jdText?: unknown;
+    };
+    const url = bodyText(body.url);
+    if (!url) {
+      return NextResponse.json({ error: "Paste the job's link." }, { status: 400 });
+    }
+    // The description is optional; when given it must be one worth scoring.
+    const jdText = bodyText(body.jdText)?.trim() || undefined;
+    const jdProblem = jdText ? jdTextProblem(jdText) : null;
+    if (jdProblem) return NextResponse.json({ error: jdProblem }, { status: 400 });
+    const result = await addManualApplication({
+      userId,
+      url,
+      company: bodyText(body.company),
+      role: bodyText(body.role),
+      location: bodyText(body.location),
+      jdText,
+    });
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json({ id: result.id }, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

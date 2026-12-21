@@ -87,6 +87,42 @@ const REMOTE_RE = /\b(remote|remote-first|work from home|wfh|distributed)\b/i;
 /** Markers that explicitly call out a remote role as having no geographic restriction. */
 const WORLDWIDE_RE = /\b(worldwide|anywhere|global|international)\b/i;
 
+/** A parenthesized qualifier that only says "remote", as in "United States (Remote)". */
+const REMOTE_ONLY_RE = /^\s*(?:fully\s+|100%\s+)?(?:remote(?:[\s-]first)?|work from home|wfh)\s*$/i;
+
+/**
+ * Names one country goes by in job locations. Boards write "Remote - US",
+ * "Remote - USA" and "United States (Remote)" for the same restriction, and a
+ * candidate's own country may be spelled either way.
+ */
+const COUNTRY_NAME_GROUPS: readonly (readonly string[])[] = [
+  ["united states", "united states of america", "usa", "us"],
+  ["united kingdom", "uk", "great britain", "britain"],
+  ["united arab emirates", "uae"],
+  ["netherlands", "the netherlands", "holland"],
+];
+
+const aliasesByList = new WeakMap<string[], { snapshot: string[]; expanded: string[] }>();
+/** One shared empty list, so a missing list still hits the per-list caches. */
+const NO_LOCATIONS: string[] = [];
+
+/**
+ * A location list plus every other name of each country in it ("united
+ * states" → also "usa", "us", …). Cached per list, so the regex cache below
+ * keeps hitting.
+ */
+function withCountryAliases(list: string[]): string[] {
+  const seen = aliasesByList.get(list);
+  if (seen && sameList(seen.snapshot, list)) return seen.expanded;
+  const names = new Set(list.map((s) => s.trim().toLowerCase()));
+  for (const group of COUNTRY_NAME_GROUPS) {
+    if (group.some((name) => names.has(name))) for (const name of group) names.add(name);
+  }
+  const expanded = [...names];
+  aliasesByList.set(list, { snapshot: list.slice(), expanded });
+  return expanded;
+}
+
 /**
  * Split a raw qualifier fragment ("US / India", "US only", "EMEA") into
  * cleaned, lowercase country/region tokens.
@@ -108,12 +144,19 @@ function splitQualifier(raw: string): string[] {
  * no restriction (worldwide — e.g. bare "Remote" or "Remote, Worldwide"), or
  * a non-empty array of country/region tokens the role is restricted to.
  */
-function remoteRestriction(text: string): string[] | null {
-  if (!REMOTE_RE.test(text)) return null;
+function remoteRestriction(raw: string): string[] | null {
+  if (!REMOTE_RE.test(raw)) return null;
+  // Boards often write "United States – Remote" with an en/em dash; the
+  // patterns below only know "-", so normalize first.
+  const text = raw.replace(/[\u2010-\u2015]/g, "-");
   if (WORLDWIDE_RE.test(text)) return [];
 
-  // "Remote (US / India)" — qualifier in parentheses.
+  // "Remote (US / India)" — qualifier in parentheses. "United States (Remote)"
+  // — the parentheses only mark it remote; the place before them restricts it.
   const paren = text.match(/\(([^)]+)\)/);
+  if (paren && REMOTE_ONLY_RE.test(paren[1] ?? "")) {
+    return splitQualifier(text.slice(0, paren.index));
+  }
   if (paren) return splitQualifier(paren[1]);
 
   // "Remote - US only" / "Remote, US" / "Remote: US"
@@ -205,14 +248,19 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
   const restrictedCountries = restriction ?? [];
   // "Can work there" = a preferred OR an eligible location. Testing the two
   // lists' regexes separately gives the same answer as one regex over both
-  // lists, without building a new combined list for every posting.
-  const eligibleRe = keywordRegex(prefs.eligible_locations);
+  // lists, without building a new combined list for every posting. The
+  // restriction names a country however the board spells it ("US", "USA",
+  // "United States"), so compare against every name of the user's countries.
+  const preferredCountryRe = keywordRegex(withCountryAliases(prefs.preferred_locations));
+  const eligibleCountryRe = keywordRegex(
+    withCountryAliases(prefs.eligible_locations ?? NO_LOCATIONS),
+  );
   // Worldwide remote (no restriction) needs no visa; country-restricted
   // remote only counts if the user can legally work in one of those countries.
   const restrictionOk =
     restrictedCountries.length === 0 ||
     restrictedCountries.some(
-      (c) => (preferredRe?.test(c) ?? false) || (eligibleRe?.test(c) ?? false),
+      (c) => (preferredCountryRe?.test(c) ?? false) || (eligibleCountryRe?.test(c) ?? false),
     );
 
   const remoteEligible = prefs.remote_ok && remote && restrictionOk;

@@ -18,6 +18,18 @@ export interface Application {
   reportPath: string | null;
   reportUrl: string | null;
   jobUrl: string | null;
+  /** Where the role is based, as the job board lists it. */
+  location: string | null;
+  /** The candidate's private notes on this application. */
+  notes: string | null;
+  /** True when the candidate added this job by hand. */
+  manual: boolean;
+  /**
+   * Why scoring couldn't read this job's description (e.g. the page needs a
+   * login); null when it could, or it hasn't been tried. The row stays
+   * unscored until the candidate pastes the description.
+   */
+  jdError: string | null;
   /** Lightweight enrichment pulled from the report header/summary. */
   archetype?: string;
   tldr?: string;

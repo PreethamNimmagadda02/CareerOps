@@ -1,15 +1,95 @@
 import type { Browser } from "playwright";
 
+import { checkHost, isPublicIp } from "./job-url.js";
+
 const PAGE_TIMEOUT_MS = 30_000;
-const MAX_JD_CHARS = 8000;
+/** The most job-description text a prompt gets, fetched or pasted. */
+export const MAX_JD_CHARS = 8000;
+
+/** Sentinel for a page that pointed the browser at a private network address. */
+const BLOCKED_SENTINEL = "(JD fetch failed: the page tried to reach a private network address)";
+/** Sentinel for a link whose host doesn't resolve, worded as the browser words it. */
+const NOT_FOUND_SENTINEL = "(JD fetch failed: net::ERR_NAME_NOT_RESOLVED)";
+
+type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
 
 /**
  * Fetch and extract the visible text of a job description page. Returns a
  * `(...)`-prefixed sentinel string on failure so callers can detect it.
+ *
+ * The link may be one a candidate pasted, and the worker's browser can reach
+ * internal services. So every request the page makes is vetted: requests to
+ * private addresses are refused, and WebSockets are refused. Two things get
+ * past that vetting: redirects, which the browser follows without consulting
+ * the route handler, and a DNS answer that changes between our lookup and the
+ * browser's (DNS rebinding). So the page is also thrown away if any redirect
+ * hop or any response actually came from a private address, before any of its
+ * text can reach a report.
  */
 export async function fetchJD(browser: Browser, url: string): Promise<string> {
-  const page = await browser.newPage();
+  // One DNS verdict per host for the whole page load.
+  const verdicts = new Map<string, Promise<HostVerdict>>();
+  const hostVerdict = (hostname: string): Promise<HostVerdict> => {
+    let verdict = verdicts.get(hostname);
+    if (!verdict) {
+      verdict = checkHost(hostname);
+      verdicts.set(hostname, verdict);
+    }
+    return verdict;
+  };
+  const isPublicTarget = async (target: string): Promise<boolean> => {
+    let u: URL;
+    try {
+      u = new URL(target);
+    } catch {
+      return false;
+    }
+    if (u.protocol === "data:" || u.protocol === "blob:") return true;
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    return (await hostVerdict(u.hostname)) === "public";
+  };
+
+  // The job link itself must be a public http(s) page (data:/blob: are only
+  // fine for resources a page loads). A host that doesn't resolve at all is a
+  // dead link, not a private one.
+  if (!/^https?:\/\//i.test(url)) return BLOCKED_SENTINEL;
+  let linkVerdict: HostVerdict;
   try {
+    linkVerdict = await hostVerdict(new URL(url).hostname);
+  } catch {
+    return "(JD fetch failed: invalid URL)";
+  }
+  if (linkVerdict === "unknown") return NOT_FOUND_SENTINEL;
+  if (linkVerdict !== "public") return BLOCKED_SENTINEL;
+
+  // Its own context, so service workers (which bypass routing) stay off.
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  // Whether each redirect hop and each response really came from a public address.
+  const origins: Promise<boolean>[] = [];
+  page.on("request", (request) => {
+    if (request.redirectedFrom()) origins.push(isPublicTarget(request.url()));
+  });
+  // (Behind an HTTP proxy on a private address this would refuse every page.)
+  page.on("response", (response) => {
+    origins.push(
+      response.serverAddr().then(
+        // No address means no network connection was made (cache, data:).
+        // IPv6 addresses come in brackets.
+        (addr) => !addr || isPublicIp(addr.ipAddress.replace(/^\[|\]$/g, "")),
+        // Where it came from is unknown, so don't trust it.
+        () => false,
+      ),
+    );
+  });
+  try {
+    await page.routeWebSocket(/.*/, (ws) => ws.close());
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      // Only text is read: skip heavy media, which is also less to vet.
+      if (["image", "media", "font"].includes(request.resourceType())) return route.abort();
+      if (await isPublicTarget(request.url())) return route.continue();
+      return route.abort("blockedbyclient");
+    });
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
     await page.waitForTimeout(2500);
     const text = await page.evaluate((maxChars: number) => {
@@ -19,6 +99,7 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
         .trim()
         .slice(0, maxChars);
     }, MAX_JD_CHARS);
+    if ((await Promise.all(origins)).includes(false)) return BLOCKED_SENTINEL;
     return text || "(Could not extract text)";
   } catch (err) {
     return `(JD fetch failed: ${(err as Error).message})`;
@@ -40,6 +121,7 @@ export function isJdOk(jdText: string): boolean {
  */
 export function describeJdFailure(jdText: string): string {
   if (jdText === "(Could not extract text)") return "empty extraction";
+  if (jdText === BLOCKED_SENTINEL) return "private address";
   const match = jdText.match(/^\(JD fetch failed: (.+)\)$/);
   if (!match) return "unknown";
   const message = match[1];
@@ -47,4 +129,66 @@ export function describeJdFailure(jdText: string): string {
   const netErr = message.match(/net::ERR_[A-Z_]+/);
   if (netErr) return netErr[0];
   return message.length > 60 ? `${message.slice(0, 60)}…` : message;
+}
+
+/** Below this many characters a page can't hold a real job description. */
+const MIN_JD_CHARS = 200;
+
+/** Phrases from sign-in walls and bot checks. */
+const WALL_PATTERNS = [
+  /\bsign[ -]?in\b/i,
+  /\blog[ -]?in\b/i,
+  /\bsign[ -]?up\b/i,
+  /\bjoin now\b/i,
+  /\bcreate (?:an |your )?account\b/i,
+  /\bforgot (?:your )?password\b/i,
+  /\bcaptcha\b/i,
+  /\bare you (?:a )?(?:human|robot)\b/i,
+  /\bverify (?:that )?you(?:'re| are) (?:a )?human\b/i,
+  /\bunusual traffic\b/i,
+  /\bchecking your browser\b/i,
+  /\benable (?:javascript|cookies)\b/i,
+  /\baccess denied\b/i,
+];
+
+/** Words nearly every job description uses. */
+const JD_PATTERNS = [
+  /responsibilit/i,
+  /requirement/i,
+  /qualification/i,
+  /\bexperience\b/i,
+  /\bskills?\b/i,
+  /what you(?:'ll| will) do/i,
+  /about (?:the|this) (?:role|job|position)/i,
+  /\byou will\b/i,
+  /\bbenefits\b/i,
+];
+
+export type JdReadability = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Whether text is worth scoring as a job description. A fetch error, an empty
+ * page, a sign-in wall or a bot check would otherwise get a confident score
+ * for a job nobody read, so callers skip those and ask for the text instead.
+ * `reason` finishes the sentence "We couldn't read this job's description: …".
+ */
+export function checkJdReadable(text: string): JdReadability {
+  if (!isJdOk(text)) {
+    const kind = describeJdFailure(text);
+    if (kind === "empty extraction") return { ok: false, reason: "the page had no readable text" };
+    if (kind === "private address") {
+      return { ok: false, reason: "the link points to a private network" };
+    }
+    if (kind === "timeout") return { ok: false, reason: "the page took too long to load" };
+    return { ok: false, reason: "the page couldn't be opened" };
+  }
+  const body = text.trim();
+  if (body.length < MIN_JD_CHARS) return { ok: false, reason: "the page had almost no text" };
+  const walled = WALL_PATTERNS.some((re) => re.test(body));
+  const jdSignals = JD_PATTERNS.filter((re) => re.test(body)).length;
+  // A real posting can carry a "Sign in to apply" button; a wall has no job text.
+  if (walled && jdSignals < 2 && body.length < 3000) {
+    return { ok: false, reason: "the site asked for a sign-in or a robot check" };
+  }
+  return { ok: true };
 }

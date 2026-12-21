@@ -1,7 +1,9 @@
 import { db } from "../../src/lib/db";
+import { checkJobUrl } from "../../src/lib/job-url";
+import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
 import { normalizeStatus } from "./status";
 import type { Application, ScoreDimensionView } from "./types";
-import { AppStatus } from "@prisma/client";
+import { AppStatus, Prisma } from "@prisma/client";
 
 /** Default page size for a single applications request. */
 export const APPLICATIONS_PAGE_SIZE = 200;
@@ -103,6 +105,10 @@ export async function readApplications(
       reportPath: reportCell || null,
       reportUrl: app.reportUrl ?? null,
       jobUrl: app.url ?? null,
+      location: app.location ?? null,
+      notes: app.notes ?? null,
+      manual: app.manual,
+      jdError: app.jdError ?? null,
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,
@@ -177,5 +183,127 @@ export async function updateApplicationStatus(opts: {
     return count > 0;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Application ids are UUIDs. Anything else can't name a row, and Postgres
+ * rejects it outright, so check before querying instead of surfacing a raw
+ * database error.
+ */
+const APPLICATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Save the candidate's private notes on one of their applications.
+ * Returns true when a row was updated (scoped to the user).
+ */
+export async function updateApplicationNotes(opts: {
+  userId: string;
+  num: string;
+  notes: string;
+}): Promise<boolean> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return false;
+  const notes = opts.notes.slice(0, NOTES_MAX_CHARS);
+  const { count } = await db.application.updateMany({
+    where: { id: opts.num, userId: opts.userId },
+    data: { notes: notes.trim() ? notes : null, updatedAt: new Date() },
+  });
+  return count > 0;
+}
+
+/**
+ * Save a job description the candidate pasted for one of their applications,
+ * usually because its link needs a login. Clears the "couldn't read" marker,
+ * so the next scoring run scores the pasted text. Returns true when a row was
+ * updated (scoped to the user).
+ */
+export async function saveJobDescription(opts: {
+  userId: string;
+  num: string;
+  jdText: string;
+}): Promise<boolean> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return false;
+  const jdText = opts.jdText.trim().slice(0, JD_PASTE_MAX_CHARS);
+  const { count } = await db.application.updateMany({
+    where: { id: opts.num, userId: opts.userId },
+    data: { jdText: jdText || null, jdError: null, updatedAt: new Date() },
+  });
+  return count > 0;
+}
+
+export type AddJobResult =
+  | { ok: true; id: string }
+  | { ok: false; status: number; error: string };
+
+const ALREADY_TRACKED = "You're already tracking this job.";
+
+/**
+ * Track a job the candidate found themselves (e.g. on LinkedIn or a company
+ * site). The link is put in canonical form (no tracking tags, the job's own
+ * page for LinkedIn/Indeed/Naukri) and refused if it points into a private
+ * network, since the scoring worker opens it in a browser. If the job is
+ * already in the shared posting corpus, its company, title and location fill
+ * any blanks. The row starts unscored ("N/A"), so the next "check how well
+ * they fit" run scores it like any scanned job — from `jdText` when the
+ * candidate pasted the description — and it is flagged `manual` so a scan
+ * never prunes it for being absent from the corpus.
+ */
+export async function addManualApplication(opts: {
+  userId: string;
+  url: string;
+  company?: string;
+  role?: string;
+  location?: string;
+  jdText?: string;
+}): Promise<AddJobResult> {
+  const link = await checkJobUrl(opts.url);
+  if (!link.ok) return { ok: false, status: 400, error: link.error };
+
+  // The corpus (and the tracker) may hold this job under another form of the
+  // link, e.g. with a trailing slash — look it up by every form.
+  const posting = await db.posting.findFirst({
+    where: { url: { in: link.variants } },
+    select: { url: true, company: true, title: true, location: true },
+  });
+  const url = posting?.url ?? link.url;
+  const company = (opts.company ?? "").trim() || posting?.company || "";
+  const role = (opts.role ?? "").trim() || posting?.title || "";
+  const location = (opts.location ?? "").trim() || posting?.location || "";
+  if (!company || !role) {
+    return { ok: false, status: 400, error: "Add the company and job title for this link." };
+  }
+
+  const existing = await db.application.findFirst({
+    where: { userId: opts.userId, url: { in: [...new Set([url, ...link.variants])] } },
+    select: { id: true },
+  });
+  if (existing) return { ok: false, status: 409, error: ALREADY_TRACKED };
+
+  const jdText = (opts.jdText ?? "").trim().slice(0, JD_PASTE_MAX_CHARS);
+  try {
+    const row = await db.application.create({
+      data: {
+        userId: opts.userId,
+        date: new Date().toISOString().slice(0, 10),
+        company: company.slice(0, 200),
+        role: role.slice(0, 300),
+        url,
+        location: location ? location.slice(0, 300) : null,
+        jdText: jdText || null,
+        manual: true,
+        score: "N/A",
+        status: AppStatus.Evaluated,
+        pdf: "❌",
+        reportName: "",
+      },
+      select: { id: true },
+    });
+    return { ok: true, id: row.id };
+  } catch (err) {
+    // The same link added twice at once: the (userId, url) unique index wins.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return { ok: false, status: 409, error: ALREADY_TRACKED };
+    }
+    throw err;
   }
 }

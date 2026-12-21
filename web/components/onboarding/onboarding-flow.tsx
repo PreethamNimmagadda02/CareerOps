@@ -28,22 +28,35 @@ import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
-import { deriveMatchingDefaults } from "@/lib/matching-defaults";
+import {
+  deriveMatchingDefaults,
+  relocationPlaces,
+  withRelocationPlaces,
+} from "@/lib/matching-defaults";
+import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
 import type { OnboardingState } from "@/lib/types";
+import {
+  stepAfterRun,
+  stepAfterUnseenRun,
+  type ChainState,
+  type ChainStep,
+} from "@/lib/onboarding-chain";
 import type { PipelineCommand } from "@/lib/pipeline";
 
 type Phase = "profile" | "scan" | "reveal";
 type ResumeState = "idle" | "uploading" | "extracting" | "done" | "error";
 type ScanStage = "idle" | "scanning" | "scoring" | "done";
 
-/** The real, static scoring rubric — shown as an authority signal, not a fabricated benchmark. */
-const DIMENSIONS = [
-  { label: "Technical fit", weight: 35 },
-  { label: "Level match", weight: 20 },
-  { label: "Location / remote", weight: 15 },
-  { label: "Growth", weight: 15 },
-  { label: "Domain", weight: 15 },
-];
+/** The server-side progress the scan → score chain decides from. */
+function chainState(s: OnboardingState): ChainState {
+  return { scanDone: s.scan.done, evaluateDone: s.evaluate.done, scoredCount: s.evaluate.count };
+}
+
+/**
+ * The real scoring rubric — read from the evaluator's own weight table so the
+ * reveal can never advertise weights the score wasn't computed with.
+ */
+const DIMENSIONS = DIMENSION_WEIGHT_PCT.map((d) => ({ label: d.label, weight: d.pct }));
 
 /** The four onboarding steps shown in the progress rail. */
 const RAIL_STEPS: { name: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -98,7 +111,7 @@ function haptic(pattern: number | number[] = 18) {
 }
 
 /** A role discovered by the scan — the only shape the live feed needs. */
-type FoundRole = { num: string; company: string; role: string };
+type FoundRole = { num: string; company: string; role: string; score: number | null };
 
 /** Deterministic blip coordinates (percent) around the radar face, per index. */
 function blipPos(i: number): { top: string; left: string } {
@@ -238,7 +251,7 @@ export function OnboardingFlow({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { run, running, log } = usePipeline();
+  const { run, running, lastOutcome, log } = usePipeline();
 
   const [onboarding, setOnboarding] = React.useState<OnboardingState>(initial);
   // An in-flight scan/evaluate means we're still on the score step — never the
@@ -440,21 +453,46 @@ export function OnboardingFlow({
     }
   }, [running]);
 
-  // Advance the chain whenever a run finishes — including a run that was
-  // re-attached after a reload, whose original onDone no longer exists. When a
-  // scan completes we auto-start scoring; when scoring completes we settle on
-  // "done". Guarded by real server state so it can't double-fire evaluate.
+  const applyStep = React.useCallback(
+    (step: ChainStep) => {
+      if (step === "score") run("evaluate:all");
+      else setScanStage(step);
+    },
+    [run],
+  );
+
+  // Advance the chain whenever a run attempt ends — including a run that was
+  // re-attached after a reload, whose original onDone no longer exists. A
+  // finished scan starts scoring; finished scoring settles on "done"; a
+  // refused, failed or canceled run goes back to the button. It never starts
+  // scoring again on its own — see stepAfterRun for why that looped.
   const prevRunningRef = React.useRef<PipelineCommand | null>(running);
   React.useEffect(() => {
     const prev = prevRunningRef.current;
     prevRunningRef.current = running;
     if (!prev || running) return; // only act on a non-null → null transition
+    const outcome = lastOutcome ?? "failed";
     void refetchOnboarding().then((next) => {
-      if (!next) return;
-      if (next.evaluate.done) setScanStage("done");
-      else if (next.scan.done) run("evaluate:all"); // scan done, keep going
+      if (next) applyStep(stepAfterRun(prev, outcome, chainState(next)));
     });
-  }, [running, refetchOnboarding, run]);
+  }, [running, lastOutcome, refetchOnboarding, applyStep]);
+
+  // Safety net for a missed hand-off: the server rendered this page mid-run
+  // (`activeCommand`), but the run finished before the provider could
+  // re-attach, so `running` never goes non-null → null and the effect above
+  // never fires. Without this the screen would sit on "Scoring…" forever.
+  // If we show a live stage with nothing attached for a few seconds, re-read
+  // server state and settle on whatever is true now.
+  React.useEffect(() => {
+    if (running || (scanStage !== "scanning" && scanStage !== "scoring")) return;
+    const stage = scanStage;
+    const id = setTimeout(() => {
+      void refetchOnboarding().then((next) => {
+        if (next) applyStep(stepAfterUnseenRun(stage, chainState(next)));
+      });
+    }, 4000);
+    return () => clearTimeout(id);
+  }, [running, scanStage, refetchOnboarding, applyStep]);
 
   const profileReady = onboarding.profile.done && onboarding.keywords.done;
   const tel = parseScanTelemetry(log);
@@ -483,11 +521,14 @@ export function OnboardingFlow({
         const data = await res.json();
         if (stop) return;
         setFoundRoles(
-          (data.applications ?? []).map((a: { num: string; company: string; role: string }) => ({
-            num: a.num,
-            company: a.company,
-            role: a.role,
-          })),
+          (data.applications ?? []).map(
+            (a: { num: string; company: string; role: string; score: number | null }) => ({
+              num: a.num,
+              company: a.company,
+              role: a.role,
+              score: a.score ?? null,
+            }),
+          ),
         );
       } catch {
         /* transient — retry on the next tick */
@@ -509,6 +550,13 @@ export function OnboardingFlow({
   // Counters reveal progressively as the run advances: "Roles found" is present
   // from the scan step on; "Scored" joins once evaluation starts; "Top score"
   // appears at the end — so by "done" all three read together.
+  // Read from the saved rows, not the run's log: the log is a per-run rolling
+  // tail, so a retry run (or a long one) would reset a log-derived count.
+  const scoredRoles = foundRoles.filter((r) => r.score !== null);
+  const scoredCount = scoredRoles.length;
+  const topScored = scoredCount
+    ? Math.max(...scoredRoles.map((r) => r.score as number))
+    : (tel.topScore ?? null);
   const scanCounters = [
     // Matches the live-activity feed exactly — both read off the same
     // `foundRoles` list, so "Roles found" never disagrees with what's shown
@@ -516,9 +564,9 @@ export function OnboardingFlow({
     { label: "Roles found", value: foundRoles.length as number | null },
     {
       label: "Scored",
-      value: scanStage === "scoring" || scanStage === "done" ? tel.scored : null,
+      value: scanStage === "scoring" || scanStage === "done" ? scoredCount : null,
     },
-    { label: "Top score", value: scanStage === "done" ? tel.topScore : null, accent: true },
+    { label: "Top score", value: scanStage === "done" ? topScored : null, accent: true },
   ].filter((c) => c.value !== null);
 
   // ── Goal-gradient effect ──────────────────────────────────────────────────
@@ -683,6 +731,10 @@ export function OnboardingFlow({
             </Card>
           </div>
 
+          {(resumeState === "done" || onboarding.profile.done) && extracted && (
+            <WorkPrefsCard extracted={extracted} onSave={saveExtracted} />
+          )}
+
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Button
               size="lg"
@@ -741,7 +793,7 @@ export function OnboardingFlow({
               {/* Detected-role blips — one lights up per scored role, capped so
                   the radar stays legible. Turns an abstract count into motion. */}
               {scanStage !== "idle" &&
-                Array.from({ length: Math.min(tel.scored, 14) }).map((_, i) => {
+                Array.from({ length: Math.min(scoredCount, 14) }).map((_, i) => {
                   const pos = blipPos(i);
                   return (
                     <span
@@ -1002,7 +1054,9 @@ function ExtractedFields({
         location: { ...(p.location ?? {}), city: dCity.trim(), visa_status: dVisa.trim() },
       };
       // Keep the scan's matching prefs aligned with the edited titles/location.
-      nextProfile.matching = deriveMatchingDefaults(nextProfile);
+      // Derive from the whole profile: the patch above omits fields this form
+      // doesn't edit, like the relocation places in `compensation`.
+      nextProfile.matching = deriveMatchingDefaults({ ...p, ...nextProfile });
       await onSave({
         name: dName.trim(),
         profile: nextProfile,
@@ -1255,5 +1309,122 @@ function RevealStep({
         </div>
       </div>
     </div>
+  );
+}
+
+// ── work preferences a résumé rarely states ─────────────────────────────────
+
+/** Split "Berlin, Amsterdam; London" into clean place names. */
+function splitPlaces(v: string): string[] {
+  return v
+    .split(/[,;\n]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Three answers that decide whether a role is even possible — work
+ * authorization, where they'd move, and pay — and that résumés almost never
+ * state. Without them the fit check treats every role outside the home city
+ * as a hard blocker. Relocation places also join the scan's locations so
+ * those roles get found in the first place.
+ */
+function WorkPrefsCard({
+  extracted,
+  onSave,
+}: {
+  extracted: Record<string, unknown>;
+  onSave: (patch: { profile?: Record<string, unknown> }) => Promise<void>;
+}) {
+  const p = ((extracted as { profile?: any }).profile ?? {}) as any;
+  const flex: string = p?.compensation?.location_flexibility ?? "";
+  const savedVisa: string = p?.location?.visa_status ?? "";
+  const savedRelocate = relocationPlaces(flex).join(", ");
+  const savedSalary: string = p?.compensation?.target_range ?? "";
+
+  const [visa, setVisa] = React.useState<string>(savedVisa);
+  const [relocate, setRelocate] = React.useState<string>(savedRelocate);
+  const [salary, setSalary] = React.useState<string>(savedSalary);
+  const [saving, setSaving] = React.useState(false);
+  const [saved, setSaved] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+
+  // The résumé fields above save some of the same answers (visa), so follow
+  // what's saved; otherwise saving here would put back an older value.
+  React.useEffect(() => setVisa(savedVisa), [savedVisa]);
+  React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
+  React.useEffect(() => setSalary(savedSalary), [savedSalary]);
+
+  async function save() {
+    setSaving(true);
+    setErr(null);
+    try {
+      const location = { ...(p.location ?? {}), visa_status: visa.trim() };
+      const compensation = {
+        ...(p.compensation ?? {}),
+        target_range: salary.trim(),
+        // Only the relocation clause changes; any other text there stays.
+        location_flexibility: withRelocationPlaces(flex, splitPlaces(relocate)),
+      };
+      // Relocation places are scan locations too. Re-derive the locations the
+      // way the résumé fields do, so a removed place stops being searched.
+      const preferred = deriveMatchingDefaults({ ...p, location, compensation }).preferred_locations;
+      await onSave({
+        profile: {
+          location,
+          compensation,
+          ...(p.matching ? { matching: { ...p.matching, preferred_locations: preferred } } : {}),
+        },
+      });
+      setSaved(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="mt-5 p-5">
+      <Eyebrow>Optional · what résumés rarely say</Eyebrow>
+      <p className="mt-1 text-sm text-muted-foreground">
+        These decide whether a role is even possible for you. Skip them and we&apos;ll treat jobs outside your
+        city as out of reach.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <EditRow label="Work authorization / visa">
+          <input
+            className={inputCls}
+            value={visa}
+            onChange={(e) => { setVisa(e.target.value); setSaved(false); }}
+            placeholder="e.g. Indian citizen; need sponsorship abroad"
+          />
+        </EditRow>
+        <EditRow label="Open to relocating to">
+          <input
+            className={inputCls}
+            value={relocate}
+            onChange={(e) => { setRelocate(e.target.value); setSaved(false); }}
+            placeholder="e.g. Berlin, Amsterdam, London"
+          />
+        </EditRow>
+        <EditRow label="Target salary">
+          <input
+            className={inputCls}
+            value={salary}
+            onChange={(e) => { setSalary(e.target.value); setSaved(false); }}
+            placeholder="e.g. ₹45–55 LPA or €75k"
+          />
+        </EditRow>
+      </div>
+      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+      <div className="mt-3 flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={save} disabled={saving}>
+          {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+          Save preferences
+        </Button>
+        {saved && <span className="text-xs text-ctp-green">Saved — your next scan and fit check will use these.</span>}
+      </div>
+    </Card>
   );
 }

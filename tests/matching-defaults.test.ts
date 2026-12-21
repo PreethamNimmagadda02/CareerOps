@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildMatchingPrefs } from "../web/lib/matching-defaults.ts";
+import {
+  buildMatchingPrefs,
+  deriveMatchingDefaults,
+  relocationPlaces,
+  withRelocationPlaces,
+} from "../web/lib/matching-defaults.ts";
 
 describe("buildMatchingPrefs", () => {
   it("splits titles into role_domains/role_nouns and keeps include_titles verbatim", () => {
@@ -176,5 +181,67 @@ describe("buildMatchingPrefs", () => {
       remote_ok: true,
       eligible_locations: [],
     });
+  });
+});
+
+describe("relocation places", () => {
+  it("reads the résumé reader's wording and the onboarding card's old colon form", () => {
+    // The exact example the extraction prompt gives the model.
+    expect(
+      relocationPlaces("Open to relocating to Berlin, London; needs visa sponsorship"),
+    ).toEqual(["Berlin", "London"]);
+    expect(relocationPlaces("Open to relocating to: Berlin, Amsterdam, London")).toEqual([
+      "Berlin",
+      "Amsterdam",
+      "London",
+    ]);
+    expect(
+      relocationPlaces("Willing to relocate to Berlin or London with visa sponsorship."),
+    ).toEqual(["Berlin", "London"]);
+    expect(relocationPlaces("Prefers hybrid work")).toEqual([]);
+    expect(relocationPlaces(undefined)).toEqual([]);
+  });
+
+  it("rewrites only the relocation clause, keeping whatever else was written", () => {
+    expect(
+      withRelocationPlaces("Open to relocating to Berlin, London; needs visa sponsorship", [
+        "Berlin",
+        "Amsterdam",
+      ]),
+    ).toBe("Open to relocating to Berlin, Amsterdam; needs visa sponsorship");
+    expect(withRelocationPlaces("Prefers hybrid work", ["Berlin"])).toBe(
+      "Prefers hybrid work; Open to relocating to Berlin",
+    );
+    expect(withRelocationPlaces("Open to relocating to: Berlin", [])).toBe("");
+  });
+
+  it("keeps a condition on the relocation clause when its places change", () => {
+    const flex = "Open to relocating to Berlin or London with visa sponsorship";
+    expect(withRelocationPlaces(flex, ["Berlin", "London"])).toBe(
+      "Open to relocating to Berlin, London with visa sponsorship",
+    );
+    expect(
+      withRelocationPlaces("Willing to relocate to Berlin with visa sponsorship. Prefers hybrid.", [
+        "Munich",
+      ]),
+    ).toBe("Open to relocating to Munich with visa sponsorship; Prefers hybrid.");
+    // With no places left, the condition goes with its clause.
+    expect(withRelocationPlaces(flex, [])).toBe("");
+  });
+
+  it("makes relocation places scan locations, so re-deriving after an edit keeps them", () => {
+    const profile = {
+      target_roles: { primary: ["Backend Engineer"] },
+      location: { city: "Bengaluru", country: "India" },
+      compensation: {
+        location_flexibility: "Open to relocating to Berlin, Amsterdam; needs visa sponsorship",
+      },
+    };
+    expect(deriveMatchingDefaults(profile).preferred_locations).toEqual([
+      "bengaluru",
+      "india",
+      "berlin",
+      "amsterdam",
+    ]);
   });
 });

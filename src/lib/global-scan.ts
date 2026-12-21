@@ -10,7 +10,7 @@
 import { chromium } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
-import { fetchJD, isJdOk } from "./jd.js";
+import { checkJdReadable, fetchJD } from "./jd.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
@@ -113,7 +113,8 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
         try {
           await mapLimit(toFetch, jdConcurrency, async ({ url }) => {
             const jd = await fetchJD(browser, url);
-            if (isJdOk(jd)) {
+            // Cache only real job text — never a sign-in wall or bot check.
+            if (checkJdReadable(jd).ok) {
               await setPostingJD(url, jd);
               jdFetched += 1;
             } else {

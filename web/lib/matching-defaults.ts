@@ -162,11 +162,77 @@ export function buildMatchingPrefs(input: {
 }
 
 /**
+ * How relocation places are written into `compensation.location_flexibility`
+ * — the wording the résumé reader is told to use (resume-extract.ts), so the
+ * onboarding card and the extraction read and write one format.
+ */
+export const RELOCATE_PREFIX = "Open to relocating to";
+
+/** The relocation clause, colon optional, up to the next ";" or line break. */
+const RELOCATE_RE = /\b(?:open|willing) to relocat(?:ing|e|ion)\b(?:\s+to\b)?\s*:?\s*([^;\n]*)/i;
+
+/**
+ * Where the relocation clause sits in `text`: it starts at `start`, its list
+ * of places ends at `listEnd`, and any condition after the list ("… with visa
+ * sponsorship") runs to `end`.
+ */
+function findRelocation(
+  text: string,
+): { start: number; listEnd: number; end: number; places: string[] } | null {
+  const match = RELOCATE_RE.exec(text);
+  if (!match) return null;
+  const tail = match[1] ?? "";
+  // The list ends with its sentence, before any condition ("… with visa sponsorship").
+  const sentence = tail.split(/\.(?:\s|$)/)[0] ?? "";
+  const list = sentence.split(/\s+(?:with|if|given|provided|subject to)\s+/i)[0] ?? "";
+  const places = list
+    .split(/\s*(?:,|\/|&|\bor\b|\band\b)\s*/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 1 && !/^(?:anywhere|abroad)$/i.test(s));
+  const tailStart = match.index + match[0].length - tail.length;
+  return {
+    start: match.index,
+    listEnd: tailStart + list.length,
+    end: tailStart + sentence.length,
+    places,
+  };
+}
+
+/**
+ * The places a candidate would move to, read from free-text
+ * `compensation.location_flexibility`: "Open to relocating to Berlin, London;
+ * needs visa sponsorship" → ["Berlin", "London"]. Also reads the colon form
+ * and "Berlin or London with visa sponsorship".
+ */
+export function relocationPlaces(flexibility: string | undefined): string[] {
+  return findRelocation(flexibility ?? "")?.places ?? [];
+}
+
+/**
+ * `flexibility` with its relocation clause set to `places` (or removed when
+ * there are none), leaving any other text in it untouched. A condition on the
+ * clause ("… with visa sponsorship") stays with it.
+ */
+export function withRelocationPlaces(flexibility: string | undefined, places: string[]): string {
+  const text = (flexibility ?? "").trim();
+  const found = findRelocation(text);
+  const condition = found ? text.slice(found.listEnd, found.end) : "";
+  const clause = places.length ? `${RELOCATE_PREFIX} ${places.join(", ")}${condition}` : "";
+  if (!found) return [text, clause].filter(Boolean).join("; ");
+  const before = text.slice(0, found.start).replace(/[\s;,.]+$/, "");
+  const after = text.slice(found.end).replace(/^[\s;,.]+/, "");
+  return [before, clause, after].filter(Boolean).join("; ");
+}
+
+/**
  * Résumé auto-fill path: derive the same `MatchingPrefs` defaults from
  * free-text fields the LLM extraction already produces reliably (target
- * roles/archetypes, candidate location, structured location). Locations here
- * may be comma-separated free text ("Bengaluru, Karnataka, India"), unlike
- * `buildMatchingPrefs`'s already-discrete chip values.
+ * roles/archetypes, candidate location, structured location, and the places
+ * they'd relocate to). Locations here may be comma-separated free text
+ * ("Bengaluru, Karnataka, India"), unlike `buildMatchingPrefs`'s
+ * already-discrete chip values. Relocation places count as preferred
+ * locations, so a scan finds roles there — and re-deriving after any profile
+ * edit keeps them.
  *
  * `target_roles.primary` is deliberately a wide list — the extraction prompt
  * asks for naming variants and adjacent roles, not just the titles the
@@ -180,6 +246,7 @@ export function deriveMatchingDefaults(profile: {
   target_roles?: { primary?: string[]; archetypes?: Array<{ name: string }>; avoid?: string[] };
   candidate?: { location?: string };
   location?: { city?: string; country?: string };
+  compensation?: { location_flexibility?: string };
 }): MatchingPrefs {
   const titles = [
     ...(profile.target_roles?.primary ?? []),
@@ -190,6 +257,7 @@ export function deriveMatchingDefaults(profile: {
     ...locationTokens(profile.candidate?.location),
     ...locationTokens(profile.location?.city),
     ...locationTokens(profile.location?.country),
+    ...relocationPlaces(profile.compensation?.location_flexibility),
   ];
   return buildMatchingPrefs({ titles, avoid, locations, remoteOk: true });
 }

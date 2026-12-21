@@ -8,12 +8,17 @@ import {
   FileText,
   Inbox,
   Layers,
+  MapPin,
+  Plus,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
 
 import { ApplicationInsights } from "@/components/application-detail";
+import { ApplicationNotes } from "@/components/application-notes";
+import { AddJobDialog } from "@/components/add-job-dialog";
+import { PasteJobDescription } from "@/components/paste-job-description";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -89,6 +94,7 @@ function DashboardInner() {
   const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
   const [expandedNum, setExpandedNum] = React.useState<string | null>(null);
+  const [addOpen, setAddOpen] = React.useState(false);
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
   const lastLoadedAtRef = React.useRef(0);
 
@@ -187,6 +193,8 @@ function DashboardInner() {
       return (
         a.company.toLowerCase().includes(q) ||
         a.role.toLowerCase().includes(q) ||
+        (a.location ?? "").toLowerCase().includes(q) ||
+        (a.notes ?? "").toLowerCase().includes(q) ||
         (a.status ?? "").toLowerCase().includes(q)
       );
     });
@@ -252,6 +260,65 @@ function DashboardInner() {
     [toast, refreshMetrics],
   );
 
+  const saveNotes = React.useCallback(
+    async (num: string, notes: string) => {
+      try {
+        const res = await fetch("/api/applications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ num, notes }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to save");
+        setApps((prev) => prev.map((a) => (a.num === num ? { ...a, notes } : a)));
+      } catch (err) {
+        toast.error("Couldn't save notes", (err as Error).message);
+        throw err;
+      }
+    },
+    [toast],
+  );
+
+  // A hand-added job starts unscored: reload, then score it right away unless
+  // another run is already going (it'd be picked up by the next score run).
+  const onJobAdded = React.useCallback(() => {
+    if (running) {
+      toast.success("Job added", "It'll be scored on your next fit check.");
+      void load({ background: true });
+    } else {
+      toast.success("Job added", "Scoring it against your CV now.");
+      void load({ background: true });
+      launchRun("evaluate:all");
+    }
+  }, [running, toast, load, launchRun]);
+
+  // A pasted description stands in for a page scoring couldn't read: save it,
+  // then score it now unless a run is already going.
+  const saveJobDescription = React.useCallback(
+    async (num: string, jdText: string) => {
+      try {
+        const res = await fetch("/api/applications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ num, jdText }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to save");
+        setApps((prev) => prev.map((a) => (a.num === num ? { ...a, jdError: null } : a)));
+        if (running) {
+          toast.success("Description saved", "It'll be scored on your next fit check.");
+        } else {
+          toast.success("Description saved", "Scoring this job now.");
+          launchRun("evaluate:all");
+        }
+      } catch (err) {
+        toast.error("Couldn't save the description", (err as Error).message);
+        throw err;
+      }
+    },
+    [running, toast, launchRun],
+  );
+
   const openReportFor = React.useCallback(
     (r: { num: string; title: string }) => setOpenReport(r),
     [],
@@ -279,11 +346,18 @@ function DashboardInner() {
             Discover, score, and track every role — all in one place.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-          {loading ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" /> Add a job
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            {loading ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
+            Refresh
+          </Button>
+        </div>
       </div>
+
+      <AddJobDialog open={addOpen} onClose={() => setAddOpen(false)} onAdded={onJobAdded} />
 
       {/* Guided activation — the single focal point that tells the user what's next. */}
       <LaunchPad
@@ -315,7 +389,7 @@ function DashboardInner() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by company, role, or status…"
+                placeholder="Search by company, role, location, status, or notes…"
                 aria-label="Search applications"
                 className="h-9 w-full rounded-lg border border-border/70 bg-card/60 pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
               />
@@ -396,6 +470,8 @@ function DashboardInner() {
                     onToggleExpanded={toggleExpanded}
                     onChangeStatus={changeStatus}
                     onOpenReport={openReportFor}
+                    onSaveNotes={saveNotes}
+                    onSaveJd={saveJobDescription}
                   />
                   {filtered.length === 0 && (
                     <tr>
@@ -496,6 +572,8 @@ interface RowHandlers {
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
   onOpenReport: (r: { num: string; title: string }) => void;
+  onSaveNotes: (num: string, notes: string) => Promise<void>;
+  onSaveJd: (num: string, jdText: string) => Promise<void>;
 }
 
 /**
@@ -543,6 +621,20 @@ const AppRow = React.memo(function AppRow({
         <span className="line-clamp-1" title={app.role}>
           {app.role}
         </span>
+        {app.location && (
+          <span
+            className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground/80"
+            title={app.location}
+          >
+            <MapPin className="h-3 w-3 shrink-0" />
+            <span className="line-clamp-1">{app.location}</span>
+          </span>
+        )}
+        {app.score === null && app.jdError && (
+          <span className="mt-0.5 block text-xs text-ctp-yellow">
+            Couldn&apos;t read the job description. Open to paste it.
+          </span>
+        )}
       </td>
       <td className="whitespace-nowrap px-3 py-2">
         <RecommendationBadge recommendation={app.recommendation} />
@@ -596,6 +688,8 @@ function Rows({
   onToggleExpanded,
   onChangeStatus,
   onOpenReport,
+  onSaveNotes,
+  onSaveJd,
 }: RowHandlers & { apps: Application[]; grouped: boolean }) {
   const rows: React.ReactNode[] = [];
   let prevStatus = "";
@@ -635,6 +729,18 @@ function Rows({
           <td />
           <td colSpan={6} className="animate-fade-in px-3 pb-4 pt-2">
             <ApplicationInsights app={app} />
+            {app.score === null && app.jdError && (
+              <PasteJobDescription
+                key={`jd-${app.num}`}
+                reason={app.jdError}
+                onSave={(jdText) => onSaveJd(app.num, jdText)}
+              />
+            )}
+            <ApplicationNotes
+              key={app.num}
+              initial={app.notes}
+              onSave={(notes) => onSaveNotes(app.num, notes)}
+            />
           </td>
         </tr>,
       );

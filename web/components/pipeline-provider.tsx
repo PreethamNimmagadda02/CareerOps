@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
+import type { RunOutcome } from "@/lib/onboarding-chain";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import type { PipelineCommand } from "@/lib/pipeline";
 
@@ -14,6 +15,12 @@ interface RunOptions {
 interface PipelineContextValue {
   /** The command currently running, or null when idle. */
   running: PipelineCommand | null;
+  /**
+   * How the latest run attempt ended — set in the same render `running` goes
+   * back to null, so a watcher can tell a finished run from a refused start
+   * (and must not retry the latter on its own). Null before any attempt ends.
+   */
+  lastOutcome: RunOutcome | null;
   /** Captured console output for the latest run (drives progress telemetry). */
   log: string;
   /** Start a pipeline command. No-ops while another run is in flight. */
@@ -98,6 +105,7 @@ interface JobStatusResponse {
 export function PipelineProvider({ children }: { children: React.ReactNode }) {
   const toast = useToast();
   const [running, setRunning] = React.useState<PipelineCommand | null>(null);
+  const [lastOutcome, setLastOutcome] = React.useState<RunOutcome | null>(null);
   const runningRef = React.useRef<PipelineCommand | null>(null);
   const jobIdRef = React.useRef<string | null>(null);
   // Bumped whenever a run starts/stops so a stale poll loop exits promptly.
@@ -143,6 +151,13 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
         if (pollGenRef.current !== gen) return;
         runningRef.current = null;
         jobIdRef.current = null;
+        setLastOutcome(
+          final?.status === "Succeeded"
+            ? "succeeded"
+            : final?.status === "Canceled"
+              ? "canceled"
+              : "failed",
+        );
         setRunning(null);
 
         if (final?.status === "Succeeded") {
@@ -169,33 +184,36 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
       setLog("");
       const label = commandLabel(command);
 
+      // The run never started: clear the guard and say so to watchers.
+      const refused = () => {
+        runningRef.current = null;
+        setLastOutcome("refused");
+        setRunning(null);
+      };
+
       void (async () => {
         let res: Response;
         try {
           res = await fetch(`/api/pipeline/${command}`, { method: "POST" });
         } catch (err) {
-          runningRef.current = null;
-          setRunning(null);
+          refused();
           toast.error(`${label} failed`, (err as Error).message);
           return;
         }
         const data = (await res.json().catch(() => ({}))) as { jobId?: string; error?: string };
 
         if (res.status === 422) {
-          runningRef.current = null;
-          setRunning(null);
+          refused();
           toast.info(`${label} skipped`, data.error);
           return;
         }
         if (res.status === 429) {
-          runningRef.current = null;
-          setRunning(null);
+          refused();
           toast.info("Slow down", data.error);
           return;
         }
         if (!res.ok || !data.jobId) {
-          runningRef.current = null;
-          setRunning(null);
+          refused();
           toast.error(`${label} failed`, data.error ?? "Could not queue the run.");
           return;
         }
@@ -252,8 +270,17 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
   const hasLog = log.length > 0;
 
   const status = React.useMemo<PipelineStatus>(
-    () => ({ running, run, cancel, openConsole: noop, hasLog, percent, progressLabel }),
-    [running, run, cancel, hasLog, percent, progressLabel],
+    () => ({
+      running,
+      lastOutcome,
+      run,
+      cancel,
+      openConsole: noop,
+      hasLog,
+      percent,
+      progressLabel,
+    }),
+    [running, lastOutcome, run, cancel, hasLog, percent, progressLabel],
   );
 
   return (

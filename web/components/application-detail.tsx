@@ -70,8 +70,11 @@ export function ApplicationInsights({ app }: { app: Application }) {
   if (!hasAnything) {
     return (
       <p className="py-1 text-sm text-muted-foreground">
-        No parsed insights for this role yet — open the report for the full evaluation, or run{" "}
-        <code className="rounded bg-muted px-1 py-0.5 text-xs">npm run db:backfill-insights</code>.
+        {app.score === null
+          ? app.jdError
+            ? "Not scored — we couldn't read the job description."
+            : "Not scored yet — it'll be checked against your CV on your next fit check."
+          : "No breakdown saved for this role — open the report for the full evaluation."}
       </p>
     );
   }

@@ -23,7 +23,22 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
     reportName: app.reportName,
     reportUrl: app.reportUrl,
     url: app.url,
+    jdText: app.jdText,
   }));
+}
+
+/**
+ * Record why a row's job description couldn't be read on this scoring
+ * attempt, so the dashboard can say so and ask for the text. Cleared when the
+ * row is scored (`updateTracker`) or the candidate pastes a description.
+ * A description pasted while this attempt was still fetching the page wins:
+ * the row is left alone.
+ */
+export async function markJdUnreadable(id: string, userId: string, reason: string): Promise<void> {
+  await db.application.updateMany({
+    where: { id, userId, jdText: null },
+    data: { jdError: reason.slice(0, 200) },
+  });
 }
 
 /**
@@ -206,6 +221,7 @@ export async function updateTracker(
         reportName: filename,
         reportUrl,
         ...(insights ? insightColumns(insights) : {}),
+        jdError: null,
         updatedAt: new Date(),
       },
     });

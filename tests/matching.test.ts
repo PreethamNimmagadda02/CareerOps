@@ -89,6 +89,57 @@ describe("locationMatch", () => {
     expect(locationMatch("China - Remote", PREFS).eligible).toBe(false);
   });
 
+  it("treats en/em dashes like hyphens in country-restricted remote", () => {
+    expect(locationMatch("United States – Remote", PREFS).eligible).toBe(false);
+    expect(locationMatch("Remote — US only", PREFS).eligible).toBe(false);
+    expect(locationMatch("India – Remote", PREFS).eligible).toBe(true);
+  });
+
+  // A US candidate: prefers two cities, may work anywhere in the US. Their
+  // country is only in `eligible_locations`, so a remote role can't pass on
+  // `preferred` alone — these exercise the remote-restriction path itself.
+  const US_PREFS: MatchingPrefs = {
+    ...PREFS,
+    preferred_locations: ["san francisco", "new york"],
+    eligible_locations: ["united states"],
+  };
+
+  it("reads '<place> (Remote)' as remote restricted to the place before it", () => {
+    expect(locationMatch("United States (Remote)", US_PREFS).eligible).toBe(true);
+    expect(locationMatch("Germany (Remote)", US_PREFS).eligible).toBe(false);
+    expect(locationMatch("Bengaluru, India (Remote)", US_PREFS).eligible).toBe(false);
+    expect(locationMatch("Bengaluru, India (Remote)", PREFS).eligible).toBe(true);
+  });
+
+  it("knows US, USA and United States are one country", () => {
+    for (const loc of [
+      "Remote - US",
+      "Remote - USA",
+      "Remote US",
+      "US - Remote",
+      "US Remote",
+      "Remote, US",
+      "Remote (USA)",
+      "United States – Remote",
+    ]) {
+      expect(locationMatch(loc, US_PREFS).eligible, loc).toBe(true);
+    }
+    // The other way round: a candidate whose country reads "USA".
+    expect(
+      locationMatch("Remote - United States", { ...US_PREFS, eligible_locations: ["usa"] })
+        .eligible,
+    ).toBe(true);
+    // Still no match for a country they can't work in.
+    expect(locationMatch("Remote - UK", US_PREFS).eligible).toBe(false);
+    expect(locationMatch("Remote - Canada", US_PREFS).eligible).toBe(false);
+  });
+
+  it("doesn't widen onsite matching with country aliases", () => {
+    // "US" as a whole location string is onsite, not remote: only the
+    // candidate's own preferred places count there, as before.
+    expect(locationMatch("Austin, TX, US", US_PREFS).eligible).toBe(false);
+  });
+
   it("accepts country-restricted remote when the user is eligible for that country", () => {
     expect(locationMatch("Remote (India)", PREFS).eligible).toBe(true);
     expect(locationMatch("Remote - India only", PREFS).eligible).toBe(true);

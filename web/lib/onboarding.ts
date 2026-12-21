@@ -52,13 +52,18 @@ export async function markOnboardingComplete(userId: string): Promise<void> {
  * triggering a pre-flight failure.
  */
 export async function getOnboardingState(userId: string): Promise<OnboardingState> {
-  const [profile, cv, totalRoles, evaluatedRoles, strongRows, scoreAgg] =
+  const [profile, cv, totalRoles, evaluatedRoles, unreadableRoles, strongRows, scoreAgg] =
     await Promise.all([
       safe(() => getProfile(userId)),
       safe(() => getCV(userId)),
       db.application.count({ where: { userId } }),
       // Scores are stored as strings like "4.2/5"; "/5" reliably marks a scored row.
       db.application.count({ where: { userId, score: { contains: "/5" } } }),
+      // Unscored because the job's page couldn't be read (see evaluate.ts):
+      // another scoring run won't change that, only a pasted description will.
+      db.application.count({
+        where: { userId, jdError: { not: null }, NOT: { score: { contains: "/5" } } },
+      }),
       // "Cleared the bar": an explicit strong verdict, or (no verdict yet) an
       // effective score ≥ 4 — and never a SKIP. Same shape as the dashboard's
       // "Apply now" tab, widened to include APPLY_WITH_TWEAKS near-misses.
@@ -92,8 +97,9 @@ export async function getOnboardingState(userId: string): Promise<OnboardingStat
   // the progress bar (and a stale/killed evaluate job's own exit) would read
   // a batch that's 1/50 through as fully complete. See evaluate.ts's own
   // `isComplete` check, which this mirrors: a role only counts once it has a
-  // parseable numeric score.
-  const evaluateDone = scanDone && evaluatedRoles >= totalRoles;
+  // parseable numeric score — or once scoring found its page unreadable, which
+  // waits on the candidate (paste the description), not on another run.
+  const evaluateDone = scanDone && evaluatedRoles + unreadableRoles >= totalRoles;
 
   let nextStep: OnboardingStep | "done" = "done";
   if (!profileDone) nextStep = "profile";

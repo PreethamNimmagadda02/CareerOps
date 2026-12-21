@@ -22,14 +22,20 @@ import { Args } from "../lib/args.js";
 import { loadCandidateContext } from "../lib/candidate-loader.js";
 import { createSemaphore } from "../lib/concurrency.js";
 import { loadEnv } from "../lib/env.js";
-import { fetchJD, isJdOk } from "../lib/jd.js";
+import { checkJdReadable, fetchJD, MAX_JD_CHARS } from "../lib/jd.js";
 import { callLLM, resolveProvider } from "../lib/llm.js";
 import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { buildPrompt } from "../lib/prompt.js";
 import { parseEvaluation } from "../lib/evaluation.js";
 import { getPostingJD, setPostingJD } from "../lib/postings.js";
-import { nextReportNumber, getApplications, updateTracker, writeReport } from "../lib/tracker.js";
+import {
+  nextReportNumber,
+  getApplications,
+  markJdUnreadable,
+  updateTracker,
+  writeReport,
+} from "../lib/tracker.js";
 import { getProfile } from "../lib/profile-store.js";
 import { getCV } from "../lib/cv-store.js";
 import { validateCandidateReadiness } from "../lib/profile-validation.js";
@@ -122,17 +128,20 @@ async function main(): Promise<void> {
 
   // Check the global scan's JD cache (Posting.jd) before deciding whether a
   // browser is even needed — most postings should already be cached by the
-  // time a user evaluates them, since the shared scan prefetches JDs.
+  // time a user evaluates them, since the shared scan prefetches JDs. A cached
+  // sign-in wall (cached before that was checked) counts as a miss.
   const cachedJD = new Map<string, string | null>();
   await Promise.all(
     targets.map(async (job) => {
-      if (job.url) cachedJD.set(job.url, await getPostingJD(job.url));
+      if (!job.url || job.jdText) return;
+      const cached = await getPostingJD(job.url);
+      cachedJD.set(job.url, cached && checkJdReadable(cached).ok ? cached : null);
     }),
   );
-  const needsBrowser = targets.some((job) => job.url && !cachedJD.get(job.url));
+  const needsBrowser = targets.some((job) => !job.jdText && job.url && !cachedJD.get(job.url));
   const browser = needsBrowser ? await chromium.launch({ headless: true }) : null;
   const date = today();
-  const results = { evaluated: 0, skipped: 0, errors: 0 };
+  const results = { evaluated: 0, skipped: 0, unreadable: 0, errors: 0 };
   let completed = 0;
 
   const sem = createSemaphore(concurrency);
@@ -157,7 +166,11 @@ async function main(): Promise<void> {
 
             const cached = cachedJD.get(url);
             let jdText: string;
-            if (cached) {
+            if (job.jdText) {
+              // The candidate pasted it, usually because the link needs a login.
+              jdText = job.jdText.slice(0, MAX_JD_CHARS);
+              log.info(`${tag} 📄 using the pasted job description (${jdText.length} chars)`);
+            } else if (cached) {
               jdText = cached;
               log.info(`${tag} 📄 using cached JD (${jdText.length} chars)`);
             } else {
@@ -165,12 +178,25 @@ async function main(): Promise<void> {
               // `needsBrowser` guarantees a live browser exists whenever some
               // target has a cache miss (this branch only runs on a miss).
               jdText = await fetchJD(browser as Browser, url);
-              log.info(
-                `${tag} 📄 ${isJdOk(jdText) ? "✓" : "⚠️  partial"} (${jdText.length} chars)`,
-              );
-              if (isJdOk(jdText)) {
+              const readable = checkJdReadable(jdText).ok;
+              log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${jdText.length} chars)`);
+              if (readable) {
                 await setPostingJD(url, jdText).catch(() => {});
               }
+            }
+
+            // Never score text nobody could read as a job description (a fetch
+            // error, a sign-in wall, a bot check): the score would look real.
+            // Leave the row unscored and say why, so the candidate can paste it.
+            const readability = job.jdText ? ({ ok: true } as const) : checkJdReadable(jdText);
+            if (!readability.ok) {
+              log.warn(
+                `${tag} ⚠️  Couldn't read the job description (${readability.reason}) — not scoring it. Paste the description in the dashboard to score it.`,
+              );
+              if (!dryRun)
+                await markJdUnreadable(job.num, userId, readability.reason).catch(() => {});
+              results.unreadable += 1;
+              return;
             }
 
             if (dryRun) {
@@ -260,7 +286,7 @@ async function main(): Promise<void> {
 
   log.rule("═");
   log.info(
-    `📊 ${results.evaluated} evaluated  ${results.skipped} skipped  ${results.errors} errors`,
+    `📊 ${results.evaluated} evaluated  ${results.skipped} skipped  ${results.unreadable} unreadable  ${results.errors} errors`,
   );
   if (results.evaluated > 0) {
     log.info(`☁️  Reports  → MinIO / ${process.env.MINIO_BUCKET ?? "careerops"}/`);
