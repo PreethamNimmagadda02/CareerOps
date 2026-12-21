@@ -13,13 +13,25 @@ function closedNotice(closedAt: string): string {
   return `Taken down from the employer's site around ${formatShortDate(closedAt)}`;
 }
 
+/** Statuses past the point where a taken-down posting is worth flagging. */
+const NO_CLOSED_NOTICE = ["interview", "offer", "discarded", "rejected"];
+
+/**
+ * Whether to tell the candidate the employer took the posting down. Not once
+ * they're in a live process (interview, offer) or the job is already settled
+ * (discarded, rejected). Shared by the row line and the panel so they agree.
+ */
+function showsClosedNotice(app: Application): app is Application & { postingClosedAt: string } {
+  return Boolean(app.postingClosedAt) && !NO_CLOSED_NOTICE.includes(app.normStatus);
+}
+
 /**
  * The one line under a row's role that says what the tracker knows: the
  * posting is gone, a follow-up is due, or when the candidate applied. Shows
  * the most pressing of those and nothing else.
  */
 export function RowSignal({ app }: { app: Application }) {
-  if (app.postingClosedAt) {
+  if (showsClosedNotice(app)) {
     return (
       <span className="mt-0.5 block text-xs text-ctp-yellow">
         {closedNotice(app.postingClosedAt)}
@@ -54,8 +66,7 @@ export function TrackerActions({
 }) {
   const [busy, setBusy] = React.useState(false);
 
-  const showClosed =
-    app.postingClosedAt !== null && app.normStatus !== "discarded" && app.normStatus !== "rejected";
+  const showClosed = showsClosedNotice(app);
   const followUp = followUpState(app, new Date());
 
   if (!showClosed && !followUp.due) return null;
@@ -71,7 +82,7 @@ export function TrackerActions({
 
   return (
     <div className="mt-4 space-y-2">
-      {showClosed && app.postingClosedAt && (
+      {showClosed && (
         <div className="rounded-md border border-ctp-yellow/40 bg-ctp-yellow/5 p-3">
           <p className="flex items-center gap-2 text-sm text-foreground">
             <TriangleAlert className="h-4 w-4 shrink-0 text-ctp-yellow" />
