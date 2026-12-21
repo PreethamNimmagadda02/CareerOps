@@ -14,11 +14,14 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useSession } from "next-auth/react";
 
 import { ApplicationInsights } from "@/components/application-detail";
 import { ApplicationNotes } from "@/components/application-notes";
 import { AddJobDialog } from "@/components/add-job-dialog";
 import { PasteJobDescription } from "@/components/paste-job-description";
+import { ReferralDraft } from "@/components/referral-draft";
+import { RowSignal, TrackerActions } from "@/components/tracker-signals";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -78,6 +81,7 @@ function DashboardInner() {
   // log (see the two-context note in pipeline-provider).
   const { run, running, percent, progressLabel } = usePipelineStatus();
   const toast = useToast();
+  const senderName = useSession().data?.user?.name ?? null;
 
   const [apps, setApps] = React.useState<Application[]>([]);
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
@@ -237,10 +241,11 @@ function DashboardInner() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to update");
+        const appliedAt = (data.appliedAt as string | null | undefined) ?? null;
         setApps((prev) =>
           prev.map((a) =>
             a.num === app.num
-              ? { ...a, status: newStatus, normStatus: normalizeStatus(newStatus) }
+              ? { ...a, status: newStatus, normStatus: normalizeStatus(newStatus), appliedAt }
               : a,
           ),
         );
@@ -259,6 +264,49 @@ function DashboardInner() {
     },
     [toast, refreshMetrics],
   );
+
+  // "I followed up" / "Not now" on a follow-up nudge. The server stamps the
+  // answer, and storing that stamp on the row is what clears the nudge.
+  const followUp = React.useCallback(
+    async (app: Application, action: "done" | "dismiss") => {
+      try {
+        const res = await fetch("/api/applications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ num: app.num, followUp: action }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 404) {
+          throw new Error("This job's status has changed. Refresh to see the latest.");
+        }
+        if (!res.ok) throw new Error(data.error || "Failed to save");
+        const lastFollowUpAt = data.lastFollowUpAt as string | undefined;
+        if (!lastFollowUpAt) throw new Error("Failed to save");
+        setApps((prev) => prev.map((a) => (a.num === app.num ? { ...a, lastFollowUpAt } : a)));
+      } catch (err) {
+        toast.error("Couldn't save that", (err as Error).message);
+      }
+    },
+    [toast],
+  );
+
+  // Records that a referral request was copied. The copy already happened, so
+  // a failure here is only logged, never shown.
+  const referralCopied = React.useCallback(async (num: string) => {
+    try {
+      const res = await fetch("/api/applications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ num, referralCopied: true }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to record the copy");
+      }
+    } catch (err) {
+      console.error("Couldn't record the referral request", err);
+    }
+  }, []);
 
   const saveNotes = React.useCallback(
     async (num: string, notes: string) => {
@@ -468,8 +516,11 @@ function DashboardInner() {
                     savingNum={savingNum}
                     expandedNum={expandedNum}
                     onToggleExpanded={toggleExpanded}
+                    senderName={senderName}
                     onChangeStatus={changeStatus}
+                    onFollowUp={followUp}
                     onOpenReport={openReportFor}
+                    onReferralCopied={referralCopied}
                     onSaveNotes={saveNotes}
                     onSaveJd={saveJobDescription}
                   />
@@ -571,7 +622,9 @@ interface RowHandlers {
   expandedNum: string | null;
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
+  onFollowUp: (app: Application, action: "done" | "dismiss") => Promise<void>;
   onOpenReport: (r: { num: string; title: string }) => void;
+  onReferralCopied: (num: string) => void;
   onSaveNotes: (num: string, notes: string) => Promise<void>;
   onSaveJd: (num: string, jdText: string) => Promise<void>;
 }
@@ -630,6 +683,7 @@ const AppRow = React.memo(function AppRow({
             <span className="line-clamp-1">{app.location}</span>
           </span>
         )}
+        <RowSignal app={app} />
         {app.score === null && app.jdError && (
           <span className="mt-0.5 block text-xs text-ctp-yellow">
             Couldn&apos;t read the job description. Open to paste it.
@@ -686,11 +740,14 @@ function Rows({
   savingNum,
   expandedNum,
   onToggleExpanded,
+  senderName,
   onChangeStatus,
+  onFollowUp,
   onOpenReport,
+  onReferralCopied,
   onSaveNotes,
   onSaveJd,
-}: RowHandlers & { apps: Application[]; grouped: boolean }) {
+}: RowHandlers & { apps: Application[]; grouped: boolean; senderName: string | null }) {
   const rows: React.ReactNode[] = [];
   let prevStatus = "";
 
@@ -736,6 +793,13 @@ function Rows({
                 onSave={(jdText) => onSaveJd(app.num, jdText)}
               />
             )}
+            <TrackerActions app={app} onChangeStatus={onChangeStatus} onFollowUp={onFollowUp} />
+            <ReferralDraft
+              key={`referral-${app.num}`}
+              app={app}
+              senderName={senderName}
+              onCopied={onReferralCopied}
+            />
             <ApplicationNotes
               key={app.num}
               initial={app.notes}
