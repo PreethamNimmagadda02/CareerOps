@@ -130,4 +130,15 @@ describe("upsertPostings", () => {
     );
     expect(rows.values).toContain(null);
   });
+
+  it("does not fail a batch over a job with no title", async () => {
+    vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
+
+    await expect(upsertPostings([{ ...JOB, title: undefined as never }], new Date())).resolves.toBe(
+      1,
+    );
+
+    const [, rows] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [string[], Prisma.Sql];
+    expect(rows.values).toContain("");
+  });
 });

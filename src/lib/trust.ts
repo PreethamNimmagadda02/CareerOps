@@ -26,9 +26,9 @@ export function normaliseGroupPart(text: string): string {
 
 /** Builds the repost group key, or "" when the normalised title is empty. */
 export function groupKeyFor(job: { company: string; title: string; location: string }): string {
-  const title = normaliseGroupPart(job.title);
+  const title = normaliseGroupPart(String(job.title ?? ""));
   if (!title) return "";
-  return `${job.company.trim()}|${title}|${normaliseGroupPart(job.location)}`;
+  return `${String(job.company ?? "").trim()}|${title}|${normaliseGroupPart(String(job.location ?? ""))}`;
 }
 
 export type TrustLevel = "high" | "medium" | "low";

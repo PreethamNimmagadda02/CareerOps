@@ -69,6 +69,12 @@ describe("groupKeyFor", () => {
   it("gives no key when the title is only a requisition ID", () => {
     expect(groupKeyFor({ company: "Acme", title: "R-12345", location: "Remote" })).toBe("");
   });
+
+  it("gives no key, and does not throw, when the title is missing", () => {
+    expect(groupKeyFor({ company: "Acme", title: undefined as never, location: "Remote" })).toBe(
+      "",
+    );
+  });
 });
 
 const S = { ageDays: 0, reposts: 0, openEnded: false, companyStaleShare: 0 };
