@@ -13,6 +13,7 @@
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
+import { groupKeyFor } from "./trust.js";
 import type { Job } from "../types.js";
 
 /**
@@ -44,10 +45,10 @@ export async function upsertPostings(jobs: Job[], seenAt: Date): Promise<number>
       (j) =>
         Prisma.sql`(gen_random_uuid(), ${j.url}, ${j.company ?? ""}, ${j.title ?? ""}, ${
           j.location ?? ""
-        }, ${j.source ?? ""}, true, ${seenAt}, ${seenAt}, now())`,
+        }, ${j.source ?? ""}, true, ${seenAt}, ${seenAt}, now(), ${j.postedAt ?? null}, ${groupKeyFor(j)})`,
     );
     written += await db.$executeRaw`
-      INSERT INTO "Posting" (id, url, company, title, location, source, active, "lastSeenAt", "firstSeenAt", "updatedAt")
+      INSERT INTO "Posting" (id, url, company, title, location, source, active, "lastSeenAt", "firstSeenAt", "updatedAt", "postedAt", "groupKey")
       VALUES ${Prisma.join(values)}
       ON CONFLICT (url) DO UPDATE SET
         company = EXCLUDED.company,
@@ -58,7 +59,9 @@ export async function upsertPostings(jobs: Job[], seenAt: Date): Promise<number>
         "missedScans" = 0,
         "closedAt" = NULL,
         "lastSeenAt" = EXCLUDED."lastSeenAt",
-        "updatedAt" = now()
+        "updatedAt" = now(),
+        "groupKey" = EXCLUDED."groupKey",
+        "postedAt" = COALESCE(EXCLUDED."postedAt", "Posting"."postedAt")
     `;
   }
   return written;

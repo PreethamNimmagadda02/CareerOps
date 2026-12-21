@@ -7,12 +7,15 @@ vi.mock("../src/lib/db.js", () => ({
   },
 }));
 
+import { Prisma } from "@prisma/client";
+
 import { db } from "../src/lib/db.js";
 import {
   CLOSE_AFTER_MISSED_SCANS,
   deactivatePostingsNotSeenSince,
   upsertPostings,
 } from "../src/lib/postings.js";
+import { groupKeyFor } from "../src/lib/trust.js";
 import type { Job } from "../src/types.js";
 
 const SCAN_START = new Date("2026-12-22T06:00:00Z");
@@ -94,5 +97,37 @@ describe("upsertPostings", () => {
     expect(sql).toContain('"missedScans" = 0');
     expect(sql).toContain('"closedAt" = NULL');
     expect(sql).toContain("active = true");
+  });
+
+  it("stores the publish date and the repost group key", async () => {
+    vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
+    const postedAt = new Date("2026-11-06T15:32:55.000Z");
+
+    await upsertPostings([{ ...JOB, postedAt }], new Date());
+
+    const [strings, rows] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [
+      string[],
+      Prisma.Sql,
+    ];
+    const sql = strings.join("?");
+    expect(sql).toContain('"postedAt", "groupKey"');
+    expect(sql).toContain('"groupKey" = EXCLUDED."groupKey"');
+    expect(rows.values).toEqual(expect.arrayContaining([postedAt, groupKeyFor(JOB)]));
+  });
+
+  it("keeps a known publish date when a later scan has none", async () => {
+    // Review Focus 2
+    vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
+
+    await upsertPostings([JOB], new Date()); // no postedAt
+
+    const [strings, rows] = vi.mocked(db.$executeRaw).mock.calls[0] as unknown as [
+      string[],
+      Prisma.Sql,
+    ];
+    expect(strings.join("?")).toContain(
+      '"postedAt" = COALESCE(EXCLUDED."postedAt", "Posting"."postedAt")',
+    );
+    expect(rows.values).toContain(null);
   });
 });
