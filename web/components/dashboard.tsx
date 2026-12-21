@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   ChevronRight,
   ExternalLink,
+  EyeOff,
   FileText,
   Inbox,
   Layers,
@@ -22,6 +23,7 @@ import { AddJobDialog } from "@/components/add-job-dialog";
 import { PasteJobDescription } from "@/components/paste-job-description";
 import { ReferralDraft } from "@/components/referral-draft";
 import { RowSignal, TrackerActions } from "@/components/tracker-signals";
+import { TrustLabel } from "@/components/trust-label";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,6 +37,7 @@ import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
 import { useToast } from "@/components/ui/toast";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
+import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { cn } from "@/lib/utils";
@@ -94,6 +97,7 @@ function DashboardInner() {
   const [tab, setTab] = React.useState<TabKey>("all");
   const [sort, setSort] = React.useState<SortMode>("score");
   const [grouped, setGrouped] = React.useState(true);
+  const [hideStale, setHideStale] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
@@ -189,7 +193,7 @@ function DashboardInner() {
     [run, load],
   );
 
-  const filtered = React.useMemo(() => {
+  const { rows: filtered, hiddenStale } = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = apps.filter((a) => {
       if (!inTab(a, tab)) return false;
@@ -203,10 +207,12 @@ function DashboardInner() {
       );
     });
 
+    const { shown, hidden } = filterLikelyStale(list, hideStale);
+
     const byMode = (a: Application, b: Application) => {
       switch (sort) {
         case "score":
-          return (b.score ?? 0) - (a.score ?? 0);
+          return byScoreThenTrust(a, b);
         case "date":
           return b.date.localeCompare(a.date);
         case "company":
@@ -216,7 +222,7 @@ function DashboardInner() {
       }
     };
 
-    return list.sort((a, b) => {
+    const rows = shown.sort((a, b) => {
       if (grouped) {
         const pi = statusPriority(a.status);
         const pj = statusPriority(b.status);
@@ -224,7 +230,8 @@ function DashboardInner() {
       }
       return byMode(a, b);
     });
-  }, [apps, tab, sort, grouped, search]);
+    return { rows, hiddenStale: hidden };
+  }, [apps, tab, sort, grouped, search, hideStale]);
 
   const changeStatus = React.useCallback(
     async (app: Application, newStatus: string) => {
@@ -383,6 +390,7 @@ function DashboardInner() {
   };
 
   const hasApps = apps.length > 0;
+  const staleNote = hiddenStaleNote(hiddenStale);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -479,7 +487,7 @@ function DashboardInner() {
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={cycleSort}>
                   <ArrowUpDown className="h-4 w-4" /> Sort: {sort}
                 </Button>
@@ -489,6 +497,14 @@ function DashboardInner() {
                   onClick={() => setGrouped((g) => !g)}
                 >
                   <Layers className="h-4 w-4" /> Group
+                </Button>
+                <Button
+                  variant={hideStale ? "default" : "outline"}
+                  size="sm"
+                  aria-pressed={hideStale}
+                  onClick={() => setHideStale((h) => !h)}
+                >
+                  <EyeOff className="h-4 w-4" /> Hide likely-stale listings
                 </Button>
               </div>
             </div>
@@ -527,9 +543,11 @@ function DashboardInner() {
                   {filtered.length === 0 && (
                     <tr>
                       <td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">
-                        {search.trim()
-                          ? `No applications match "${search.trim()}".`
-                          : "No applications match this filter."}
+                        {hiddenStale > 0
+                          ? "Only likely-stale listings match. Turn off “Hide likely-stale listings” to see them."
+                          : search.trim()
+                            ? `No applications match "${search.trim()}".`
+                            : "No applications match this filter."}
                       </td>
                     </tr>
                   )}
@@ -537,6 +555,8 @@ function DashboardInner() {
               </table>
             </div>
           </div>
+
+          {staleNote && <p className="text-xs text-muted-foreground">{staleNote}</p>}
 
           {/* Pagination — the list is fetched a page at a time so a large
               account never loads its whole history at once. Search/sort above
@@ -674,13 +694,18 @@ const AppRow = React.memo(function AppRow({
         <span className="line-clamp-1" title={app.role}>
           {app.role}
         </span>
-        {app.location && (
-          <span
-            className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground/80"
-            title={app.location}
-          >
-            <MapPin className="h-3 w-3 shrink-0" />
-            <span className="line-clamp-1">{app.location}</span>
+        {(app.location || app.trustLevel !== null) && (
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            {app.location && (
+              <span
+                className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground/80"
+                title={app.location}
+              >
+                <MapPin className="h-3 w-3 shrink-0" />
+                <span className="line-clamp-1">{app.location}</span>
+              </span>
+            )}
+            <TrustLabel app={app} variant="row" />
           </span>
         )}
         <RowSignal app={app} />

@@ -2,6 +2,7 @@ import { Banknote, Globe2, Quote, Tag } from "lucide-react";
 
 import { RecommendationBadge } from "@/components/status-badge";
 import { GapQuest } from "@/components/gap-quest";
+import { TrustLabel } from "@/components/trust-label";
 import type { Application, ScoreDimensionView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -69,13 +70,16 @@ export function ApplicationInsights({ app }: { app: Application }) {
 
   if (!hasAnything) {
     return (
-      <p className="py-1 text-sm text-muted-foreground">
-        {app.score === null
-          ? app.jdError
-            ? "Not scored — we couldn't read the job description."
-            : "Not scored yet — it'll be checked against your CV on your next fit check."
-          : "No breakdown saved for this role — open the report for the full evaluation."}
-      </p>
+      <div className="flex flex-col gap-1.5 py-1">
+        <p className="text-sm text-muted-foreground">
+          {app.score === null
+            ? app.jdError
+              ? "Not scored — we couldn't read the job description."
+              : "Not scored yet — it'll be checked against your CV on your next fit check."
+            : "No breakdown saved for this role — open the report for the full evaluation."}
+        </p>
+        <TrustLabel app={app} variant="detail" />
+      </div>
     );
   }
 
@@ -102,6 +106,9 @@ export function ApplicationInsights({ app }: { app: Application }) {
 
         {/* Blocking gaps — an interactive quest (Commitment + Zeigarnik) */}
         {hasGaps && <GapQuest gaps={app.gaps!} currentScore={app.score} />}
+
+        {/* How long it's been listed */}
+        <TrustLabel app={app} variant="detail" />
 
         {/* Meta chips */}
         <div className="flex flex-wrap gap-1.5">
