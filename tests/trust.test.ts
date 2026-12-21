@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { groupKeyFor, normaliseGroupPart } from "../src/lib/trust.js";
+import {
+  OPEN_ENDED_PATTERN,
+  assessTrust,
+  ageInDays,
+  groupKeyFor,
+  isAgeReason,
+  isTrustLevel,
+  listingAgeLabel,
+  normaliseGroupPart,
+} from "../src/lib/trust.js";
 
 describe("normaliseGroupPart", () => {
   it.each([
@@ -59,5 +68,136 @@ describe("groupKeyFor", () => {
 
   it("gives no key when the title is only a requisition ID", () => {
     expect(groupKeyFor({ company: "Acme", title: "R-12345", location: "Remote" })).toBe("");
+  });
+});
+
+const S = { ageDays: 0, reposts: 0, openEnded: false, companyStaleShare: 0 };
+
+describe("assessTrust", () => {
+  // Boundaries — every threshold on both sides
+  it.each([
+    [{ ...S }, "high"],
+    [{ ...S, ageDays: 60 }, "high"],
+    [{ ...S, ageDays: 61 }, "medium"],
+    [{ ...S, reposts: 1 }, "medium"],
+    [{ ...S, reposts: 2 }, "medium"],
+    [{ ...S, reposts: 3 }, "low"],
+    [{ ...S, openEnded: true }, "medium"],
+    [{ ...S, companyStaleShare: 1 }, "high"], // company staleness alone never lowers the level
+    [{ ...S, ageDays: 121 }, "medium"], // old alone is not low
+    [{ ...S, ageDays: 120, reposts: 1 }, "medium"],
+    [{ ...S, ageDays: 121, reposts: 1 }, "low"],
+    [{ ...S, ageDays: 120, openEnded: true }, "medium"],
+    [{ ...S, ageDays: 121, openEnded: true }, "low"],
+  ])("assessTrust(%o).level is %s", (signals, level) => {
+    expect(assessTrust(signals).level).toBe(level);
+  });
+
+  it("explains a low-trust listing in plain words, oldest signal first", () => {
+    expect(assessTrust({ ...S, ageDays: 150, reposts: 3 })).toEqual({
+      level: "low",
+      reasons: ["Listed for 5 months", "Posted again 3 times"],
+    });
+    expect(
+      assessTrust({ ...S, ageDays: 800, reposts: 1, openEnded: true, companyStaleShare: 0.8 })
+        .reasons,
+    ).toEqual([
+      "Listed for 2 years",
+      "Posted again once",
+      "Asks for applicants for future openings",
+      "Most of this company's listings are over 3 months old",
+    ]);
+  });
+  it.each([
+    [61, "Listed for 2 months"],
+    [121, "Listed for 4 months"],
+    [364, "Listed for 12 months"],
+    [365, "Listed for over a year"],
+    [729, "Listed for over a year"],
+    [730, "Listed for 2 years"],
+  ])("ageDays %i reads %j", (ageDays, reason) => {
+    expect(assessTrust({ ...S, ageDays }).reasons).toEqual([reason]);
+    expect(isAgeReason(reason)).toBe(true);
+  });
+  it("gives no reasons for a high-trust listing, even at a stale company", () => {
+    expect(assessTrust(S).reasons).toEqual([]);
+    expect(assessTrust({ ...S, companyStaleShare: 1 })).toEqual({ level: "high", reasons: [] });
+  });
+  it("adds the company reason only to a listing that is already medium or low", () => {
+    expect(assessTrust({ ...S, ageDays: 61, companyStaleShare: 1 })).toEqual({
+      level: "medium",
+      reasons: ["Listed for 2 months", "Most of this company's listings are over 3 months old"],
+    });
+    expect(assessTrust({ ...S, ageDays: 61, companyStaleShare: 0.5 }).reasons).toEqual([
+      "Listed for 2 months",
+    ]);
+    expect(assessTrust({ ...S, ageDays: 61, companyStaleShare: 0.5001 }).reasons).toEqual([
+      "Listed for 2 months",
+      "Most of this company's listings are over 3 months old",
+    ]);
+    expect(assessTrust({ ...S, reposts: 3, companyStaleShare: 0.9 }).reasons).toEqual([
+      "Posted again 3 times",
+      "Most of this company's listings are over 3 months old",
+    ]);
+  });
+  it("never calls a listing fake", () => {
+    for (const ageDays of [0, 61, 121, 800])
+      for (const reposts of [0, 1, 5])
+        for (const openEnded of [false, true])
+          for (const companyStaleShare of [0, 1])
+            for (const r of assessTrust({ ageDays, reposts, openEnded, companyStaleShare }).reasons)
+              expect(r).not.toMatch(/fake|scam/i);
+  });
+});
+
+describe("OPEN_ENDED_PATTERN", () => {
+  it("spots open-ended wording across line breaks and case, but not near misses", () => {
+    const re = new RegExp(OPEN_ENDED_PATTERN, "i");
+    expect(OPEN_ENDED_PATTERN).toBe(
+      "talent\\s+pool|future\\s+opportunities|evergreen\\s+(role|position|requisition|req|posting|opening)|general\\s+application|pipeline\\s+role",
+    );
+    for (const t of [
+      "Join our Talent\n  Pool today",
+      "considered for FUTURE opportunities",
+      "This is an evergreen requisition",
+      "an evergreen role",
+      "an Evergreen\nPosition",
+      "submit a general application",
+    ])
+      expect(re.test(t), t).toBe(true);
+    for (const t of [
+      "Evergreen Health is hiring",
+      "evergreen content",
+      "talent acquisition partner",
+      "We build data pipelines",
+    ])
+      expect(re.test(t), t).toBe(false);
+  });
+});
+
+describe("listingAgeLabel", () => {
+  const NOW = new Date("2026-12-22T12:00:00Z");
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000);
+  it("labels a listing's age", () => {
+    expect(listingAgeLabel(ago(3), ago(1), NOW)).toBe("Posted 3 days ago");
+    expect(listingAgeLabel(ago(0.5), null, NOW)).toBe("Posted today");
+    expect(listingAgeLabel(ago(1.5), null, NOW)).toBe("Posted yesterday");
+    expect(listingAgeLabel(new Date("2026-11-06T15:32:55Z"), null, NOW)).toBe("Posted 6 Nov");
+    expect(listingAgeLabel(null, ago(1), NOW)).toBe("First seen yesterday");
+    expect(listingAgeLabel(null, null, NOW)).toBeNull();
+  });
+  it("treats a publish date in the future as today", () => {
+    expect(ageInDays(new Date(NOW.getTime() + 2 * 3_600_000), NOW)).toBe(0);
+    expect(listingAgeLabel(new Date(NOW.getTime() + 2 * 3_600_000), null, NOW)).toBe(
+      "Posted today",
+    );
+  });
+});
+
+describe("isTrustLevel", () => {
+  it("recognises only the three trust levels", () => {
+    expect(["high", "medium", "low"].every(isTrustLevel)).toBe(true);
+    expect(isTrustLevel("unknown")).toBe(false);
+    expect(isTrustLevel(null)).toBe(false);
   });
 });

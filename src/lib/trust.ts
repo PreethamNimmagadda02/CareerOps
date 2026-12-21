@@ -30,3 +30,104 @@ export function groupKeyFor(job: { company: string; title: string; location: str
   if (!title) return "";
   return `${job.company.trim()}|${title}|${normaliseGroupPart(job.location)}`;
 }
+
+export type TrustLevel = "high" | "medium" | "low";
+
+export function isTrustLevel(value: unknown): value is TrustLevel {
+  return value === "high" || value === "medium" || value === "low";
+}
+
+export interface TrustSignals {
+  /** Whole days since the group's earliest date. */
+  ageDays: number;
+  /** URLs in the group dated at least REPOST_MIN_GAP_DAYS after its earliest date; 0 when groupKey is "". */
+  reposts: number;
+  /** The cached job description matches OPEN_ENDED_PATTERN. */
+  openEnded: boolean;
+  /** 0..1, share of the company's active postings older than COMPANY_STALE_AGE_DAYS. */
+  companyStaleShare: number;
+}
+
+export interface TrustAssessment {
+  level: TrustLevel;
+  reasons: string[];
+}
+
+export const TRUST_AGE_MEDIUM_DAYS = 60;
+export const TRUST_AGE_LOW_DAYS = 120;
+export const TRUST_REPOSTS_LOW = 3;
+export const REPOST_MIN_GAP_DAYS = 14;
+export const COMPANY_STALE_AGE_DAYS = 90;
+export const COMPANY_STALE_SHARE = 0.5;
+
+/** Regex sources; a space stands for any run of whitespace. Groups, alternation and \s only: valid in JS and Postgres ARE. */
+export const OPEN_ENDED_PATTERNS = [
+  "talent pool",
+  "future opportunities",
+  "evergreen (role|position|requisition|req|posting|opening)",
+  "general application",
+  "pipeline role",
+] as const;
+
+/** Patterns joined by "|", each space → "\\s+". Used case-insensitively in JS and Postgres. */
+export const OPEN_ENDED_PATTERN = OPEN_ENDED_PATTERNS.map((p) => p.replace(/ /g, "\\s+")).join("|");
+
+const DAY_MS = 86_400_000;
+
+/** Whole days from `since` to `now`, never negative (a future date counts as today). */
+export function ageInDays(since: Date, now: Date): number {
+  return Math.max(0, Math.floor((now.getTime() - since.getTime()) / DAY_MS));
+}
+
+/** True for a reason produced by the age rule. */
+export function isAgeReason(reason: string): boolean {
+  return reason.startsWith("Listed for ");
+}
+
+function ageReason(ageDays: number): string {
+  if (ageDays >= 730) return `Listed for ${Math.floor(ageDays / 365)} years`;
+  if (ageDays >= 365) return "Listed for over a year";
+  return `Listed for ${Math.floor(ageDays / 30)} months`;
+}
+
+/** Rates a listing high, medium or low. Company staleness never changes the level. */
+export function assessTrust(signals: TrustSignals): TrustAssessment {
+  const { ageDays, reposts, openEnded, companyStaleShare } = signals;
+  const aged = ageDays > TRUST_AGE_MEDIUM_DAYS;
+  const reposted = reposts >= 1;
+  const low =
+    reposts >= TRUST_REPOSTS_LOW || (ageDays > TRUST_AGE_LOW_DAYS && (reposted || openEnded));
+  const medium = aged || reposted || openEnded;
+  const level: TrustLevel = low ? "low" : medium ? "medium" : "high";
+  if (level === "high") return { level, reasons: [] };
+
+  const reasons: string[] = [];
+  if (aged) reasons.push(ageReason(ageDays));
+  if (reposted) reasons.push(reposts === 1 ? "Posted again once" : `Posted again ${reposts} times`);
+  if (openEnded) reasons.push("Asks for applicants for future openings");
+  if (companyStaleShare > COMPANY_STALE_SHARE) {
+    reasons.push("Most of this company's listings are over 3 months old");
+  }
+  return { level, reasons };
+}
+
+/** "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov"; null when there is no date. */
+export function listingAgeLabel(
+  postedAt: Date | null,
+  firstSeenAt: Date | null,
+  now: Date,
+): string | null {
+  const since = postedAt ?? firstSeenAt;
+  if (!since) return null;
+  const verb = postedAt ? "Posted" : "First seen";
+  const days = ageInDays(since, now);
+  if (days === 0) return `${verb} today`;
+  if (days === 1) return `${verb} yesterday`;
+  if (days < 30) return `${verb} ${days} days ago`;
+  const date = since.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  return `${verb} ${date}`;
+}
