@@ -6,7 +6,6 @@ vi.mock("../src/lib/db.js", () => ({
     application: {
       findFirst: vi.fn(),
       create: vi.fn(),
-      update: vi.fn(),
       updateMany: vi.fn(),
     },
     applicationEvent: { create: vi.fn() },
@@ -177,6 +176,11 @@ describe("notes and pasted descriptions", () => {
 
 describe("status changes", () => {
   const D1 = new Date("2026-12-01T10:00:00.000Z");
+  const D2 = new Date("2026-12-05T10:00:00.000Z");
+
+  beforeEach(() => {
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as never);
+  });
 
   /** What `findFirst` finds for the row being moved. */
   function rowIs(row: { status: string; appliedAt: Date | null }) {
@@ -188,16 +192,16 @@ describe("status changes", () => {
     } as never);
   }
 
-  /** The `data` of the one `application.update` call. */
-  function updateData(): Record<string, unknown> {
-    const calls = vi.mocked(db.application.update).mock.calls;
+  /** The one `application.updateMany` call. */
+  function theUpdate(): { where: Record<string, unknown>; data: Record<string, unknown> } {
+    const calls = vi.mocked(db.application.updateMany).mock.calls;
     expect(calls).toHaveLength(1);
-    return (calls[0]?.[0] as { data: Record<string, unknown> }).data;
+    return calls[0]?.[0] as { where: Record<string, unknown>; data: Record<string, unknown> };
   }
+  const updateData = () => theUpdate().data;
 
   it("stamps appliedAt the first time a job moves to Applied and logs the change with its grade", async () => {
     rowIs({ status: "Evaluated", appliedAt: null });
-    vi.mocked(db.application.update).mockResolvedValue({} as never);
 
     const result = await updateApplicationStatus({
       userId: USER,
@@ -206,6 +210,8 @@ describe("status changes", () => {
     });
 
     expect(result).toEqual({ appliedAt: expect.any(Date) });
+    // The write is limited to this user's row, in the status that was read.
+    expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Evaluated" });
     expect(updateData()).toMatchObject({
       status: "Applied",
       statusChangedAt: expect.any(Date),
@@ -282,7 +288,7 @@ describe("status changes", () => {
     });
 
     expect(result).toEqual({ appliedAt: D1 });
-    expect(db.application.update).not.toHaveBeenCalled();
+    expect(db.application.updateMany).not.toHaveBeenCalled();
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
   });
 
@@ -299,7 +305,7 @@ describe("status changes", () => {
     expect(db.application.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: ROW_ID, userId: "someone-else" } }),
     );
-    expect(db.application.update).not.toHaveBeenCalled();
+    expect(db.application.updateMany).not.toHaveBeenCalled();
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
   });
 
@@ -321,5 +327,52 @@ describe("status changes", () => {
     await expect(
       updateApplicationStatus({ userId: USER, num: ROW_ID, newStatus: "Applied" }),
     ).rejects.toThrow("connection lost");
+  });
+
+  it("logs nothing when another request changed the status first", async () => {
+    vi.mocked(db.application.findFirst)
+      .mockResolvedValueOnce({
+        id: ROW_ID,
+        status: "Evaluated",
+        appliedAt: null,
+        scoreNumeric: 4.3,
+        recommendation: "APPLY_NOW",
+      } as never)
+      .mockResolvedValueOnce({ appliedAt: D2 } as never);
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Applied",
+    });
+
+    expect(db.applicationEvent.create).not.toHaveBeenCalled();
+    expect(result).toEqual({ appliedAt: D2 });
+    expect(vi.mocked(db.application.findFirst).mock.calls[1]?.[0]).toMatchObject({
+      where: { id: ROW_ID, userId: USER },
+    });
+  });
+
+  it("returns null when the job was deleted mid-change", async () => {
+    vi.mocked(db.application.findFirst)
+      .mockResolvedValueOnce({
+        id: ROW_ID,
+        status: "Evaluated",
+        appliedAt: null,
+        scoreNumeric: 4.3,
+        recommendation: "APPLY_NOW",
+      } as never)
+      .mockResolvedValueOnce(null);
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    const result = await updateApplicationStatus({
+      userId: USER,
+      num: ROW_ID,
+      newStatus: "Applied",
+    });
+
+    expect(result).toBeNull();
+    expect(db.applicationEvent.create).not.toHaveBeenCalled();
   });
 });

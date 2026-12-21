@@ -209,15 +209,18 @@ export async function updateApplicationStatus(opts: {
   const now = new Date();
   const firstApplied = row.appliedAt === null && APPLIED_OR_LATER.includes(opts.newStatus);
 
-  await db.$transaction(async (tx) => {
-    await tx.application.update({
-      where: { id: row.id, userId: opts.userId },
+  // The write only lands if the job still has the status we read. A request that
+  // lost the race (another change, or the row was deleted) writes no event.
+  const changed = await db.$transaction(async (tx) => {
+    const { count } = await tx.application.updateMany({
+      where: { id: row.id, userId: opts.userId, status: row.status },
       data: {
         status: opts.newStatus,
         statusChangedAt: now,
         ...(firstApplied ? { appliedAt: now } : {}),
       },
     });
+    if (count === 0) return false;
     await tx.applicationEvent.create({
       data: {
         userId: opts.userId,
@@ -229,8 +232,16 @@ export async function updateApplicationStatus(opts: {
         recommendation: row.recommendation,
       },
     });
+    return true;
   });
-  return { appliedAt: firstApplied ? now : row.appliedAt };
+  if (changed) return { appliedAt: firstApplied ? now : row.appliedAt };
+
+  // Lost the race: report what the job looks like now, or not found if it's gone.
+  const current = await db.application.findFirst({
+    where: { id: row.id, userId: opts.userId },
+    select: { appliedAt: true },
+  });
+  return current ? { appliedAt: current.appliedAt } : null;
 }
 
 /**
