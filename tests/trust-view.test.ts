@@ -121,6 +121,26 @@ describe("filterLikelyStale", () => {
   });
 });
 
+describe("a response from a server without listing trust", () => {
+  // During a rolling deploy a new page can get its jobs from the old server.
+  const TRUST_FIELDS = ["trustLevel", "trustReasons", "postingPostedAt", "postingFirstSeenAt"];
+  const fromOldServer = (o: Partial<Application>) =>
+    Object.fromEntries(
+      Object.entries(app(o)).filter(([key]) => !TRUST_FIELDS.includes(key)),
+    ) as unknown as Application;
+
+  it("shows no label, and doesn't throw", () => {
+    expect(trustLabel(fromOldServer({}), NOW)).toBeNull();
+  });
+
+  it("still sorts and filters", () => {
+    const a = fromOldServer({ num: "a", score: 3.1 });
+    const b = fromOldServer({ num: "b", score: 4.2 });
+    expect([a, b].sort(byScoreThenTrust).map((x) => x.num)).toEqual(["b", "a"]);
+    expect(filterLikelyStale([a, b], true)).toEqual({ shown: [a, b], hidden: 0 });
+  });
+});
+
 describe("hiddenStaleNote", () => {
   it("says how many listings it hid", () => {
     expect(hiddenStaleNote(0)).toBeNull();

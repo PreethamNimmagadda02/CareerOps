@@ -13,17 +13,20 @@ const toDate = (iso: string | null): Date | null => (iso ? new Date(iso) : null)
 /**
  * The label for a rated listing. It leads with the age (the stored "Listed for …"
  * reason if there is one, else the posted or first-seen date), then the other reasons.
+ * The trust fields may be missing altogether when an older server answered (during a
+ * rolling deploy); that shows no label.
  */
 export function trustLabel(
   app: TrustFields,
   now: Date,
 ): { text: string; tone: "neutral" | "caution" } | null {
-  if (app.trustLevel === null) return null;
-  const ageReason = app.trustReasons.find(isAgeReason);
+  if (app.trustLevel == null) return null;
+  const reasons = app.trustReasons ?? [];
+  const ageReason = reasons.find(isAgeReason);
   const lead =
     ageReason ?? listingAgeLabel(toDate(app.postingPostedAt), toDate(app.postingFirstSeenAt), now);
-  const parts = [lead, ...app.trustReasons.filter((r) => r !== ageReason)].filter(
-    (p): p is string => Boolean(p),
+  const parts = [lead, ...reasons.filter((r) => r !== ageReason)].filter((p): p is string =>
+    Boolean(p),
   );
   return {
     text: parts.join(" · "),

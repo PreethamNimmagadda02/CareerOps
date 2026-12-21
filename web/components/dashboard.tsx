@@ -694,7 +694,7 @@ const AppRow = React.memo(function AppRow({
         <span className="line-clamp-1" title={app.role}>
           {app.role}
         </span>
-        {(app.location || app.trustLevel !== null) && (
+        {(app.location || app.trustLevel != null) && (
           <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {app.location && (
               <span
