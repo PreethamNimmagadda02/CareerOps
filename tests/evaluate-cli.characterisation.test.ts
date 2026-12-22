@@ -364,4 +364,122 @@ describe("provider, model and API key", () => {
     expect(run.lines).not.toContain(GET_KEY);
     expect(run.lines).toContain("🤖 evaluate-agent");
   });
+
+  it("names the chosen provider's own key in the warning", async () => {
+    // zen's key is OPENCODE_API_KEY, which isn't set; NVIDIA_API_KEY is, but zen doesn't use it.
+    const run = await runCli(load, ["--provider", "zen", ...ONE_JOB], m.closeDb);
+    expect(run.lines).toContain("⚠️  No API key found. Set OPENCODE_API_KEY in .env or env.");
+    expect(run.lines).not.toContain(NO_KEY);
+    expect(m.callLLM).toHaveBeenCalledWith(llmCall(ZEN_URL, "deepseek-v4-flash-free", "dummy"));
+  });
+});
+
+// Branches the fixtures above never reach. No snapshots here: each test pins
+// one line or one call, so moving the body can be shown not to change them.
+describe("branches the main fixture doesn't reach", () => {
+  it("reads the profile and CV of the owner, and checks them together", async () => {
+    const profile = { location: { visa_status: "Citizen", country: "India" } };
+    const cv = { summary: "Platform engineer" };
+    m.getProfile.mockResolvedValue(profile);
+    m.getCV.mockResolvedValue(cv);
+    await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
+    expect(m.getProfile).toHaveBeenCalledWith("u1");
+    expect(m.getCV).toHaveBeenCalledWith("u1");
+    expect(m.validateCandidateReadiness).toHaveBeenCalledWith(profile, cv);
+    expect(m.loadCandidateContext).toHaveBeenCalledWith("u1");
+    expect(m.getApplications).toHaveBeenCalledWith("u1");
+  });
+
+  it("caches a readable page it fetched, and says so", async () => {
+    m.fetchJD.mockResolvedValue(JD); // `wall` misses the cache, and this time its page reads
+    const run = await runCli(load, ["--job", "wall", "--concurrency", "1"], m.closeDb);
+    expect(run.exitCode).toBe(0);
+    expect(run.lines).toContain("[#wall] 📄 Fetching JD...");
+    expect(run.lines).toContain(`[#wall] 📄 ✓ (${JD.length} chars)`);
+    expect(m.setPostingJD).toHaveBeenCalledWith("https://jobs.test/wall", JD);
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+    expect(m.updateTracker).toHaveBeenCalledWith(
+      "wall",
+      "u1",
+      "4.2",
+      7,
+      "Umbrella",
+      "2026-12-22",
+      expect.any(Object),
+      expect.any(Object),
+    );
+  });
+
+  it("skips a row with no link", async () => {
+    m.getApplications.mockResolvedValue([row("nolink", "Hooli", "Engineer", { url: null })]);
+    const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+    expect(run.exitCode).toBe(0);
+    expect(run.lines).toContain(
+      "[#nolink] ⚠️  No URL in scan results — skipping. Re-run scan or use --job N.",
+    );
+    expect(run.lines).toContain("📊 0 evaluated  1 skipped  0 unreadable  0 errors");
+    expect(m.callLLM).not.toHaveBeenCalled();
+    expect(m.launch).not.toHaveBeenCalled();
+  });
+
+  it("counts a failed save as an error and carries on with the next job", async () => {
+    m.writeReport.mockRejectedValueOnce(new Error("MinIO unavailable")); // only `cached`'s save
+    const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+    expect(run.exitCode).toBe(0);
+    expect(run.lines).toContain("[#cached] ❌ Failed to save report/tracker: MinIO unavailable");
+    expect(run.lines).toContain("[#pasted] ✅ Tracker → #pasted score=4.2/5  report=[008]");
+    expect(run.lines).toContain("📊 1 evaluated  0 skipped  1 unreadable  1 errors");
+    expect(m.updateTracker).not.toHaveBeenCalledWith(
+      "cached",
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1");
+  });
+
+  it("doesn't count stored eligibility, or re-judge, when no row was updated", async () => {
+    m.updateTracker.mockResolvedValue(false); // e.g. each row was deleted mid-run
+    const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+    expect(run.exitCode).toBe(0);
+    expect(run.lines).not.toContain("[#cached] ✅ Tracker → #cached score=4.2/5  report=[007]");
+    expect(run.lines).toContain("📊 2 evaluated  0 skipped  1 unreadable  0 errors");
+    expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+  });
+
+  it("checks eligibility quotes against the pasted text only up to MAX_JD_CHARS", async () => {
+    // The posting's sponsorship line and years sit just past the cap, so the
+    // model never saw them: their quotes can't be found in what it was given.
+    const pasted = "About us. ".repeat(800) + JD; // 8,000 characters of filler first
+    m.getApplications.mockResolvedValue([
+      row("long", "Globex", "Platform Engineer", { jdText: pasted }),
+    ]);
+    const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+    expect(run.exitCode).toBe(0);
+    expect(run.lines).toContain("[#long] 📄 using the pasted job description (8000 chars)");
+    expect(run.lines).toContain("[#long] 🛂 Eligibility: sponsorship unknown, 5+ years");
+    expect(m.callLLM).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: expect.not.stringContaining(NO_SPONSORSHIP) }),
+    );
+    expect(m.updateTracker).toHaveBeenCalledWith(
+      "long",
+      "u1",
+      "4.2",
+      7,
+      "Globex",
+      "2026-12-22",
+      expect.any(Object),
+      {
+        facts: expect.objectContaining({
+          sponsorship: { value: "unknown", quote: null },
+          minYears: { value: 5, quote: null },
+        }),
+        status: expect.any(String),
+      },
+    );
+  });
 });
