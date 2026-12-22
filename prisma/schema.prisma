@@ -30,6 +30,14 @@ model User {
   /// normal usage, not "un-onboarding"). Null = has not completed onboarding.
   onboardedAt     DateTime?
 
+  /// In-app alerts. The profile switch "Find and score new matches for me
+  /// automatically": background matching and scoring for this user.
+  alertsEnabled Boolean   @default(true)
+  /// "Mark all as seen". Matches scored after this are new.
+  alertsSeenAt  DateTime?
+  /// Last dashboard load, bumped at most hourly. Background runs stop 14 days after it.
+  lastActiveAt  DateTime?
+
   /// Per-user monotonic report counter. Allocated atomically via
   /// `UPDATE … SET reportSeq = reportSeq + 1 RETURNING reportSeq` so report
   /// numbers are unique + gap-tolerant per tenant without a global table scan.

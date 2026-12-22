@@ -1,0 +1,112 @@
+/**
+ * Background refresh for ONE user: the `refresh` command the worker runs after
+ * the shared scan.
+ *   1. match the shared corpus against the user's preferences (new postings
+ *      are added to their Applications), then
+ *   2. score the newest unscored jobs, up to what is left of the day's cap.
+ *
+ * Scoring is capped at BACKGROUND_SCORE_DAILY_CAP a day per user, counted from
+ * the rows scored in the last 24 hours (a user's own runs count too). A user
+ * who has stopped visiting gets no refresh at all: the queueing side checks
+ * that, not this module.
+ */
+import { db } from "./db.js";
+import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
+import { log } from "./logger.js";
+import { matchNewPostingsForUser } from "./user-match.js";
+
+/** The most jobs background runs score for one user in a rolling 24 hours. */
+export const BACKGROUND_SCORE_DAILY_CAP = 20;
+
+export const DAY_MS = 86_400_000;
+
+/** How many more jobs a background run may score, given what was scored in the last 24 hours. */
+export function backgroundScoreLimit(evaluatedLast24h: number): number {
+  return Math.max(0, BACKGROUND_SCORE_DAILY_CAP - evaluatedLast24h);
+}
+
+/** How many of a user's jobs were scored since a time. */
+export async function countEvaluatedSince(userId: string, since: Date): Promise<number> {
+  return db.application.count({ where: { userId, evaluatedAt: { gte: since } } });
+}
+
+export interface RefreshResult {
+  /** "alerts_off": the user switched automatic matching off, so nothing ran. */
+  status: "alerts_off" | "done";
+  /** Jobs the matching step added to the user's Applications. */
+  added: number;
+  /** How many jobs this run was allowed to score (0 once the day's cap is used). */
+  scoreLimit: number;
+  /** Jobs this run scored. */
+  evaluated: number;
+}
+
+export async function refreshUser(
+  userId: string,
+  now: Date,
+  opts: { concurrency?: number } = {},
+): Promise<RefreshResult> {
+  log.info("🔔 Background refresh for new matches");
+
+  // The switch may have been turned off after this job was queued.
+  const user = await db.user.findUnique({ where: { id: userId }, select: { alertsEnabled: true } });
+  if (!user?.alertsEnabled) {
+    log.info("🔕 Automatic matching is off for this account — nothing to do.");
+    return { status: "alerts_off", added: 0, scoreLimit: 0, evaluated: 0 };
+  }
+
+  // Low-trust postings are left out, and a scan that found nothing active must
+  // not delete the user's existing matches.
+  const match = await matchNewPostingsForUser(userId, {
+    skipLowTrust: true,
+    skipPruneWhenEmpty: true,
+  });
+  let added = 0;
+  if (match.status === "ok") {
+    added = match.added;
+  } else {
+    // Missing matching preferences don't stop scoring the jobs the user already has.
+    log.warn(`⚠️  Matching skipped for user ${userId}: ${describeStatus(match)}`);
+  }
+
+  const used = await countEvaluatedSince(userId, new Date(now.getTime() - DAY_MS));
+  const scoreLimit = backgroundScoreLimit(used);
+  if (scoreLimit === 0) {
+    log.info(
+      `⏸️  Daily scoring limit reached (${used} scored in the last 24 hours) — the rest wait for a later run.`,
+    );
+    return { status: "done", added, scoreLimit, evaluated: 0 };
+  }
+
+  // The model is left to CAREER_OPS_MODEL (null would force the provider's default).
+  const { missingKeyWarning } = resolveEvaluateProvider();
+  if (missingKeyWarning) {
+    for (const line of missingKeyWarning) log.warn(line);
+    log.warn(`   (background refresh for user ${userId})`);
+  }
+
+  log.info(
+    `🎯 Scoring up to ${scoreLimit} new job(s) (daily limit ${BACKGROUND_SCORE_DAILY_CAP}).`,
+  );
+  const scored = await evaluatePending(userId, {
+    limit: scoreLimit,
+    newestFirst: true,
+    skipUnreadable: true,
+    concurrency: opts.concurrency,
+  });
+  let evaluated = 0;
+  if (scored.status === "done") {
+    evaluated = scored.evaluated;
+  } else if (scored.status === "nothing_to_do") {
+    log.info(`ℹ️  Scoring skipped for user ${userId}: ${describeStatus(scored)}`);
+  } else {
+    log.warn(`⚠️  Scoring skipped for user ${userId}: ${describeStatus(scored)}`);
+  }
+
+  return { status: "done", added, scoreLimit, evaluated };
+}
+
+/** A short reason for the log: the status, and the fields a profile is missing. Never profile data. */
+function describeStatus(result: { status: string; missing?: string[] }): string {
+  return result.missing?.length ? `${result.status} (${result.missing.join(", ")})` : result.status;
+}

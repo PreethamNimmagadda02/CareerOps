@@ -5,10 +5,12 @@
  * web nodes so they stay stateless and horizontally scalable.
  *
  * This module now only re-exports the shared command type/helpers so existing
- * `@/lib/pipeline` imports keep working.
+ * `@/lib/pipeline` imports keep working. It exports the commands a USER may
+ * start: background commands such as `refresh` are the worker's alone, so
+ * browser code can't name them.
  */
 export {
-  PIPELINE_COMMANDS,
-  isPipelineCommand,
-  type PipelineCommand,
+  USER_COMMANDS as PIPELINE_COMMANDS,
+  isUserCommand as isPipelineCommand,
+  type UserCommand as PipelineCommand,
 } from "../../src/lib/pipeline-commands";

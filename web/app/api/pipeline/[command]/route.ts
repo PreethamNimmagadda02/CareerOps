@@ -1,5 +1,5 @@
 import { enqueueJob, latestActiveJobForUser } from "../../../../../src/lib/jobs";
-import { isPipelineCommand } from "../../../../../src/lib/pipeline-commands";
+import { isUserCommand } from "../../../../../src/lib/pipeline-commands";
 import { rateLimitCooldown } from "@/lib/kv";
 import { preflightPipeline } from "@/lib/preflight";
 import { requireUserId } from "@/lib/session";
@@ -21,7 +21,8 @@ export async function POST(
   if (!userId) return new Response("Unauthorized\n", { status: 401 });
 
   const { command } = await params;
-  if (!isPipelineCommand(command)) {
+  // `refresh` is the worker's own background command: a user can't start it.
+  if (!isUserCommand(command)) {
     return Response.json({ error: `Invalid pipeline command: ${command}` }, { status: 400 });
   }
 

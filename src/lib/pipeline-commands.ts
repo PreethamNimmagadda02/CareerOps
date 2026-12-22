@@ -11,12 +11,37 @@ export const PIPELINE_COMMANDS = [
   "evaluate",
   "evaluate:all",
   "evaluate:dry",
+  "refresh",
 ] as const;
 
 export type PipelineCommand = (typeof PIPELINE_COMMANDS)[number];
 
 export function isPipelineCommand(value: string): value is PipelineCommand {
   return (PIPELINE_COMMANDS as readonly string[]).includes(value);
+}
+
+/**
+ * Commands only the system queues, never a user: `refresh` is the background
+ * matching and scoring that runs after the shared scan. The web tier rejects
+ * these (see `isUserCommand`), and its browser code can't name them.
+ */
+export const BACKGROUND_COMMANDS = ["refresh"] as const;
+
+export type BackgroundCommand = (typeof BACKGROUND_COMMANDS)[number];
+
+/** The commands a user may start from the dashboard. */
+export type UserCommand = Exclude<PipelineCommand, BackgroundCommand>;
+
+export function isBackgroundCommand(value: string): value is BackgroundCommand {
+  return (BACKGROUND_COMMANDS as readonly string[]).includes(value);
+}
+
+export const USER_COMMANDS: readonly UserCommand[] = PIPELINE_COMMANDS.filter(
+  (c): c is UserCommand => !isBackgroundCommand(c),
+);
+
+export function isUserCommand(value: string): value is UserCommand {
+  return (USER_COMMANDS as readonly string[]).includes(value);
 }
 
 /**
@@ -56,6 +81,9 @@ export function resolveCommandProcess(command: PipelineCommand): { cmd: string; 
           args: ["dist/cli/evaluate.js", "--limit", "5", "--dry-run", "--concurrency", "12"],
         }
       : { cmd: "npm", args: ["run", "evaluate:dry"] },
+    refresh: isProd
+      ? { cmd: "node", args: ["dist/cli/refresh.js", "--concurrency", "12"] }
+      : { cmd: "npm", args: ["run", "refresh"] },
   };
   return map[command];
 }
