@@ -15,6 +15,7 @@ import {
   AMBIGUOUS_SKILLS,
   COMMON_TERMS,
   FUNCTION_WORDS,
+  HYPHEN_PREFIXES,
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "./skill-lexicon.js";
@@ -366,11 +367,22 @@ function endsSentence(chunk: string): boolean {
   return !NOT_SENTENCE_ENDS.has(chunk.replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase());
 }
 
-/** "Re-architected", "Hands-on", "Company-wide": a hyphenated word whose later pieces are all
- *  lower case. Its first piece may open a highlight without counting as a name. */
-function isLowerTailedCompound(word: string): boolean {
-  const pieces = word.split(LIST_MARKS)[0].split("-");
-  return pieces.length > 1 && pieces.slice(1).every((p) => p !== "" && !/\p{Lu}/u.test(p));
+/**
+ * "Re-architected", "Hands-on", "Data-driven": a hyphenated word whose first piece is ordinary on
+ * its own (a hyphen prefix, an opening word, a résumé verb or a number word) and whose later
+ * pieces are all lower case. Its first piece may open a highlight without counting as a name.
+ * "Stripe-powered" isn't one: "Stripe" is a name before the hyphen as well as without it.
+ */
+function isOrdinaryCompound(word: string): boolean {
+  const [first, ...rest] = word.split(LIST_MARKS)[0].split("-");
+  if (rest.length === 0 || !rest.every((p) => p !== "" && !/\p{Lu}/u.test(p))) return false;
+  const lower = first.toLowerCase();
+  return (
+    HYPHEN_PREFIXES.has(lower) ||
+    FUNCTION_WORDS.has(lower) ||
+    isResumeVerb(lower) ||
+    NUMBER_WORD_SET.has(lower)
+  );
 }
 
 /** "Go", "React": a skill that is also an English word, capitalised. */
@@ -457,8 +469,8 @@ export interface TermOptions {
   /** Check the summary, which may start a sentence with any capitalised word. By default the text
    *  is checked as a highlight: a capitalised word that starts a sentence is a name unless it is
    *  in the CV, ends in "ed", is a résumé verb ("Led", "Managing"), is an ordinary opening word
-   *  ("This", "Across"), is a number word ("Four"), or is the first piece of a hyphenated word
-   *  whose other pieces are lower case ("Re-architected"). */
+   *  ("This", "Across"), is a number word ("Four"), or is the ordinary first piece of a
+   *  hyphenated word whose other pieces are lower case ("Re-architected", not "Stripe-powered"). */
   summary?: boolean;
 }
 
@@ -487,7 +499,7 @@ export function findUnknownTerms(
     const startsSentence = c === 0 || endsSentence(chunks[c - 1]);
     const opening: WordPosition = !startsSentence
       ? "inside"
-      : options.summary || isLowerTailedCompound(whole)
+      : options.summary || isOrdinaryCompound(whole)
         ? "free-start"
         : "highlight-start";
     const pieces = (breaks: RegExp) => chunk.split(breaks).map(trimWord);

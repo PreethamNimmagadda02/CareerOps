@@ -20,6 +20,7 @@ import {
   AMBIGUOUS_SKILLS,
   COMMON_TERMS,
   FUNCTION_WORDS,
+  HYPHEN_PREFIXES,
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "../src/lib/skill-lexicon.js";
@@ -632,6 +633,38 @@ describe("verifyTailoredCv: fix round 2", () => {
       ["Coca-Cola dashboards for the finance team", "Coca"],
     ])("still reverts %j", (text, name) => {
       expect(flagsOf(text)).toEqual([`reverted:term:${name}`]);
+    });
+    describe("a hyphenated word that opens a highlight (P5-T3hyphen)", () => {
+      it.each([
+        ["Stripe-powered dashboards for the finance team", "Stripe"],
+        ["Atlas-based search on internal dashboards for the finance team", "Atlas"],
+        ["Snowflake-backed reporting on internal dashboards for the finance team", "Snowflake"],
+      ])("reverts %j: a name before the hyphen is still a name", (text, name) => {
+        expect(flagsOf(text)).toEqual([`reverted:term:${name}`]);
+      });
+      it.each(["Data-driven", "Cross-functional", "End-to-end", "Self-serve"])(
+        'keeps a highlight that opens with "%s"',
+        (opener) => {
+          expect(flagsOf(`${opener} internal dashboards for the finance team`)).toEqual([
+            "rewritten",
+          ]);
+        },
+      );
+      it("keeps a hyphenated number word whose number the cited line has", () => {
+        expect(
+          verifyLineIn(
+            withFirstLine("Ran a team of 10 engineers rebuilding the billing service in Python"),
+            "Ten-person team rebuilt the billing service in Python",
+            "experience[0].highlights[0]",
+          ).flags,
+        ).toEqual(["rewritten"]);
+      });
+      it("keeps the prefixes apart from skills, in lower case", () => {
+        const prefixes = [...HYPHEN_PREFIXES];
+        expect(prefixes.length).toBeGreaterThan(0);
+        expect(prefixes.filter((w) => KNOWN_SKILLS.has(w) || AMBIGUOUS_SKILLS.has(w))).toEqual([]);
+        expect(prefixes.filter((w) => w !== w.toLowerCase() || w.includes("-"))).toEqual([]);
+      });
     });
     it('no longer treats "Next" as a skill', () => {
       expect(flagsOf("Next-gen internal dashboards for the finance team")).toEqual(["rewritten"]);

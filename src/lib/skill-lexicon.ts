@@ -235,3 +235,16 @@ export const FUNCTION_WORDS: ReadonlySet<string> = new Set(
     "single-handedly"
   ).split(" "),
 );
+
+/** First pieces of hyphenated words that may open a highlight, lower case: "Re-architected",
+ *  "Hands-on", "Data-driven". A hyphenated opener is ordinary only when its first piece is one of
+ *  these, an ordinary opening word, a résumé verb or a number word, and its later pieces are lower
+ *  case; "Stripe-powered" is a name. Never add a tool or company name here. */
+export const HYPHEN_PREFIXES: ReadonlySet<string> = new Set(
+  (
+    "re co pre post self multi cross non sub over under out up down end full half hands company " +
+    "team org kick fast high low large small long short real near well best first top mid semi " +
+    "anti inter intra de un next user customer client data cost time mission business open in " +
+    "on off"
+  ).split(" "),
+);
