@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   countryKey,
+  describeEligibilityFacts,
   eligibilityContext,
   judgeEligibility,
   parseEligibility,
   quoteFound,
   readEligibilityFacts,
   replaceEligibilitySection,
+  reportWithCheckedEligibility,
   sponsorshipNeed,
   type EligibilityContext,
   type EligibilityFacts,
@@ -529,6 +531,107 @@ describe("replaceEligibilitySection", () => {
       out.startsWith("## SCORE BREAKDOWN\n- Technical Fit: 4/5 — ok\n\n## ELIGIBILITY\n"),
     ).toBe(true);
     expect(parseEligibility(out, JD)).toEqual(parsed);
+  });
+});
+
+// FR3-M2: only the fact lines are rewritten; every other line in the section stays.
+describe("replaceEligibilitySection keeps the section's other lines", () => {
+  it("keeps a level-3 SCORE BREAKDOWN and the OVERALL_SCORE line inside the section", () => {
+    const report = `## ELIGIBILITY\nSPONSORSHIP: UNKNOWN — none\n\n### SCORE BREAKDOWN\n- Technical Fit: 4/5\n**OVERALL_SCORE: 4.0/5**\n\n## RECOMMENDATION\nVERDICT: APPLY NOW — x\n`;
+    const parsed = parseEligibility(report, JD) as EligibilityFacts;
+    const out = replaceEligibilitySection(report, parsed);
+    expect(out).toBe(
+      [
+        "## ELIGIBILITY",
+        "- SPONSORSHIP: UNKNOWN — none",
+        "- WORK_AUTHORIZATION: NONE — none",
+        "- MIN_YEARS: NONE — none",
+        "- CLEARANCE: NO — none",
+        "- REMOTE_SCOPE: NOT_REMOTE — none",
+        "- LANGUAGES: NONE — none",
+        "",
+        "### SCORE BREAKDOWN",
+        "- Technical Fit: 4/5",
+        "**OVERALL_SCORE: 4.0/5**",
+        "",
+        "## RECOMMENDATION",
+        "VERDICT: APPLY NOW — x",
+        "",
+      ].join("\n"),
+    );
+    expect(parseEligibility(out, JD)).toEqual(parsed);
+  });
+
+  it("drops every fact line it doesn't write back, copied template lines included", () => {
+    const report = withSection([
+      "Notes from the posting below.",
+      TEMPLATE_LINES[0] as string,
+      SPONSOR_LINE,
+      'MIN_YEARS: 8 — "8+ years of experience"',
+      "Everything else is standard.",
+    ]);
+    const parsed = parseEligibility(report, JD) as EligibilityFacts;
+    const out = replaceEligibilitySection(report, parsed);
+    expect(out).not.toContain("<exact quote");
+    expect(out).not.toContain("8+ years of experience");
+    expect(out).toContain("## ELIGIBILITY\nNotes from the posting below.\n- SPONSORSHIP: NO — ");
+    expect(out).toContain("- LANGUAGES: NONE — none\nEverything else is standard.\n");
+    expect(parseEligibility(out, JD)).toEqual(parsed);
+  });
+});
+
+// FR3-I5: the stored report never shows a section whose quotes weren't checked.
+describe("reportWithCheckedEligibility", () => {
+  const table = `## F) INTERVIEW PREP\n| # |\n\n## ELIGIBILITY\n| Fact | Value | Quote |\n|---|---|---|\n| SPONSORSHIP | NO | "we never sponsor" |\n\n## SCORE BREAKDOWN\n- Technical Fit: 4/5 — ok\n`;
+
+  it("replaces a section that couldn't be read with one line", () => {
+    expect(parseEligibility(table, JD)).toBeNull();
+    expect(reportWithCheckedEligibility(table, null)).toBe(
+      "## F) INTERVIEW PREP\n| # |\n\n## ELIGIBILITY\nCouldn't check this section against the job posting, so it isn't shown.\n\n## SCORE BREAKDOWN\n- Technical Fit: 4/5 — ok\n",
+    );
+  });
+
+  it("leaves a report without the section unchanged", () => {
+    const report = "## F) INTERVIEW PREP\n| # |\n\n## SCORE BREAKDOWN\n- Technical Fit: 4/5 — ok\n";
+    expect(reportWithCheckedEligibility(report, null)).toBe(report);
+  });
+
+  it("rewrites a section that was read from its checked facts", () => {
+    const parsed = parseEligibility(ANSWER, JD) as EligibilityFacts;
+    expect(reportWithCheckedEligibility(ANSWER, parsed)).toBe(
+      replaceEligibilitySection(ANSWER, parsed),
+    );
+  });
+});
+
+// FR3-M12: the evaluate log shows what the posting says, never the user's verdict.
+describe("describeEligibilityFacts", () => {
+  it("lists the posting's facts", () => {
+    expect(
+      describeEligibilityFacts(
+        quiet({
+          sponsorship: { value: "no", quote: NO_SPONSOR_QUOTE },
+          remoteScope: { value: ["US"], quote: "remote within the US only" },
+        }),
+      ),
+    ).toBe("sponsorship no (quoted), remote US");
+    expect(
+      describeEligibilityFacts(
+        quiet({
+          sponsorship: { value: "unknown", quote: null },
+          remoteScope: { value: "anywhere", quote: null },
+          clearance: { value: true, quote: null },
+          minYears: { value: 5, quote: null },
+          languages: { value: ["German", "French"], quote: null },
+        }),
+      ),
+    ).toBe(
+      "sponsorship unknown, remote anywhere, clearance required, 5+ years, languages German, French",
+    );
+  });
+
+  it("says when the report had no eligibility facts", () => {
+    expect(describeEligibilityFacts(null)).toBe("not stated");
   });
 });
 

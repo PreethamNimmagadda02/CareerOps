@@ -373,18 +373,76 @@ function renderFactLines(facts: EligibilityFacts): string[] {
   });
 }
 
-/**
- * Rewrite the report's `## ELIGIBILITY` section from `facts`, so it holds only
- * quotes that were checked. Everything outside the section is left as it was; a
- * report without the section comes back unchanged.
- */
-export function replaceEligibilitySection(report: string, facts: EligibilityFacts): string {
+/** The report with the `## ELIGIBILITY` section's body (heading kept) replaced by `rewrite(body)`. */
+function rewriteEligibilityBody(report: string, rewrite: (body: string) => string): string {
   const body = section(report, "ELIGIBILITY");
   const heading = ELIGIBILITY_HEADING.exec(report);
   if (body === null || heading === null) return report;
   const start = heading.index + heading[0].length;
-  const trailing = body.slice(body.trimEnd().length); // keeps the gap before the next heading
-  return `${report.slice(0, start)}\n${renderFactLines(facts).join("\n")}${trailing}${report.slice(start + body.length)}`;
+  return `${report.slice(0, start)}${rewrite(body)}${report.slice(start + body.length)}`;
+}
+
+/**
+ * Rewrite the fact lines of the report's `## ELIGIBILITY` section from
+ * `facts`, so the section holds only quotes that were checked. The six lines
+ * are written where the first fact line was; every other fact line (an
+ * unchecked one, a copied template line or bullet) goes, and every line that
+ * isn't a fact line stays, a `### SCORE BREAKDOWN` that follows included.
+ * Everything outside the section is left as it was; a report without the
+ * section comes back unchanged.
+ */
+export function replaceEligibilitySection(report: string, facts: EligibilityFacts): string {
+  return rewriteEligibilityBody(report, (body) => {
+    const lines = body.split("\n");
+    const isFact = (line: string) => FACT_LINE.test(line.replace(/\r$/, ""));
+    const first = lines.findIndex(isFact);
+    // A section without fact lines gets the facts first, right under the heading.
+    const at = first === -1 ? 1 : first;
+    const kept = lines.filter((line, i) => i < at || !isFact(line));
+    kept.splice(at, 0, ...renderFactLines(facts));
+    return kept.join("\n");
+  });
+}
+
+/** What the stored report says in place of an eligibility section that couldn't be read. */
+export const UNCHECKED_ELIGIBILITY_NOTE =
+  "Couldn't check this section against the job posting, so it isn't shown.";
+
+/**
+ * The report as it is stored and shown. With facts, the eligibility section is
+ * rewritten from them (`replaceEligibilitySection`). Without (the section is
+ * there but couldn't be read, e.g. a table), its body becomes one line, so a
+ * quote nobody checked is never shown. A report without the section comes back
+ * unchanged.
+ */
+export function reportWithCheckedEligibility(
+  report: string,
+  facts: EligibilityFacts | null,
+): string {
+  if (facts) return replaceEligibilitySection(report, facts);
+  return rewriteEligibilityBody(report, (body) => {
+    const trailing = body.slice(body.trimEnd().length); // keeps the gap before the next heading
+    return `\n${UNCHECKED_ELIGIBILITY_NOTE}${trailing}`;
+  });
+}
+
+/**
+ * The posting's facts in one line for the evaluate log, e.g. "sponsorship no
+ * (quoted), remote US". It says what the posting says, never how it was judged
+ * for the user, so a worker log doesn't reveal whether they need sponsorship.
+ */
+export function describeEligibilityFacts(facts: EligibilityFacts | null): string {
+  if (!facts) return "not stated";
+  const { sponsorship, remoteScope, clearance, minYears, languages } = facts;
+  const parts = [
+    `sponsorship ${sponsorship.value}${sponsorship.quote !== null ? " (quoted)" : ""}`,
+  ];
+  if (Array.isArray(remoteScope.value)) parts.push(`remote ${remoteScope.value.join(", ")}`);
+  else if (remoteScope.value === "anywhere") parts.push("remote anywhere");
+  if (clearance.value) parts.push("clearance required");
+  if (minYears.value !== null) parts.push(`${minYears.value}+ years`);
+  if (languages.value.length > 0) parts.push(`languages ${languages.value.join(", ")}`);
+  return parts.join(", ");
 }
 
 // --- reading stored facts ---------------------------------------------------

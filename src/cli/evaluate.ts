@@ -29,10 +29,11 @@ import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { buildPrompt } from "../lib/prompt.js";
 import {
+  describeEligibilityFacts,
   eligibilityContext,
   judgeEligibility,
   parseEligibility,
-  replaceEligibilitySection,
+  reportWithCheckedEligibility,
 } from "../lib/eligibility.js";
 import { parseEvaluation } from "../lib/evaluation.js";
 import { getPostingJD, setPostingJD } from "../lib/postings.js";
@@ -243,10 +244,8 @@ async function main(): Promise<void> {
             // isn't in it was not in the posting the model was given.
             const facts = parseEligibility(evaluation, jdText);
             const judgement = facts ? judgeEligibility(facts, eligibilityCtx) : null;
-            const firstReason = judgement?.reasons[0];
-            log.info(
-              `${tag} 🛂 Eligibility: ${judgement ? judgement.status : "not stated"}${firstReason ? ` — ${firstReason.text}` : ""}`,
-            );
+            // The posting's facts, never the verdict: that would show the user's sponsorship need.
+            log.info(`${tag} 🛂 Eligibility: ${describeEligibilityFacts(facts)}`);
 
             // Report-number allocation is now atomic per-user (a single
             // `UPDATE … RETURNING` inside nextReportNumber), so concurrent tasks
@@ -267,7 +266,7 @@ async function main(): Promise<void> {
                 role: job.role,
                 url: url as string,
                 // The stored report keeps only the quotes that were checked.
-                evaluation: facts ? replaceEligibilitySection(evaluation, facts) : evaluation,
+                evaluation: reportWithCheckedEligibility(evaluation, facts),
                 providerLabel,
               });
               log.info(`${tag} ☁️  Uploaded → ${filename}`);
