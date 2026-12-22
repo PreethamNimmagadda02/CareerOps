@@ -49,7 +49,8 @@ export interface EvaluateOptions {
   recheck?: boolean; // --recheck
   concurrency?: number; // --concurrency; default 8
   provider?: string; // --provider; default process.env.CAREER_OPS_PROVIDER || "nvidia"
-  model?: string | null; // --model; default process.env.CAREER_OPS_MODEL, else the provider's default
+  // --model. Omitted => CAREER_OPS_MODEL, else the provider's default. null => the provider's default.
+  model?: string | null;
   newestFirst?: boolean; // take the newest pending rows first; default false
   skipUnreadable?: boolean; // skip rows with jdError and no pasted jdText; default false
 }

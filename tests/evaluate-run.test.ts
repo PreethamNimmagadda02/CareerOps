@@ -211,6 +211,20 @@ describe("which rows it scores", () => {
     expect(result).toEqual({ status: "done", evaluated: 3, skipped: 0, unreadable: 0, errors: 0 });
   });
 
+  it("doesn't let an unreadable row use up the limit", async () => {
+    // The oldest pending row is a sign-in wall nobody has pasted a description for.
+    // With a limit of 1 the next readable row must be the one scored, not nothing.
+    m.getApplications.mockResolvedValue([
+      row("wall", { jdError: CANT_READ }),
+      row("cached"),
+      row("pasted", { jdText: JD }),
+    ]);
+    const result = await evaluatePending("u1", { limit: 1, skipUnreadable: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["cached"]);
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(result).toEqual({ status: "done", evaluated: 1, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
   it("still tries unreadable rows by default", async () => {
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
     expect(m.getPostingJD).toHaveBeenCalledWith(WALL_URL);

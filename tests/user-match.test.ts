@@ -247,3 +247,24 @@ describe("when no postings are active", () => {
     expect(lines).not.toContain(NO_PRUNE_LINE);
   });
 });
+
+describe("when only the low-trust filter empties the list", () => {
+  it("still prunes: the corpus isn't empty, only this user's trusted list is", async () => {
+    // Three postings are active, but every one of them is low-trust.
+    m.postingCorpusStatus.mockResolvedValue({ active: 3, lastSeenAt: new Date() });
+    m.getActivePostings.mockResolvedValue([]);
+    m.postingFindMany.mockResolvedValue([{ url: TRACKED_URL }]);
+    m.deleteMany.mockResolvedValue({ count: 1 });
+
+    const result = await matchNewPostingsForUser("u1", {
+      skipLowTrust: true,
+      skipPruneWhenEmpty: true,
+    });
+
+    expect(m.getActivePostings).toHaveBeenCalledWith({ excludeLowTrust: true });
+    expect(result).toMatchObject({ status: "ok", shortlist: [], added: 0, pruned: 1 });
+    expect(m.deleteMany).toHaveBeenCalledTimes(1);
+    expect(m.deleteMany.mock.calls[0][0].where.id).toEqual({ in: ["stale-row"] });
+    expect(lines).not.toContain("No active postings — keeping existing matches");
+  });
+});
