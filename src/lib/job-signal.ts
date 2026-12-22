@@ -48,6 +48,38 @@ export async function notifyJobQueued(): Promise<void> {
   }
 }
 
+/** How long closeJobSignal waits for a clean QUIT before it drops the connection. */
+const CLOSE_TIMEOUT_MS = 1000;
+
+/**
+ * Close the publish connection, which would otherwise keep the process alive:
+ * one-shot CLIs call this before exiting. Never throws; a later call is a no-op.
+ */
+export async function closeJobSignal(): Promise<void> {
+  if (!publisher) return; // never created, or disabled
+  const client = publisher;
+  publisher = undefined;
+
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      client.quit(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("quit timed out")), CLOSE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    log.warn(`[job-signal] publish client didn't close cleanly: ${(err as Error).message}`);
+    try {
+      client.disconnect();
+    } catch {
+      // Already closed: nothing left to release.
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Subscribe for job-queued notifications, invoking `onSignal` on each one.
  * A no-op when `REDIS_URL` isn't set — the caller's own polling stays the

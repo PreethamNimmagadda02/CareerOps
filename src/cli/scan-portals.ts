@@ -20,6 +20,7 @@ import { Args } from "../lib/args.js";
 import { enqueueBackgroundRefresh } from "../lib/background-refresh.js";
 import { runGlobalScan } from "../lib/global-scan.js";
 import { closeDb } from "../lib/db.js";
+import { closeJobSignal } from "../lib/job-signal.js";
 import { log } from "../lib/logger.js";
 
 async function main(): Promise<void> {
@@ -56,9 +57,14 @@ async function main(): Promise<void> {
 }
 
 main()
-  // Release DB connections so the process exits now (see closeDb).
-  .then(closeDb)
-  .catch((err: unknown) => {
+  // Release DB connections and the Redis publisher so the process exits now
+  // (see closeDb and closeJobSignal).
+  .then(async () => {
+    await closeJobSignal();
+    await closeDb();
+  })
+  .catch(async (err: unknown) => {
     log.error(`❌ Fatal: ${(err as Error).message}`);
+    await closeJobSignal();
     process.exit(1);
   });
