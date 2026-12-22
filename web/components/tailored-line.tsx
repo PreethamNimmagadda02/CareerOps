@@ -184,7 +184,11 @@ export function TailoredLine({
                 onClick={() => void save(text)}
                 className={BUSY}
               >
-                {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+                {saving ? (
+                  <Spinner decorative className="h-3.5 w-3.5" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
                 Save
               </Button>
               <Button
@@ -224,7 +228,11 @@ export function TailoredLine({
                   onClick={() => void save(original)}
                   className={BUSY}
                 >
-                  {saving ? <Spinner className="h-3.5 w-3.5" /> : <Undo2 className="h-3.5 w-3.5" />}
+                  {saving ? (
+                    <Spinner decorative className="h-3.5 w-3.5" />
+                  ) : (
+                    <Undo2 className="h-3.5 w-3.5" />
+                  )}
                   Revert
                 </Button>
               )}

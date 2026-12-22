@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { line } from "./fixtures/tailor.js";
 
@@ -8,7 +8,11 @@ import { line } from "./fixtures/tailor.js";
 const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
   const { createRequire } = await import("node:module");
   const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
-  return { ...webRequire("react"), ...webRequire("react-dom/server") } as {
+  const react = webRequire("react");
+  // spinner.tsx doesn't import React: Next compiles JSX with the automatic runtime, and vitest
+  // with the classic one, which calls a global `React`.
+  (globalThis as { React?: unknown }).React = react;
+  return { ...react, ...webRequire("react-dom/server") } as {
     createElement: (type: unknown, props?: unknown, ...children: unknown[]) => unknown;
     renderToStaticMarkup: (element: unknown) => string;
   };
@@ -36,6 +40,13 @@ vi.mock("lucide-react", () => ({
 }));
 
 import { TailoredLine } from "../web/components/tailored-line.tsx";
+// By path, so the stand-in spinner above (for TailoredLine) doesn't replace the real one.
+import { Modal, wrapFocus } from "../web/components/ui/modal.tsx";
+import { Spinner } from "../web/components/ui/spinner.tsx";
+
+afterAll(() => {
+  delete (globalThis as { React?: unknown }).React;
+});
 
 const PUT_BACK = `Put back: "Kubernetes" isn't in your CV`;
 
@@ -86,5 +97,82 @@ describe("TailoredLine badges", () => {
     ]) {
       expect(badgeClasses(renderLine([flag]), label)).toContain("break-all");
     }
+  });
+});
+
+// P5-FW-I4: the shared dialog is named by its title and keeps Tab inside it.
+describe("Modal", () => {
+  it("names the dialog by its title", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Modal, {
+        open: true,
+        onClose: () => {},
+        title: "Acme — Backend Engineer",
+        subtitle: "Tailored résumé",
+        children: "body",
+      }),
+    );
+
+    const labelledBy = /role="dialog" aria-modal="true" aria-labelledby="([^"]+)"/.exec(
+      markup,
+    )?.[1];
+    expect(labelledBy).toBeTruthy();
+    expect(markup).toContain(`<div id="${labelledBy}" class="truncate text-lg font-semibold">`);
+    expect(markup).toMatch(new RegExp(`id="${labelledBy}"[^>]*>Acme — Backend Engineer</div>`));
+  });
+
+  it("renders nothing while closed", () => {
+    expect(
+      renderToStaticMarkup(createElement(Modal, { open: false, onClose: () => {}, children: "x" })),
+    ).toBe("");
+  });
+
+  describe("wrapFocus", () => {
+    const items = ["close", "edit", "approve"];
+
+    it("wraps Tab from the last element to the first, and Shift+Tab from the first to the last", () => {
+      expect(wrapFocus(items, "approve", true, false)).toBe("close");
+      expect(wrapFocus(items, "close", true, true)).toBe("approve");
+    });
+
+    it("lets the browser move focus between the ends", () => {
+      expect(wrapFocus(items, "close", true, false)).toBeNull();
+      expect(wrapFocus(items, "edit", true, false)).toBeNull();
+      expect(wrapFocus(items, "edit", true, true)).toBeNull();
+      expect(wrapFocus(items, "approve", true, true)).toBeNull();
+      // Focus on the dialog's body (not tabbable itself) moves on as usual.
+      expect(wrapFocus(items, "body", true, false)).toBeNull();
+      expect(wrapFocus(items, "body", true, true)).toBeNull();
+    });
+
+    it("brings focus that has left the dialog back in", () => {
+      expect(wrapFocus(items, "row button", false, false)).toBe("close");
+      expect(wrapFocus(items, "row button", false, true)).toBe("approve");
+      expect(wrapFocus(items, null, false, false)).toBe("close");
+    });
+
+    it("does nothing in a dialog with nothing to focus", () => {
+      expect(wrapFocus([], null, false, false)).toBeNull();
+    });
+  });
+});
+
+// P5-FW-M5: a spinner inside a button, or beside text saying the same, is hidden from screen
+// readers, so the button keeps its name and there's one status message.
+describe("Spinner", () => {
+  it("is a status message on its own", () => {
+    const markup = renderToStaticMarkup(createElement(Spinner, { className: "h-4 w-4" }));
+    expect(markup).toMatch(
+      /^<span role="status" aria-label="Loading" class="[^"]*h-4 w-4"><\/span>$/,
+    );
+  });
+
+  it("is hidden, with no role or name, when decorative", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Spinner, { className: "h-4 w-4", decorative: true }),
+    );
+    expect(markup).toMatch(/^<span aria-hidden="true" class="[^"]*h-4 w-4"><\/span>$/);
+    expect(markup).not.toContain("role=");
+    expect(markup).not.toContain("Loading");
   });
 });

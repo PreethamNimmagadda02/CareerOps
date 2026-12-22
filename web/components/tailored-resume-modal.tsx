@@ -408,7 +408,7 @@ function Review({
       )}
       {view.status === "drafting" && (
         <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
-          <Spinner className="h-6 w-6 text-primary" />
+          <Spinner decorative className="h-6 w-6 text-primary" />
           <p className="font-medium text-foreground">Tailoring your résumé…</p>
           <p className="max-w-md text-sm text-muted-foreground">
             We&apos;re picking and rewording lines from your CV to fit this job. It usually takes
@@ -424,7 +424,7 @@ function Review({
       )}
       {view.status === "rendering" && (
         <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <Spinner className="h-4 w-4" />
+          <Spinner decorative className="h-4 w-4" />
           Making your PDF…
         </p>
       )}
@@ -468,7 +468,7 @@ function Review({
               className={BUSY}
             >
               {busy === "start" ? (
-                <Spinner className="h-3.5 w-3.5" />
+                <Spinner decorative className="h-3.5 w-3.5" />
               ) : (
                 <RotateCcw className="h-3.5 w-3.5" />
               )}
@@ -484,7 +484,7 @@ function Review({
               className={BUSY}
             >
               {busy === "start" ? (
-                <Spinner className="h-3.5 w-3.5" />
+                <Spinner decorative className="h-3.5 w-3.5" />
               ) : (
                 <RotateCcw className="h-3.5 w-3.5" />
               )}
@@ -500,7 +500,7 @@ function Review({
               className={BUSY}
             >
               {busy === "start" ? (
-                <Spinner className="h-3.5 w-3.5" />
+                <Spinner decorative className="h-3.5 w-3.5" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
@@ -532,7 +532,7 @@ function Review({
               className={BUSY}
             >
               {busy === "approve" ? (
-                <Spinner className="h-3.5 w-3.5" />
+                <Spinner decorative className="h-3.5 w-3.5" />
               ) : (
                 <FileCheck className="h-3.5 w-3.5" />
               )}
