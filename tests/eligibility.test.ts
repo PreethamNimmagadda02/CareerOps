@@ -453,6 +453,19 @@ describe("sponsorshipNeed", () => {
     ["not an American citizen", "unknown"],
     ["non-citizen", "unknown"],
     ["Noncitizen", "unknown"],
+    ["Green card (formerly H-1B)", "unknown"],
+    ["F-1 OPT, US citizen", "unknown"],
+    ["H-1B, permanent resident application pending", "needs"],
+    ["F-1, applied for a green card", "needs"],
+    ["Not a US citizen, on F-1", "needs"],
+    ["Indian citizen in the US on a work visa", "needs"],
+    ["on a visa", "needs"],
+    ["Citizen of India, based in the US", "unknown"],
+    ["Lives in the US", "unknown"],
+    ["American citizen", "no_need"],
+    ["US citizenship", "no_need"],
+    ["Citizen of the United States", "no_need"],
+    ["Citizenship", "no_need"],
   ])("reads sponsorship need from free-text visa status: %j is %s", (visaStatus, need) => {
     expect(sponsorshipNeed(visaStatus)).toBe(need);
   });
@@ -482,7 +495,13 @@ describe("countryKey", () => {
     ["United Arab Emirates", "ae"],
     ["  India ", "india"],
     ["Remote", ""],
-    ["Remote (US)", ""],
+    ["Remote (US)", "us"],
+    ["US (East Coast)", "us east coast"],
+    ["United States, California", "us california"],
+    ["US/Canada", "us canada"],
+    ["Latin America", "latin america"],
+    ["North America", "north america"],
+    ["Côte d'Ivoire", "côte divoire"],
   ])("keys %j as %j", (name, key) => {
     expect(countryKey(name)).toBe(key);
   });
@@ -600,6 +619,30 @@ describe("judgeEligibility", () => {
       ]) {
         const out = judgeEligibility(remote([entry], R), { need: "needs", country: "USA" });
         expect(out, entry).toEqual({ status: "ok", reasons: [] });
+      }
+    });
+
+    it.each<[string, string[], string, "ok" | "blocked"]>([
+      ["a filler word and a bracketed name", ["Remote (US)"], "USA", "ok"],
+      ["a country with a state after it", ["US only"], "United States, California", "ok"],
+      ["a list of countries in the profile", ["Canada"], "US/Canada", "ok"],
+      ["a bracketed qualifier", ["US (East Coast)"], "United States", "ok"],
+      ["a bracketed qualifier, another country", ["US (East Coast)"], "India", "blocked"],
+      [
+        "a state in the profile, another country",
+        ["Canada"],
+        "United States, California",
+        "blocked",
+      ],
+    ])("matches by name parts: %s", (_label, entries, country, status) => {
+      const out = judgeEligibility(remote(entries, R), { need: "needs", country });
+      expect(out.status).toBe(status);
+    });
+
+    it("a region that holds an alias word is not that alias", () => {
+      for (const entry of ["Latin America", "North America"]) {
+        const out = judgeEligibility(remote([entry], R), { need: "needs", country: "USA" });
+        expect(out.status, entry).toBe("check");
       }
     });
 

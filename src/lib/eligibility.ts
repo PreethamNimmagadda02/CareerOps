@@ -364,12 +364,20 @@ const VISA_TYPE = /\b(?:h1b|opt|cpt|f1|j1|l1)\b/;
 const NEGATED_SPONSORSHIP =
   /\b(?:no|not|without|never|dont|do not|doesnt|does not|wont|will not)\b[^,;]{0,20}\b(?:sponsor\w*|visa)\b/;
 const NOT_AUTHORIZED = /\bnot\s+(?:currently\s+)?(?:authori[sz]ed|eligible)\b/;
-const NEEDS_VISA = /sponsor|visa required|requires? (?:a )?visa|needs? (?:a )?visa/;
+/** Wording that says a visa is needed, including "on a (work) visa". */
+const NEEDS_VISA =
+  /sponsor|visa required|requires? (?:a )?visa|needs? (?:a )?visa|\bon (?:(?:an?|my) )?(?:[a-z0-9]+ ){0,2}visa\b/;
 /** "not a citizen", "not a US citizen", "non-citizen": says nothing about the right to work. */
 const NOT_A_CITIZEN =
   /\bnot\s+an?\s+(?:(?:us|usa|american|united states)\s+)?citizen|\bnon\s?citizen/;
 const NO_NEED = /green card|permanent resident|authori[sz]ed/;
-const NAMES_THE_US = /\b(?:us|usa|united states|american)\b/;
+/** Citizenship that is plainly American: "US citizen", "American citizenship", "citizen of the US". */
+const US_CITIZEN =
+  /\b(?:us|usa|united states|american)\s+citizen(?:ship)?\b|\bcitizen(?:ship)? of (?:the )?(?:us|usa|united states)\b/;
+/** A status that already holds a right to work in the US, next to a visa type. */
+const HAS_STATUS = /green card|permanent resident/;
+/** A pending application: "H1B, green card in process" still needs sponsorship today. */
+const IN_PROCESS = /\b(?:in process|processing|pending|applied|waiting)\b/;
 
 /** Lower-case; delete dots, hyphens and apostrophes ("u.s." is "us", "don't" is "dont"); collapse spaces. */
 function normaliseVisaStatus(text: string): string {
@@ -383,35 +391,35 @@ function normaliseVisaStatus(text: string): string {
 /**
  * Read whether the user needs visa sponsorship from the free text of their visa
  * status. When the text doesn't say, the answer is "unknown", which never blocks.
- * "Citizen" means no need only when it names the US or stands alone: "Indian
- * citizen" says nothing about the right to work in the US.
+ * "Citizen" means no need only for US citizenship, or when it stands alone:
+ * "Indian citizen" says nothing about the right to work in the US. A visa type
+ * written next to a green card or US citizenship ("Green card (formerly H-1B)")
+ * is "unknown" too, unless the green card is still in process.
  */
 export function sponsorshipNeed(visaStatus: string): SponsorshipNeed {
   const text = normaliseVisaStatus(visaStatus);
   if (text === "") return "unknown";
-  if (VISA_TYPE.test(text)) return "needs";
+  if (VISA_TYPE.test(text)) {
+    const mixed = HAS_STATUS.test(text) || (US_CITIZEN.test(text) && !NOT_A_CITIZEN.test(text));
+    return mixed && !IN_PROCESS.test(text) ? "unknown" : "needs";
+  }
   if (NEGATED_SPONSORSHIP.test(text)) return "no_need";
   if (NOT_AUTHORIZED.test(text)) return "needs";
   if (NEEDS_VISA.test(text)) return "needs";
   if (NOT_A_CITIZEN.test(text)) return "unknown";
   if (NO_NEED.test(text)) return "no_need";
-  if (
-    /citizen/.test(text) &&
-    (NAMES_THE_US.test(text) || text === "citizen" || text === "citizenship")
-  ) {
-    return "no_need";
-  }
+  if (US_CITIZEN.test(text) || text === "citizen" || text === "citizenship") return "no_need";
   return "unknown";
 }
 
 const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
-  ...["us", "usa", "united states", "united states of america", "america", "u s", "u s a"].map(
-    (name): [string, string] => [name, "us"],
+  ...["united states of america", "united states", "u s a", "u s", "usa", "america", "us"].map(
+    (phrase): [string, string] => [phrase, "us"],
   ),
-  ...["uk", "united kingdom", "great britain", "britain", "england", "gb"].map(
-    (name): [string, string] => [name, "uk"],
+  ...["united kingdom", "great britain", "britain", "england", "gb", "uk"].map(
+    (phrase): [string, string] => [phrase, "uk"],
   ),
-  ...["uae", "united arab emirates"].map((name): [string, string] => [name, "ae"]),
+  ...["united arab emirates", "uae"].map((phrase): [string, string] => [phrase, "ae"]),
 ]);
 
 /** Areas, not countries. A remote limit to one of these is never a reason to block. */
@@ -433,22 +441,72 @@ const REGIONS: ReadonlySet<string> = new Set([
   "global",
 ]);
 
+/** Words a posting or a profile puts around a country name. They say nothing about which country. */
+const COUNTRY_NOISE: ReadonlySet<string> = new Set([
+  "only",
+  "based",
+  "remote",
+  "resident",
+  "residents",
+  "within",
+  "in",
+  "the",
+]);
+
+/** The longest phrase first, so "united states of america" isn't read as "united states". */
+function phraseAlternatives(phrases: Iterable<string>): string {
+  return [...phrases].sort((a, b) => b.length - a.length).join("|");
+}
+
 /**
- * A country name as one comparable key: "USA", "U.S." and "United States of
- * America" are all "us". Words a posting adds around a country ("US only",
- * "USA-based", "United States (remote)", "US residents") and any text in
- * brackets are dropped first.
+ * One piece of a country name: a region phrase (group 1), an alias phrase
+ * (group 2), or any other word. Regions are tried first, so "North America" is
+ * one region and never the "america" alias.
  */
-export function countryKey(name: string): string {
-  const cleaned = name
+const COUNTRY_PIECE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:(${phraseAlternatives(REGIONS)})|(${phraseAlternatives(COUNTRY_ALIASES.keys())}))(?![\\p{L}\\p{N}])|[\\p{L}\\p{N}]+`,
+  "gu",
+);
+
+interface CountryName {
+  /** Canonical keys and the other words left once the noise is dropped. */
+  tokens: string[];
+  /** The name holds a region such as "EMEA" or "Latin America". */
+  region: boolean;
+}
+
+/**
+ * Break a country as written into comparable tokens. Lower-case, drop dots and
+ * apostrophes, turn every other non-letter (commas, slashes, brackets, hyphens)
+ * into a space, map alias phrases to one key ("USA", "U.S." and "United States
+ * of America" are all "us"), and drop the noise words. "USA-based" and
+ * "United States (remote)" both come out as just "us".
+ */
+function readCountryName(name: string): CountryName {
+  const text = name
     .toLowerCase()
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/\./g, "")
-    .replace(/\b(?:only|based|remote|residents?)\b/g, " ")
+    .replace(/[.'‘’`´]/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .replace(/^the\s+/, "");
-  return COUNTRY_ALIASES.get(cleaned) ?? cleaned;
+    .trim();
+  const tokens = new Set<string>();
+  let region = false;
+  for (const match of text.matchAll(COUNTRY_PIECE)) {
+    const [piece, regionPhrase, alias] = match;
+    if (regionPhrase !== undefined) {
+      tokens.add(regionPhrase);
+      region = true;
+    } else if (alias !== undefined) {
+      tokens.add(COUNTRY_ALIASES.get(alias) ?? alias);
+    } else if (piece !== undefined && !COUNTRY_NOISE.has(piece)) {
+      tokens.add(piece);
+    }
+  }
+  return { tokens: [...tokens], region };
+}
+
+/** A country name as one comparable key: "USA", "U.S." and "United States of America" are all "us". */
+export function countryKey(name: string): string {
+  return readCountryName(name).tokens.join(" ");
 }
 
 /** "US", "US or Canada", "US, Canada or Mexico". */
@@ -459,19 +517,21 @@ function orList(items: string[]): string {
 
 /**
  * The reason a remote role limited to some countries doesn't fit the user, or
- * null when it fits (or isn't limited). It blocks only when the user needs
- * sponsorship, their country is known, every entry is a real country, and the
- * limit's quote was found in the posting; otherwise the user is asked to check.
+ * null when it fits (or isn't limited). An entry fits when it shares a name part
+ * with the user's country ("US only" fits "United States, California"). It
+ * blocks only when the user needs sponsorship, their country is known, every
+ * entry is a real country (no region, nothing left but filler), and the limit's
+ * quote was found in the posting; otherwise the user is asked to check.
  */
 function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
   const countries = scope.value;
   if (!Array.isArray(countries) || countries.length === 0) return null;
-  const keys = countries.map(countryKey);
-  const userKey = countryKey(ctx.country);
-  if (userKey !== "" && keys.includes(userKey)) return null;
-  // An entry that is only filler ("Remote") counts like a region.
-  const onlyCountries = keys.every((key) => key !== "" && !REGIONS.has(key));
-  const blocked = ctx.need === "needs" && userKey !== "" && onlyCountries && scope.quote !== null;
+  const entries = countries.map(readCountryName);
+  const user = readCountryName(ctx.country).tokens;
+  if (entries.some((entry) => entry.tokens.some((token) => user.includes(token)))) return null;
+  // An entry with nothing left but filler ("Remote") counts like a region.
+  const onlyCountries = entries.every((entry) => entry.tokens.length > 0 && !entry.region);
+  const blocked = ctx.need === "needs" && user.length > 0 && onlyCountries && scope.quote !== null;
   const shown = countries.map((country) => country.trim().replace(/\s+only$/i, ""));
   return {
     kind: "remote",
