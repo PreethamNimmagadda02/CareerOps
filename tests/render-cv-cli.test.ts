@@ -108,7 +108,7 @@ it("renders the job the worker names in CAREER_OPS_TARGET, stores it and marks i
 
   expect(result.exitCode).toBe(0);
   expect(m.getTailoredResume).toHaveBeenCalledWith(USER, APP_ID);
-  expect(m.getCV).toHaveBeenCalledWith(USER);
+  expect(m.getCV).toHaveBeenCalledWith(USER, { consistent: true });
   expect(m.getProfile).toHaveBeenCalledWith(USER);
   expect(m.generatePdf).toHaveBeenCalledWith({
     html: expect.stringContaining("Initech"),

@@ -108,7 +108,8 @@ async function main(): Promise<void> {
 
   const outcome = await runTailor(userId, applicationId, {
     loadApplication: getOwnedApplication,
-    loadCv: getCV,
+    // Consistent: the user may have saved their CV moments before pressing "Tailor my résumé".
+    loadCv: (u) => getCV(u, { consistent: true }),
     loadJobDescription,
     loadReport: downloadReport,
     askModel: (prompt) =>

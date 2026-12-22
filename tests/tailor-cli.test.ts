@@ -149,7 +149,7 @@ it("tailors the job the worker names in CAREER_OPS_TARGET, for the job's owner",
 
   expect(result.exitCode).toBe(0);
   expect(m.getOwnedApplication).toHaveBeenCalledWith(USER, APP_ID);
-  expect(m.getCV).toHaveBeenCalledWith(USER);
+  expect(m.getCV).toHaveBeenCalledWith(USER, { consistent: true });
   expect(m.downloadReport).toHaveBeenCalledWith(USER, "001-acme.md");
   expect(m.saveTailorDraft).toHaveBeenCalledWith(USER, APP_ID, expect.anything());
   expect(

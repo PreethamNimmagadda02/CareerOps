@@ -63,6 +63,21 @@ describe("cv-store", () => {
     });
   });
 
+  // Final review M10: the tailor and render-cv CLIs read the CV the user may have just saved.
+  it("getCV reads with a strongly consistent read only when asked to", async () => {
+    sendMock.mockResolvedValue({ Item: { PK: "CV#user-1", SK: "v1", ...sampleCV } });
+
+    await getCV("user-1");
+    await getCV("user-1", { consistent: false });
+    await getCV("user-1", { consistent: true });
+
+    const [byDefault, notConsistent, consistent] = sendMock.mock.calls.map(([cmd]) => cmd.input);
+    expect(byDefault).not.toHaveProperty("ConsistentRead");
+    expect(notConsistent).not.toHaveProperty("ConsistentRead");
+    expect(consistent.ConsistentRead).toBe(true);
+    expect(consistent.Key).toEqual({ PK: "CV#user-1", SK: "v1" });
+  });
+
   it("getCV throws an actionable error when the table is missing", async () => {
     sendMock.mockRejectedValueOnce({ name: "ResourceNotFoundException" });
     await expect(getCV("user-1")).rejects.toThrow(/dynamo:init/);

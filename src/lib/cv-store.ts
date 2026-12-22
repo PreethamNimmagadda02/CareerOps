@@ -78,10 +78,20 @@ const SK = "v1";
 /**
  * Read the stored CV for a user. Returns null if not yet seeded.
  * Throws with an actionable message if the table does not exist.
+ *
+ * Reads are eventually consistent by default. Pass `{ consistent: true }` to read
+ * a CV the user may have just saved (a read that may reach a replica can return
+ * the CV from before it); it costs twice the read capacity, so ask for it only then.
  */
-export async function getCV(userId: string): Promise<CV | null> {
+export async function getCV(userId: string, opts?: { consistent?: boolean }): Promise<CV | null> {
   try {
-    const res = await ddb.send(new GetCommand({ TableName: TABLE, Key: { PK: pk(userId), SK } }));
+    const res = await ddb.send(
+      new GetCommand({
+        TableName: TABLE,
+        Key: { PK: pk(userId), SK },
+        ...(opts?.consistent ? { ConsistentRead: true } : {}),
+      }),
+    );
     if (!res.Item) return null;
     const { PK: _pk, SK: _sk, ...cv } = res.Item;
     return cv as CV;
