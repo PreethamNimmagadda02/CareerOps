@@ -10,7 +10,12 @@ import { getProfile } from "../src/lib/profile-store.js";
 import { sponsorHistoryLine, type SponsorHistory } from "../src/lib/sponsorship.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { rejudgeAfterProfileSave } from "../web/lib/eligibility-rejudge.ts";
-import { blockedLast, isBlocked } from "../web/lib/eligibility-sort.ts";
+import {
+  blockedLast,
+  isAppliedOrLater,
+  isBlocked,
+  isBlockedUnapplied,
+} from "../web/lib/eligibility-sort.ts";
 import { loadEligibilityContext, toEligibilityView } from "../web/lib/eligibility-view.ts";
 import type { EligibilityView } from "../web/lib/types.ts";
 
@@ -189,8 +194,9 @@ describe("isBlocked", () => {
 });
 
 describe("blockedLast", () => {
-  const job = (name: string, status: EligibilityView["status"]) => ({
+  const job = (name: string, status: EligibilityView["status"], normStatus = "evaluated") => ({
     name,
+    normStatus,
     eligibility: { status, reasons: [], sponsorHistory: null },
   });
 
@@ -208,8 +214,56 @@ describe("blockedLast", () => {
     const blocked = job("a", "blocked");
     expect(blockedLast(blocked, job("b", "blocked"))).toBe(0);
     expect(blockedLast(job("a", "ok"), job("b", "check"))).toBe(0);
-    expect(blockedLast({ eligibility: null }, job("b", "ok"))).toBe(0);
+    expect(blockedLast({ eligibility: null, normStatus: "evaluated" }, job("b", "ok"))).toBe(0);
     expect(blockedLast(blocked, job("b", "ok"))).toBeGreaterThan(0);
     expect(blockedLast(job("b", "ok"), blocked)).toBeLessThan(0);
+  });
+
+  // FR3-M9: a job already applied to is never sunk, whatever its eligibility.
+  it("never sinks a blocked job the user has already applied to", () => {
+    const appliedBlocked = job("applied-blocked", "blocked", "applied");
+    const interviewBlocked = job("interview-blocked", "blocked", "interview");
+    const ok = job("ok", "ok");
+    const notApplied = job("blocked", "blocked");
+
+    const sorted = [notApplied, appliedBlocked, ok, interviewBlocked].sort(blockedLast);
+
+    expect(sorted.map((j) => j.name)).toEqual([
+      "applied-blocked",
+      "ok",
+      "interview-blocked",
+      "blocked",
+    ]);
+    expect(blockedLast(appliedBlocked, ok)).toBe(0);
+  });
+});
+
+describe("isAppliedOrLater", () => {
+  it.each(["applied", "responded", "interview", "offer"])(
+    "%s is applied or later",
+    (normStatus) => {
+      expect(isAppliedOrLater({ normStatus })).toBe(true);
+    },
+  );
+
+  it.each(["evaluated", "skip", "rejected", "discarded", ""])("%j is not", (normStatus) => {
+    expect(isAppliedOrLater({ normStatus })).toBe(false);
+  });
+});
+
+describe("isBlockedUnapplied", () => {
+  const row = (status: EligibilityView["status"], normStatus: string) => ({
+    normStatus,
+    eligibility: { status, reasons: [], sponsorHistory: null },
+  });
+
+  it("is what 'Hide jobs I can't get' hides: blocked and not yet applied to", () => {
+    expect(isBlockedUnapplied(row("blocked", "evaluated"))).toBe(true);
+    expect(isBlockedUnapplied(row("blocked", "skip"))).toBe(true);
+    for (const normStatus of ["applied", "responded", "interview", "offer"]) {
+      expect(isBlockedUnapplied(row("blocked", normStatus)), normStatus).toBe(false);
+    }
+    expect(isBlockedUnapplied(row("check", "evaluated"))).toBe(false);
+    expect(isBlockedUnapplied({ eligibility: null, normStatus: "evaluated" })).toBe(false);
   });
 });

@@ -37,7 +37,7 @@ import { ReportModal } from "@/components/report-modal";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
 import { useToast } from "@/components/ui/toast";
-import { blockedLast, isBlocked } from "@/lib/eligibility-sort";
+import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
@@ -214,7 +214,8 @@ function DashboardInner() {
       );
     });
 
-    const visible = hideBlocked ? list.filter((a) => !isBlocked(a)) : list;
+    // Never hides a job already applied to (see isBlockedUnapplied).
+    const visible = hideBlocked ? list.filter((a) => !isBlockedUnapplied(a)) : list;
     const blockedHidden = list.length - visible.length;
 
     const { shown, hidden } = filterLikelyStale(visible, hideStale);
