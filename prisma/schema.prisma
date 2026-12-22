@@ -130,6 +130,12 @@ model Application {
   /// { dimensions: [{key,label,weight,score,reason}], gaps: [], recommendationNote }
   insights       Json?
   evaluatedAt    DateTime?
+  /// Eligibility facts read from the job description at scoring time
+  /// (EligibilityFacts); quotes are verified.
+  eligibility       Json?
+  /// ok | check | blocked, judged against the profile; re-judged when the
+  /// profile changes.
+  eligibilityStatus String?
 
   user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   events ApplicationEvent[]
@@ -169,8 +175,24 @@ model Portal {
   careersUrl String?
   api        String?
   enabled    Boolean  @default(true)
+  /// Legal employer name for matching USCIS H-1B data, when the board name differs.
+  employerName String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+}
+
+/// USCIS H-1B approvals per employer and fiscal year — GLOBAL, shared across
+/// all users. Loaded by `npm run sponsors:import`. `employerKey` is the
+/// employer's name normalised (lowercase, legal suffixes removed).
+model EmployerSponsorship {
+  id                  String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employerKey         String
+  employerName        String
+  fiscalYear          Int
+  initialApprovals    Int
+  continuingApprovals Int
+
+  @@unique([employerKey, fiscalYear])
 }
 
 /// A discovered job posting — GLOBAL, shared across all users. The scheduled
