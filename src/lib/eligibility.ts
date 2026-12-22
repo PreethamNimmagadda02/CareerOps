@@ -107,6 +107,13 @@ const WORK_AUTHORIZATION_WORDING =
 /** What makes that boilerplate a refusal: "without sponsorship", "US citizens", "green card holders". */
 const BEYOND_WORK_AUTHORIZATION = /sponsor|without|citizen|permanent\s+resident|green\s+card/;
 
+/**
+ * What a remote limit's quote talks about when it is about where the work
+ * happens. "Based" glued to a hyphen ("cloud-based") doesn't count.
+ */
+const REMOTE_TOPIC =
+  /\b(?:remote\w*|located|locations?|resid\w*|countr(?:y|ies)|on-?site|on site|hybrid|relocat\w*)\b|(?<![\w-])based\b/;
+
 /** A value copied from the prompt's `YES/NO/UNKNOWN` style template: yes, no or unknown, a slash, and another. */
 const SLASHED_ECHO = /^(?:yes|no|unknown)\s*\/\s*(?:yes|no|unknown)\b/i;
 
@@ -320,12 +327,23 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
     sponsorship.quote = null;
   }
 
+  // A limit to some countries whose found quote isn't about where the work happens isn't stated.
+  const remoteScope = fact<RemoteScope>("remoteScope", "not_remote", readRemoteScope);
+  if (
+    Array.isArray(remoteScope.value) &&
+    remoteScope.quote !== null &&
+    !isRemoteEvidence(remoteScope.quote, remoteScope.value)
+  ) {
+    remoteScope.value = "not_remote";
+    remoteScope.quote = null;
+  }
+
   return {
     sponsorship,
     workAuthorization: fact("workAuthorization", [], (value) => readList(value, LIST_SEPARATOR)),
     minYears: fact("minYears", null, readMinYears),
     clearance: fact("clearance", false, (value) => /^yes\b/i.test(value)),
-    remoteScope: fact<RemoteScope>("remoteScope", "not_remote", readRemoteScope),
+    remoteScope,
     languages: fact("languages", [], readLanguages),
   };
 }
@@ -679,6 +697,22 @@ function readCountryName(name: string): CountryName {
   return { tokens: [...tokens], region };
 }
 
+/**
+ * True when a remote limit's quote is about where the work happens: it uses
+ * remote, location or residence wording, or names one of the listed places.
+ * The pronoun "us" never names the US; only "US" or "U.S." do.
+ */
+function isRemoteEvidence(quote: string, places: string[]): boolean {
+  if (REMOTE_TOPIC.test(fold(quote))) return true;
+  const named = readCountryName(quote.replace(/\bus\b/g, " ")).tokens;
+  return places.some((place) =>
+    readCountryName(place).tokens.some((token) => named.includes(token)),
+  );
+}
+
+/** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
+const TIME_ZONE = /\b(?:time\s*zones?|timezones?|est|pst|cet|ist|gmt|utc|hours?)\b/i;
+
 /** What a profile's country field holds when the user has no country to give. */
 const NO_COUNTRY: ReadonlySet<string> = new Set([
   "na",
@@ -774,8 +808,8 @@ function orList(items: string[]): string {
  * with the user's country ("US only" fits "United States, California"). It
  * blocks only when the user needs sponsorship, their country is a recognised
  * country (not empty, not a placeholder, not a city or state), every entry is a
- * real country (no region, nothing left but filler), and the limit's quote was
- * found in the posting; otherwise the user is asked to check.
+ * real country (no region, no time zone, nothing left but filler), and the
+ * limit's quote was found in the posting; otherwise the user is asked to check.
  */
 function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
   const countries = scope.value;
@@ -783,8 +817,11 @@ function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): Eligib
   const entries = countries.map(readCountryName);
   const user = userCountryTokens(ctx.country);
   if (entries.some((entry) => entry.tokens.some((token) => user.includes(token)))) return null;
-  // An entry with nothing left but filler ("Remote") counts like a region.
-  const onlyCountries = entries.every((entry) => entry.tokens.length > 0 && !entry.region);
+  // An entry with nothing left but filler ("Remote"), or naming a time zone, counts like a region.
+  const onlyCountries = entries.every(
+    (entry, i) =>
+      entry.tokens.length > 0 && !entry.region && !TIME_ZONE.test(countries[i] as string),
+  );
   const blocked =
     ctx.need === "needs" &&
     user.length > 0 &&

@@ -997,6 +997,64 @@ describe("judgeEligibility", () => {
     });
   });
 
+  // FR3-M1: a remote limit rests on a quote about where the work happens, and time zones aren't countries.
+  describe("the remote limit's evidence", () => {
+    const india: EligibilityContext = { need: "needs", country: "India" };
+    const jd = `${JD}\nCome build the future with us.\nThis role is remote within the US only.\nOpen to candidates based in Canada.`;
+
+    it("treats a limit whose quote is off topic as not stated", () => {
+      const parsed = facts(
+        [
+          "SPONSORSHIP: YES — none",
+          'REMOTE_SCOPE: United States — "5+ years of backend experience"',
+        ],
+        jd,
+      );
+      expect(parsed.remoteScope).toEqual({ value: "not_remote", quote: null });
+      expect(judgeEligibility(parsed, india)).toEqual({ status: "ok", reasons: [] });
+    });
+
+    it("doesn't count the word 'us' as naming the US", () => {
+      const parsed = facts(['REMOTE_SCOPE: US — "Come build the future with us"'], jd);
+      expect(parsed.remoteScope).toEqual({ value: "not_remote", quote: null });
+    });
+
+    it("keeps a limit whose quote is about remote work or names the place", () => {
+      const remote = facts(['REMOTE_SCOPE: US — "remote within the US only"'], jd);
+      expect(remote.remoteScope).toEqual({ value: ["US"], quote: "remote within the US only" });
+      const named = facts(['REMOTE_SCOPE: Canada — "Open to candidates based in Canada"'], jd);
+      expect(named.remoteScope).toEqual({
+        value: ["Canada"],
+        quote: "Open to candidates based in Canada",
+      });
+      expect(judgeEligibility(named, india).status).toBe("blocked");
+    });
+
+    it("never blocks on a limit that names time zones", () => {
+      const parsed = facts(
+        ["SPONSORSHIP: YES — none", 'REMOTE_SCOPE: US time zones — "remote within the US only"'],
+        jd,
+      );
+      const out = judgeEligibility(parsed, { need: "needs", country: "Canada" });
+      expect(out.status).toBe("check");
+      expect(out.reasons).toEqual([
+        {
+          kind: "remote",
+          level: "check",
+          text: "Remote, US time zones only",
+          quote: "remote within the US only",
+        },
+      ]);
+      for (const zone of ["EST", "PST hours", "CET", "IST", "GMT", "UTC+1", "Eastern timezone"]) {
+        const zoned = judgeEligibility(
+          quiet({ remoteScope: { value: [zone], quote: "remote within the US only" } }),
+          india,
+        );
+        expect(zoned.status, zone).toBe("check");
+      }
+    });
+  });
+
   // FR3-I2: the user's country, judged against a remote limit whose quote is in the posting.
   describe("the user's country", () => {
     const jd = `${JD}\nThis role is remote within the US only.\nThis role is remote within the UK only.`;
