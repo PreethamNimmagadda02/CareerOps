@@ -114,6 +114,26 @@ describe("renderCvHtml", () => {
     expect(html.match(/<div class="job">/g)).toHaveLength(2);
   });
 
+  it("keeps a job's header but writes no list for an entry with no highlights", () => {
+    const sparse = { ...draft, experience: [{ source: 0, highlights: [] }, draft.experience[1]] };
+    const html = renderCvHtml(sparse, CV_FIXTURE, PROFILE_FIXTURE);
+
+    const [, emptyJob, otherJob] = html.split('<div class="job">');
+    expect(emptyJob).toContain('<span class="job-company">Initech</span>');
+    expect(emptyJob).toContain('<span class="job-period">2021 – Present</span>');
+    expect(emptyJob).toContain("Senior Software Engineer");
+    expect(emptyJob).not.toContain("<ul");
+    expect(emptyJob).not.toContain("<li>");
+    expect(otherJob).toContain("Globex");
+
+    const experience = html
+      .split('<div class="section-title">Work Experience</div>')[1]
+      .split(/<div class="section[" ]/)[0];
+    expect(experience.match(/<ul/g)).toHaveLength(1); // one entry has highlights
+    expect(html).not.toContain("<ul></ul>");
+    divsBalance(html);
+  });
+
   it("shows user text literally: escaped, and no $ patterns", () => {
     const summary = { ...draft.summary, text: "<script>x</script> grew to $1.2M ($& more)" };
     const html = renderCvHtml({ ...draft, summary }, CV_FIXTURE, PROFILE_FIXTURE);
