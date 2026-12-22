@@ -641,6 +641,7 @@ export function ProfileView() {
   const [draftLocFlex, setDraftLocFlex] = React.useState("");
   const [draftTimezone, setDraftTimezone] = React.useState("");
   const [draftVisaStatus, setDraftVisaStatus] = React.useState("");
+  const [draftCountry, setDraftCountry] = React.useState("");
   // matching (drives the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
@@ -757,7 +758,7 @@ export function ProfileView() {
     // Flexibility and onsite-availability are now one field — merge them so
     // anything already saved under the old, separate field isn't hidden.
     setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
-    setDraftTimezone(l.timezone ?? ""); setDraftVisaStatus(l.visa_status ?? "");
+    setDraftTimezone(l.timezone ?? ""); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
     startEdit("work");
   }
   function startMatching() {
@@ -1033,10 +1034,12 @@ export function ProfileView() {
           onSave={() => save("work", {
             profile: {
               compensation: { ...(p.compensation ?? {}), target_range: draftCompRange, minimum: draftCompMin, currency: draftCurrency, location_flexibility: draftLocFlex },
-              // City/country live in Personal Info's "Location" field — no need
-              // to ask for them twice. Onsite availability is now folded into
-              // the flexibility text above, so clear the old separate field.
-              location: { ...(p.location ?? {}), timezone: draftTimezone, visa_status: draftVisaStatus, onsite_availability: "" },
+              // The city lives in Personal Info's "Location" field. The country is
+              // asked here, next to the visa status: together they decide whether
+              // a remote role limited to some countries rules the candidate out.
+              // Onsite availability is now folded into the flexibility text
+              // above, so clear the old separate field.
+              location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "" },
             },
           })}
           onCancel={() => cancelEdit("work")}>
@@ -1049,8 +1052,9 @@ export function ProfileView() {
                 <Field label="Currency" value={isEditing("work") ? draftCurrency : (p.compensation?.currency ?? "")} editing={isEditing("work")} onChange={setDraftCurrency} placeholder="USD" />
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder="America/Los_Angeles" />
+              <Field label="Country" value={isEditing("work") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("work")} onChange={setDraftCountry} placeholder="e.g. India" />
               <Field label="Visa status" value={isEditing("work") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("work")} onChange={setDraftVisaStatus} placeholder="US Citizen / H-1B…" />
             </div>
             <Field label="Remote / location flexibility" value={isEditing("work") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("work")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
