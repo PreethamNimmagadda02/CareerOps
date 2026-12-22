@@ -50,41 +50,86 @@ export function employerKey(name: string): string {
   return tokens.length > 0 ? tokens.join(" ") : words;
 }
 
+const QUOTE = 34;
+const CR = 13;
+const LF = 10;
+
 /**
- * Split delimited text into rows of fields. Handles quoted fields, doubled
- * quotes inside them, delimiters and line breaks inside quotes, and CRLF.
- * Blank lines are dropped.
+ * Split delimited text into rows of fields. A field that opens with a quote
+ * runs to the closing quote and may hold delimiters, line breaks and doubled
+ * quotes (`""` is one `"`). A quote anywhere else in a field is plain text
+ * (RFC 4180), so `5" PIPE` is read as it is. CRLF line ends are accepted and
+ * blank lines are dropped.
+ *
+ * Cells are cut out of `text` with `slice`, never built up a character at a
+ * time: a hub file has millions of cells the importer never looks at, and
+ * per-character appends would leave each one as a chain of string fragments.
  */
 export function parseDelimited(text: string, delimiter: "," | "\t"): string[][] {
+  const sep = delimiter.charCodeAt(0);
   const rows: string[][] = [];
   let row: string[] = [];
-  let field = "";
-  let quoted = false;
+  let i = 0;
 
-  const endRow = (): void => {
-    row.push(field);
-    field = "";
-    if (row.length > 1 || row[0] !== "") rows.push(row);
-    row = [];
+  /** The index of the next delimiter or line feed at or after `from`, or the end. */
+  const stop = (from: number): number => {
+    let j = from;
+    while (j < text.length) {
+      const c = text.charCodeAt(j);
+      if (c === sep || c === LF) break;
+      j += 1;
+    }
+    return j;
+  };
+  /** `text.slice(from, to)`, less the carriage return of a CRLF line end. */
+  const cut = (from: number, to: number): string => {
+    const crlf =
+      to > from &&
+      text.charCodeAt(to - 1) === CR &&
+      (to === text.length || text.charCodeAt(to) === LF);
+    return text.slice(from, crlf ? to - 1 : to);
   };
 
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i] as string;
-    if (quoted) {
-      if (ch !== '"') field += ch;
-      else if (text[i + 1] === '"') {
-        field += '"';
-        i += 1;
-      } else quoted = false;
-    } else if (ch === '"') quoted = true;
-    else if (ch === delimiter) {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n") endRow();
-    else if (ch !== "\r") field += ch;
+  for (;;) {
+    let field = "";
+    if (text.charCodeAt(i) === QUOTE) {
+      i += 1;
+      for (;;) {
+        const close = text.indexOf('"', i);
+        if (close === -1) {
+          field += text.slice(i);
+          i = text.length;
+          break;
+        }
+        field += text.slice(i, close);
+        if (text.charCodeAt(close + 1) === QUOTE) {
+          field += '"';
+          i = close + 2;
+        } else {
+          i = close + 1;
+          break;
+        }
+      }
+      // Anything glued on after the closing quote stays in the field.
+      const end = stop(i);
+      field += cut(i, end);
+      i = end;
+    } else {
+      const end = stop(i);
+      field = cut(i, end);
+      i = end;
+    }
+    row.push(field);
+
+    if (i < text.length && text.charCodeAt(i) === sep) {
+      i += 1;
+      continue;
+    }
+    if (row.length > 1 || row[0] !== "") rows.push(row);
+    row = [];
+    if (i >= text.length) return rows;
+    i += 1; // past the line feed
   }
-  if (field !== "" || row.length > 0) endRow();
-  return rows;
 }
 
 /** Decode a download by its byte-order mark: UTF-16 either way, else UTF-8. */

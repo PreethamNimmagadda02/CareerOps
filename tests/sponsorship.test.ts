@@ -54,6 +54,68 @@ describe("parseDelimited", () => {
       ["1", "2", "3"],
     ]);
   });
+
+  it("keeps delimiters and line breaks inside quotes", () => {
+    expect(parseDelimited('"a\nb"\t"c\td"\tx\n', "\t")).toEqual([["a\nb", "c\td", "x"]]);
+    expect(parseDelimited('1,"two\r\nlines",3\n', ",")).toEqual([["1", "two\r\nlines", "3"]]);
+  });
+
+  it("skips blank lines, adds no row for a trailing newline, and reads a last line with none", () => {
+    expect(parseDelimited("a,b\n\n\r\n1,2\n\n", ",")).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+    ]);
+    expect(parseDelimited("a,b\n1,2", ",")).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+    ]);
+    expect(parseDelimited("", ",")).toEqual([]);
+  });
+
+  it("keeps empty fields, including a trailing one", () => {
+    expect(parseDelimited("a,,c,\n,,\n", ",")).toEqual([
+      ["a", "", "c", ""],
+      ["", "", ""],
+    ]);
+    expect(parseDelimited('"",x\n', ",")).toEqual([["", "x"]]);
+  });
+
+  it("treats a quote inside an unquoted field as text", () => {
+    // Only a quote that opens a field starts quoting (RFC 4180). A 5" pipe must
+    // not swallow the next rows up to the next quote.
+    expect(parseDelimited('5" PIPE\tx\nnext\ty\nlast"\tz\n', "\t")).toEqual([
+      ['5" PIPE', "x"],
+      ["next", "y"],
+      ['last"', "z"],
+    ]);
+  });
+
+  it("reads a large file cell by cell", () => {
+    const rowCount = 20_000;
+    const lines = Array.from(
+      { length: rowCount },
+      (_, i) => `${i}\t2025\t"EMPLOYER ${i}, INC"\t54 - Professional, Scientific\tCITY ${i}`,
+    );
+
+    const rows = parseDelimited(lines.join("\r\n") + "\r\n", "\t");
+
+    expect(rows).toHaveLength(rowCount);
+    expect(rows[0]).toEqual([
+      "0",
+      "2025",
+      "EMPLOYER 0, INC",
+      "54 - Professional, Scientific",
+      "CITY 0",
+    ]);
+    expect(rows[12_345]).toEqual([
+      "12345",
+      "2025",
+      "EMPLOYER 12345, INC",
+      "54 - Professional, Scientific",
+      "CITY 12345",
+    ]);
+    expect(rows[rowCount - 1]?.[4]).toBe(`CITY ${rowCount - 1}`);
+  });
 });
 
 describe("readUscisRows", () => {
