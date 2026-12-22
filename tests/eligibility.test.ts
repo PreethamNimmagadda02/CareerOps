@@ -209,6 +209,46 @@ describe("parseEligibility", () => {
     }
   });
 
+  it("keeps SPONSORSHIP: NO for plain refusals written with don't, never, isn't or unavailable", () => {
+    const quotes = [
+      "We don't sponsor visas",
+      "We don’t sponsor visas",
+      "doesn't offer visa sponsorship",
+      "Sponsorship isn't available",
+      "Visa sponsorships aren't offered",
+      "we never sponsor visas",
+      "visa sponsorship unavailable",
+      "Candidates who are ineligible for visa sponsorship cannot apply",
+    ];
+    const jd = `${JD}\n${quotes.join("\n")}`;
+    for (const quote of quotes) {
+      const out = facts([`SPONSORSHIP: NO — "${quote}"`], jd);
+      expect(out.sponsorship, quote).toEqual({ value: "no", quote });
+    }
+  });
+
+  it("drops SPONSORSHIP: NO resting on an equal-opportunity sentence that only mentions citizenship", () => {
+    const eeo = "does not discriminate on the basis of race, national origin or citizenship status";
+    const jd = `${JD}\nOur company ${eeo}.`;
+    expect(facts([`SPONSORSHIP: NO — "${eeo}"`], jd).sponsorship).toEqual({
+      value: "unknown",
+      quote: null,
+    });
+    for (const quote of [
+      "We hire regardless of citizenship",
+      "Equal opportunity employer; employment is without regard to national origin or citizenship",
+    ]) {
+      const other = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}`);
+      expect(other.sponsorship, quote).toEqual({ value: "unknown", quote: null });
+    }
+  });
+
+  it("keeps SPONSORSHIP: NO when an equal-opportunity sentence also names sponsorship or visas", () => {
+    const quote = "We are an equal opportunity employer and cannot sponsor visas";
+    const out = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}`);
+    expect(out.sponsorship).toEqual({ value: "no", quote });
+  });
+
   it("skips a template echo written with slashes", () => {
     expect(parseEligibility(withSection(['SPONSORSHIP: YES/NO/UNKNOWN — "none"']), JD)).toBeNull();
     const out = facts([YEARS_LINE, "CLEARANCE: YES/NO — none", "CLEARANCE: yes / no — none"]);
@@ -466,6 +506,23 @@ describe("sponsorshipNeed", () => {
     ["US citizenship", "no_need"],
     ["Citizen of the United States", "no_need"],
     ["Citizenship", "no_need"],
+    ["Green card holder (sponsored by employer)", "unknown"],
+    ["US citizen, previously on a student visa", "unknown"],
+    ["Sponsorship not required", "no_need"],
+    ["Visa sponsorship: not needed", "no_need"],
+    ["Requires sponsorship? No", "no_need"],
+    ["No H-1B needed", "no_need"],
+    ["Sponsorship isn't required", "no_need"],
+    ["Visa: no", "no_need"],
+    ["Requires sponsorship? Yes", "needs"],
+    ["H-1B, no green card", "needs"],
+    ["No green card", "unknown"],
+    ["Not a US citizen on F-1", "needs"],
+    ["Not authorized to work in the US without sponsorship", "unknown"],
+    ["Unauthorized", "unknown"],
+    ["Not a US citizen or permanent resident", "unknown"],
+    ["Not a citizen or green card holder", "unknown"],
+    ["Not a citizen, green card holder", "no_need"],
   ])("reads sponsorship need from free-text visa status: %j is %s", (visaStatus, need) => {
     expect(sponsorshipNeed(visaStatus)).toBe(need);
   });
@@ -501,7 +558,8 @@ describe("countryKey", () => {
     ["US/Canada", "us canada"],
     ["Latin America", "latin america"],
     ["North America", "north america"],
-    ["Côte d'Ivoire", "côte divoire"],
+    ["Côte d'Ivoire", "cote divoire"],
+    ["México", "mexico"],
   ])("keys %j as %j", (name, key) => {
     expect(countryKey(name)).toBe(key);
   });
@@ -646,6 +704,58 @@ describe("judgeEligibility", () => {
       }
     });
 
+    it.each([
+      ["South America", "Brazil"],
+      ["Central America", "United States"],
+      ["DACH", "India"],
+      ["MENA", "India"],
+      ["Nordics", "India"],
+      ["Benelux", "India"],
+    ])("a region such as %s never blocks (user in %s)", (region, country) => {
+      const out = judgeEligibility(remote([region], R), { need: "needs", country });
+      expect(out.status).toBe("check");
+      expect(out.reasons).toEqual([
+        { kind: "remote", level: "check", text: `Remote, ${region} only`, quote: R },
+      ]);
+    });
+
+    it("matches a country whatever its accents", () => {
+      const out = judgeEligibility(remote(["Mexico"], R), { need: "needs", country: "México" });
+      expect(out).toEqual({ status: "ok", reasons: [] });
+      const reverse = judgeEligibility(remote(["México"], R), { need: "needs", country: "Mexico" });
+      expect(reverse).toEqual({ status: "ok", reasons: [] });
+    });
+
+    it.each([
+      "N/A",
+      "n/a",
+      "NA",
+      "None",
+      "Other",
+      "Unknown",
+      "Anywhere",
+      "Worldwide",
+      "Remote",
+      "Global",
+    ])("a profile country of %j counts as empty and never blocks", (country) => {
+      const out = judgeEligibility(remote(["US"], R), { need: "needs", country });
+      expect(out.status).toBe("check");
+      expect(out.reasons[0]).toMatchObject({ kind: "remote", level: "check" });
+    });
+
+    it("a country next to a placeholder word still counts", () => {
+      const ok = judgeEligibility(remote(["Canada"], R), {
+        need: "needs",
+        country: "Other, Canada",
+      });
+      expect(ok).toEqual({ status: "ok", reasons: [] });
+      const blocked = judgeEligibility(remote(["US"], R), {
+        need: "needs",
+        country: "Other, Canada",
+      });
+      expect(blocked.status).toBe("blocked");
+    });
+
     it("a region never blocks", () => {
       const out = judgeEligibility(remote(["EMEA"], R), { need: "needs", country: "India" });
       expect(out.status).toBe("check");
@@ -685,7 +795,7 @@ describe("judgeEligibility", () => {
       }
     });
 
-    it("is a check when it can't block", () => {
+    it("a remote limit is a check when it can't block", () => {
       const two = remote(["US", "Canada"], R);
       const unknownNeed = judgeEligibility(two, { need: "unknown", country: "India" });
       expect(unknownNeed.status).toBe("check");
