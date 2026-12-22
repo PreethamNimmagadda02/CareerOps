@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../src/lib/cv-store";
+import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -72,6 +73,12 @@ export async function PATCH(request: Request) {
       safeGetProfile(userId),
       safeGetCV(userId),
     ]);
+
+    // Their visa status or country may have changed: bring each job's stored
+    // status in line. This never fails the save.
+    if (body.profile && typeof body.profile === "object") {
+      await rejudgeAfterProfileSave(userId, profile);
+    }
 
     return NextResponse.json({ user, profile, cv });
   } catch (err) {

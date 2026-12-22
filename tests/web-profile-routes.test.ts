@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Nothing here reaches Postgres, DynamoDB or the object store.
+vi.mock("../src/lib/db.js", () => ({
+  db: { user: { findUnique: vi.fn(), update: vi.fn() } },
+}));
+vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), patchProfile: vi.fn() }));
+vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), patchCV: vi.fn() }));
+vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
+// The routes import these through the web app's "@/" alias, which vitest doesn't
+// resolve: the eligibility helper is the real one, the rest are stand-ins.
+vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudge.ts"));
+vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
+vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
+vi.mock("@/lib/resume-extract", () => ({
+  extractResumeText: vi.fn(),
+  structureResume: vi.fn(),
+  fillEmpty: vi.fn(),
+}));
+
+import { db } from "../src/lib/db.js";
+import { getCV, patchCV } from "../src/lib/cv-store.js";
+import { getProfile, patchProfile } from "../src/lib/profile-store.js";
+import { rejudgeEligibility } from "../src/lib/tracker.js";
+import { requireUserId } from "@/lib/session";
+import { downloadResume } from "@/lib/storage";
+import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
+import { PATCH } from "../web/app/api/profile/route.ts";
+import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
+
+const USER = "user-1";
+const NEEDS_SPONSORSHIP = {
+  location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+};
+const US_CITIZEN = { location: { visa_status: "US citizen", country: "United States" } };
+
+function save(body: unknown) {
+  return PATCH(
+    new Request("http://localhost/api/profile", { method: "PATCH", body: JSON.stringify(body) }),
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(requireUserId).mockResolvedValue(USER);
+  vi.mocked(db.user.findUnique).mockResolvedValue({
+    id: USER,
+    resumeKey: "resumes/u.pdf",
+  } as never);
+  vi.mocked(getCV).mockResolvedValue(null);
+  vi.mocked(rejudgeEligibility).mockResolvedValue(0);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("PATCH /api/profile", () => {
+  it("re-judges stored statuses against the profile it just saved", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+
+    const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledTimes(1);
+    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, { need: "needs", country: "India" });
+    expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(rejudgeEligibility).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("leaves statuses alone when the save didn't touch the profile", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(db.user.update).mockResolvedValue({} as never);
+
+    const res = await save({ name: "Priya" });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).not.toHaveBeenCalled();
+    expect(rejudgeEligibility).not.toHaveBeenCalled();
+  });
+
+  it("doesn't re-judge when the saved profile can't be read back, and logs it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getProfile).mockRejectedValue(new Error("dynamo down"));
+
+    const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
+
+    // Judged as "unknown", every stored "blocked" would flip to "ok".
+    expect(res.status).toBe(200);
+    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("still saves when the re-judge fails, and logs it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+
+    const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).profile).toEqual(NEEDS_SPONSORSHIP);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST /api/profile/resume/extract", () => {
+  beforeEach(() => {
+    vi.mocked(downloadResume).mockResolvedValue({ buffer: Buffer.from("pdf") } as never);
+    vi.mocked(extractResumeText).mockResolvedValue("x".repeat(100));
+    vi.mocked(structureResume).mockResolvedValue({ profile: {}, cv: {} } as never);
+    vi.mocked(fillEmpty).mockImplementation(((target: object, source: object) => ({
+      ...source,
+      ...target,
+    })) as never);
+  });
+
+  it("re-judges stored statuses against the profile the résumé produced", async () => {
+    // First read: what was there before. Second: what the résumé filled in.
+    vi.mocked(getProfile)
+      .mockResolvedValueOnce(US_CITIZEN as never)
+      .mockResolvedValueOnce(NEEDS_SPONSORSHIP as never);
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledTimes(1);
+    expect(patchCV).toHaveBeenCalledTimes(1);
+    expect(rejudgeEligibility).toHaveBeenCalledTimes(1);
+    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, { need: "needs", country: "India" });
+  });
+
+  it("doesn't re-judge when the profile can't be read back, and still answers", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getProfile)
+      .mockResolvedValueOnce(US_CITIZEN as never)
+      .mockRejectedValueOnce(new Error("dynamo down"));
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(200);
+    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("still answers when the re-judge fails, and logs it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, profile: NEEDS_SPONSORSHIP });
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+});

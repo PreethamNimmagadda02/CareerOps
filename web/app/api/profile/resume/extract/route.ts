@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
+import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
@@ -70,6 +71,10 @@ export async function POST() {
       safe(() => getProfile(userId)),
       safe(() => getCV(userId)),
     ]);
+
+    // The résumé may have set the visa status or country: bring each job's stored
+    // status in line. This never fails the request.
+    await rejudgeAfterProfileSave(userId, profile);
 
     return NextResponse.json({ profile, cv, ok: true });
   } catch (err) {

@@ -9,6 +9,7 @@ import {
   updateApplicationNotes,
   updateApplicationStatus,
 } from "@/lib/tracker";
+import { loadEligibilityContext } from "@/lib/eligibility-view";
 import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
 import { requireUserId } from "@/lib/session";
 import { STATUS_OPTIONS } from "@/lib/status";
@@ -47,9 +48,11 @@ export async function GET(request: Request) {
     const cursor = searchParams.get("cursor");
     const limit = limitParam ? Number(limitParam) : undefined;
 
+    const eligibility = await loadEligibilityContext(userId);
     const { applications, nextCursor } = await readApplications(userId, {
       limit: Number.isFinite(limit) ? limit : undefined,
       cursor,
+      eligibility,
     });
     return NextResponse.json({ applications, nextCursor });
   } catch (err) {

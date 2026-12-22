@@ -1,6 +1,9 @@
 import { db } from "../../src/lib/db";
 import { checkJobUrl } from "../../src/lib/job-url";
+import type { EligibilityContext } from "../../src/lib/eligibility";
+import { sponsorHistoryFor, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
+import { toEligibilityView } from "./eligibility-view";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
 import { normalizeStatus } from "./status";
 import type { Application, ScoreDimensionView } from "./types";
@@ -16,6 +19,11 @@ export interface ReadApplicationsOptions {
   limit?: number;
   /** Opaque cursor — the `id` of the last row from the previous page. */
   cursor?: string | null;
+  /**
+   * The candidate's sponsorship need and country, for judging each job's stored
+   * eligibility facts. Defaults to an unknown need, which shows no USCIS line.
+   */
+  eligibility?: EligibilityContext;
 }
 
 export interface ApplicationsPage {
@@ -110,6 +118,21 @@ export async function readApplications(
       : [];
   const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
 
+  // One USCIS lookup for the whole page, and only for a candidate who needs
+  // sponsorship. A failure is logged and the jobs list without the USCIS line.
+  const eligibility = opts.eligibility ?? { need: "unknown", country: "" };
+  let sponsors = new Map<string, SponsorHistory>();
+  if (eligibility.need === "needs") {
+    try {
+      sponsors = await sponsorHistoryFor(pageRows.map((app) => app.company ?? ""));
+    } catch (err) {
+      console.error(
+        `[tracker] USCIS lookup failed for user ${userId}:`,
+        err instanceof Error ? err.message : "unknown error",
+      );
+    }
+  }
+
   const apps: Application[] = [];
 
   for (const app of pageRows) {
@@ -153,6 +176,11 @@ export async function readApplications(
       trustReasons: openPosting ? readTrustReasons(openPosting.trustReasons) : [],
       postingPostedAt: openPosting?.postedAt?.toISOString() ?? null,
       postingFirstSeenAt: openPosting?.firstSeenAt.toISOString() ?? null,
+      eligibility: toEligibilityView(
+        app.eligibility,
+        eligibility,
+        sponsors.get(app.company ?? "") ?? null,
+      ),
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,

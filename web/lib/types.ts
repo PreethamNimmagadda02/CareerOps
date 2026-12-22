@@ -49,6 +49,12 @@ export interface Application {
   postingPostedAt: string | null;
   /** ISO date the scan first saw the open listing; null when closed or outside the corpus. */
   postingFirstSeenAt: string | null;
+  /**
+   * Whether the candidate can take this job, judged from the facts stored when it was
+   * scored against their profile as it is now. Null when there is nothing to show: not
+   * checked yet, and no USCIS history to give.
+   */
+  eligibility: EligibilityView | null;
   /** Lightweight enrichment pulled from the report header/summary. */
   archetype?: string;
   tldr?: string;
@@ -62,6 +68,23 @@ export interface Application {
   dimensions?: ScoreDimensionView[];
   /** Hard-blocker gaps surfaced by the CV-match section. */
   gaps?: string[];
+}
+
+/** One thing in a posting that may keep the candidate from getting the job. */
+export interface EligibilityReasonView {
+  level: "blocked" | "check";
+  text: string;
+  /** The sentence in the posting this rests on; null when the reason doesn't rest on one. */
+  quote: string | null;
+}
+
+export interface EligibilityView {
+  /** Null: not checked yet (the job was scored before eligibility was added). */
+  status: "ok" | "check" | "blocked" | null;
+  /** Blocked reasons first. Empty when the status is ok or null. */
+  reasons: EligibilityReasonView[];
+  /** The USCIS line about the company; only for candidates who need sponsorship. */
+  sponsorHistory: string | null;
 }
 
 export interface ScoreDimensionView {

@@ -37,6 +37,7 @@ function app(o: Partial<Application>): Application {
     trustReasons: [],
     postingPostedAt: null,
     postingFirstSeenAt: null,
+    eligibility: null,
     ...o,
   };
 }

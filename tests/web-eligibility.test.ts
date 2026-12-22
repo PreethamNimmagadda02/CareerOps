@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Importing the view module must not reach Postgres, DynamoDB or the object store.
+vi.mock("../src/lib/db.js", () => ({ db: {} }));
+vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
+vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
+
+import type { EligibilityFacts } from "../src/lib/eligibility.js";
+import { getProfile } from "../src/lib/profile-store.js";
+import { sponsorHistoryLine, type SponsorHistory } from "../src/lib/sponsorship.js";
+import { rejudgeEligibility } from "../src/lib/tracker.js";
+import { rejudgeAfterProfileSave } from "../web/lib/eligibility-rejudge.ts";
+import { loadEligibilityContext, toEligibilityView } from "../web/lib/eligibility-view.ts";
+
+const QUOTE = "We are unable to sponsor work visas";
+
+function facts(over: Partial<EligibilityFacts> = {}): EligibilityFacts {
+  return {
+    sponsorship: { value: "yes", quote: null },
+    workAuthorization: { value: [], quote: null },
+    minYears: { value: null, quote: null },
+    clearance: { value: false, quote: null },
+    remoteScope: { value: "anywhere", quote: null },
+    languages: { value: [], quote: null },
+    ...over,
+  };
+}
+
+const CANNOT_SPONSOR = facts({ sponsorship: { value: "no", quote: QUOTE } });
+
+const SPONSOR: SponsorHistory = {
+  employerName: "STRIPE, INC.",
+  fiscalYear: 2025,
+  initialApprovals: 140,
+  continuingApprovals: 300,
+};
+
+const NEEDS = { need: "needs", country: "India" } as const;
+const NO_NEED = { need: "no_need", country: "India" } as const;
+const UNKNOWN = { need: "unknown", country: "" } as const;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("toEligibilityView", () => {
+  it("judges stored facts against the current profile", () => {
+    expect(toEligibilityView(CANNOT_SPONSOR, NEEDS, null)).toEqual({
+      status: "blocked",
+      reasons: [{ level: "blocked", text: "Can't sponsor visas", quote: QUOTE }],
+      sponsorHistory: null,
+    });
+
+    const sameJobForSomeoneElse = toEligibilityView(CANNOT_SPONSOR, NO_NEED, null);
+    expect(sameJobForSomeoneElse?.status).toBe("ok");
+    expect(sameJobForSomeoneElse?.reasons).toEqual([]);
+  });
+
+  it("adds the USCIS line only for users who need sponsorship", () => {
+    expect(toEligibilityView(facts(), NEEDS, SPONSOR)?.sponsorHistory).toBe(
+      sponsorHistoryLine(SPONSOR),
+    );
+    expect(toEligibilityView(facts(), NO_NEED, SPONSOR)?.sponsorHistory).toBeNull();
+    expect(toEligibilityView(facts(), UNKNOWN, SPONSOR)?.sponsorHistory).toBeNull();
+  });
+
+  it("shows the USCIS line before the job has eligibility facts", () => {
+    expect(toEligibilityView(null, NEEDS, SPONSOR)).toEqual({
+      status: null,
+      reasons: [],
+      sponsorHistory: sponsorHistoryLine(SPONSOR),
+    });
+  });
+
+  it("returns null when there's nothing to say", () => {
+    expect(toEligibilityView(null, NEEDS, null)).toBeNull();
+    expect(toEligibilityView({ junk: 1 }, NEEDS, null)).toBeNull();
+    // Facts that don't read back are treated as no facts, so the USCIS line still shows.
+    expect(toEligibilityView({ junk: 1 }, NEEDS, SPONSOR)).toEqual({
+      status: null,
+      reasons: [],
+      sponsorHistory: sponsorHistoryLine(SPONSOR),
+    });
+    // A user who doesn't need sponsorship gets no USCIS line, so nothing to show.
+    expect(toEligibilityView(null, NO_NEED, SPONSOR)).toBeNull();
+  });
+
+  it("drops the internal reason kind from what the dashboard receives", () => {
+    const view = toEligibilityView(
+      facts({ clearance: { value: true, quote: "TS/SCI" } }),
+      NEEDS,
+      null,
+    );
+    expect(view?.reasons.every((reason) => !("kind" in reason))).toBe(true);
+  });
+});
+
+describe("loadEligibilityContext", () => {
+  it("loads the list even when the profile can't be read", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      loadEligibilityContext("u", () => Promise.reject(new Error("dynamo down"))),
+    ).resolves.toEqual({ need: "unknown", country: "" });
+
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0]?.join(" "))).toContain("dynamo down");
+  });
+
+  it("reads the visa need and country from the profile", async () => {
+    const read = vi.fn().mockResolvedValue({
+      location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+    });
+
+    await expect(loadEligibilityContext("u", read)).resolves.toEqual({
+      need: "needs",
+      country: "India",
+    });
+    expect(read).toHaveBeenCalledWith("u");
+  });
+
+  it("reads the stored profile when no reader is given", async () => {
+    vi.mocked(getProfile).mockResolvedValue({
+      location: { visa_status: "US citizen", country: "United States" },
+    } as never);
+
+    await expect(loadEligibilityContext("u")).resolves.toEqual({
+      need: "no_need",
+      country: "United States",
+    });
+    expect(getProfile).toHaveBeenCalledWith("u");
+  });
+});
+
+describe("rejudgeAfterProfileSave", () => {
+  const profile = {
+    location: { visa_status: "needs sponsorship", country: "India" },
+  } as never;
+
+  it("re-judges stored statuses against the saved profile", async () => {
+    vi.mocked(rejudgeEligibility).mockResolvedValue(3);
+
+    await rejudgeAfterProfileSave("u", profile);
+
+    expect(rejudgeEligibility).toHaveBeenCalledWith("u", { need: "needs", country: "India" });
+  });
+
+  it("skips the re-judge when the profile couldn't be read back, and says so", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await rejudgeAfterProfileSave("u", null);
+
+    // Judging a missing profile as "unknown" would flip every blocked job to ok.
+    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs and carries on when the re-judge fails, without leaking profile data", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+
+    await expect(rejudgeAfterProfileSave("user-9", profile)).resolves.toBeUndefined();
+
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]?.join(" "));
+    expect(line).toContain("user-9");
+    expect(line).not.toMatch(/sponsorship|India/);
+  });
+});
