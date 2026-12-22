@@ -24,7 +24,9 @@ import {
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
   groupKeyFor,
+  isTrustLevel,
   planTrustUpdates,
+  type TrustLevel,
   type TrustRow,
 } from "./trust.js";
 import type { Job } from "../types.js";
@@ -204,17 +206,28 @@ export async function backfillGroupKeys(): Promise<number> {
   }
 }
 
+/** What one trust pass did, for the scan log. */
+export interface TrustPassResult {
+  /** Active postings rated. */
+  assessed: number;
+  /** Ratings that changed and were written back. */
+  changed: number;
+  /** Postings given a repost group key for the first time. */
+  backfilled: number;
+  /** Active postings at each level once the changes are written. */
+  levels: Record<TrustLevel, number>;
+}
+
 /**
  * Rates every active posting high, medium or low and stores the result. Group
  * keys are backfilled first; then one query counts each company's old listings,
  * one pass reads each active posting with its repost run's stats and wording flag,
  * and only the rows whose rating changed are written back (`updatedAt` is left
  * alone). Wording is matched in Postgres, so JD text never leaves the database.
+ * Last, one query counts active postings by level, so the scan log shows the spread.
  */
-export async function refreshPostingTrust(
-  now: Date,
-): Promise<{ assessed: number; changed: number }> {
-  await backfillGroupKeys();
+export async function refreshPostingTrust(now: Date): Promise<TrustPassResult> {
+  const backfilled = await backfillGroupKeys();
 
   const staleBefore = new Date(now.getTime() - COMPANY_STALE_AGE_DAYS * DAY_MS);
   const companies = await db.$queryRaw<{ company: string; active: number; old: number }[]>`
@@ -288,5 +301,14 @@ export async function refreshPostingTrust(
       WHERE p.id = v.id
     `;
   }
-  return { assessed: rows.length, changed: updates.length };
+
+  const counts = await db.$queryRaw<{ level: string | null; count: number }[]>`
+    SELECT "trustLevel" AS level, COUNT(*)::int AS count
+    FROM "Posting" WHERE active GROUP BY "trustLevel"
+  `;
+  const levels: Record<TrustLevel, number> = { high: 0, medium: 0, low: 0 };
+  for (const { level, count } of counts) {
+    if (isTrustLevel(level)) levels[level] = count;
+  }
+  return { assessed: rows.length, changed: updates.length, backfilled, levels };
 }

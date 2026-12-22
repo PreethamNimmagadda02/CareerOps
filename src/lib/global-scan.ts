@@ -142,8 +142,14 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   // (saved, closed, JDs cached). It reads the whole corpus, so it also runs on
   // capped scans. Best-effort — a failure is logged and the scan still finishes.
   let trustAssessed = 0;
+  let trustNote = "";
   try {
-    trustAssessed = (await refreshPostingTrust(new Date())).assessed;
+    const trust = await refreshPostingTrust(new Date());
+    trustAssessed = trust.assessed;
+    const { high, medium, low } = trust.levels;
+    trustNote =
+      ` (${trust.changed} changed, ${trust.backfilled} newly grouped; ` +
+      `${high} high · ${medium} medium · ${low} low)`;
   } catch (err) {
     log.warn(`⚠️  Listing trust pass failed: ${(err as Error).message}`);
   }
@@ -165,7 +171,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
       `${stats.upserted} upserted, ${stats.deactivated} retired, ${stats.failed} board(s) failed, ` +
       `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
-      `${stats.trustAssessed} listing(s) rated`,
+      `${stats.trustAssessed} listing(s) rated${trustNote}`,
   );
   return stats;
 }

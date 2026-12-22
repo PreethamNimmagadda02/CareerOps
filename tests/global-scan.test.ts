@@ -61,7 +61,12 @@ describe("runGlobalScan trust pass", () => {
     vi.mocked(upsertPostings).mockResolvedValue(1);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
-    vi.mocked(refreshPostingTrust).mockResolvedValue({ assessed: 7, changed: 2 });
+    vi.mocked(refreshPostingTrust).mockResolvedValue({
+      assessed: 7,
+      changed: 2,
+      backfilled: 3,
+      levels: { high: 4, medium: 2, low: 1 },
+    });
   });
 
   it("rates listings after postings are saved, closed and their descriptions cached", async () => {
@@ -78,6 +83,15 @@ describe("runGlobalScan trust pass", () => {
     );
   });
 
+  it("logs how the listings were rated, so the rollout shows in the scan log", async () => {
+    await runGlobalScan();
+    expect(log.step).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "7 listing(s) rated (2 changed, 3 newly grouped; 4 high · 2 medium · 1 low)",
+      ),
+    );
+  });
+
   it("still finishes the scan when the trust pass fails", async () => {
     // Review Focus 5
     vi.mocked(refreshPostingTrust).mockRejectedValue(new Error("connection reset"));
@@ -86,5 +100,6 @@ describe("runGlobalScan trust pass", () => {
       upserted: expect.any(Number),
     });
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("trust"));
+    expect(log.step).toHaveBeenCalledWith(expect.stringMatching(/0 listing\(s\) rated$/));
   });
 });

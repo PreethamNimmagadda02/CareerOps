@@ -182,12 +182,18 @@ describe("the trust pass", () => {
   };
 
   /** Routes $queryRaw results by SQL text, so the order of the calls doesn't matter. */
-  function mockQueries(results: { backfill?: unknown[]; company?: unknown[]; pass?: unknown[] }) {
+  function mockQueries(results: {
+    backfill?: unknown[];
+    company?: unknown[];
+    pass?: unknown[];
+    levels?: unknown[];
+  }) {
     vi.mocked(db.$queryRaw).mockImplementation((async (...args: unknown[]) => {
       const sql = sqlOf(args);
       if (sql.includes("\"groupKey\" = ''")) return results.backfill ?? [];
       if (sql.includes("GROUP BY company")) return results.company ?? [];
       if (sql.includes("PARTITION BY")) return results.pass ?? [];
+      if (sql.includes('GROUP BY "trustLevel"')) return results.levels ?? [];
       throw new Error(`unexpected query: ${sql}`);
     }) as never);
     vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
@@ -216,9 +222,18 @@ describe("the trust pass", () => {
     mockQueries({
       company: [{ company: "Stripe", active: 4, old: 3 }],
       pass: [p1(P1), p2],
+      levels: [
+        { level: "high", count: 1 },
+        { level: "low", count: 1 },
+      ],
     });
 
-    expect(await refreshPostingTrust(NOW)).toEqual({ assessed: 2, changed: 1 });
+    expect(await refreshPostingTrust(NOW)).toEqual({
+      assessed: 2,
+      changed: 1,
+      backfilled: 0,
+      levels: { high: 1, medium: 0, low: 1 },
+    });
 
     const pass = vi
       .mocked(db.$queryRaw)
@@ -267,14 +282,41 @@ describe("the trust pass", () => {
       ),
     });
 
-    expect(await refreshPostingTrust(NOW)).toEqual({ assessed: 501, changed: 501 });
+    expect(await refreshPostingTrust(NOW)).toMatchObject({ assessed: 501, changed: 501 });
     expect(db.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
   it("writes nothing when nothing changed", async () => {
     mockQueries({ company: [{ company: "Stripe", active: 4, old: 3 }], pass: [p2] });
 
-    expect(await refreshPostingTrust(NOW)).toEqual({ assessed: 1, changed: 0 });
+    expect(await refreshPostingTrust(NOW)).toMatchObject({ assessed: 1, changed: 0 });
     expect(db.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("reports how many postings were newly grouped and how many active ones sit at each level", async () => {
+    mockQueries({
+      backfill: [
+        { id: A, company: "Stripe", title: "Legal Entity Controller", location: "Bangalore" },
+        { id: B, company: "Acme", title: "R-12345", location: "" },
+      ],
+      levels: [
+        { level: "high", count: 5 },
+        { level: "medium", count: 2 },
+        { level: null, count: 1 },
+      ],
+    });
+
+    expect(await refreshPostingTrust(NOW)).toEqual({
+      assessed: 0,
+      changed: 0,
+      backfilled: 1,
+      levels: { high: 5, medium: 2, low: 0 },
+    });
+    const levels = vi
+      .mocked(db.$queryRaw)
+      .mock.calls.map(sqlOf)
+      .find((sql) => sql.includes('GROUP BY "trustLevel"'))!;
+    expect(levels).toContain("WHERE active");
+    expect(levels).toContain("::int");
   });
 });

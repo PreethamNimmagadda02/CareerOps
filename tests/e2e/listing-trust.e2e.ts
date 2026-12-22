@@ -121,7 +121,11 @@ describe("listing trust (live Postgres)", () => {
     }
     expect((await trustOf(A.url)).level).toBeNull();
 
-    expect((await refreshPostingTrust(now)).changed).toBe(0);
+    const again = await refreshPostingTrust(now);
+    expect(again.changed).toBe(0);
+    // Every active posting has a level, and the counts arrive as numbers.
+    const { high, medium, low } = again.levels;
+    expect(high + medium + low).toBe(again.assessed);
   });
 
   it("two openings listed 3 days apart are not a repost", async () => {
