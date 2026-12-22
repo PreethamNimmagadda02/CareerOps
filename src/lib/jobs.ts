@@ -61,8 +61,10 @@ export async function enqueueJob(userId: string, command: PipelineCommand): Prom
 /**
  * Start a run the user asked for. A user has one run at a time, so a click while
  * their own run is queued or running reattaches to it (`reused: true`). Their
- * background refresh doesn't count: it gives way. It is canceled first, because
- * the user's command does the same work or more, and then the run is queued.
+ * background refresh doesn't count: it gives way. As the spec requires, a run the
+ * user starts cancels it first, and then the run is queued. Their command may do
+ * less (`scan` only matches, and `evaluate` scores the oldest rows): the next
+ * shared scan queues a fresh refresh.
  */
 export async function startUserJob(
   userId: string,

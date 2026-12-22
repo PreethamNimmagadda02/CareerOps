@@ -68,7 +68,8 @@ export async function refreshUser(
   }
 
   // This job may have waited in the queue while the user started a run of their
-  // own. Theirs does the same work or more, so the refresh gives way.
+  // own. As the spec requires, a run the user starts goes first, so the refresh
+  // gives way; the next shared scan queues a fresh one.
   if (await latestActiveJobForUser(userId)) {
     log.info("⏭️  A run the user started is in progress — skipping this background refresh.");
     return { status: "stepped_aside", added: 0, scoreLimit: 0, evaluated: 0 };
