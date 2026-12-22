@@ -12,6 +12,7 @@
  */
 import { db } from "./db.js";
 import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
+import { latestActiveJobForUser } from "./jobs.js";
 import { log } from "./logger.js";
 import { matchNewPostingsForUser } from "./user-match.js";
 
@@ -31,8 +32,11 @@ export async function countEvaluatedSince(userId: string, since: Date): Promise<
 }
 
 export interface RefreshResult {
-  /** "alerts_off": the user switched automatic matching off, so nothing ran. */
-  status: "alerts_off" | "done";
+  /**
+   * "alerts_off": the user switched automatic matching off, so nothing ran.
+   * "stepped_aside": the user has a run of their own going, so nothing ran.
+   */
+  status: "alerts_off" | "stepped_aside" | "done";
   /** Jobs the matching step added to the user's Applications. */
   added: number;
   /** How many jobs this run was allowed to score (0 once the day's cap is used). */
@@ -53,6 +57,13 @@ export async function refreshUser(
   if (!user?.alertsEnabled) {
     log.info("🔕 Automatic matching is off for this account — nothing to do.");
     return { status: "alerts_off", added: 0, scoreLimit: 0, evaluated: 0 };
+  }
+
+  // This job may have waited in the queue while the user started a run of their
+  // own. Theirs does the same work or more, so the refresh gives way.
+  if (await latestActiveJobForUser(userId)) {
+    log.info("⏭️  A run the user started is in progress — skipping this background refresh.");
+    return { status: "stepped_aside", added: 0, scoreLimit: 0, evaluated: 0 };
   }
 
   // Low-trust postings are left out, and a scan that found nothing active must

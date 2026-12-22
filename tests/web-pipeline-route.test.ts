@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Nothing here reaches Postgres, Redis or DynamoDB. The command check is the
 // real one; the queue, the rate limit and the pre-flight are stand-ins.
-vi.mock("../src/lib/jobs.js", () => ({ enqueueJob: vi.fn(), latestActiveJobForUser: vi.fn() }));
+vi.mock("../src/lib/jobs.js", () => ({ startUserJob: vi.fn() }));
 // The route imports these through the web app's "@/" alias, which vitest doesn't resolve.
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
 vi.mock("@/lib/kv", () => ({ rateLimitCooldown: vi.fn() }));
 vi.mock("@/lib/preflight", () => ({ preflightPipeline: vi.fn() }));
 
-import { enqueueJob, latestActiveJobForUser } from "../src/lib/jobs.js";
+import { startUserJob } from "../src/lib/jobs.js";
 import { rateLimitCooldown } from "@/lib/kv";
 import { preflightPipeline } from "@/lib/preflight";
 import { requireUserId } from "@/lib/session";
@@ -27,8 +27,10 @@ beforeEach(() => {
   vi.mocked(requireUserId).mockResolvedValue(USER);
   vi.mocked(rateLimitCooldown).mockResolvedValue({ limited: false, retryAfterMs: 0 });
   vi.mocked(preflightPipeline).mockResolvedValue(null);
-  vi.mocked(latestActiveJobForUser).mockResolvedValue(null);
-  vi.mocked(enqueueJob).mockResolvedValue({ id: "job-1", status: "Queued" } as never);
+  vi.mocked(startUserJob).mockResolvedValue({
+    job: { id: "job-1", status: "Queued" },
+    reused: false,
+  } as never);
 });
 
 describe("POST /api/pipeline/[command]", () => {
@@ -37,7 +39,7 @@ describe("POST /api/pipeline/[command]", () => {
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Invalid pipeline command: refresh" });
-    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(startUserJob).not.toHaveBeenCalled();
     expect(rateLimitCooldown).not.toHaveBeenCalled();
   });
 
@@ -46,14 +48,14 @@ describe("POST /api/pipeline/[command]", () => {
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Invalid pipeline command: unknown" });
-    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(startUserJob).not.toHaveBeenCalled();
   });
 
   it("turns a signed-out caller away before it looks at the command", async () => {
     vi.mocked(requireUserId).mockResolvedValue(null);
 
     expect((await start("refresh")).status).toBe(401);
-    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(startUserJob).not.toHaveBeenCalled();
   });
 
   it.each(["scan", "scan:fallback", "evaluate", "evaluate:all", "evaluate:dry"])(
@@ -63,7 +65,20 @@ describe("POST /api/pipeline/[command]", () => {
 
       expect(res.status).toBe(202);
       expect(await res.json()).toEqual({ jobId: "job-1", status: "Queued" });
-      expect(enqueueJob).toHaveBeenCalledWith(USER, command);
+      expect(startUserJob).toHaveBeenCalledWith(USER, command);
     },
   );
+
+  it("answers with the user's own run when they already have one going", async () => {
+    vi.mocked(startUserJob).mockResolvedValue({
+      job: { id: "job-7", status: "Running" },
+      reused: true,
+    } as never);
+
+    const res = await start("scan");
+
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ jobId: "job-7", status: "Running" });
+    expect(startUserJob).toHaveBeenCalledWith(USER, "scan");
+  });
 });

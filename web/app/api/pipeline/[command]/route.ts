@@ -1,4 +1,4 @@
-import { enqueueJob, latestActiveJobForUser } from "../../../../../src/lib/jobs";
+import { startUserJob } from "../../../../../src/lib/jobs";
 import { isUserCommand } from "../../../../../src/lib/pipeline-commands";
 import { rateLimitCooldown } from "@/lib/kv";
 import { preflightPipeline } from "@/lib/preflight";
@@ -44,16 +44,13 @@ export async function POST(
     return Response.json({ error: blocked }, { status: 422 });
   }
 
-  // Single-flight: a user can only have one active (Queued/Running) job at a
-  // time. Without this, a double-click or a slow round trip (the client-side
-  // guard only engages after this request resolves) can queue duplicate,
-  // expensive scan/evaluate runs. Reuse the existing job instead of erroring
-  // so a retried click just reattaches to what's already in flight.
-  const active = await latestActiveJobForUser(userId);
-  if (active) {
-    return Response.json({ jobId: active.id, status: active.status }, { status: 202 });
-  }
-
-  const job = await enqueueJob(userId, command);
+  // Single-flight: a user can only have one active (Queued/Running) run of their
+  // own at a time. Without this, a double-click or a slow round trip (the
+  // client-side guard only engages after this request resolves) can queue
+  // duplicate, expensive scan/evaluate runs. `startUserJob` reuses the user's
+  // own run instead of erroring, so a retried click just reattaches to what's
+  // already in flight. It gives way only over background refreshes: those are
+  // canceled so the user's run goes first.
+  const { job } = await startUserJob(userId, command);
   return Response.json({ jobId: job.id, status: job.status }, { status: 202 });
 }

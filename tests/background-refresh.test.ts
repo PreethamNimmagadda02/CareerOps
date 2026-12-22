@@ -13,11 +13,13 @@ const m = vi.hoisted(() => ({
   matchNewPostingsForUser: vi.fn(),
   evaluatePending: vi.fn(),
   resolveEvaluateProvider: vi.fn(),
+  latestActiveJobForUser: vi.fn(),
 }));
 
 vi.mock("../src/lib/db.js", () => ({
   db: { user: { findUnique: m.findUnique }, application: { count: m.count } },
 }));
+vi.mock("../src/lib/jobs.js", () => ({ latestActiveJobForUser: m.latestActiveJobForUser }));
 vi.mock("../src/lib/user-match.js", () => ({ matchNewPostingsForUser: m.matchNewPostingsForUser }));
 vi.mock("../src/lib/evaluate-run.js", () => ({
   evaluatePending: m.evaluatePending,
@@ -46,6 +48,7 @@ beforeEach(() => {
     return true;
   });
   m.findUnique.mockResolvedValue({ alertsEnabled: true });
+  m.latestActiveJobForUser.mockResolvedValue(null);
   m.count.mockResolvedValue(7);
   m.matchNewPostingsForUser.mockResolvedValue({
     status: "ok",
@@ -171,6 +174,29 @@ describe("refreshUser", () => {
 
     expect(m.matchNewPostingsForUser).not.toHaveBeenCalled();
     expect(m.evaluatePending).not.toHaveBeenCalled();
+  });
+
+  it("steps aside when the user has their own run going", async () => {
+    m.latestActiveJobForUser.mockResolvedValue({ id: "j9", command: "scan" });
+
+    const result = await refreshUser("u1", NOW);
+
+    expect(result).toEqual({ status: "stepped_aside", added: 0, scoreLimit: 0, evaluated: 0 });
+    expect(m.latestActiveJobForUser).toHaveBeenCalledWith("u1");
+    expect(m.matchNewPostingsForUser).not.toHaveBeenCalled();
+    expect(m.count).not.toHaveBeenCalled();
+    expect(m.evaluatePending).not.toHaveBeenCalled();
+    expect(output()).toContain(
+      "⏭️  A run the user started is in progress — skipping this background refresh.",
+    );
+  });
+
+  it("looks for the user's run only once it knows automatic matching is on", async () => {
+    m.findUnique.mockResolvedValue({ alertsEnabled: false });
+
+    await refreshUser("u1", NOW);
+
+    expect(m.latestActiveJobForUser).not.toHaveBeenCalled();
   });
 
   it("still scores when matching preferences are missing, and says so", async () => {

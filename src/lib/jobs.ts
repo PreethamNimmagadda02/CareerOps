@@ -16,7 +16,11 @@ import type { Job, JobStatus } from "@prisma/client";
 
 import { db } from "./db.js";
 import { notifyJobQueued } from "./job-signal.js";
-import { type PipelineCommand } from "./pipeline-commands.js";
+import {
+  BACKGROUND_COMMANDS,
+  type PipelineCommand,
+  type UserCommand,
+} from "./pipeline-commands.js";
 import { ensureWorkerRunning } from "./worker-scaling.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +59,23 @@ export async function enqueueJob(userId: string, command: PipelineCommand): Prom
 }
 
 /**
+ * Start a run the user asked for. A user has one run at a time, so a click while
+ * their own run is queued or running reattaches to it (`reused: true`). Their
+ * background refresh doesn't count: it gives way. It is canceled first, because
+ * the user's command does the same work or more, and then the run is queued.
+ */
+export async function startUserJob(
+  userId: string,
+  command: UserCommand,
+): Promise<{ job: Job; reused: boolean }> {
+  const active = await latestActiveJobForUser(userId);
+  if (active) return { job: active, reused: true };
+
+  await cancelBackgroundJobs(userId);
+  return { job: await enqueueJob(userId, command), reused: false };
+}
+
+/**
  * How many jobs still need a worker: Queued, or Running anywhere — including a
  * Running row whose worker died and which is waiting to be reclaimed.
  */
@@ -66,6 +87,9 @@ export async function countPendingJobs(): Promise<number> {
  * Atomically claim the oldest queued job and mark it Running. Uses
  * `FOR UPDATE SKIP LOCKED` so concurrent workers never collide. Returns null
  * when the queue is empty.
+ *
+ * Jobs a user started go first, oldest first, and background jobs come after
+ * them: a click never waits behind a queue of other users' refreshes.
  */
 export async function claimNextJob(): Promise<Job | null> {
   const rows = await db.$queryRaw<Job[]>`
@@ -78,7 +102,7 @@ export async function claimNextJob(): Promise<Job | null> {
     WHERE id = (
       SELECT id FROM "Job"
       WHERE status = 'Queued'
-      ORDER BY "createdAt" ASC
+      ORDER BY (command = ANY(${[...BACKGROUND_COMMANDS]}::text[])) ASC, "createdAt" ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
     )
@@ -161,12 +185,37 @@ export async function getJobForUser(userId: string, id: string): Promise<Job | n
   return db.job.findFirst({ where: { id, userId } });
 }
 
-/** The user's most recent non-terminal (Queued/Running) job, if any. */
+/**
+ * The user's most recent non-terminal (Queued/Running) job that they started.
+ * Background jobs are left out: the app never shows them as "a run in progress".
+ */
 export async function latestActiveJobForUser(userId: string): Promise<Job | null> {
   return db.job.findFirst({
-    where: { userId, status: { in: ["Queued", "Running"] } },
+    where: {
+      userId,
+      status: { in: ["Queued", "Running"] },
+      command: { notIn: [...BACKGROUND_COMMANDS] },
+    },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/**
+ * Cancel the user's background jobs so their own run goes first. A Queued one is
+ * canceled now; a Running one is flagged, and its worker stops it at its next
+ * heartbeat. Returns how many jobs were canceled or flagged.
+ */
+export async function cancelBackgroundJobs(userId: string): Promise<number> {
+  const background = [...BACKGROUND_COMMANDS];
+  const canceledQueued = await db.job.updateMany({
+    where: { userId, command: { in: background }, status: "Queued" },
+    data: { status: "Canceled", finishedAt: new Date() },
+  });
+  const flaggedRunning = await db.job.updateMany({
+    where: { userId, command: { in: background }, status: "Running" },
+    data: { cancelRequested: true },
+  });
+  return canceledQueued.count + flaggedRunning.count;
 }
 
 /**

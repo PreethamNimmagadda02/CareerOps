@@ -1,0 +1,138 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The job queue's rules, with Postgres, Redis and ECS stood in for. Mocks are
+// shared at the top and reset in `beforeEach`, so a later test can use another
+// `db.job` method without changing the setup.
+
+vi.mock("../src/lib/db.js", () => ({
+  db: {
+    job: { findFirst: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+    $queryRaw: vi.fn(),
+  },
+}));
+vi.mock("../src/lib/job-signal.js", () => ({ notifyJobQueued: vi.fn() }));
+vi.mock("../src/lib/worker-scaling.js", () => ({ ensureWorkerRunning: vi.fn() }));
+
+import { db } from "../src/lib/db.js";
+import { notifyJobQueued } from "../src/lib/job-signal.js";
+import {
+  cancelBackgroundJobs,
+  claimNextJob,
+  latestActiveJobForUser,
+  startUserJob,
+} from "../src/lib/jobs.js";
+import { ensureWorkerRunning } from "../src/lib/worker-scaling.js";
+
+const QUEUED_JOB = { id: "j2", userId: "u1", command: "evaluate:all", status: "Queued" };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(db.job.findFirst).mockResolvedValue(null);
+  vi.mocked(db.job.updateMany).mockResolvedValue({ count: 0 });
+  vi.mocked(db.job.create).mockResolvedValue(QUEUED_JOB as never);
+  vi.mocked(db.$queryRaw).mockResolvedValue([]);
+});
+
+describe("latestActiveJobForUser", () => {
+  it("ignores background refreshes when looking for the user's run", async () => {
+    await latestActiveJobForUser("u1");
+
+    expect(db.job.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: "u1",
+        status: { in: ["Queued", "Running"] },
+        command: { notIn: ["refresh"] },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  });
+});
+
+describe("cancelBackgroundJobs", () => {
+  it("cancels a queued refresh now and flags a running one, and counts both", async () => {
+    vi.mocked(db.job.updateMany)
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 2 });
+
+    expect(await cancelBackgroundJobs("u1")).toBe(3);
+
+    expect(db.job.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { userId: "u1", command: { in: ["refresh"] }, status: "Queued" },
+      data: { status: "Canceled", finishedAt: expect.any(Date) },
+    });
+    expect(db.job.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { userId: "u1", command: { in: ["refresh"] }, status: "Running" },
+      data: { cancelRequested: true },
+    });
+  });
+
+  it("returns 0 when the user has no refresh to cancel", async () => {
+    expect(await cancelBackgroundJobs("u1")).toBe(0);
+  });
+});
+
+describe("startUserJob", () => {
+  it("reattaches the user to their own run", async () => {
+    vi.mocked(db.job.findFirst).mockResolvedValue({
+      id: "j1",
+      command: "scan",
+      status: "Running",
+    } as never);
+
+    expect(await startUserJob("u1", "scan")).toMatchObject({ job: { id: "j1" }, reused: true });
+
+    expect(db.job.updateMany).not.toHaveBeenCalled();
+    expect(db.job.create).not.toHaveBeenCalled();
+    expect(notifyJobQueued).not.toHaveBeenCalled();
+    expect(ensureWorkerRunning).not.toHaveBeenCalled();
+  });
+
+  it("cancels the user's background refresh before queuing their run", async () => {
+    await startUserJob("u1", "evaluate:all");
+
+    expect(db.job.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { userId: "u1", command: { in: ["refresh"] }, status: "Queued" },
+      data: { status: "Canceled", finishedAt: expect.any(Date) },
+    });
+    expect(db.job.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { userId: "u1", command: { in: ["refresh"] }, status: "Running" },
+      data: { cancelRequested: true },
+    });
+    expect(db.job.create).toHaveBeenCalledWith({ data: { userId: "u1", command: "evaluate:all" } });
+    expect(vi.mocked(db.job.updateMany).mock.invocationCallOrder[1]).toBeLessThan(
+      vi.mocked(db.job.create).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("returns the queued job as new, and wakes a worker for it", async () => {
+    const result = await startUserJob("u1", "evaluate:all");
+
+    expect(result).toEqual({ job: QUEUED_JOB, reused: false });
+    expect(notifyJobQueued).toHaveBeenCalledTimes(1);
+    expect(ensureWorkerRunning).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("claimNextJob", () => {
+  it("claims user-started jobs before background refreshes", async () => {
+    await claimNextJob();
+
+    const [strings, ...values] = vi.mocked(db.$queryRaw).mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    expect(strings.join("?")).toMatch(
+      /ORDER BY \(command = ANY\(\?::text\[\]\)\) ASC, "createdAt" ASC/,
+    );
+    expect(values).toContainEqual(["refresh"]);
+  });
+
+  it("returns null when the queue is empty", async () => {
+    expect(await claimNextJob()).toBeNull();
+  });
+
+  it("returns the job it claimed", async () => {
+    vi.mocked(db.$queryRaw).mockResolvedValue([{ id: "j1" }]);
+    expect(await claimNextJob()).toEqual({ id: "j1" });
+  });
+});
