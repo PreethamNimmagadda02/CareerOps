@@ -1,0 +1,266 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { runCli } from "./helpers/run-cli.js";
+
+// Characterisation tests: they pin what `evaluate` writes, logs and exits with
+// today, so that moving its body into a library function can be shown not to
+// change any of it. Never update these snapshots with `vitest -u`: a
+// difference means the CLI's behaviour changed.
+//
+// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or
+// the network: `fetch` throws, so a missing mock can't reach a real model.
+
+const m = vi.hoisted(() => ({
+  closeDb: vi.fn(),
+  launch: vi.fn(),
+  browserClose: vi.fn(),
+  loadEnv: vi.fn(),
+  resolveOwnerUserId: vi.fn(),
+  getProfile: vi.fn(),
+  getCV: vi.fn(),
+  validateCandidateReadiness: vi.fn(),
+  loadCandidateContext: vi.fn(),
+  callLLM: vi.fn(),
+  fetchJD: vi.fn(),
+  getPostingJD: vi.fn(),
+  setPostingJD: vi.fn(),
+  getApplications: vi.fn(),
+  updateTracker: vi.fn(),
+  writeReport: vi.fn(),
+  nextReportNumber: vi.fn(),
+  markJdUnreadable: vi.fn(),
+  rejudgeAfterEvaluate: vi.fn(),
+}));
+
+vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
+vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
+vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
+vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
+vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
+vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
+vi.mock("../src/lib/profile-validation.js", () => ({
+  validateCandidateReadiness: m.validateCandidateReadiness,
+}));
+vi.mock("../src/lib/candidate-loader.js", () => ({
+  loadCandidateContext: m.loadCandidateContext,
+}));
+vi.mock("../src/lib/llm.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/llm.js")>()),
+  callLLM: m.callLLM,
+}));
+vi.mock("../src/lib/jd.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/jd.js")>()),
+  fetchJD: m.fetchJD,
+}));
+vi.mock("../src/lib/postings.js", () => ({
+  getPostingJD: m.getPostingJD,
+  setPostingJD: m.setPostingJD,
+}));
+vi.mock("../src/lib/tracker.js", () => ({
+  getApplications: m.getApplications,
+  updateTracker: m.updateTracker,
+  writeReport: m.writeReport,
+  nextReportNumber: m.nextReportNumber,
+  markJdUnreadable: m.markJdUnreadable,
+  rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
+}));
+vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
+
+const load = () => import("../src/cli/evaluate.ts");
+
+const NO_SPONSORSHIP = "must be authorized to work in the US without sponsorship";
+const JD =
+  "Backend Engineer, Payments. What you will do: own the payments API end to end and mentor " +
+  "two engineers. Requirements: 5+ years of experience with Go and Postgres, and strong skills " +
+  `in distributed systems. Candidates ${NO_SPONSORSHIP}. Benefits: health, dental and a ` +
+  "yearly learning budget.";
+const SIGN_IN_WALL =
+  "Sign in to continue. Create an account or log in to see this page. Forgot your password? " +
+  "Join now to view more jobs from this company and get alerts for similar roles. Sign in " +
+  "with your email address, or join now to create a free account in under a minute.";
+
+// What the model answers for every job: 4.2, APPLY NOW, and an eligibility
+// section whose quotes are in the posting.
+const REPORT = [
+  "## A) ROLE SUMMARY",
+  "A backend payments role; the CV's Go and Postgres work fits it closely.",
+  "",
+  "## RECOMMENDATION",
+  "VERDICT: APPLY NOW — strong technical fit.",
+  "",
+  "## ELIGIBILITY",
+  `SPONSORSHIP: NO — "${NO_SPONSORSHIP}"`,
+  "WORK_AUTHORIZATION: NONE — none",
+  'MIN_YEARS: 5 — "5+ years of experience"',
+  "CLEARANCE: NO — none",
+  "REMOTE_SCOPE: NOT_REMOTE — none",
+  "LANGUAGES: NONE — none",
+  "",
+  "## SCORE BREAKDOWN",
+  "OVERALL_SCORE: 4.2/5",
+  "",
+].join("\n");
+
+function row(num: string, company: string, role: string, extra: object = {}) {
+  return {
+    num,
+    date: "2026-12-20",
+    company,
+    role,
+    score: "N/A",
+    status: "Evaluated",
+    pdf: "❌",
+    reportName: "",
+    reportUrl: null,
+    url: `https://jobs.test/${num}`,
+    jdText: null,
+    ...extra,
+  };
+}
+
+// In getApplications order: scored with a report; JD cached; JD pasted; and a
+// cache miss whose page is a sign-in wall.
+const DONE = row("done", "Initech", "Staff Engineer", {
+  score: "4.0/5",
+  reportName: "003-initech-2026-12-20.md",
+});
+const ROWS = [
+  DONE,
+  row("cached", "Acme", "Backend Engineer"),
+  row("pasted", "Globex", "Platform Engineer", { jdText: JD }),
+  row("wall", "Umbrella", "Site Reliability Engineer"),
+];
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
+  vi.stubGlobal("fetch", () => {
+    throw new Error("network disabled in tests");
+  });
+  vi.stubEnv("NVIDIA_API_KEY", "test-key");
+  vi.stubEnv("CAREER_OPS_PROVIDER", undefined);
+  vi.stubEnv("CAREER_OPS_MODEL", undefined);
+  vi.stubEnv("MINIO_BUCKET", "test-bucket"); // printed in the summary: never the shell's
+  m.resolveOwnerUserId.mockResolvedValue("u1");
+  // A visa status and a country, so each job gets a real eligibility status.
+  m.getProfile.mockResolvedValue({
+    location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+  });
+  m.getCV.mockResolvedValue({ summary: "Backend engineer" });
+  m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });
+  m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
+  m.getApplications.mockResolvedValue(ROWS);
+  m.getPostingJD.mockImplementation(async (url: string) =>
+    url === "https://jobs.test/cached" || url === "https://jobs.test/done" ? JD : null,
+  );
+  m.launch.mockResolvedValue({ close: m.browserClose });
+  m.browserClose.mockResolvedValue(undefined);
+  m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
+  m.setPostingJD.mockResolvedValue(undefined);
+  m.callLLM.mockResolvedValue(REPORT);
+  m.nextReportNumber.mockResolvedValue(7);
+  m.writeReport.mockResolvedValue("007-acme-2026-12-22.md");
+  m.updateTracker.mockResolvedValue(true);
+  m.markJdUnreadable.mockResolvedValue(undefined);
+  m.rejudgeAfterEvaluate.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it("scores pending rows up to --limit and skips complete ones", async () => {
+  const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+  expect(run.exitCode).toBe(0);
+  expect(m.updateTracker.mock.calls).toMatchSnapshot();
+  expect(m.writeReport.mock.calls).toMatchSnapshot();
+  expect(m.markJdUnreadable).toHaveBeenCalledWith("wall", "u1", expect.any(String));
+  expect(run.lines).toMatchSnapshot();
+  expect(m.callLLM).toHaveBeenCalledWith({
+    prompt: expect.stringContaining(JD),
+    apiKey: "test-key",
+    baseURL: "https://integrate.api.nvidia.com/v1",
+    model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  });
+  expect(m.launch).toHaveBeenCalledTimes(1); // only `wall` misses the cache
+  expect(m.browserClose).toHaveBeenCalledTimes(1);
+  // Every job was judged against the profile read at the start, so the run
+  // re-judges once at the end, after the last save.
+  expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1);
+  expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1");
+  expect(m.rejudgeAfterEvaluate.mock.invocationCallOrder[0]).toBeGreaterThan(
+    Math.max(...m.updateTracker.mock.invocationCallOrder),
+  );
+});
+
+it("stops at --limit", async () => {
+  await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
+  expect(m.callLLM).toHaveBeenCalledTimes(1);
+  expect(m.updateTracker.mock.calls[0][0]).toBe("cached");
+  expect(m.launch).not.toHaveBeenCalled(); // the one job left has a cached JD
+});
+
+it("re-scores complete rows with --recheck", async () => {
+  await runCli(load, ["--limit", "5", "--recheck", "--concurrency", "1"], m.closeDb);
+  expect(m.updateTracker.mock.calls.map((c) => c[0])).toContain("done");
+});
+
+it("makes no AI calls with --dry-run", async () => {
+  const run = await runCli(load, ["--limit", "5", "--dry-run", "--concurrency", "1"], m.closeDb);
+  expect(m.callLLM).not.toHaveBeenCalled();
+  expect(m.markJdUnreadable).not.toHaveBeenCalled();
+  expect(m.updateTracker).not.toHaveBeenCalled();
+  expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+  expect(run.lines).toMatchSnapshot();
+});
+
+it("exits 1 when --job names no pending row", async () => {
+  const run = await runCli(load, ["--job", "nope", "--concurrency", "1"], m.closeDb);
+  expect(run.exitCode).toBe(1);
+  expect(run.lines).toContain("❌ Row #nope not found or already has a score/report.");
+});
+
+it("exits 0 with nothing to do and never opens a browser", async () => {
+  m.getApplications.mockResolvedValue([DONE]); // every row complete
+  const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+  expect(run.exitCode).toBe(0);
+  expect(run.lines).toContain("✅ No pending N/A jobs to evaluate. All done!");
+  expect(m.launch).not.toHaveBeenCalled();
+});
+
+it("exits 1 when the profile is incomplete", async () => {
+  m.validateCandidateReadiness.mockReturnValue({
+    ok: false,
+    missing: ["Upload your CV", "Add your work experience"],
+  });
+  const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+  expect(run.exitCode).toBe(1);
+  expect(m.getApplications).not.toHaveBeenCalled();
+  expect(run.lines).toMatchSnapshot();
+});
+
+it("fails the run when every AI call fails", async () => {
+  // `wall` is unreadable, so only 2 attempts are made, and both fail.
+  m.callLLM.mockRejectedValue(new Error("410 The model has been retired"));
+  const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+  expect(run.exitCode).toBe(1);
+  expect(run.lines.at(-1)).toBe("❌ Fatal: No jobs could be checked — all 2 attempt(s) failed.");
+  expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+});
+
+it("stores no eligibility and skips the re-judge when the section can't be read", async () => {
+  const table = "## ELIGIBILITY\n| Fact | Value |\n|---|---|\n| Sponsorship | No |\n";
+  m.callLLM.mockResolvedValue(REPORT.replace(/## ELIGIBILITY\n[^#]*/, `${table}\n`));
+  const run = await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
+  expect(run.exitCode).toBe(0);
+  expect(run.lines).toContain("[#cached] 🛂 Eligibility: not stated");
+  // The stored report never shows a quote nobody checked.
+  expect(m.writeReport.mock.calls[0][0].evaluation).toContain(
+    "## ELIGIBILITY\nCouldn't check this section against the job posting, so it isn't shown.\n",
+  );
+  expect(m.writeReport.mock.calls[0][0].evaluation).not.toContain("| Sponsorship | No |");
+  expect(m.updateTracker.mock.calls[0][7]).toEqual({ facts: null, status: null });
+  expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+});

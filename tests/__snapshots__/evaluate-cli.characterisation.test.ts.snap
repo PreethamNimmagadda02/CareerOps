@@ -1,0 +1,271 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`exits 1 when the profile is incomplete 1`] = `
+[
+  "🤖 evaluate-agent",
+  "   provider    : nvidia  (https://integrate.api.nvidia.com/v1)",
+  "   model       : nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "   limit       : 5  dry-run=false  recheck=false",
+  "   concurrency : 1",
+  "",
+  "❌ Cannot evaluate — your profile is missing required details:",
+  "   • Upload your CV",
+  "   • Add your work experience",
+  "",
+  "   Complete your profile in the dashboard, then re-run evaluate.",
+]
+`;
+
+exports[`makes no AI calls with --dry-run 1`] = `
+[
+  "🤖 evaluate-agent",
+  "   provider    : nvidia  (https://integrate.api.nvidia.com/v1)",
+  "   model       : nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "   limit       : 5  dry-run=true  recheck=false",
+  "   concurrency : 1",
+  "",
+  "⏭️  Skipping 1 application(s) that already have a report and score.",
+  "📋 3 job(s) queued:",
+  "",
+  "   #cached  Acme — Backend Engineer",
+  "   #pasted  Globex — Platform Engineer",
+  "   #wall  Umbrella — Site Reliability Engineer",
+  "",
+  "────────────────────────────────────────────────────────────",
+  "[#cached] Acme — Backend Engineer",
+  "[#cached] 🔗 https://jobs.test/cached",
+  "[#cached] 📄 using cached JD (328 chars)",
+  "[#cached] 🧪 Dry-run: skipping AI call.",
+  "📊 Progress: 1/3 roles evaluated",
+  "────────────────────────────────────────────────────────────",
+  "[#pasted] Globex — Platform Engineer",
+  "[#pasted] 🔗 https://jobs.test/pasted",
+  "[#pasted] 📄 using the pasted job description (328 chars)",
+  "[#pasted] 🧪 Dry-run: skipping AI call.",
+  "📊 Progress: 2/3 roles evaluated",
+  "────────────────────────────────────────────────────────────",
+  "[#wall] Umbrella — Site Reliability Engineer",
+  "[#wall] 🔗 https://jobs.test/wall",
+  "[#wall] 📄 Fetching JD...",
+  "[#wall] 📄 ⚠️  unreadable (256 chars)",
+  "[#wall] ⚠️  Couldn't read the job description (the site asked for a sign-in or a robot check) — not scoring it. Paste the description in the dashboard to score it.",
+  "📊 Progress: 3/3 roles evaluated",
+  "════════════════════════════════════════════════════════════",
+  "📊 0 evaluated  2 skipped  1 unreadable  0 errors",
+]
+`;
+
+exports[`scores pending rows up to --limit and skips complete ones 1`] = `
+[
+  [
+    "cached",
+    "u1",
+    "4.2",
+    7,
+    "Acme",
+    "2026-12-22",
+    {
+      "archetype": null,
+      "comp": null,
+      "dimensions": [],
+      "gaps": [],
+      "recommendation": "APPLY_NOW",
+      "recommendationNote": "strong technical fit.",
+      "remote": null,
+      "score": "4.2",
+      "scoreNumeric": 4.2,
+      "tldr": null,
+    },
+    {
+      "facts": {
+        "clearance": {
+          "quote": null,
+          "value": false,
+        },
+        "languages": {
+          "quote": null,
+          "value": [],
+        },
+        "minYears": {
+          "quote": "5+ years of experience",
+          "value": 5,
+        },
+        "remoteScope": {
+          "quote": null,
+          "value": "not_remote",
+        },
+        "sponsorship": {
+          "quote": "must be authorized to work in the US without sponsorship",
+          "value": "no",
+        },
+        "workAuthorization": {
+          "quote": null,
+          "value": [],
+        },
+      },
+      "status": "blocked",
+    },
+  ],
+  [
+    "pasted",
+    "u1",
+    "4.2",
+    7,
+    "Globex",
+    "2026-12-22",
+    {
+      "archetype": null,
+      "comp": null,
+      "dimensions": [],
+      "gaps": [],
+      "recommendation": "APPLY_NOW",
+      "recommendationNote": "strong technical fit.",
+      "remote": null,
+      "score": "4.2",
+      "scoreNumeric": 4.2,
+      "tldr": null,
+    },
+    {
+      "facts": {
+        "clearance": {
+          "quote": null,
+          "value": false,
+        },
+        "languages": {
+          "quote": null,
+          "value": [],
+        },
+        "minYears": {
+          "quote": "5+ years of experience",
+          "value": 5,
+        },
+        "remoteScope": {
+          "quote": null,
+          "value": "not_remote",
+        },
+        "sponsorship": {
+          "quote": "must be authorized to work in the US without sponsorship",
+          "value": "no",
+        },
+        "workAuthorization": {
+          "quote": null,
+          "value": [],
+        },
+      },
+      "status": "blocked",
+    },
+  ],
+]
+`;
+
+exports[`scores pending rows up to --limit and skips complete ones 2`] = `
+[
+  [
+    {
+      "company": "Acme",
+      "evaluation": "## A) ROLE SUMMARY
+A backend payments role; the CV's Go and Postgres work fits it closely.
+
+## RECOMMENDATION
+VERDICT: APPLY NOW — strong technical fit.
+
+## ELIGIBILITY
+- SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"
+- WORK_AUTHORIZATION: NONE — none
+- MIN_YEARS: 5 — "5+ years of experience"
+- CLEARANCE: NO — none
+- REMOTE_SCOPE: NOT_REMOTE — none
+- LANGUAGES: NONE — none
+
+## SCORE BREAKDOWN
+OVERALL_SCORE: 4.2/5
+",
+      "num": 7,
+      "providerLabel": "nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "role": "Backend Engineer",
+      "url": "https://jobs.test/cached",
+      "userId": "u1",
+    },
+  ],
+  [
+    {
+      "company": "Globex",
+      "evaluation": "## A) ROLE SUMMARY
+A backend payments role; the CV's Go and Postgres work fits it closely.
+
+## RECOMMENDATION
+VERDICT: APPLY NOW — strong technical fit.
+
+## ELIGIBILITY
+- SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"
+- WORK_AUTHORIZATION: NONE — none
+- MIN_YEARS: 5 — "5+ years of experience"
+- CLEARANCE: NO — none
+- REMOTE_SCOPE: NOT_REMOTE — none
+- LANGUAGES: NONE — none
+
+## SCORE BREAKDOWN
+OVERALL_SCORE: 4.2/5
+",
+      "num": 7,
+      "providerLabel": "nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "role": "Platform Engineer",
+      "url": "https://jobs.test/pasted",
+      "userId": "u1",
+    },
+  ],
+]
+`;
+
+exports[`scores pending rows up to --limit and skips complete ones 3`] = `
+[
+  "🤖 evaluate-agent",
+  "   provider    : nvidia  (https://integrate.api.nvidia.com/v1)",
+  "   model       : nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "   limit       : 5  dry-run=false  recheck=false",
+  "   concurrency : 1",
+  "",
+  "⏭️  Skipping 1 application(s) that already have a report and score.",
+  "📋 3 job(s) queued:",
+  "",
+  "   #cached  Acme — Backend Engineer",
+  "   #pasted  Globex — Platform Engineer",
+  "   #wall  Umbrella — Site Reliability Engineer",
+  "",
+  "────────────────────────────────────────────────────────────",
+  "[#cached] Acme — Backend Engineer",
+  "[#cached] 🔗 https://jobs.test/cached",
+  "[#cached] 📄 using cached JD (328 chars)",
+  "[#cached] 🤖 Evaluating via nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b...",
+  "[#cached] 🤖 ✓",
+  "[#cached] 📊 Score: 4.2/5",
+  "[#cached] 🎯 Verdict: APPLY NOW",
+  "[#cached] 🛂 Eligibility: sponsorship no (quoted), 5+ years",
+  "[#cached] ☁️  Uploaded → 007-acme-2026-12-22.md",
+  "[#cached] ✅ Tracker → #cached score=4.2/5  report=[007]",
+  "📊 Progress: 1/3 roles evaluated",
+  "────────────────────────────────────────────────────────────",
+  "[#pasted] Globex — Platform Engineer",
+  "[#pasted] 🔗 https://jobs.test/pasted",
+  "[#pasted] 📄 using the pasted job description (328 chars)",
+  "[#pasted] 🤖 Evaluating via nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b...",
+  "[#pasted] 🤖 ✓",
+  "[#pasted] 📊 Score: 4.2/5",
+  "[#pasted] 🎯 Verdict: APPLY NOW",
+  "[#pasted] 🛂 Eligibility: sponsorship no (quoted), 5+ years",
+  "[#pasted] ☁️  Uploaded → 007-acme-2026-12-22.md",
+  "[#pasted] ✅ Tracker → #pasted score=4.2/5  report=[007]",
+  "📊 Progress: 2/3 roles evaluated",
+  "────────────────────────────────────────────────────────────",
+  "[#wall] Umbrella — Site Reliability Engineer",
+  "[#wall] 🔗 https://jobs.test/wall",
+  "[#wall] 📄 Fetching JD...",
+  "[#wall] 📄 ⚠️  unreadable (256 chars)",
+  "[#wall] ⚠️  Couldn't read the job description (the site asked for a sign-in or a robot check) — not scoring it. Paste the description in the dashboard to score it.",
+  "📊 Progress: 3/3 roles evaluated",
+  "════════════════════════════════════════════════════════════",
+  "📊 2 evaluated  0 skipped  1 unreadable  0 errors",
+  "☁️  Reports  → MinIO / test-bucket/",
+  "📋 Tracker  → Postgres (Application table)",
+]
+`;

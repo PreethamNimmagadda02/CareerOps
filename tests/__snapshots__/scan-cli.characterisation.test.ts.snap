@@ -1,0 +1,193 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`browser-checks only untracked shortlisted jobs with --fallback 1`] = `
+[
+  "📚 Matching against 6 active postings (last refreshed 30 min ago)",
+  "   📊 Progress: 1/6 postings scanned",
+  "   📊 Progress: 2/6 postings scanned",
+  "   📊 Progress: 3/6 postings scanned",
+  "   📊 Progress: 4/6 postings scanned",
+  "   📊 Progress: 5/6 postings scanned",
+  "   📊 Progress: 6/6 postings scanned",
+  "📊 6 postings → 3 relevant, 2 high-signal (skipped: 1 non-eng, 1 location, 1 dup)",
+  "   ⏭️  1 shortlisted job(s) already tracked — not re-checking them.",
+  "No new jobs to add (all shortlisted URLs already tracked).",
+  "🗑️  Pruned 1 application(s) whose postings are no longer active.",
+  "Corpus match 2026-12-22",
+  "High-signal shortlist: 1",
+  "",
+  "Acme",
+  "- Backend Engineer | Remote, US | https://jobs.test/acme/backend-engineer",
+  "",
+]
+`;
+
+exports[`exits 1 and writes nothing when matching preferences are missing 1`] = `
+[
+  "❌ Scan blocked — job matching preferences are missing:",
+  "   • Add at least one job title",
+  "   Fill in the “Job Matching” section on your profile page, then try again.",
+]
+`;
+
+exports[`matches, adds and prunes with --compact 1`] = `
+[
+  [
+    {
+      "data": [
+        {
+          "company": "Acme",
+          "date": "2026-12-22",
+          "location": "Remote, US",
+          "pdf": "❌",
+          "reportName": "",
+          "role": "Backend Engineer",
+          "score": "N/A",
+          "status": "Evaluated",
+          "url": "https://jobs.test/acme/backend-engineer",
+          "userId": "u1",
+        },
+        {
+          "company": "Globex",
+          "date": "2026-12-22",
+          "location": "Remote, US",
+          "pdf": "❌",
+          "reportName": "",
+          "role": "Platform Engineer",
+          "score": "N/A",
+          "status": "Evaluated",
+          "url": "https://jobs.test/globex/platform-engineer",
+          "userId": "u1",
+        },
+      ],
+      "skipDuplicates": true,
+    },
+  ],
+]
+`;
+
+exports[`matches, adds and prunes with --compact 2`] = `
+[
+  [
+    {
+      "where": {
+        "appliedAt": null,
+        "events": {
+          "none": {},
+        },
+        "id": {
+          "in": [
+            "stale-row",
+          ],
+        },
+        "jdText": null,
+        "manual": false,
+        "notes": null,
+        "status": {
+          "notIn": [
+            "Applied",
+            "Responded",
+            "Interview",
+            "Offer",
+            "Rejected",
+          ],
+        },
+        "userId": "u1",
+      },
+    },
+  ],
+]
+`;
+
+exports[`matches, adds and prunes with --compact 3`] = `
+[
+  "📚 Matching against 6 active postings (last refreshed 30 min ago)",
+  "   📊 Progress: 1/6 postings scanned",
+  "   📊 Progress: 2/6 postings scanned",
+  "   📊 Progress: 3/6 postings scanned",
+  "   📊 Progress: 4/6 postings scanned",
+  "   📊 Progress: 5/6 postings scanned",
+  "   📊 Progress: 6/6 postings scanned",
+  "📊 6 postings → 3 relevant, 2 high-signal (skipped: 1 non-eng, 1 location, 1 dup)",
+  "➕ Added 1 new shortlisted job(s) to Postgres:",
+  "   Acme — Backend Engineer",
+  "   🔗 https://jobs.test/acme/backend-engineer",
+  "   Globex — Platform Engineer",
+  "   🔗 https://jobs.test/globex/platform-engineer",
+  "🗑️  Pruned 1 application(s) whose postings are no longer active.",
+  "Corpus match 2026-12-22",
+  "High-signal shortlist: 2",
+  "",
+  "Acme",
+  "- Backend Engineer | Remote, US | https://jobs.test/acme/backend-engineer",
+  "Globex",
+  "- Platform Engineer | Remote, US | https://jobs.test/globex/platform-engineer",
+  "",
+]
+`;
+
+exports[`matches, adds and prunes with --compact 4`] = `
+[
+  [
+    {
+      "select": {
+        "id": true,
+        "url": true,
+      },
+      "where": {
+        "appliedAt": null,
+        "events": {
+          "none": {},
+        },
+        "jdText": null,
+        "manual": false,
+        "notes": null,
+        "status": {
+          "notIn": [
+            "Applied",
+            "Responded",
+            "Interview",
+            "Offer",
+            "Rejected",
+          ],
+        },
+        "userId": "u1",
+      },
+    },
+  ],
+]
+`;
+
+exports[`matches, adds and prunes with --compact 5`] = `
+[
+  [
+    {
+      "select": {
+        "url": true,
+      },
+      "where": {
+        "active": true,
+        "url": {
+          "in": [
+            "https://jobs.test/acme/retired-role",
+            "https://jobs.test/acme/backend-engineer",
+          ],
+        },
+      },
+    },
+  ],
+]
+`;
+
+exports[`warns when the corpus is empty 1`] = `
+[
+  "⚠️  The shared job corpus is empty. The scheduled portal scan hasn't run yet —",
+  "   run \`npm run scan:portals\` (or wait for the schedule) to populate it.",
+  "📊 0 postings → 0 relevant, 0 high-signal (skipped: 0 non-eng, 0 location, 0 dup)",
+  "🗑️  Pruned 2 application(s) whose postings are no longer active.",
+  "Corpus match 2026-12-22",
+  "High-signal shortlist: 0",
+  "",
+  "",
+]
+`;
