@@ -92,6 +92,9 @@ exports[`matches, adds and prunes with --compact 2`] = `
             "Rejected",
           ],
         },
+        "tailoredResume": {
+          "is": null,
+        },
         "userId": "u1",
       },
     },
@@ -150,6 +153,9 @@ exports[`matches, adds and prunes with --compact 4`] = `
             "Offer",
             "Rejected",
           ],
+        },
+        "tailoredResume": {
+          "is": null,
         },
         "userId": "u1",
       },

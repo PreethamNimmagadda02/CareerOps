@@ -32,4 +32,8 @@ describe("pruneableApplicationsWhere", () => {
     expect(where.appliedAt).toBeNull();
     expect(where.events).toEqual({ none: {} });
   });
+
+  it("keeps a job with a tailored résumé", () => {
+    expect(where.tailoredResume).toEqual({ is: null });
+  });
 });

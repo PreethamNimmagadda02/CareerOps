@@ -162,6 +162,11 @@ describe("what it reports", () => {
     expect(m.createMany).not.toHaveBeenCalled();
   });
 
+  it("never prunes a job with a tailored résumé when its posting closes", async () => {
+    await matchNewPostingsForUser("u1");
+    expect(m.deleteMany.mock.calls[0][0].where).toMatchObject({ tailoredResume: { is: null } });
+  });
+
   it("reports 0 pruned when no tracked row has gone stale", async () => {
     m.postingFindMany.mockResolvedValue(PRUNE_CANDIDATES.map((r) => ({ url: r.url })));
 

@@ -21,6 +21,8 @@ const ACTIVE_STATUSES: AppStatus[] = [
  * - Rows the candidate acted on through the tracker are kept: one with an
  *   applied date, or with any logged event (such as "Mark as closed", which
  *   sets Discarded). Deleting the row would delete its history with it.
+ * - Rows with a tailored résumé (draft or PDF) are kept: deleting the row would
+ *   delete the résumé the candidate reviewed.
  */
 export function pruneableApplicationsWhere(userId: string) {
   return {
@@ -31,5 +33,6 @@ export function pruneableApplicationsWhere(userId: string) {
     jdText: null,
     appliedAt: null,
     events: { none: {} },
+    tailoredResume: { is: null },
   };
 }
