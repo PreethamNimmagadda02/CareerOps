@@ -71,6 +71,27 @@ const REPORT = `# Evaluation: Acme — Senior AI Engineer
 **APPLY NOW** — top-quartile fit; tailor the CV summary first.
 `;
 
+describe("parseEvaluation with an ELIGIBILITY section", () => {
+  it("parses the same insights when the report has an ELIGIBILITY section", () => {
+    const eligibility = [
+      "## ELIGIBILITY",
+      'SPONSORSHIP: NO — "we are unable to sponsor visas for this role"',
+      'WORK_AUTHORIZATION: United States — "must be authorized to work in the United States"',
+      'MIN_YEARS: 5 — "5+ years of backend experience"',
+      'CLEARANCE: NO — "none"',
+      'REMOTE_SCOPE: NOT_REMOTE — "none"',
+      'LANGUAGES: NONE — "none"',
+      "",
+    ].join("\n");
+    const withEligibility = REPORT.replace(
+      "## SCORE BREAKDOWN",
+      `${eligibility}\n## SCORE BREAKDOWN`,
+    );
+    expect(withEligibility).not.toBe(REPORT);
+    expect(parseEvaluation(withEligibility)).toEqual(parseEvaluation(REPORT));
+  });
+});
+
 describe("dimension weights", () => {
   it("sum to 100%", () => {
     expect(DIMENSION_WEIGHT_PCT.reduce((t, d) => t + d.pct, 0)).toBe(100);

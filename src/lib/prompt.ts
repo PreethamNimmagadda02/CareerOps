@@ -59,6 +59,33 @@ Map each key JD requirement to a specific line/project from the CV:
 | # | JD Requirement | STAR Story | Result | Reflection |
 |---|---|---|---|---|
 
+## ELIGIBILITY
+Fill this in from the job description only, not the CV or profile. Write
+exactly these six lines, in this order. After each value write " — " and a
+quote copied word for word from the job description that shows it, in double
+quotes: one continuous phrase or sentence, never reworded, never pieces joined
+with "...". If the job description says nothing about it, write none instead
+of a quote.
+SPONSORSHIP: YES | NO | UNKNOWN — "<exact quote from the posting, or none>"
+WORK_AUTHORIZATION: <countries required, or NONE> — "<quote or none>"
+MIN_YEARS: <number or NONE> — "<quote or none>"
+CLEARANCE: YES | NO — "<quote or none>"
+REMOTE_SCOPE: ANYWHERE | NOT_REMOTE | <comma-separated countries> — "<quote or none>"
+LANGUAGES: <required non-English languages, or NONE> — "<quote or none>"
+How to choose each value:
+- SPONSORSHIP: NO if the posting says it won't sponsor a visa, or requires
+  citizenship, permanent residency or the right to work without sponsorship.
+  YES only if it says it sponsors visas. UNKNOWN if it doesn't say.
+- WORK_AUTHORIZATION: the countries the candidate must already be allowed to
+  work in, or NONE.
+- MIN_YEARS: the fewest years of experience the posting requires ("5+ years"
+  is 5, "3-5 years" is 3). Years that are only preferred don't count.
+- CLEARANCE: YES only if a security clearance is required.
+- REMOTE_SCOPE: ANYWHERE if the role is remote with no country limit,
+  NOT_REMOTE if it is onsite or hybrid or doesn't mention remote work,
+  otherwise the countries remote work is limited to.
+- LANGUAGES: languages other than English that the posting requires, or NONE.
+
 ## SCORE BREAKDOWN
 Rate each dimension 1–5:
 - Technical Fit: X/5 — reason

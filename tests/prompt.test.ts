@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
+import { parseEligibility } from "../src/lib/eligibility.js";
 import { buildPrompt, parseScore } from "../src/lib/prompt.js";
+
+const FORMAT_LINES = [
+  'SPONSORSHIP: YES | NO | UNKNOWN — "<exact quote from the posting, or none>"',
+  'WORK_AUTHORIZATION: <countries required, or NONE> — "<quote or none>"',
+  'MIN_YEARS: <number or NONE> — "<quote or none>"',
+  'CLEARANCE: YES | NO — "<quote or none>"',
+  'REMOTE_SCOPE: ANYWHERE | NOT_REMOTE | <comma-separated countries> — "<quote or none>"',
+  'LANGUAGES: <required non-English languages, or NONE> — "<quote or none>"',
+];
+
+const BLANK_PROMPT = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
 
 describe("buildPrompt", () => {
   it("embeds cv, profile, jd and job identity", () => {
@@ -16,6 +28,35 @@ describe("buildPrompt", () => {
     expect(prompt).toContain("JD-TEXT");
     expect(prompt).toContain("Acme — AI Engineer");
     expect(prompt).toContain("OVERALL_SCORE");
+  });
+});
+
+describe("buildPrompt eligibility section", () => {
+  it("asks for the eligibility section before the score", () => {
+    const prompt = BLANK_PROMPT;
+    expect(prompt.indexOf("## F) INTERVIEW PREP")).toBeLessThan(prompt.indexOf("## ELIGIBILITY"));
+    expect(prompt.indexOf("## ELIGIBILITY")).toBeLessThan(prompt.indexOf("## SCORE BREAKDOWN"));
+    for (const line of FORMAT_LINES) {
+      expect(prompt).toContain(line);
+    }
+  });
+
+  it("keeps the verdict bands and the SKIP hard-blocker rule", () => {
+    expect(BLANK_PROMPT).toContain("A hard blocker overrides the band and means SKIP");
+  });
+
+  it("the prompt's own template lines are never read as facts", () => {
+    const lines = BLANK_PROMPT.split("\n");
+    const start = lines.findIndex((line) => line.startsWith("SPONSORSHIP: YES"));
+    const block = lines.slice(start, start + FORMAT_LINES.length);
+    expect(block).toEqual(FORMAT_LINES);
+    const report = [
+      "## ELIGIBILITY",
+      ...block,
+      "## SCORE BREAKDOWN",
+      "- Technical Fit: 4/5 — ok",
+    ].join("\n");
+    expect(parseEligibility(report, "JD-TEXT")).toBeNull();
   });
 });
 
