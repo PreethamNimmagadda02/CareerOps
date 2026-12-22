@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { slugify, today } from "../src/lib/text.js";
+import type { writeReport } from "../src/lib/tracker.js";
 import { runCli } from "./helpers/run-cli.js";
 
 // Characterisation tests: they pin what `evaluate` writes, logs and exits with
@@ -158,8 +160,14 @@ beforeEach(() => {
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
-  m.nextReportNumber.mockResolvedValue(7);
-  m.writeReport.mockResolvedValue("007-acme-2026-12-22.md");
+  // Each job gets the next number, in the order the CLI asks: 7, then 8, and so on.
+  let reportSeq = 6;
+  m.nextReportNumber.mockImplementation(async (_userId: string) => ++reportSeq);
+  // The filename is built the way tracker.ts's reportFilename builds it.
+  m.writeReport.mockImplementation(
+    async ({ num, company }: Parameters<typeof writeReport>[0]) =>
+      `${String(num).padStart(3, "0")}-${slugify(company)}-${today()}.md`,
+  );
   m.updateTracker.mockResolvedValue(true);
   m.markJdUnreadable.mockResolvedValue(undefined);
   m.rejudgeAfterEvaluate.mockResolvedValue(undefined);

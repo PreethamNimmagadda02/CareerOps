@@ -110,7 +110,7 @@ exports[`scores pending rows up to --limit and skips complete ones 1`] = `
     "pasted",
     "u1",
     "4.2",
-    7,
+    8,
     "Globex",
     "2026-12-22",
     {
@@ -207,7 +207,7 @@ VERDICT: APPLY NOW — strong technical fit.
 ## SCORE BREAKDOWN
 OVERALL_SCORE: 4.2/5
 ",
-      "num": 7,
+      "num": 8,
       "providerLabel": "nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b",
       "role": "Platform Engineer",
       "url": "https://jobs.test/pasted",
@@ -253,8 +253,8 @@ exports[`scores pending rows up to --limit and skips complete ones 3`] = `
   "[#pasted] 📊 Score: 4.2/5",
   "[#pasted] 🎯 Verdict: APPLY NOW",
   "[#pasted] 🛂 Eligibility: sponsorship no (quoted), 5+ years",
-  "[#pasted] ☁️  Uploaded → 007-acme-2026-12-22.md",
-  "[#pasted] ✅ Tracker → #pasted score=4.2/5  report=[007]",
+  "[#pasted] ☁️  Uploaded → 008-globex-2026-12-22.md",
+  "[#pasted] ✅ Tracker → #pasted score=4.2/5  report=[008]",
   "📊 Progress: 2/3 roles evaluated",
   "────────────────────────────────────────────────────────────",
   "[#wall] Umbrella — Site Reliability Engineer",
