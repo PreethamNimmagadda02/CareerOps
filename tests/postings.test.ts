@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/lib/db.js", () => ({
   db: {
-    posting: { updateMany: vi.fn() },
+    posting: { updateMany: vi.fn(), findMany: vi.fn() },
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
   },
@@ -15,6 +15,7 @@ import {
   CLOSE_AFTER_MISSED_SCANS,
   backfillGroupKeys,
   deactivatePostingsNotSeenSince,
+  getActivePostings,
   refreshPostingTrust,
   upsertPostings,
 } from "../src/lib/postings.js";
@@ -318,5 +319,49 @@ describe("the trust pass", () => {
       .find((sql) => sql.includes('GROUP BY "trustLevel"'))!;
     expect(levels).toContain("WHERE active");
     expect(levels).toContain("::int");
+  });
+});
+
+describe("getActivePostings", () => {
+  it("lists every active posting by default", async () => {
+    vi.mocked(db.posting.findMany).mockResolvedValue([]);
+
+    await getActivePostings();
+
+    expect(vi.mocked(db.posting.findMany).mock.calls[0][0]?.where).toEqual({ active: true });
+  });
+
+  it("leaves out low-trust postings but keeps ones not rated yet", async () => {
+    vi.mocked(db.posting.findMany).mockResolvedValue([]);
+
+    await getActivePostings({ excludeLowTrust: true });
+
+    expect(vi.mocked(db.posting.findMany).mock.calls[0][0]?.where).toEqual({
+      active: true,
+      OR: [{ trustLevel: null }, { trustLevel: { not: "low" } }],
+    });
+  });
+
+  it("lists every active posting when low-trust ones are explicitly kept", async () => {
+    vi.mocked(db.posting.findMany).mockResolvedValue([]);
+
+    await getActivePostings({ excludeLowTrust: false });
+
+    expect(vi.mocked(db.posting.findMany).mock.calls[0][0]?.where).toEqual({ active: true });
+  });
+
+  it("returns the fields the matchers read, and nothing else", async () => {
+    vi.mocked(db.posting.findMany).mockResolvedValue([
+      { ...JOB, trustLevel: "high", jd: "a long description" },
+    ] as never);
+
+    expect(await getActivePostings({ excludeLowTrust: true })).toEqual([JOB]);
+    expect(vi.mocked(db.posting.findMany).mock.calls[0][0]?.select).toEqual({
+      company: true,
+      title: true,
+      url: true,
+      location: true,
+      source: true,
+    });
   });
 });

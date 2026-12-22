@@ -114,10 +114,20 @@ export async function deactivatePostingsNotSeenSince(
   return count;
 }
 
-/** All currently-active postings, shaped for the matchers (`Job`). */
-export async function getActivePostings(): Promise<Job[]> {
+/**
+ * All currently-active postings, shaped for the matchers (`Job`).
+ *
+ * `excludeLowTrust` leaves out postings rated "low" trust. Ones not rated yet
+ * (`trustLevel` null) stay in: they haven't been judged, not judged bad.
+ */
+export async function getActivePostings(opts: { excludeLowTrust?: boolean } = {}): Promise<Job[]> {
   const rows = await db.posting.findMany({
-    where: { active: true },
+    where: {
+      active: true,
+      ...(opts.excludeLowTrust
+        ? { OR: [{ trustLevel: null }, { trustLevel: { not: "low" } }] }
+        : {}),
+    },
     select: { company: true, title: true, url: true, location: true, source: true },
   });
   return rows.map((r) => ({
