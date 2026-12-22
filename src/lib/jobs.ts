@@ -99,9 +99,11 @@ export async function countPendingJobs(): Promise<number> {
  * when the queue is empty.
  *
  * Per-job commands go first: they are short, at most one per application and
- * rate-limited, and they never wait behind a long scan or score run, whoever
- * started it. Background jobs come last, so a click never waits behind a queue of
- * other users' refreshes. Within each group the oldest job goes first.
+ * rate-limited. At the front of the queue they wait only for a free worker
+ * slot, never behind queued scan or score runs, whoever started them (a run
+ * already holding a slot still finishes first). Background jobs come last, so a
+ * click never waits behind other users' queued refreshes. Within each group the
+ * oldest job goes first.
  */
 export async function claimNextJob(): Promise<Job | null> {
   const rows = await db.$queryRaw<Job[]>`

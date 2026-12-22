@@ -35,8 +35,9 @@ export type BackgroundCommand = (typeof BACKGROUND_COMMANDS)[number];
  * Commands that act on one job (an application), named by `Job.target`: `tailor`
  * writes a tailored résumé for it and `render-cv` makes its PDF. The web tier
  * queues them from their own routes, so the pipeline route rejects them (see
- * `isUserCommand`). They never block, and aren't blocked by, the user's scan or
- * score runs: the worker claims them first, and `latestActiveJobForUser` and
+ * `isUserCommand`). They don't hold up the user's scan or score runs, and
+ * queued runs don't hold them up: the worker claims them first, so they wait
+ * only for a free worker slot. `latestActiveJobForUser` and
  * `refreshCandidateWhere` don't count them as "a run in flight".
  */
 export const TARGETED_COMMANDS = [
