@@ -3,13 +3,19 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   BACKGROUND_COMMANDS,
+  childEnv,
   isBackgroundCommand,
   isPipelineCommand,
+  isTargetedCommand,
   isUserCommand,
   PIPELINE_COMMANDS,
+  readTarget,
   resolveCommandProcess,
+  targetProblem,
   USER_COMMANDS,
 } from "../src/lib/pipeline-commands.js";
+
+const ID = "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
 
 let savedNodeEnv: string | undefined;
 
@@ -50,6 +56,49 @@ describe("who may run which command", () => {
       expect(isUserCommand(c), c).toBe(false);
       expect(isBackgroundCommand(c), c).toBe(false);
     }
+  });
+});
+
+describe("per-job commands", () => {
+  it("keeps per-job and background commands away from the pipeline route", () => {
+    expect(isTargetedCommand("tailor") && isTargetedCommand("render-cv")).toBe(true);
+    expect(isTargetedCommand("scan")).toBe(false);
+    expect(isUserCommand("tailor")).toBe(false);
+    expect(isUserCommand("render-cv")).toBe(false);
+    expect(isUserCommand("refresh")).toBe(false);
+  });
+
+  it("passes the target only to per-job commands", () => {
+    const env = childEnv({ userId: "u1", command: "tailor", target: ID }, { PATH: "/bin" });
+    expect(env).toMatchObject({
+      PATH: "/bin",
+      CAREER_OPS_USER_ID: "u1",
+      CAREER_OPS_TARGET: ID,
+      FORCE_COLOR: "0",
+      npm_config_progress: "false",
+    });
+    const scan = childEnv(
+      { userId: "u1", command: "scan", target: null },
+      { CAREER_OPS_TARGET: "stale" },
+    );
+    expect(scan).not.toHaveProperty("CAREER_OPS_TARGET");
+  });
+
+  it("refuses a per-job command without a valid target", () => {
+    expect(targetProblem({ command: "tailor", target: null })).toBe(
+      "tailor needs the id of the job it acts on.",
+    );
+    expect(targetProblem({ command: "render-cv", target: "nope" })).toBe(
+      "render-cv needs the id of the job it acts on.",
+    );
+    expect(targetProblem({ command: "scan", target: null })).toBeNull();
+  });
+
+  it("reads the target from --application before CAREER_OPS_TARGET", () => {
+    expect(readTarget(["--application", ID], { CAREER_OPS_TARGET: "x" })).toBe(ID);
+    expect(readTarget([`--application=${ID}`], {})).toBe(ID);
+    expect(readTarget([], { CAREER_OPS_TARGET: ID })).toBe(ID);
+    expect(readTarget(["--application", "nope"], {})).toBeNull();
   });
 });
 

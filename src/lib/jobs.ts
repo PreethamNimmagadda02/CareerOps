@@ -18,12 +18,12 @@ import { db } from "./db.js";
 import { notifyJobQueued } from "./job-signal.js";
 import {
   BACKGROUND_COMMANDS,
+  isUuid,
   type PipelineCommand,
+  TARGETED_COMMANDS,
   type UserCommand,
 } from "./pipeline-commands.js";
 import { ensureWorkerRunning } from "./worker-scaling.js";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Job ids are Postgres `uuid` columns — a non-UUID string thrown at a query
@@ -32,7 +32,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * letting that throw surface as an unhandled 500.
  */
 export function isValidJobId(id: string): boolean {
-  return UUID_RE.test(id);
+  return isUuid(id);
 }
 
 /** Keep the stored log bounded so a chatty run can't bloat the row. */
@@ -49,9 +49,17 @@ export function capLog(log: string): string {
   return "…[earlier output trimmed]\n" + log.slice(start);
 }
 
-/** Enqueue a pipeline run for a user. Returns the created (Queued) job. */
-export async function enqueueJob(userId: string, command: PipelineCommand): Promise<Job> {
-  const job = await db.job.create({ data: { userId, command } });
+/**
+ * Enqueue a pipeline run for a user. Returns the created (Queued) job. A per-job
+ * command also names the job it acts on (`target`); every other job leaves the
+ * column null.
+ */
+export async function enqueueJob(
+  userId: string,
+  command: PipelineCommand,
+  target?: string,
+): Promise<Job> {
+  const job = await db.job.create({ data: { userId, command, ...(target ? { target } : {}) } });
   await notifyJobQueued();
   // No-op unless the worker is scaled to zero when idle (see worker-scaling.ts).
   await ensureWorkerRunning();
@@ -90,8 +98,10 @@ export async function countPendingJobs(): Promise<number> {
  * `FOR UPDATE SKIP LOCKED` so concurrent workers never collide. Returns null
  * when the queue is empty.
  *
- * Jobs a user started go first, oldest first, and background jobs come after
- * them: a click never waits behind a queue of other users' refreshes.
+ * Per-job commands go first: they are short, at most one per application and
+ * rate-limited, and they never wait behind a long scan or score run, whoever
+ * started it. Background jobs come last, so a click never waits behind a queue of
+ * other users' refreshes. Within each group the oldest job goes first.
  */
 export async function claimNextJob(): Promise<Job | null> {
   const rows = await db.$queryRaw<Job[]>`
@@ -104,7 +114,9 @@ export async function claimNextJob(): Promise<Job | null> {
     WHERE id = (
       SELECT id FROM "Job"
       WHERE status = 'Queued'
-      ORDER BY (command = ANY(${[...BACKGROUND_COMMANDS]}::text[])) ASC, "createdAt" ASC
+      ORDER BY (command = ANY(${[...TARGETED_COMMANDS]}::text[])) DESC,
+               (command = ANY(${[...BACKGROUND_COMMANDS]}::text[])) ASC,
+               "createdAt" ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
     )
@@ -189,15 +201,24 @@ export async function getJobForUser(userId: string, id: string): Promise<Job | n
 
 /**
  * The user's most recent non-terminal (Queued/Running) job that they started.
- * Background jobs are left out: the app never shows them as "a run in progress".
+ * Background jobs and per-job commands are left out: the app never shows them as
+ * "a run in progress", and neither stops the user starting a scan or score run.
  */
 export async function latestActiveJobForUser(userId: string): Promise<Job | null> {
   return db.job.findFirst({
     where: {
       userId,
       status: { in: ["Queued", "Running"] },
-      command: { notIn: [...BACKGROUND_COMMANDS] },
+      command: { notIn: [...BACKGROUND_COMMANDS, ...TARGETED_COMMANDS] },
     },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+/** The newest per-job command (`tailor` or `render-cv`) for one of the user's applications. */
+export async function latestJobForTarget(userId: string, target: string): Promise<Job | null> {
+  return db.job.findFirst({
+    where: { userId, target, command: { in: [...TARGETED_COMMANDS] } },
     orderBy: { createdAt: "desc" },
   });
 }

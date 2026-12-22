@@ -18,11 +18,14 @@ import { notifyJobQueued } from "../src/lib/job-signal.js";
 import {
   cancelBackgroundJobs,
   claimNextJob,
+  enqueueJob,
   latestActiveJobForUser,
+  latestJobForTarget,
   startUserJob,
 } from "../src/lib/jobs.js";
 import { ensureWorkerRunning } from "../src/lib/worker-scaling.js";
 
+const ID = "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
 const QUEUED_JOB = { id: "j2", userId: "u1", command: "evaluate:all", status: "Queued" };
 
 beforeEach(() => {
@@ -34,15 +37,43 @@ beforeEach(() => {
 });
 
 describe("latestActiveJobForUser", () => {
-  it("ignores background refreshes when looking for the user's run", async () => {
+  it("ignores background refreshes and per-job commands when looking for the user's run", async () => {
     await latestActiveJobForUser("u1");
 
     expect(db.job.findFirst).toHaveBeenCalledWith({
       where: {
         userId: "u1",
         status: { in: ["Queued", "Running"] },
-        command: { notIn: ["refresh"] },
+        command: { notIn: ["refresh", "tailor", "render-cv"] },
       },
+      orderBy: { createdAt: "desc" },
+    });
+  });
+});
+
+describe("enqueueJob", () => {
+  it("stores the target with the job", async () => {
+    vi.mocked(db.job.create).mockResolvedValue({ id: "j1" } as never);
+    await enqueueJob("u1", "tailor" as never, ID); // registered as a PipelineCommand in Task 8
+    expect(vi.mocked(db.job.create).mock.calls[0][0]).toStrictEqual({
+      data: { userId: "u1", command: "tailor", target: ID },
+    });
+  });
+
+  it("adds no target key to other jobs", async () => {
+    vi.mocked(db.job.create).mockResolvedValue({ id: "j2" } as never);
+    await enqueueJob("u1", "scan");
+    expect(vi.mocked(db.job.create).mock.calls[0][0]).toStrictEqual({
+      data: { userId: "u1", command: "scan" },
+    });
+  });
+});
+
+describe("latestJobForTarget", () => {
+  it("finds the newest per-job command for one application", async () => {
+    await latestJobForTarget("u1", ID);
+    expect(vi.mocked(db.job.findFirst).mock.calls[0][0]).toEqual({
+      where: { userId: "u1", target: ID, command: { in: ["tailor", "render-cv"] } },
       orderBy: { createdAt: "desc" },
     });
   });
@@ -114,17 +145,22 @@ describe("startUserJob", () => {
 });
 
 describe("claimNextJob", () => {
-  it("claims user-started jobs before background refreshes", async () => {
+  it("claims per-job commands first and background refreshes last", async () => {
     await claimNextJob();
 
     const [strings, ...values] = vi.mocked(db.$queryRaw).mock.calls[0] as unknown as [
       TemplateStringsArray,
       ...unknown[],
     ];
-    expect(strings.join("?")).toMatch(
-      /ORDER BY \(command = ANY\(\?::text\[\]\)\) ASC, "createdAt" ASC/,
+    expect(strings.join("?").replace(/\s+/g, " ")).toMatch(
+      /ORDER BY \(command = ANY\(\?::text\[\]\)\) DESC, \(command = ANY\(\?::text\[\]\)\) ASC, "createdAt" ASC/,
     );
+    // The per-job list fills the first placeholder, the background list the second.
+    expect(values).toContainEqual(["tailor", "render-cv"]);
     expect(values).toContainEqual(["refresh"]);
+    expect(values.findIndex((v) => Array.isArray(v) && v[0] === "tailor")).toBeLessThan(
+      values.findIndex((v) => Array.isArray(v) && v[0] === "refresh"),
+    );
   });
 
   it("returns null when the queue is empty", async () => {

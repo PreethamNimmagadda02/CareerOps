@@ -315,8 +315,10 @@ describe("refreshCandidateWhere: one test per rule", () => {
     expect(where.lastActiveAt).toEqual({ gte: new Date("2026-12-08T12:00:00Z") });
   });
 
-  it("skips users with a queued or running job", () => {
-    expect(where.jobs).toEqual({ none: { status: { in: ["Queued", "Running"] } } });
+  it("skips users with a queued or running job, except a per-job one", () => {
+    expect(where.jobs).toEqual({
+      none: { status: { in: ["Queued", "Running"] }, command: { notIn: ["tailor", "render-cv"] } },
+    });
   });
 
   it("counts the 14 days back from the time it is given", () => {

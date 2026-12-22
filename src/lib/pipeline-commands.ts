@@ -29,19 +29,94 @@ export const BACKGROUND_COMMANDS = ["refresh"] as const;
 
 export type BackgroundCommand = (typeof BACKGROUND_COMMANDS)[number];
 
+/**
+ * Commands that act on one job (an application), named by `Job.target`: `tailor`
+ * writes a tailored résumé for it and `render-cv` makes its PDF. The web tier
+ * queues them from their own routes, so the pipeline route rejects them (see
+ * `isUserCommand`). They never block, and aren't blocked by, the user's scan or
+ * score runs: the worker claims them first, and `latestActiveJobForUser` and
+ * `refreshCandidateWhere` don't count them as "a run in flight".
+ */
+export const TARGETED_COMMANDS = ["tailor", "render-cv"] as const;
+
+export type TargetedCommand = (typeof TARGETED_COMMANDS)[number];
+
 /** The commands a user may start from the dashboard. */
-export type UserCommand = Exclude<PipelineCommand, BackgroundCommand>;
+export type UserCommand = Exclude<PipelineCommand, BackgroundCommand | TargetedCommand>;
 
 export function isBackgroundCommand(value: string): value is BackgroundCommand {
   return (BACKGROUND_COMMANDS as readonly string[]).includes(value);
 }
 
+export function isTargetedCommand(value: string): value is TargetedCommand {
+  return (TARGETED_COMMANDS as readonly string[]).includes(value);
+}
+
 export const USER_COMMANDS: readonly UserCommand[] = PIPELINE_COMMANDS.filter(
-  (c): c is UserCommand => !isBackgroundCommand(c),
+  (c): c is UserCommand => !isBackgroundCommand(c) && !isTargetedCommand(c),
 );
 
 export function isUserCommand(value: string): value is UserCommand {
   return (USER_COMMANDS as readonly string[]).includes(value);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether a string is a UUID: the shape of every id the database holds. */
+export function isUuid(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
+/**
+ * The id a per-job CLI acts on: `--application <id>` or `--application=<id>`,
+ * else the `CAREER_OPS_TARGET` the worker sets. Null unless it is a UUID.
+ */
+export function readTarget(argv: readonly string[], env: NodeJS.ProcessEnv): string | null {
+  let fromArgs: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === "--application") {
+      fromArgs = argv[i + 1];
+      break;
+    }
+    if (arg.startsWith("--application=")) {
+      fromArgs = arg.slice("--application=".length);
+      break;
+    }
+  }
+  const value = fromArgs ?? env.CAREER_OPS_TARGET;
+  return value !== undefined && isUuid(value) ? value : null;
+}
+
+/**
+ * Why a job can't run, or null when it can: a per-job command needs the id of
+ * the job it acts on. The worker fails such a job without starting anything.
+ */
+export function targetProblem(job: { command: string; target: string | null }): string | null {
+  if (!isTargetedCommand(job.command)) return null;
+  if (job.target !== null && isUuid(job.target)) return null;
+  return `${job.command} needs the id of the job it acts on.`;
+}
+
+/**
+ * The environment for a job's child process: the worker's own, plus the job's
+ * owner, and its target when the command is a per-job one. A stale
+ * `CAREER_OPS_TARGET` in the worker's environment never reaches any other command.
+ */
+export function childEnv(
+  job: { userId: string; command: string; target: string | null },
+  base: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...base,
+    FORCE_COLOR: "0",
+    npm_config_progress: "false",
+    // Attribute every scanned/evaluated row to the job's owner.
+    CAREER_OPS_USER_ID: job.userId,
+  };
+  if (isTargetedCommand(job.command) && job.target !== null) env.CAREER_OPS_TARGET = job.target;
+  else delete env.CAREER_OPS_TARGET;
+  return env;
 }
 
 /**

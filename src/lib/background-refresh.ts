@@ -18,6 +18,7 @@ import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
 import { latestActiveJobForUser } from "./jobs.js";
 import { notifyJobQueued } from "./job-signal.js";
 import { log } from "./logger.js";
+import { TARGETED_COMMANDS } from "./pipeline-commands.js";
 import { matchNewPostingsForUser } from "./user-match.js";
 import { ensureWorkerRunning } from "./worker-scaling.js";
 
@@ -135,14 +136,18 @@ function describeStatus(result: { status: string; missing?: string[] }): string 
 /**
  * Who gets a background refresh after the shared scan: onboarded users who have
  * automatic matching on, opened the dashboard in the last ACTIVE_WINDOW_DAYS,
- * and have no job queued or running (the refresh would only wait behind it).
+ * and have no job queued or running (the refresh would only wait behind it). A
+ * per-job command (`tailor`, `render-cv`) doesn't count: the worker claims it
+ * first, and it would otherwise cost the user this round's refresh.
  */
 export function refreshCandidateWhere(now: Date): Prisma.UserWhereInput {
   return {
     onboardedAt: { not: null },
     alertsEnabled: true,
     lastActiveAt: { gte: new Date(now.getTime() - ACTIVE_WINDOW_DAYS * DAY_MS) },
-    jobs: { none: { status: { in: ["Queued", "Running"] } } },
+    jobs: {
+      none: { status: { in: ["Queued", "Running"] }, command: { notIn: [...TARGETED_COMMANDS] } },
+    },
   };
 }
 
