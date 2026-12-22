@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { setAlertsEnabled } from "../../../../src/lib/alerts";
 import { db } from "../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../src/lib/cv-store";
@@ -8,6 +9,17 @@ import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// What the page needs to know about the user. GET and PATCH answer with the same fields.
+const USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  image: true,
+  resumeKey: true,
+  resumeUpdatedAt: true,
+  alertsEnabled: true,
+} as const;
 
 async function safeGetProfile(userId: string, opts?: { consistent?: boolean }) {
   try { return await getProfile(userId, opts); } catch { return null; }
@@ -25,7 +37,7 @@ export async function GET() {
     const [user, profile, cv] = await Promise.all([
       db.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, email: true, image: true, resumeKey: true, resumeUpdatedAt: true },
+        select: USER_SELECT,
       }),
       safeGetProfile(userId),
       safeGetCV(userId),
@@ -47,6 +59,7 @@ export async function PATCH(request: Request) {
       name?: string;
       profile?: Record<string, unknown>;
       cv?: Record<string, unknown>;
+      alertsEnabled?: unknown;
     };
 
     if (typeof body.name === "string") {
@@ -55,6 +68,12 @@ export async function PATCH(request: Request) {
         where: { id: userId },
         data: { name: trimmed || null, updatedAt: new Date() },
       });
+    }
+
+    // Before the read below, so the answer carries the new value. Anything that
+    // isn't true or false is ignored, as a bad name or profile is.
+    if (typeof body.alertsEnabled === "boolean") {
+      await setAlertsEnabled(userId, body.alertsEnabled);
     }
 
     if (body.profile && typeof body.profile === "object") {
@@ -68,7 +87,7 @@ export async function PATCH(request: Request) {
     const [user, profile, cv] = await Promise.all([
       db.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, email: true, image: true, resumeKey: true, resumeUpdatedAt: true },
+        select: USER_SELECT,
       }),
       // Read what was just saved: an eventually consistent read could return the old
       // profile, and the re-judge below would then judge against it.

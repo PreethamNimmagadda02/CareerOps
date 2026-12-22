@@ -12,6 +12,7 @@ import {
   LAST_ACTIVE_BUMP_MS,
   markAlertsSeen,
   newMatchesForUser,
+  setAlertsEnabled,
   touchLastActive,
 } from "../src/lib/alerts.js";
 
@@ -118,6 +119,13 @@ describe("newMatchesForUser", () => {
     const taken = vi.mocked(db.$queryRaw).mock.calls.map((call) => call[2]);
     expect(taken).toEqual([50, 1, 1, 2]);
   });
+
+  it("falls back to the strip size when the limit isn't a number", async () => {
+    await newMatchesForUser("u1", NaN);
+
+    // A NaN would otherwise reach Postgres as the bound LIMIT.
+    expect(vi.mocked(db.$queryRaw).mock.calls[0][2]).toBe(10);
+  });
 });
 
 describe("touchLastActive", () => {
@@ -159,5 +167,35 @@ describe("markAlertsSeen", () => {
     vi.mocked(db.user.updateMany).mockResolvedValue({ count: 0 });
 
     await expect(markAlertsSeen("ghost", NOW)).resolves.toBeUndefined();
+  });
+});
+
+describe("setAlertsEnabled", () => {
+  it("switches automatic matching for one user", async () => {
+    vi.mocked(db.user.updateMany).mockResolvedValue({ count: 1 });
+
+    await setAlertsEnabled("u1", false);
+
+    expect(db.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u1" },
+      data: { alertsEnabled: false },
+    });
+  });
+
+  it("switches it back on", async () => {
+    vi.mocked(db.user.updateMany).mockResolvedValue({ count: 1 });
+
+    await setAlertsEnabled("u1", true);
+
+    expect(db.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u1" },
+      data: { alertsEnabled: true },
+    });
+  });
+
+  it("does not throw for a user that doesn't exist", async () => {
+    vi.mocked(db.user.updateMany).mockResolvedValue({ count: 0 });
+
+    await expect(setAlertsEnabled("ghost", false)).resolves.toBeUndefined();
   });
 });

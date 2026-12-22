@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { AlertsSwitch } from "@/components/alerts-switch";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -36,6 +37,7 @@ import { cn } from "@/lib/utils";
 interface UserData {
   id: string; name: string | null; email: string | null;
   image: string | null; resumeKey: string | null; resumeUpdatedAt: string | null;
+  alertsEnabled: boolean;
 }
 
 interface MatchingData {
@@ -589,7 +591,7 @@ type Language = { language: string; proficiency: string };
 // ── section edit states ────────────────────────────────────────────────────
 type SectionKey =
   | "account" | "personal" | "career" | "work" | "matching"
-  | "experience" | "skills" | "education" | "projects";
+  | "experience" | "skills" | "education" | "projects" | "alerts";
 
 const SECTION_LABEL: Record<SectionKey, string> = {
   account: "Account",
@@ -601,6 +603,7 @@ const SECTION_LABEL: Record<SectionKey, string> = {
   skills: "Skills",
   education: "Education & certifications",
   projects: "Projects",
+  alerts: "Automatic matching",
 };
 
 export function ProfileView() {
@@ -1028,6 +1031,12 @@ export function ProfileView() {
 
       {/* ── Work Preferences ── */}
       {activeSection === "section-work" && (
+        <>
+        <AlertsSwitch
+          enabled={user?.alertsEnabled ?? true}
+          saving={isSaving("alerts")}
+          onChange={(next) => save("alerts", { alertsEnabled: next })}
+        />
         <Section id="section-work" title="Work Preferences" icon={<MapPin className="h-4 w-4" />}
           editing={isEditing("work")} saving={isSaving("work")} error={sectionError("work")}
           onEdit={startWork}
@@ -1060,6 +1069,7 @@ export function ProfileView() {
             <Field label="Remote / location flexibility" value={isEditing("work") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("work")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
           </div>
         </Section>
+        </>
       )}
 
       {/* ── Job Matching ── */}

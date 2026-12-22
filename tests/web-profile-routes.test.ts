@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/lib/db.js", () => ({
   db: { user: { findUnique: vi.fn(), update: vi.fn() } },
 }));
+vi.mock("../src/lib/alerts.js", () => ({ setAlertsEnabled: vi.fn() }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), patchProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), patchCV: vi.fn() }));
 vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
@@ -19,13 +20,14 @@ vi.mock("@/lib/resume-extract", () => ({
 }));
 
 import { db } from "../src/lib/db.js";
+import { setAlertsEnabled } from "../src/lib/alerts.js";
 import { getCV, patchCV } from "../src/lib/cv-store.js";
 import { getProfile, patchProfile } from "../src/lib/profile-store.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { requireUserId } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
-import { PATCH } from "../web/app/api/profile/route.ts";
+import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
 
 const USER = "user-1";
@@ -104,6 +106,85 @@ describe("PATCH /api/profile", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).profile).toEqual(NEEDS_SPONSORSHIP);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GET /api/profile", () => {
+  it("returns whether automatic matching is on", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({ id: USER, alertsEnabled: false } as never);
+
+    const res = await GET();
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).user).toMatchObject({ alertsEnabled: false });
+    expect(vi.mocked(db.user.findUnique).mock.calls[0][0]).toMatchObject({
+      where: { id: USER },
+      select: { alertsEnabled: true },
+    });
+  });
+});
+
+describe("PATCH /api/profile alertsEnabled", () => {
+  it("switches automatic matching off before reading the user back", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({ id: USER, alertsEnabled: false } as never);
+
+    const res = await save({ alertsEnabled: false });
+
+    expect(res.status).toBe(200);
+    expect(setAlertsEnabled).toHaveBeenCalledTimes(1);
+    expect(setAlertsEnabled).toHaveBeenCalledWith(USER, false);
+    // The answer must carry the new value, so the write comes before the read.
+    expect(vi.mocked(setAlertsEnabled).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(db.user.findUnique).mock.invocationCallOrder[0] as number,
+    );
+    expect((await res.json()).user).toMatchObject({ alertsEnabled: false });
+    expect(vi.mocked(db.user.findUnique).mock.calls[0][0]).toMatchObject({
+      select: { alertsEnabled: true },
+    });
+  });
+
+  it("switches it back on", async () => {
+    const res = await save({ alertsEnabled: true });
+
+    expect(res.status).toBe(200);
+    expect(setAlertsEnabled).toHaveBeenCalledWith(USER, true);
+  });
+
+  it("reads the user back with the same fields as GET", async () => {
+    await GET();
+    await save({ alertsEnabled: true });
+
+    const [fromGet, fromPatch] = vi.mocked(db.user.findUnique).mock.calls;
+    expect(fromPatch[0]).toEqual(fromGet[0]);
+  });
+
+  it("ignores a value that isn't true or false, and still answers", async () => {
+    for (const alertsEnabled of ["no", 0, 1, null, {}]) {
+      const res = await save({ alertsEnabled });
+      expect(res.status).toBe(200);
+    }
+
+    expect(setAlertsEnabled).not.toHaveBeenCalled();
+  });
+
+  it("doesn't re-judge eligibility when only the switch changed", async () => {
+    // A profile that reads back fine, so only the route's own check can skip the re-judge.
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+
+    const res = await save({ alertsEnabled: false });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).not.toHaveBeenCalled();
+    expect(rejudgeEligibility).not.toHaveBeenCalled();
+  });
+
+  it("fails the save, and says why, when the switch can't be saved", async () => {
+    vi.mocked(setAlertsEnabled).mockRejectedValue(new Error("db down"));
+
+    const res = await save({ alertsEnabled: false });
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "db down" });
   });
 });
 

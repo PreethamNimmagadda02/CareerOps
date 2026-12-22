@@ -44,10 +44,14 @@ interface Row extends AlertItem {
  * never scored. A posting or row with no trust level or eligibility verdict yet
  * counts as not low and not blocked. Jobs the user added by hand are never new.
  *
- * `count` is the full total; `limit` (kept between 1 and 50) only trims `items`.
+ * `count` is the full total; `limit` (kept between 1 and 50, or the strip's size if it
+ * isn't a number) only trims `items`.
  */
 export async function newMatchesForUser(userId: string, limit: number): Promise<NewMatches> {
-  const take = Math.min(MAX_PAGE, Math.max(1, Math.floor(limit)));
+  // A NaN would reach Postgres as the bound LIMIT, so it gets the strip's size.
+  const take = Number.isFinite(limit)
+    ? Math.min(MAX_PAGE, Math.max(1, Math.floor(limit)))
+    : ALERT_STRIP_LIMIT;
   const rows = await db.$queryRaw<Row[]>`
     SELECT a.id, a.company, a.role, a.url,
            a."scoreNumeric" AS score, a.recommendation, a."createdAt" AS "foundAt",
@@ -90,4 +94,13 @@ export async function touchLastActive(userId: string, now: Date): Promise<boolea
     data: { lastActiveAt: now },
   });
   return count > 0;
+}
+
+/**
+ * The profile switch, "Find and score new matches for me automatically". Off
+ * stops background refreshes for this user; their own runs are not affected.
+ */
+export async function setAlertsEnabled(userId: string, enabled: boolean): Promise<void> {
+  // updateMany, so a user who no longer exists is a no-op, not a thrown error.
+  await db.user.updateMany({ where: { id: userId }, data: { alertsEnabled: enabled } });
 }
