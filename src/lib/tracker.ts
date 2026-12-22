@@ -1,5 +1,12 @@
 import type { ApplicationRow } from "../types.js";
 import { AppStatus, Prisma } from "@prisma/client";
+import {
+  judgeEligibility,
+  readEligibilityFacts,
+  type EligibilityContext,
+  type EligibilityFacts,
+  type EligibilityStatus,
+} from "./eligibility.js";
 import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
@@ -192,11 +199,33 @@ export function insightColumns(
   };
 }
 
+/** The verified eligibility facts for a scored job, and the status they were judged to. */
+export interface StoredEligibility {
+  facts: EligibilityFacts | null;
+  status: EligibilityStatus | null;
+}
+
+/**
+ * Map a job's eligibility to the Application columns it populates. No facts
+ * (the report had no eligibility section) clears both columns, so a re-score
+ * never leaves the previous score's facts behind.
+ */
+export function eligibilityColumns({
+  facts,
+  status,
+}: StoredEligibility): Prisma.ApplicationUpdateManyMutationInput {
+  return {
+    eligibility: facts ? (facts as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+    eligibilityStatus: status,
+  };
+}
+
 /**
  * Update an application's score, report filename, MinIO report URL, and —
  * when provided — the parsed evaluation insights (recommendation, dimension
  * scores, archetype, comp…), so the dashboard never has to re-read report
- * markdown to display them.
+ * markdown to display them. `eligibility`, when given, replaces the stored
+ * eligibility facts and status; leave it out to keep what is there.
  *
  * `report` stores the exact MinIO object name (e.g. "005-acme-2026-06-16.md")
  * and `reportUrl` stores its resolvable MinIO URL.
@@ -209,6 +238,7 @@ export async function updateTracker(
   company: string,
   date: string,
   insights?: EvaluationInsights,
+  eligibility?: StoredEligibility,
 ): Promise<boolean> {
   const filename = reportFilename(reportNum, company, date);
   const reportUrl = reportObjectUrl(userId, filename);
@@ -221,6 +251,7 @@ export async function updateTracker(
         reportName: filename,
         reportUrl,
         ...(insights ? insightColumns(insights) : {}),
+        ...(eligibility !== undefined ? eligibilityColumns(eligibility) : {}),
         jdError: null,
         updatedAt: new Date(),
       },
@@ -229,4 +260,36 @@ export async function updateTracker(
   } catch {
     return false;
   }
+}
+
+/**
+ * Judge every stored job's eligibility facts again for the user's current
+ * profile, and rewrite `eligibilityStatus` where it changed. No LLM call: the
+ * facts and their verified quotes are already stored. Rows whose stored facts
+ * don't read back as valid facts are left alone. Returns how many rows changed.
+ */
+export async function rejudgeEligibility(userId: string, ctx: EligibilityContext): Promise<number> {
+  const rows = await db.application.findMany({
+    where: { userId, eligibilityStatus: { not: null } },
+    select: { id: true, eligibility: true, eligibilityStatus: true },
+  });
+
+  const idsByStatus = new Map<EligibilityStatus, string[]>();
+  for (const row of rows) {
+    const facts = readEligibilityFacts(row.eligibility);
+    if (!facts) continue;
+    const { status } = judgeEligibility(facts, ctx);
+    if (status === row.eligibilityStatus) continue;
+    idsByStatus.set(status, [...(idsByStatus.get(status) ?? []), row.id]);
+  }
+
+  let changed = 0;
+  for (const [status, ids] of idsByStatus) {
+    const { count } = await db.application.updateMany({
+      where: { userId, id: { in: ids } },
+      data: { eligibilityStatus: status },
+    });
+    changed += count;
+  }
+  return changed;
 }

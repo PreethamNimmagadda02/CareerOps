@@ -1,7 +1,10 @@
+import { Prisma } from "@prisma/client";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
+import type { EligibilityFacts } from "../src/lib/eligibility.js";
 import {
   markJdUnreadable,
+  rejudgeEligibility,
   reportFilename,
   updateTracker,
   writeReport,
@@ -13,6 +16,7 @@ vi.mock("../src/lib/db.js", () => ({
     application: {
       update: vi.fn(),
       updateMany: vi.fn(),
+      findMany: vi.fn(),
     },
   },
 }));
@@ -66,6 +70,97 @@ describe("updateTracker", () => {
 
     const ok = await updateTracker("missing", "user-1", "1.0", 1, "X", "2026-06-16");
     expect(ok).toBe(false);
+  });
+});
+
+/** Facts with nothing in the posting that matters; tests override what they need. */
+function factsWith(overrides: Partial<EligibilityFacts> = {}): EligibilityFacts {
+  return {
+    sponsorship: { value: "unknown", quote: null },
+    workAuthorization: { value: [], quote: null },
+    minYears: { value: null, quote: null },
+    clearance: { value: false, quote: null },
+    remoteScope: { value: "anywhere", quote: null },
+    languages: { value: [], quote: null },
+    ...overrides,
+  };
+}
+
+describe("updateTracker eligibility", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as any);
+  });
+
+  const written = () =>
+    vi.mocked(db.application.updateMany).mock.calls[0]![0]!.data as Record<string, unknown>;
+
+  it("stores eligibility facts and status next to the insights", async () => {
+    const facts = factsWith({
+      sponsorship: { value: "no", quote: "We cannot sponsor visas" },
+    });
+
+    await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16", undefined, {
+      facts,
+      status: "check",
+    });
+
+    expect(written()).toMatchObject({ eligibility: facts, eligibilityStatus: "check" });
+  });
+
+  it("clears old facts when a re-score has no eligibility section", async () => {
+    await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16", undefined, {
+      facts: null,
+      status: null,
+    });
+
+    expect(written().eligibility).toBe(Prisma.DbNull);
+    expect(written().eligibilityStatus).toBeNull();
+  });
+
+  it("leaves eligibility alone when none is given", async () => {
+    await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16");
+
+    expect(written()).not.toHaveProperty("eligibility");
+    expect(written()).not.toHaveProperty("eligibilityStatus");
+  });
+});
+
+describe("rejudgeEligibility", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("re-judges stored facts against a changed profile", async () => {
+    vi.mocked(db.application.findMany).mockResolvedValue([
+      {
+        id: "a",
+        eligibility: factsWith({
+          sponsorship: { value: "no", quote: "We cannot sponsor visas" },
+        }),
+        eligibilityStatus: "blocked",
+      },
+      {
+        id: "b",
+        eligibility: factsWith({ minYears: { value: 5, quote: "5+ years of experience" } }),
+        eligibilityStatus: "check",
+      },
+      { id: "c", eligibility: { junk: 1 }, eligibilityStatus: "ok" },
+    ] as any);
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as any);
+
+    const changed = await rejudgeEligibility("user-1", {
+      need: "no_need",
+      country: "United States",
+    });
+
+    expect(changed).toBe(1);
+    expect(db.application.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "user-1", eligibilityStatus: { not: null } } }),
+    );
+    expect(db.application.updateMany).toHaveBeenCalledOnce();
+    expect(db.application.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", id: { in: ["a"] } },
+      data: { eligibilityStatus: "ok" },
+    });
   });
 });
 

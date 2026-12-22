@@ -14,6 +14,7 @@
  *   --recheck  also re-evaluate jobs that already have a score and report
  *              (e.g. after the prompt or model changes). Overwrites their
  *              score, verdict and report link; never changes their status.
+ *              --recheck also refreshes eligibility.
  */
 import "dotenv/config";
 import { chromium, type Browser } from "playwright";
@@ -27,6 +28,12 @@ import { callLLM, resolveProvider } from "../lib/llm.js";
 import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { buildPrompt } from "../lib/prompt.js";
+import {
+  eligibilityContext,
+  judgeEligibility,
+  parseEligibility,
+  replaceEligibilitySection,
+} from "../lib/eligibility.js";
 import { parseEvaluation } from "../lib/evaluation.js";
 import { getPostingJD, setPostingJD } from "../lib/postings.js";
 import {
@@ -83,6 +90,7 @@ async function main(): Promise<void> {
     log.error("\n   Complete your profile in the dashboard, then re-run evaluate.");
     process.exit(1);
   }
+  const eligibilityCtx = eligibilityContext(profileRec);
 
   const { cv, profileYml } = await loadCandidateContext(userId);
   const allJobs = await getApplications(userId);
@@ -230,6 +238,16 @@ async function main(): Promise<void> {
               log.info(`${tag} 🎯 Verdict: ${insights.recommendation.replace(/_/g, " ")}`);
             }
 
+            // `jdText` is exactly what the model saw (pasted text capped above,
+            // cached and fetched text capped by fetchJD), so a quote that
+            // isn't in it was not in the posting the model was given.
+            const facts = parseEligibility(evaluation, jdText);
+            const judgement = facts ? judgeEligibility(facts, eligibilityCtx) : null;
+            const firstReason = judgement?.reasons[0];
+            log.info(
+              `${tag} 🛂 Eligibility: ${judgement ? judgement.status : "not stated"}${firstReason ? ` — ${firstReason.text}` : ""}`,
+            );
+
             // Report-number allocation is now atomic per-user (a single
             // `UPDATE … RETURNING` inside nextReportNumber), so concurrent tasks
             // can each grab a distinct number without the old in-process
@@ -248,7 +266,8 @@ async function main(): Promise<void> {
                 company: job.company,
                 role: job.role,
                 url: url as string,
-                evaluation,
+                // The stored report keeps only the quotes that were checked.
+                evaluation: facts ? replaceEligibilitySection(evaluation, facts) : evaluation,
                 providerLabel,
               });
               log.info(`${tag} ☁️  Uploaded → ${filename}`);
@@ -261,6 +280,7 @@ async function main(): Promise<void> {
                 job.company,
                 date,
                 insights,
+                { facts, status: judgement?.status ?? null },
               );
               if (updated) {
                 log.info(
