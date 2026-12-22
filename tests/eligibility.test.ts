@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  countryKey,
+  eligibilityContext,
+  judgeEligibility,
   parseEligibility,
   quoteFound,
   readEligibilityFacts,
   replaceEligibilitySection,
+  sponsorshipNeed,
+  type EligibilityContext,
   type EligibilityFacts,
+  type SponsorshipNeed,
 } from "../src/lib/eligibility.js";
+import type { Profile } from "../src/lib/profile-store.js";
 
 const JD = [
   "We’re hiring a Backend Engineer in Austin, TX.",
@@ -422,5 +429,464 @@ describe("readEligibilityFacts", () => {
     const stored = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
     mutate(stored);
     expect(readEligibilityFacts(stored)).toBeNull();
+  });
+});
+
+describe("sponsorshipNeed", () => {
+  it.each<[string, SponsorshipNeed]>([
+    ["US Citizen", "no_need"],
+    ["U.S. citizen", "no_need"],
+    ["Citizen", "no_need"],
+    ["H-1B (needs transfer)", "needs"],
+    ["F-1 OPT", "needs"],
+    ["Green card holder", "no_need"],
+    ["Authorized to work, no sponsorship needed", "no_need"],
+    ["", "unknown"],
+    ["Indian citizen", "unknown"],
+    ["Will require visa sponsorship", "needs"],
+    ["Not authorized to work in the US", "needs"],
+    ["Permanent resident", "no_need"],
+    ["H1B, green card in process", "needs"],
+    ["Prefer not to say", "unknown"],
+    ["not a citizen", "unknown"],
+    ["Not a US citizen", "unknown"],
+    ["not an American citizen", "unknown"],
+    ["non-citizen", "unknown"],
+    ["Noncitizen", "unknown"],
+  ])("reads sponsorship need from free-text visa status: %j is %s", (visaStatus, need) => {
+    expect(sponsorshipNeed(visaStatus)).toBe(need);
+  });
+
+  it("treats a blank status as unknown", () => {
+    expect(sponsorshipNeed("   ")).toBe("unknown");
+  });
+});
+
+describe("countryKey", () => {
+  it.each([
+    ["US", "us"],
+    ["U.S.", "us"],
+    ["U.S", "us"],
+    ["USA", "us"],
+    ["United States", "us"],
+    ["the United States of America", "us"],
+    ["America", "us"],
+    ["US only", "us"],
+    ["USA-based", "us"],
+    ["United States (remote)", "us"],
+    ["US residents", "us"],
+    ["UK", "uk"],
+    ["United Kingdom", "uk"],
+    ["Great Britain", "uk"],
+    ["UAE", "ae"],
+    ["United Arab Emirates", "ae"],
+    ["  India ", "india"],
+    ["Remote", ""],
+    ["Remote (US)", ""],
+  ])("keys %j as %j", (name, key) => {
+    expect(countryKey(name)).toBe(key);
+  });
+});
+
+/** Each fact at its quiet default, with a posting that sponsors visas. */
+const QUIET: EligibilityFacts = {
+  sponsorship: { value: "yes", quote: "we sponsor visas" },
+  workAuthorization: { value: [], quote: null },
+  minYears: { value: null, quote: null },
+  clearance: { value: false, quote: null },
+  remoteScope: { value: "not_remote", quote: null },
+  languages: { value: [], quote: null },
+};
+
+const quiet = (overrides: Partial<EligibilityFacts>): EligibilityFacts => ({
+  ...QUIET,
+  ...overrides,
+});
+
+const NEEDS: EligibilityContext = { need: "needs", country: "United States" };
+const NO_SPONSOR_QUOTE = "we are unable to sponsor visas for this role";
+const NO_SPONSOR = quiet({ sponsorship: { value: "no", quote: NO_SPONSOR_QUOTE } });
+
+describe("judgeEligibility", () => {
+  it("is ok when nothing in the posting is a problem", () => {
+    expect(judgeEligibility(QUIET, NEEDS)).toEqual({ status: "ok", reasons: [] });
+  });
+
+  it("blocks a user who needs sponsorship when the posting can't sponsor", () => {
+    const out = judgeEligibility(NO_SPONSOR, NEEDS);
+    expect(out.status).toBe("blocked");
+    expect(out.reasons[0]).toEqual({
+      kind: "sponsorship",
+      level: "blocked",
+      text: "Can't sponsor visas",
+      quote: NO_SPONSOR_QUOTE,
+    });
+  });
+
+  it("the same posting is fine for someone who doesn't need sponsorship", () => {
+    expect(judgeEligibility(NO_SPONSOR, { need: "no_need", country: "United States" })).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it("asks to check a posting that can't sponsor when the need isn't known", () => {
+    for (const country of ["United States", ""]) {
+      expect(judgeEligibility(NO_SPONSOR, { need: "unknown", country })).toEqual({
+        status: "check",
+        reasons: [
+          {
+            kind: "sponsorship",
+            level: "check",
+            text: "Can't sponsor visas",
+            quote: NO_SPONSOR_QUOTE,
+          },
+        ],
+      });
+    }
+  });
+
+  it("says nothing about a no-sponsorship posting without a quote when the need isn't known", () => {
+    const unquoted = quiet({ sponsorship: { value: "no", quote: null } });
+    expect(judgeEligibility(unquoted, { need: "unknown", country: "India" })).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it("never blocks on a stored NO that has no quote", () => {
+    const unquoted = quiet({ sponsorship: { value: "no", quote: null } });
+    const out = judgeEligibility(unquoted, NEEDS);
+    expect(out.status).toBe("check");
+    expect(out.reasons).toEqual([
+      {
+        kind: "sponsorship",
+        level: "check",
+        text: "Doesn't say whether it sponsors visas",
+        quote: null,
+      },
+    ]);
+  });
+
+  describe("remote limits", () => {
+    const remote = (value: string[], quote: string | null = "remote within the US only") =>
+      quiet({ remoteScope: { value, quote } });
+    const R = "remote within the US only";
+
+    it("blocks a remote role limited to countries the user isn't in, when they need sponsorship", () => {
+      const out = judgeEligibility(remote(["US"], R), { need: "needs", country: "India" });
+      expect(out.status).toBe("blocked");
+      expect(out.reasons).toEqual([
+        { kind: "remote", level: "blocked", text: "Remote, US only", quote: R },
+      ]);
+    });
+
+    it("matches countries however they're written", () => {
+      const ctx = (country: string): EligibilityContext => ({ need: "needs", country });
+      expect(judgeEligibility(remote(["USA"], R), ctx("United States of America")).status).toBe(
+        "ok",
+      );
+      expect(judgeEligibility(remote(["United Kingdom"], R), ctx("UK")).status).toBe("ok");
+      expect(judgeEligibility(remote(["us", "canada"], R), ctx("U.S.")).status).toBe("ok");
+    });
+
+    it("matches a limit written with filler words", () => {
+      for (const entry of [
+        "US only",
+        "USA-based",
+        "United States (remote)",
+        "U.S",
+        "US residents",
+      ]) {
+        const out = judgeEligibility(remote([entry], R), { need: "needs", country: "USA" });
+        expect(out, entry).toEqual({ status: "ok", reasons: [] });
+      }
+    });
+
+    it("a region never blocks", () => {
+      const out = judgeEligibility(remote(["EMEA"], R), { need: "needs", country: "India" });
+      expect(out.status).toBe("check");
+      expect(out.reasons[0]).toMatchObject({ kind: "remote", text: "Remote, EMEA only" });
+      for (const region of ["Worldwide", "Global", "North America", "Europe", "Latin America"]) {
+        const result = judgeEligibility(remote([region], R), { need: "needs", country: "India" });
+        expect(result.status, region).toBe("check");
+      }
+    });
+
+    it("a region next to a country never blocks", () => {
+      const out = judgeEligibility(remote(["US", "EMEA"], R), { need: "needs", country: "India" });
+      expect(out.status).toBe("check");
+    });
+
+    it("an entry that is only filler counts like a region and never blocks", () => {
+      for (const entry of ["Remote", "(remote)", ""]) {
+        const out = judgeEligibility(remote([entry], R), { need: "needs", country: "India" });
+        expect(out.status, JSON.stringify(entry)).toBe("check");
+      }
+    });
+
+    it("an empty list gives no remote reason", () => {
+      expect(judgeEligibility(remote([]), { need: "needs", country: "India" })).toEqual({
+        status: "ok",
+        reasons: [],
+      });
+    });
+
+    it("anywhere and not-remote give no remote reason", () => {
+      for (const value of ["anywhere", "not_remote"] as const) {
+        const out = judgeEligibility(quiet({ remoteScope: { value, quote: null } }), {
+          need: "needs",
+          country: "India",
+        });
+        expect(out).toEqual({ status: "ok", reasons: [] });
+      }
+    });
+
+    it("is a check when it can't block", () => {
+      const two = remote(["US", "Canada"], R);
+      const unknownNeed = judgeEligibility(two, { need: "unknown", country: "India" });
+      expect(unknownNeed.status).toBe("check");
+      expect(unknownNeed.reasons[0]).toMatchObject({ text: "Remote, US or Canada only" });
+
+      const noCountry = judgeEligibility(two, { need: "needs", country: "" });
+      expect(noCountry.status).toBe("check");
+
+      const noNeed = judgeEligibility(two, { need: "no_need", country: "India" });
+      expect(noNeed.status).toBe("check");
+
+      const unverified = judgeEligibility(remote(["US"], null), {
+        need: "needs",
+        country: "India",
+      });
+      expect(unverified.status).toBe("check");
+      expect(unverified.reasons[0]).toMatchObject({ level: "check", quote: null });
+    });
+
+    it("writes the countries as a list", () => {
+      const ctx: EligibilityContext = { need: "no_need", country: "India" };
+      const text = (countries: string[]) =>
+        judgeEligibility(remote(countries, R), ctx).reasons[0]?.text;
+      expect(text(["US"])).toBe("Remote, US only");
+      expect(text(["US", "Canada"])).toBe("Remote, US or Canada only");
+      expect(text(["US", "Canada", "Mexico"])).toBe("Remote, US, Canada or Mexico only");
+    });
+
+    it("doesn't say 'only' twice when the posting's own entry already does", () => {
+      const out = judgeEligibility(remote(["US only"], R), { need: "needs", country: "India" });
+      expect(out.reasons[0]?.text).toBe("Remote, US only");
+    });
+  });
+
+  it("asks to check when a user who needs sponsorship can't tell from the posting", () => {
+    const unknown = quiet({ sponsorship: { value: "unknown", quote: null } });
+    const out = judgeEligibility(unknown, NEEDS);
+    expect(out.status).toBe("check");
+    expect(out.reasons).toEqual([
+      {
+        kind: "sponsorship",
+        level: "check",
+        text: "Doesn't say whether it sponsors visas",
+        quote: null,
+      },
+    ]);
+    expect(judgeEligibility(unknown, { need: "no_need", country: "United States" })).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+    expect(judgeEligibility(unknown, { need: "unknown", country: "United States" })).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it("flags a required clearance", () => {
+    const out = judgeEligibility(
+      quiet({ clearance: { value: true, quote: "active TS/SCI clearance" } }),
+      NEEDS,
+    );
+    expect(out).toEqual({
+      status: "check",
+      reasons: [
+        {
+          kind: "clearance",
+          level: "check",
+          text: "Needs a security clearance",
+          quote: "active TS/SCI clearance",
+        },
+      ],
+    });
+  });
+
+  it("flags required years", () => {
+    const out = judgeEligibility(
+      quiet({ minYears: { value: 8, quote: "8+ years of experience" } }),
+      NEEDS,
+    );
+    expect(out).toEqual({
+      status: "check",
+      reasons: [
+        {
+          kind: "min_years",
+          level: "check",
+          text: "Asks for 8+ years",
+          quote: "8+ years of experience",
+        },
+      ],
+    });
+  });
+
+  it("flags required languages", () => {
+    const out = judgeEligibility(
+      quiet({ languages: { value: ["German", "French"], quote: "German and French required" } }),
+      NEEDS,
+    );
+    expect(out).toEqual({
+      status: "check",
+      reasons: [
+        {
+          kind: "languages",
+          level: "check",
+          text: "Needs German and French",
+          quote: "German and French required",
+        },
+      ],
+    });
+  });
+
+  it("lists blocked reasons before checks", () => {
+    const out = judgeEligibility({ ...NO_SPONSOR, minYears: { value: 5, quote: null } }, NEEDS);
+    expect(out.reasons.map((r) => r.level)).toEqual(["blocked", "check"]);
+    expect(out.reasons.map((r) => r.kind)).toEqual(["sponsorship", "min_years"]);
+  });
+
+  it("lists a blocked remote reason before the sponsorship check", () => {
+    const out = judgeEligibility(
+      quiet({
+        sponsorship: { value: "unknown", quote: null },
+        remoteScope: { value: ["US"], quote: "remote within the US only" },
+      }),
+      { need: "needs", country: "India" },
+    );
+    expect(out.reasons.map((r) => `${r.kind}:${r.level}`)).toEqual([
+      "remote:blocked",
+      "sponsorship:check",
+    ]);
+  });
+
+  it("keeps the rule order among reasons of the same level", () => {
+    const out = judgeEligibility(
+      quiet({
+        sponsorship: { value: "unknown", quote: null },
+        clearance: { value: true, quote: null },
+        minYears: { value: 3, quote: null },
+        languages: { value: ["German"], quote: null },
+        remoteScope: { value: ["US"], quote: null },
+      }),
+      { need: "needs", country: "India" },
+    );
+    expect(out.status).toBe("check");
+    expect(out.reasons.map((r) => r.kind)).toEqual([
+      "remote",
+      "sponsorship",
+      "clearance",
+      "min_years",
+      "languages",
+    ]);
+  });
+
+  describe("an unverifiable quote never leads to blocked", () => {
+    const india: EligibilityContext = { need: "needs", country: "India" };
+    const cases: Array<[string, string, string]> = [
+      [
+        "a NO quote the posting doesn't contain",
+        'SPONSORSHIP: NO — "we never sponsor work visas"',
+        "sponsorship",
+      ],
+      [
+        "a NO quote that is in the posting but off topic",
+        'SPONSORSHIP: NO — "We’re an equal opportunity employer"',
+        "sponsorship",
+      ],
+      [
+        "a remote limit whose quote the posting doesn't contain",
+        'REMOTE_SCOPE: US — "remote within the US only"',
+        "remote",
+      ],
+    ];
+
+    it.each(cases)("%s", (_label, line, kind) => {
+      const parsed = parseEligibility(withSection([line]), JD) as EligibilityFacts;
+      const out = judgeEligibility(parsed, india);
+      expect(out.status).toBe("check");
+      expect(out.reasons.every((r) => r.level === "check")).toBe(true);
+      expect(out.reasons.map((r) => r.kind)).toContain(kind);
+    });
+
+    it("also holds for a NO whose quote has no restrictive wording", () => {
+      const jd = `${JD}\nWe offer visa sponsorship for strong candidates.`;
+      const parsed = parseEligibility(
+        withSection(['SPONSORSHIP: NO — "We offer visa sponsorship"']),
+        jd,
+      ) as EligibilityFacts;
+      expect(judgeEligibility(parsed, india).status).toBe("check");
+    });
+
+    it("still blocks when the quote is found, on topic and restrictive", () => {
+      const parsed = parseEligibility(
+        withSection([
+          'SPONSORSHIP: NO — "must be authorized to work in the United States without sponsorship"',
+        ]),
+        JD,
+      ) as EligibilityFacts;
+      expect(parsed.sponsorship.value).toBe("no");
+      expect(judgeEligibility(parsed, india).status).toBe("blocked");
+    });
+  });
+});
+
+describe("eligibilityContext", () => {
+  const profile = (
+    location: Partial<Profile["location"]>,
+    matching?: Partial<NonNullable<Profile["matching"]>>,
+  ) =>
+    ({
+      location: { country: "", city: "", timezone: "", visa_status: "", ...location },
+      ...(matching ? { matching } : {}),
+    }) as Profile;
+
+  it("builds the context from the profile", () => {
+    expect(
+      eligibilityContext(profile({ visa_status: "F-1 OPT", country: "United States" })),
+    ).toEqual({ need: "needs", country: "United States" });
+  });
+
+  it("falls back to the matching visa status when the location one is empty", () => {
+    expect(
+      eligibilityContext(
+        profile({ visa_status: "", country: "India" }, { visa_status: "Will require sponsorship" }),
+      ),
+    ).toEqual({ need: "needs", country: "India" });
+    expect(
+      eligibilityContext(profile({ visa_status: "  " }, { visa_status: "US citizen" })).need,
+    ).toBe("no_need");
+  });
+
+  it("prefers the location visa status when both are set", () => {
+    expect(
+      eligibilityContext(profile({ visa_status: "US citizen" }, { visa_status: "F-1 OPT" })).need,
+    ).toBe("no_need");
+  });
+
+  it("gives an unknown need for a missing profile or blank statuses", () => {
+    expect(eligibilityContext(null)).toEqual({ need: "unknown", country: "" });
+    expect(eligibilityContext(profile({}))).toEqual({ need: "unknown", country: "" });
+  });
+
+  it("copes with a profile that is missing parts of itself", () => {
+    expect(eligibilityContext({} as Profile)).toEqual({ need: "unknown", country: "" });
+    expect(eligibilityContext({ location: {} } as Profile)).toEqual({
+      need: "unknown",
+      country: "",
+    });
   });
 });

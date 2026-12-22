@@ -4,10 +4,15 @@
  * doesn't contain is dropped, and a `SPONSORSHIP: NO` that loses its evidence
  * falls back to UNKNOWN, so nothing downstream rests on an invented sentence.
  *
- * Pure and dependency-free (apart from the report-section helper): the web
- * dashboard imports this module too.
+ * The rules at the end read the user's visa status and judge each job's facts
+ * ok / check / blocked. "Blocked" only ever rests on a quote that was found in
+ * the posting.
+ *
+ * Pure and dependency-free (apart from the report-section helper and a
+ * type-only import): the web dashboard imports this module too.
  */
 import { section } from "./evaluation.js";
+import type { Profile } from "./profile-store.js";
 
 export interface Fact<T> {
   value: T;
@@ -329,4 +334,250 @@ export function readEligibilityFacts(value: unknown): EligibilityFacts | null {
     return null;
   }
   return { sponsorship, workAuthorization, minYears, clearance, remoteScope, languages };
+}
+
+// --- judging ----------------------------------------------------------------
+
+export type SponsorshipNeed = "needs" | "no_need" | "unknown";
+export type EligibilityStatus = "ok" | "check" | "blocked";
+
+export interface EligibilityContext {
+  need: SponsorshipNeed;
+  /** The user's country as written in their profile; "" when they haven't said. */
+  country: string;
+}
+
+export interface EligibilityReason {
+  kind: "sponsorship" | "remote" | "clearance" | "min_years" | "languages";
+  level: "blocked" | "check";
+  text: string;
+  quote: string | null;
+}
+
+export interface EligibilityJudgement {
+  status: EligibilityStatus;
+  reasons: EligibilityReason[];
+}
+
+// Visa-status wording. These run on the text after `normaliseVisaStatus`.
+const VISA_TYPE = /\b(?:h1b|opt|cpt|f1|j1|l1)\b/;
+const NEGATED_SPONSORSHIP =
+  /\b(?:no|not|without|never|dont|do not|doesnt|does not|wont|will not)\b[^,;]{0,20}\b(?:sponsor\w*|visa)\b/;
+const NOT_AUTHORIZED = /\bnot\s+(?:currently\s+)?(?:authori[sz]ed|eligible)\b/;
+const NEEDS_VISA = /sponsor|visa required|requires? (?:a )?visa|needs? (?:a )?visa/;
+/** "not a citizen", "not a US citizen", "non-citizen": says nothing about the right to work. */
+const NOT_A_CITIZEN =
+  /\bnot\s+an?\s+(?:(?:us|usa|american|united states)\s+)?citizen|\bnon\s?citizen/;
+const NO_NEED = /green card|permanent resident|authori[sz]ed/;
+const NAMES_THE_US = /\b(?:us|usa|united states|american)\b/;
+
+/** Lower-case; delete dots, hyphens and apostrophes ("u.s." is "us", "don't" is "dont"); collapse spaces. */
+function normaliseVisaStatus(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[.\-\u2010-\u2015\u2212'‘’`´]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Read whether the user needs visa sponsorship from the free text of their visa
+ * status. When the text doesn't say, the answer is "unknown", which never blocks.
+ * "Citizen" means no need only when it names the US or stands alone: "Indian
+ * citizen" says nothing about the right to work in the US.
+ */
+export function sponsorshipNeed(visaStatus: string): SponsorshipNeed {
+  const text = normaliseVisaStatus(visaStatus);
+  if (text === "") return "unknown";
+  if (VISA_TYPE.test(text)) return "needs";
+  if (NEGATED_SPONSORSHIP.test(text)) return "no_need";
+  if (NOT_AUTHORIZED.test(text)) return "needs";
+  if (NEEDS_VISA.test(text)) return "needs";
+  if (NOT_A_CITIZEN.test(text)) return "unknown";
+  if (NO_NEED.test(text)) return "no_need";
+  if (
+    /citizen/.test(text) &&
+    (NAMES_THE_US.test(text) || text === "citizen" || text === "citizenship")
+  ) {
+    return "no_need";
+  }
+  return "unknown";
+}
+
+const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
+  ...["us", "usa", "united states", "united states of america", "america", "u s", "u s a"].map(
+    (name): [string, string] => [name, "us"],
+  ),
+  ...["uk", "united kingdom", "great britain", "britain", "england", "gb"].map(
+    (name): [string, string] => [name, "uk"],
+  ),
+  ...["uae", "united arab emirates"].map((name): [string, string] => [name, "ae"]),
+]);
+
+/** Areas, not countries. A remote limit to one of these is never a reason to block. */
+const REGIONS: ReadonlySet<string> = new Set([
+  "europe",
+  "eu",
+  "eea",
+  "emea",
+  "apac",
+  "asia",
+  "latam",
+  "latin america",
+  "north america",
+  "americas",
+  "africa",
+  "middle east",
+  "oceania",
+  "worldwide",
+  "global",
+]);
+
+/**
+ * A country name as one comparable key: "USA", "U.S." and "United States of
+ * America" are all "us". Words a posting adds around a country ("US only",
+ * "USA-based", "United States (remote)", "US residents") and any text in
+ * brackets are dropped first.
+ */
+export function countryKey(name: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\./g, "")
+    .replace(/\b(?:only|based|remote|residents?)\b/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/^the\s+/, "");
+  return COUNTRY_ALIASES.get(cleaned) ?? cleaned;
+}
+
+/** "US", "US or Canada", "US, Canada or Mexico". */
+function orList(items: string[]): string {
+  if (items.length <= 2) return items.join(" or ");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/**
+ * The reason a remote role limited to some countries doesn't fit the user, or
+ * null when it fits (or isn't limited). It blocks only when the user needs
+ * sponsorship, their country is known, every entry is a real country, and the
+ * limit's quote was found in the posting; otherwise the user is asked to check.
+ */
+function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
+  const countries = scope.value;
+  if (!Array.isArray(countries) || countries.length === 0) return null;
+  const keys = countries.map(countryKey);
+  const userKey = countryKey(ctx.country);
+  if (userKey !== "" && keys.includes(userKey)) return null;
+  // An entry that is only filler ("Remote") counts like a region.
+  const onlyCountries = keys.every((key) => key !== "" && !REGIONS.has(key));
+  const blocked = ctx.need === "needs" && userKey !== "" && onlyCountries && scope.quote !== null;
+  const shown = countries.map((country) => country.trim().replace(/\s+only$/i, ""));
+  return {
+    kind: "remote",
+    level: blocked ? "blocked" : "check",
+    text: `Remote, ${orList(shown)} only`,
+    quote: scope.quote,
+  };
+}
+
+/**
+ * Judge a job's facts for one user. The user needs sponsorship and the posting
+ * can't give it (with a quote), or a remote role is limited away from them: blocked.
+ * A clearance, a minimum number of years, a language, or sponsorship the posting
+ * doesn't mention: check. Otherwise ok. Blocked reasons come first.
+ *
+ * Nothing blocks without a quote, and nothing blocks when the user's need isn't
+ * known. A posting that can't sponsor, read for a user whose need isn't known,
+ * is a "check": calling it ok would reassure someone it may not suit.
+ */
+export function judgeEligibility(
+  facts: EligibilityFacts,
+  ctx: EligibilityContext,
+): EligibilityJudgement {
+  const reasons: EligibilityReason[] = [];
+  const { sponsorship } = facts;
+  // A stored "no" without a quote is as good as unknown.
+  const cannotSponsor = sponsorship.value === "no" && sponsorship.quote !== null;
+
+  if (cannotSponsor && ctx.need === "needs") {
+    reasons.push({
+      kind: "sponsorship",
+      level: "blocked",
+      text: "Can't sponsor visas",
+      quote: sponsorship.quote,
+    });
+  }
+
+  const remote = remoteReason(facts.remoteScope, ctx);
+  if (remote) reasons.push(remote);
+
+  if (cannotSponsor && ctx.need === "unknown") {
+    reasons.push({
+      kind: "sponsorship",
+      level: "check",
+      text: "Can't sponsor visas",
+      quote: sponsorship.quote,
+    });
+  } else if (ctx.need === "needs" && sponsorship.value !== "yes" && !cannotSponsor) {
+    reasons.push({
+      kind: "sponsorship",
+      level: "check",
+      text: "Doesn't say whether it sponsors visas",
+      quote: null,
+    });
+  }
+
+  if (facts.clearance.value) {
+    reasons.push({
+      kind: "clearance",
+      level: "check",
+      text: "Needs a security clearance",
+      quote: facts.clearance.quote,
+    });
+  }
+  const years = facts.minYears.value;
+  if (years !== null && years > 0) {
+    reasons.push({
+      kind: "min_years",
+      level: "check",
+      text: `Asks for ${years}+ years`,
+      quote: facts.minYears.quote,
+    });
+  }
+  if (facts.languages.value.length > 0) {
+    reasons.push({
+      kind: "languages",
+      level: "check",
+      text: `Needs ${facts.languages.value.join(" and ")}`,
+      quote: facts.languages.quote,
+    });
+  }
+
+  const ordered = [
+    ...reasons.filter((reason) => reason.level === "blocked"),
+    ...reasons.filter((reason) => reason.level === "check"),
+  ];
+  const status = ordered.some((reason) => reason.level === "blocked")
+    ? "blocked"
+    : ordered.length > 0
+      ? "check"
+      : "ok";
+  return { status, reasons: ordered };
+}
+
+function profileText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * What the rules need to know about the user: whether they need sponsorship
+ * (from `location.visa_status`, else `matching.visa_status`) and their country.
+ * No profile, or a profile that says nothing, gives an unknown need.
+ */
+export function eligibilityContext(profile: Profile | null): EligibilityContext {
+  if (!profile) return { need: "unknown", country: "" };
+  const visaStatus =
+    profileText(profile.location?.visa_status) || profileText(profile.matching?.visa_status);
+  return { need: sponsorshipNeed(visaStatus), country: profileText(profile.location?.country) };
 }
