@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { EligibilityFacts } from "../src/lib/eligibility.js";
 import { getProfile, type Profile } from "../src/lib/profile-store.js";
 import {
+  getApplications,
   markJdUnreadable,
   rejudgeAfterEvaluate,
   rejudgeEligibility,
@@ -296,5 +297,36 @@ describe("writeReport", () => {
     });
     expect(filename).toMatch(/^001-acme-\d{4}-\d{2}-\d{2}\.md$/);
     expect(uploadReport).toHaveBeenCalledOnce();
+  });
+});
+
+describe("getApplications", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("says why a row's page couldn't be read", async () => {
+    vi.mocked(db.application.findMany).mockResolvedValue([
+      {
+        id: "app-1",
+        date: "2026-12-20",
+        company: "Acme",
+        role: "Engineer",
+        score: "N/A",
+        status: "Evaluated",
+        pdf: "❌",
+        reportName: "",
+        reportUrl: null,
+        url: "https://acme.com/jobs/1",
+        jdText: null,
+        jdError: "x",
+      },
+    ] as any);
+
+    const rows = await getApplications("user-1");
+
+    expect(db.application.findMany).toHaveBeenCalledWith({
+      where: { userId: "user-1" },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(rows).toEqual([expect.objectContaining({ num: "app-1", jdText: null, jdError: "x" })]);
   });
 });

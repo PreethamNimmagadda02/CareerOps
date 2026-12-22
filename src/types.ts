@@ -93,6 +93,8 @@ export interface ApplicationRow {
   url: string | null;
   /** Job description the candidate pasted; scoring uses it instead of the link. */
   jdText?: string | null;
+  /** Why the page couldn't be read when it was last scored; cleared once scored or pasted. */
+  jdError?: string | null;
 }
 
 /** A resolved LLM provider configuration. */

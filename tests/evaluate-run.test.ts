@@ -1,0 +1,378 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// `evaluatePending` is the body of the `evaluate` CLI, moved into a library
+// function so the background refresh can call it. The CLI's own behaviour is
+// pinned by tests/evaluate-cli.characterisation.test.ts; these tests cover
+// what the function adds: its options, returning a result instead of exiting,
+// and the provider helper both share.
+//
+// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or
+// the network: `fetch` throws, so a missing mock can't reach a real model.
+
+const m = vi.hoisted(() => ({
+  closeDb: vi.fn(),
+  launch: vi.fn(),
+  browserClose: vi.fn(),
+  getProfile: vi.fn(),
+  getCV: vi.fn(),
+  validateCandidateReadiness: vi.fn(),
+  loadCandidateContext: vi.fn(),
+  callLLM: vi.fn(),
+  fetchJD: vi.fn(),
+  getPostingJD: vi.fn(),
+  setPostingJD: vi.fn(),
+  getApplications: vi.fn(),
+  updateTracker: vi.fn(),
+  writeReport: vi.fn(),
+  nextReportNumber: vi.fn(),
+  markJdUnreadable: vi.fn(),
+  rejudgeAfterEvaluate: vi.fn(),
+}));
+
+vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
+vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
+vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
+vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
+vi.mock("../src/lib/profile-validation.js", () => ({
+  validateCandidateReadiness: m.validateCandidateReadiness,
+}));
+vi.mock("../src/lib/candidate-loader.js", () => ({
+  loadCandidateContext: m.loadCandidateContext,
+}));
+vi.mock("../src/lib/llm.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/llm.js")>()),
+  callLLM: m.callLLM,
+}));
+vi.mock("../src/lib/jd.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/jd.js")>()),
+  fetchJD: m.fetchJD,
+}));
+vi.mock("../src/lib/postings.js", () => ({
+  getPostingJD: m.getPostingJD,
+  setPostingJD: m.setPostingJD,
+}));
+vi.mock("../src/lib/tracker.js", () => ({
+  getApplications: m.getApplications,
+  updateTracker: m.updateTracker,
+  writeReport: m.writeReport,
+  nextReportNumber: m.nextReportNumber,
+  markJdUnreadable: m.markJdUnreadable,
+  rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
+}));
+vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
+
+import { evaluatePending, resolveEvaluateProvider } from "../src/lib/evaluate-run.js";
+
+const JD =
+  "Backend Engineer, Payments. What you will do: own the payments API end to end and mentor " +
+  "two engineers. Requirements: 5+ years of experience with Go and Postgres, and strong skills " +
+  "in distributed systems. Candidates must be authorized to work in the US without " +
+  "sponsorship. Benefits: health, dental and a yearly learning budget.";
+const SIGN_IN_WALL =
+  "Sign in to continue. Create an account or log in to see this page. Forgot your password? " +
+  "Join now to view more jobs from this company and get alerts for similar roles. Sign in " +
+  "with your email address, or join now to create a free account in under a minute.";
+const REPORT = [
+  "## RECOMMENDATION",
+  "VERDICT: APPLY NOW — strong technical fit.",
+  "",
+  "## ELIGIBILITY",
+  'SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"',
+  'MIN_YEARS: 5 — "5+ years of experience"',
+  "",
+  "## SCORE BREAKDOWN",
+  "OVERALL_SCORE: 4.2/5",
+  "",
+].join("\n");
+
+const CANT_READ = "the site asked for a sign-in or a robot check";
+const WALL_URL = "https://jobs.test/wall";
+const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
+const ZEN_URL = "https://opencode.ai/zen/v1";
+const NVIDIA_DEFAULT = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+
+function row(num: string, extra: object = {}) {
+  return {
+    num,
+    date: "2026-12-20",
+    company: `Company ${num}`,
+    role: "Engineer",
+    score: "N/A",
+    status: "Evaluated",
+    pdf: "❌",
+    reportName: "",
+    reportUrl: null,
+    url: `https://jobs.test/${num}`,
+    jdText: null,
+    jdError: null,
+    ...extra,
+  };
+}
+
+// In getApplications order (oldest first): scored with a report; JD cached;
+// JD pasted; and a row whose page couldn't be read last time and is still a
+// sign-in wall.
+const DONE = row("done", { score: "4.0/5", reportName: "003-done-2026-12-20.md" });
+const ROWS = [
+  DONE,
+  row("cached"),
+  row("pasted", { jdText: JD }),
+  row("wall", { jdError: CANT_READ }),
+];
+
+let lines: string[];
+const updatedIds = () => m.updateTracker.mock.calls.map((c) => c[0]);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", () => {
+    throw new Error("network disabled in tests");
+  });
+  vi.stubEnv("NVIDIA_API_KEY", "test-key");
+  vi.stubEnv("OPENCODE_API_KEY", undefined);
+  vi.stubEnv("CAREER_OPS_PROVIDER", undefined);
+  vi.stubEnv("CAREER_OPS_MODEL", undefined);
+  vi.stubEnv("MINIO_BUCKET", "test-bucket");
+  lines = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    for (const l of String(chunk).split("\n").slice(0, -1)) lines.push(l);
+    return true;
+  });
+  // A library function must never end the process: make any exit fail the test.
+  vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+    throw new Error(`process.exit(${code}) called`);
+  }) as typeof process.exit);
+  m.getProfile.mockResolvedValue({
+    location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+  });
+  m.getCV.mockResolvedValue({ summary: "Backend engineer" });
+  m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });
+  m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
+  m.getApplications.mockResolvedValue(ROWS);
+  // Every page is cached except the sign-in wall's.
+  m.getPostingJD.mockImplementation(async (url: string) => (url === WALL_URL ? null : JD));
+  m.launch.mockResolvedValue({ close: m.browserClose });
+  m.browserClose.mockResolvedValue(undefined);
+  m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
+  m.setPostingJD.mockResolvedValue(undefined);
+  m.callLLM.mockResolvedValue(REPORT);
+  let reportSeq = 6;
+  m.nextReportNumber.mockImplementation(async () => ++reportSeq);
+  m.writeReport.mockImplementation(async ({ num }: { num: number }) => `${num}.md`);
+  m.updateTracker.mockResolvedValue(true);
+  m.markJdUnreadable.mockResolvedValue(undefined);
+  m.rejudgeAfterEvaluate.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("which rows it scores", () => {
+  // createdAt ascending, as getApplications returns them; all unscored and cached.
+  const AGED = [row("old"), row("mid"), row("newest")];
+
+  it("takes the newest pending rows first when asked", async () => {
+    m.getApplications.mockResolvedValue(AGED);
+    await evaluatePending("u1", { limit: 2, newestFirst: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["newest", "mid"]);
+  });
+
+  it("keeps oldest-first by default", async () => {
+    m.getApplications.mockResolvedValue(AGED);
+    await evaluatePending("u1", { limit: 2, concurrency: 1 });
+    expect(updatedIds()).toEqual(["old", "mid"]);
+  });
+
+  it("doesn't reorder the rows getApplications returned", async () => {
+    const rows = [...AGED];
+    m.getApplications.mockResolvedValue(rows);
+    await evaluatePending("u1", { limit: 5, newestFirst: true, recheck: true, concurrency: 1 });
+    expect(rows.map((r) => r.num)).toEqual(["old", "mid", "newest"]);
+  });
+
+  it("skips rows whose page couldn't be read when asked", async () => {
+    // `wallPasted` couldn't be read either, but the candidate has pasted its description since.
+    m.getApplications.mockResolvedValue([
+      ...ROWS,
+      row("wallPasted", { jdError: CANT_READ, jdText: JD }),
+    ]);
+    const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
+    expect(m.getPostingJD).not.toHaveBeenCalledWith(WALL_URL);
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.launch).not.toHaveBeenCalled();
+    expect(updatedIds()).toContain("wallPasted");
+    expect(updatedIds()).toEqual(["cached", "pasted", "wallPasted"]);
+    expect(lines).toContain(
+      "⏭️  Skipping 1 job(s) whose page couldn't be read — paste the description to score them.",
+    );
+    expect(result).toEqual({ status: "done", evaluated: 3, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("still tries unreadable rows by default", async () => {
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.getPostingJD).toHaveBeenCalledWith(WALL_URL);
+    expect(m.fetchJD).toHaveBeenCalledTimes(1);
+    expect(lines.some((l) => l.includes("whose page couldn't be read"))).toBe(false);
+  });
+
+  it("has nothing to do when every pending row is unreadable and they're skipped", async () => {
+    m.getApplications.mockResolvedValue([DONE, row("wall", { jdError: CANT_READ })]);
+    const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true });
+    expect(result).toEqual({ status: "nothing_to_do" });
+    expect(lines).toContain(
+      "⏭️  Skipping 1 job(s) whose page couldn't be read — paste the description to score them.",
+    );
+    expect(m.callLLM).not.toHaveBeenCalled();
+  });
+});
+
+describe("what it returns instead of exiting", () => {
+  it("returns not_ready instead of exiting", async () => {
+    m.validateCandidateReadiness.mockReturnValue({ ok: false, missing: ["Upload your CV"] });
+    expect(await evaluatePending("u1", { limit: 5 })).toEqual({
+      status: "not_ready",
+      missing: ["Upload your CV"],
+    });
+    expect(lines).toContain("❌ Cannot evaluate — your profile is missing required details:");
+    expect(m.getApplications).not.toHaveBeenCalled();
+  });
+
+  it("returns row_not_found when the --job row isn't pending", async () => {
+    expect(await evaluatePending("u1", { limit: 5, onlyRow: "done" })).toEqual({
+      status: "row_not_found",
+      row: "done",
+    });
+    expect(lines).toContain("❌ Row #done not found or already has a score/report.");
+    expect(m.callLLM).not.toHaveBeenCalled();
+  });
+
+  it("returns nothing_to_do when every row is scored", async () => {
+    m.getApplications.mockResolvedValue([DONE]);
+    expect(await evaluatePending("u1", { limit: 5 })).toEqual({ status: "nothing_to_do" });
+    expect(m.launch).not.toHaveBeenCalled();
+  });
+
+  it("returns its counts", async () => {
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toEqual({
+      status: "done",
+      evaluated: 2,
+      skipped: 0,
+      unreadable: 1,
+      errors: 0,
+    });
+    // Ruling FR3-I6: the stored statuses are brought in line with the profile once, at the end.
+    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1);
+    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1");
+    expect(m.rejudgeAfterEvaluate.mock.invocationCallOrder[0]).toBeGreaterThan(
+      Math.max(...m.updateTracker.mock.invocationCallOrder),
+    );
+  });
+
+  it("counts a failed AI call as an error and still returns done when another job was scored", async () => {
+    m.callLLM.mockRejectedValueOnce(new Error("429 Too many requests")); // `cached` fails
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toEqual({
+      status: "done",
+      evaluated: 1,
+      skipped: 0,
+      unreadable: 1,
+      errors: 1,
+    });
+    expect(updatedIds()).toEqual(["pasted"]);
+  });
+
+  it("makes no AI calls, stores nothing and doesn't re-judge on a dry run", async () => {
+    expect(await evaluatePending("u1", { limit: 5, dryRun: true, concurrency: 1 })).toEqual({
+      status: "done",
+      evaluated: 0,
+      skipped: 2,
+      unreadable: 1,
+      errors: 0,
+    });
+    expect(m.callLLM).not.toHaveBeenCalled();
+    expect(m.updateTracker).not.toHaveBeenCalled();
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+    expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+  });
+
+  it("still throws when every attempt failed, without re-judging", async () => {
+    m.callLLM.mockRejectedValue(new Error("410 The model has been retired"));
+    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow(
+      "No jobs could be checked — all 2 attempt(s) failed.",
+    );
+    expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("provider, model and API key", () => {
+  it("defaults to nvidia and its default model, with nvidia's own key", () => {
+    expect(resolveEvaluateProvider()).toEqual({
+      name: "nvidia",
+      provider: expect.objectContaining({ baseURL: NVIDIA_URL, authEnvVar: "NVIDIA_API_KEY" }),
+      model: NVIDIA_DEFAULT,
+      apiKey: "test-key",
+      providerLabel: `nvidia / ${NVIDIA_DEFAULT}`,
+      missingKeyWarning: null,
+    });
+  });
+
+  it("falls back to CAREER_OPS_PROVIDER and CAREER_OPS_MODEL when left out", () => {
+    vi.stubEnv("CAREER_OPS_PROVIDER", "zen");
+    vi.stubEnv("CAREER_OPS_MODEL", "env-model");
+    vi.stubEnv("OPENCODE_API_KEY", "zen-key");
+    expect(resolveEvaluateProvider()).toMatchObject({
+      name: "zen",
+      model: "env-model",
+      apiKey: "zen-key",
+      providerLabel: "zen / env-model",
+    });
+  });
+
+  it("lets a given provider and model win over the environment", () => {
+    vi.stubEnv("CAREER_OPS_PROVIDER", "zen");
+    vi.stubEnv("CAREER_OPS_MODEL", "env-model");
+    expect(resolveEvaluateProvider({ provider: "nvidia", model: "flag-model" })).toMatchObject({
+      name: "nvidia",
+      model: "flag-model",
+      apiKey: "test-key",
+    });
+  });
+
+  it("uses the provider's default model when the model is null, as the CLI passes it", () => {
+    vi.stubEnv("CAREER_OPS_MODEL", "set-after-the-flags-were-read");
+    expect(resolveEvaluateProvider({ provider: "nvidia", model: null }).model).toBe(NVIDIA_DEFAULT);
+  });
+
+  it("falls back to OPENCODE_API_KEY, then to a placeholder with a warning naming the provider's key", () => {
+    vi.stubEnv("NVIDIA_API_KEY", undefined);
+    vi.stubEnv("OPENCODE_API_KEY", "opencode-key");
+    expect(resolveEvaluateProvider().apiKey).toBe("opencode-key");
+
+    vi.stubEnv("OPENCODE_API_KEY", undefined);
+    expect(resolveEvaluateProvider({ provider: "zen" })).toMatchObject({
+      apiKey: "dummy",
+      missingKeyWarning: [
+        "⚠️  No API key found. Set OPENCODE_API_KEY in .env or env.",
+        "   Get your key at: https://opencode.ai/auth  then run /connect in opencode\n",
+      ],
+    });
+  });
+
+  it("scores with the provider and model it is given, and logs no key warning", async () => {
+    vi.stubEnv("NVIDIA_API_KEY", undefined); // and OPENCODE_API_KEY isn't set: no key at all
+    await evaluatePending("u1", { limit: 1, provider: "zen", model: "some-model" });
+    expect(m.callLLM).toHaveBeenCalledWith({
+      prompt: expect.any(String),
+      apiKey: "dummy",
+      baseURL: ZEN_URL,
+      model: "some-model",
+    });
+    expect(m.writeReport).toHaveBeenCalledWith(
+      expect.objectContaining({ providerLabel: "zen / some-model" }),
+    );
+    expect(lines.some((l) => l.includes("No API key found"))).toBe(false);
+  });
+});

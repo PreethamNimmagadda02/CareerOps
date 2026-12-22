@@ -33,6 +33,7 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
     reportUrl: app.reportUrl,
     url: app.url,
     jdText: app.jdText,
+    jdError: app.jdError,
   }));
 }
 
