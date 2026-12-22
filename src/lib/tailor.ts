@@ -127,8 +127,11 @@ const NUMBER_WORDS = [
   ...UNITS,
   ...TENS,
   ..."hundred thousand million billion dozen half double triple twice third quarter".split(" "),
+  // Plurals claim a number too ("thousands of users"); with no digit form, only the same word
+  // in the source line backs them.
+  ..."hundreds thousands millions billions dozens".split(" "),
 ];
-/** The digit form of the number words that have one; "half", "third", "million"… have none. */
+/** The digit form of the number words that have one; "half", "third", "millions"… have none. */
 const NUMBER_WORD_DIGITS: ReadonlyMap<string, string> = new Map([
   ...UNITS.map((word, value): [string, string] => [word, String(value)]),
   ...TENS.map((word, i): [string, string] => [word, String(30 + 10 * i)]),

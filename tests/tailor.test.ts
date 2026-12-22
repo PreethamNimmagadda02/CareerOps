@@ -109,6 +109,52 @@ describe("verifyTailoredCv: numbers written as words", () => {
       findNewNumbers("Someone often wrote on behalf of the team", "Wrote for the team"),
     ).toEqual([]);
   });
+
+  describe("plural number words", () => {
+    const withLine = (highlight: string): CV => ({
+      ...CV_FIXTURE,
+      experience: [
+        { ...CV_FIXTURE.experience[0], highlights: [highlight] },
+        CV_FIXTURE.experience[1],
+      ],
+    });
+    const verifyFirstLine = (text: string, cv: CV): Line =>
+      verifyTailoredCv(
+        {
+          ...VERIFIED,
+          experience: [{ source: 0, highlights: [line(text, "experience[0].highlights[0]")] }],
+        },
+        cv,
+      ).experience[0].highlights[0];
+
+    it("reverts a plural number word the source line doesn't have", () => {
+      const cv = withLine("Served 1,200 users of the billing service");
+      expect(verifyFirstLine("Served thousands of users of the billing service", cv).flags).toEqual(
+        ["reverted:number:thousands"],
+      );
+    });
+    it("keeps a plural number word the source line has", () => {
+      const cv = withLine("Served thousands of users of the billing service");
+      expect(verifyFirstLine("Served thousands of billing service users", cv).flags).toEqual([
+        "rewritten",
+      ]);
+      expect(findNewNumbers("Served Thousands of users", "served thousands of users")).toEqual([]);
+    });
+    it("counts every plural, whole-word and case-insensitive, with no digit form", () => {
+      expect(
+        findNewNumbers(
+          "Hundreds of jobs, Thousands of users, millions of rows, billions of events, dozens of teams",
+          "Served users",
+        ),
+      ).toEqual(["hundreds", "thousands", "millions", "billions", "dozens"]);
+      expect(findNewNumbers("Served thousands of users", "Served a thousand users")).toEqual([
+        "thousands",
+      ]);
+      expect(findNewNumbers("Served thousands of users", "Served 1000 users")).toEqual([
+        "thousands",
+      ]);
+    });
+  });
 });
 
 describe("verifyTailoredCv: skills and tool names", () => {
@@ -543,12 +589,20 @@ describe("mergeUserEdits", () => {
       error: TAILOR_ERRORS.lineTooLong,
     });
   });
-  it("accepts a CV line longer than 500 characters that the user didn't change", () => {
+  it("caps only the user's own words: a long CV line passes, a long typed line doesn't", () => {
     const longSummary = `Backend engineer. ${"Python and PostgreSQL. ".repeat(30)}`.trim();
     const cv: CV = { ...CV_FIXTURE, summary: longSummary };
     const saved = verifyTailoredCv({ ...VERIFIED, summary: line("", "summary") }, cv);
+    expect(saved.summary).toEqual(line(longSummary, "summary"));
     expect(saved.summary.text.length).toBeGreaterThan(500);
     expect(mergeUserEdits(saved, structuredClone(saved), cv)).toEqual({ ok: true, draft: saved });
+
+    const typed = structuredClone(saved);
+    typed.summary.text = `${longSummary} Also Python.`;
+    expect(mergeUserEdits(saved, typed, cv)).toEqual({
+      ok: false,
+      error: TAILOR_ERRORS.lineTooLong,
+    });
   });
 });
 
