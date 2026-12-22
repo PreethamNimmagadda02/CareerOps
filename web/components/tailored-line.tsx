@@ -9,10 +9,12 @@ import { editMaxLength, isUnchangedText, lineBadges, type BadgeTone } from "@/li
 import { cn } from "@/lib/utils";
 import { TAILOR_ERRORS, TAILOR_LINE_MAX_CHARS, type Line } from "../../src/lib/tailor";
 
+// The theme's yellow and blue are too light to read as 12 px text on their own tint in the light
+// theme (2.7:1 and 3.8:1), so the light theme uses darker shades here; dark keeps the theme's.
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: "bg-muted text-muted-foreground",
-  blue: "bg-ctp-blue/15 text-ctp-blue",
-  amber: "bg-ctp-yellow/15 text-ctp-yellow",
+  blue: "bg-ctp-blue/15 text-blue-700 dark:text-ctp-blue",
+  amber: "bg-ctp-yellow/15 text-amber-800 dark:text-ctp-yellow",
 };
 
 // Busy buttons are aria-disabled with a click guard, never `disabled`: a focused button that
@@ -140,7 +142,8 @@ export function TailoredLine({
             <span
               key={i}
               className={cn(
-                "rounded-md px-1.5 py-0.5 text-xs font-medium",
+                // break-all: a long unbroken word in "Put back: …" wraps inside the review.
+                "break-all rounded-md px-1.5 py-0.5 text-xs font-medium",
                 BADGE_TONES[badge.tone],
               )}
             >
