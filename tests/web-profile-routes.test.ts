@@ -63,6 +63,8 @@ describe("PATCH /api/profile", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledTimes(1);
+    // A read that could hit a replica without the write would judge the old profile.
+    expect(getProfile).toHaveBeenCalledWith(USER, { consistent: true });
     expect(rejudgeEligibility).toHaveBeenCalledWith(USER, { need: "needs", country: "India" });
     expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(rejudgeEligibility).mock.invocationCallOrder[0] as number,
@@ -127,6 +129,8 @@ describe("POST /api/profile/resume/extract", () => {
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledTimes(1);
     expect(patchCV).toHaveBeenCalledTimes(1);
+    // Only the read after the write must be consistent; the one before it needn't be.
+    expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER, { consistent: true }]]);
     expect(rejudgeEligibility).toHaveBeenCalledTimes(1);
     expect(rejudgeEligibility).toHaveBeenCalledWith(USER, { need: "needs", country: "India" });
   });

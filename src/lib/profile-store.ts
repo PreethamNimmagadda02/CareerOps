@@ -130,10 +130,23 @@ const SK = "v1";
 /**
  * Read the stored profile for a user. Returns null if not yet seeded.
  * Throws with an actionable message if the table does not exist.
+ *
+ * Reads are eventually consistent by default. Pass `{ consistent: true }` to read
+ * a write you have just made (a read that may reach a replica can return the profile
+ * from before it); it costs twice the read capacity, so ask for it only then.
  */
-export async function getProfile(userId: string): Promise<Profile | null> {
+export async function getProfile(
+  userId: string,
+  opts?: { consistent?: boolean },
+): Promise<Profile | null> {
   try {
-    const res = await ddb.send(new GetCommand({ TableName: TABLE, Key: { PK: pk(userId), SK } }));
+    const res = await ddb.send(
+      new GetCommand({
+        TableName: TABLE,
+        Key: { PK: pk(userId), SK },
+        ...(opts?.consistent ? { ConsistentRead: true } : {}),
+      }),
+    );
     if (!res.Item) return null;
     const { PK: _pk, SK: _sk, ...profile } = res.Item;
     return profile as Profile;

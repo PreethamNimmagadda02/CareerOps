@@ -9,8 +9,8 @@ import { requireUserId } from "@/lib/session";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function safeGetProfile(userId: string) {
-  try { return await getProfile(userId); } catch { return null; }
+async function safeGetProfile(userId: string, opts?: { consistent?: boolean }) {
+  try { return await getProfile(userId, opts); } catch { return null; }
 }
 
 async function safeGetCV(userId: string) {
@@ -70,7 +70,9 @@ export async function PATCH(request: Request) {
         where: { id: userId },
         select: { id: true, name: true, email: true, image: true, resumeKey: true, resumeUpdatedAt: true },
       }),
-      safeGetProfile(userId),
+      // Read what was just saved: an eventually consistent read could return the old
+      // profile, and the re-judge below would then judge against it.
+      safeGetProfile(userId, { consistent: true }),
       safeGetCV(userId),
     ]);
 

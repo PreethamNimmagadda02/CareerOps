@@ -123,6 +123,20 @@ describe("profile-store", () => {
     expect(cmd.input.Key).toEqual({ PK: "PROFILE#user-1", SK: "v1" });
   });
 
+  it("getProfile reads with a strongly consistent read only when asked to", async () => {
+    sendMock.mockResolvedValue({ Item: { PK: "PROFILE#user-1", SK: "v1", ...sampleProfile } });
+
+    await getProfile("user-1");
+    await getProfile("user-1", { consistent: false });
+    await getProfile("user-1", { consistent: true });
+
+    const [byDefault, notConsistent, consistent] = sendMock.mock.calls.map(([cmd]) => cmd.input);
+    expect(byDefault).not.toHaveProperty("ConsistentRead");
+    expect(notConsistent).not.toHaveProperty("ConsistentRead");
+    expect(consistent.ConsistentRead).toBe(true);
+    expect(consistent.Key).toEqual({ PK: "PROFILE#user-1", SK: "v1" });
+  });
+
   it("getProfile throws an actionable error when the table is missing", async () => {
     sendMock.mockRejectedValueOnce({ name: "ResourceNotFoundException" });
     await expect(getProfile("user-1")).rejects.toThrow(/dynamo:init/);

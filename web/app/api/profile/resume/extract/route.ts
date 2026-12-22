@@ -67,8 +67,9 @@ export async function POST() {
     ]);
 
     // 4. Return fresh data so the UI can refresh
+    // The profile read must see the write just made, or the re-judge below would use the old one.
     const [profile, cv] = await Promise.all([
-      safe(() => getProfile(userId)),
+      safe(() => getProfile(userId, { consistent: true })),
       safe(() => getCV(userId)),
     ]);
 
