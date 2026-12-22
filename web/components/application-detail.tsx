@@ -1,9 +1,18 @@
-import { Banknote, Globe2, Quote, Tag } from "lucide-react";
+import {
+  Banknote,
+  Globe2,
+  Landmark,
+  Quote,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
+  Tag,
+} from "lucide-react";
 
 import { RecommendationBadge } from "@/components/status-badge";
 import { GapQuest } from "@/components/gap-quest";
 import { TrustLabel } from "@/components/trust-label";
-import type { Application, ScoreDimensionView } from "@/lib/types";
+import type { Application, EligibilityView, ScoreDimensionView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function barTone(score: number): string {
@@ -58,6 +67,53 @@ function MetaChip({
 }
 
 /**
+ * What in the posting may keep the candidate from getting the job, each reason with
+ * the sentence it rests on, then the USCIS line about the company when there is one.
+ * A job that hasn't been checked (null status) shows no shield line.
+ */
+function EligibilitySummary({ view }: { view: EligibilityView }) {
+  return (
+    <div className="space-y-1.5 text-sm">
+      {view.reasons.map((reason) =>
+        reason.level === "blocked" ? (
+          <p key={reason.text} className="flex gap-2">
+            <ShieldX className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ctp-red" />
+            <span className="min-w-0">
+              <span className="font-medium">{reason.text}</span>
+              {reason.quote && (
+                <span className="italic text-muted-foreground"> — “{reason.quote}”</span>
+              )}
+            </span>
+          </p>
+        ) : (
+          <p key={reason.text} className="flex gap-2">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ctp-yellow" />
+            <span className="min-w-0">
+              {reason.text}
+              {reason.quote && (
+                <span className="text-xs text-muted-foreground"> — “{reason.quote}”</span>
+              )}
+            </span>
+          </p>
+        ),
+      )}
+      {view.status === "ok" && (
+        <p className="flex gap-2 text-muted-foreground">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>Nothing in the posting rules you out.</span>
+        </p>
+      )}
+      {view.sponsorHistory && (
+        <p className="flex gap-2 text-muted-foreground">
+          <Landmark className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{view.sponsorHistory}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
  * Row-expansion panel: everything the evaluation learned about a role —
  * verdict + rationale, TL;DR, blocking gaps, dimension scores, and meta —
  * without opening the full report.
@@ -65,8 +121,18 @@ function MetaChip({
 export function ApplicationInsights({ app }: { app: Application }) {
   const hasDims = (app.dimensions?.length ?? 0) > 0;
   const hasGaps = (app.gaps?.length ?? 0) > 0;
+  // A job with only a USCIS line has nothing to break down, so that line alone doesn't count.
+  const hasEligibility =
+    app.eligibility != null &&
+    (app.eligibility.status !== null || app.eligibility.reasons.length > 0);
   const hasAnything =
-    hasDims || hasGaps || app.tldr || app.recommendation || app.comp || app.archetype;
+    hasDims ||
+    hasGaps ||
+    hasEligibility ||
+    app.tldr ||
+    app.recommendation ||
+    app.comp ||
+    app.archetype;
 
   if (!hasAnything) {
     return (
@@ -78,6 +144,7 @@ export function ApplicationInsights({ app }: { app: Application }) {
               : "Not scored yet — it'll be checked against your CV on your next fit check."
             : "No breakdown saved for this role — open the report for the full evaluation."}
         </p>
+        {app.eligibility && <EligibilitySummary view={app.eligibility} />}
         <TrustLabel app={app} variant="detail" />
       </div>
     );
@@ -95,6 +162,9 @@ export function ApplicationInsights({ app }: { app: Application }) {
             )}
           </div>
         )}
+
+        {/* What in the posting may rule the candidate out, and the company's USCIS record */}
+        {app.eligibility && <EligibilitySummary view={app.eligibility} />}
 
         {/* TL;DR */}
         {app.tldr && (

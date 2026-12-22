@@ -10,7 +10,9 @@ import { getProfile } from "../src/lib/profile-store.js";
 import { sponsorHistoryLine, type SponsorHistory } from "../src/lib/sponsorship.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { rejudgeAfterProfileSave } from "../web/lib/eligibility-rejudge.ts";
+import { blockedLast, isBlocked } from "../web/lib/eligibility-sort.ts";
 import { loadEligibilityContext, toEligibilityView } from "../web/lib/eligibility-view.ts";
+import type { EligibilityView } from "../web/lib/types.ts";
 
 const QUOTE = "We are unable to sponsor work visas";
 
@@ -169,5 +171,45 @@ describe("rejudgeAfterProfileSave", () => {
     const line = String(log.mock.calls[0]?.join(" "));
     expect(line).toContain("user-9");
     expect(line).not.toMatch(/sponsorship|India/);
+  });
+});
+
+describe("isBlocked", () => {
+  const withStatus = (status: EligibilityView["status"]) => ({
+    eligibility: { status, reasons: [], sponsorHistory: null },
+  });
+
+  it("spots blocked jobs", () => {
+    expect(isBlocked(withStatus("blocked"))).toBe(true);
+    expect(isBlocked(withStatus("check"))).toBe(false);
+    expect(isBlocked(withStatus("ok"))).toBe(false);
+    expect(isBlocked(withStatus(null))).toBe(false);
+    expect(isBlocked({ eligibility: null })).toBe(false);
+  });
+});
+
+describe("blockedLast", () => {
+  const job = (name: string, status: EligibilityView["status"]) => ({
+    name,
+    eligibility: { status, reasons: [], sponsorHistory: null },
+  });
+
+  it("moves blocked jobs below the rest without reordering others", () => {
+    const blocked = job("blocked", "blocked");
+    const ok = job("ok", "ok");
+    const check = job("check", "check");
+
+    const sorted = [blocked, ok, check].sort(blockedLast);
+
+    expect(sorted.map((j) => j.name)).toEqual(["ok", "check", "blocked"]);
+  });
+
+  it("is 0 unless exactly one of the two is blocked", () => {
+    const blocked = job("a", "blocked");
+    expect(blockedLast(blocked, job("b", "blocked"))).toBe(0);
+    expect(blockedLast(job("a", "ok"), job("b", "check"))).toBe(0);
+    expect(blockedLast({ eligibility: null }, job("b", "ok"))).toBe(0);
+    expect(blockedLast(blocked, job("b", "ok"))).toBeGreaterThan(0);
+    expect(blockedLast(job("b", "ok"), blocked)).toBeLessThan(0);
   });
 });

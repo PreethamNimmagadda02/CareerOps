@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldX,
   X,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
@@ -36,6 +37,7 @@ import { ReportModal } from "@/components/report-modal";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
 import { useToast } from "@/components/ui/toast";
+import { blockedLast, isBlocked } from "@/lib/eligibility-sort";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
@@ -98,6 +100,7 @@ function DashboardInner() {
   const [sort, setSort] = React.useState<SortMode>("score");
   const [grouped, setGrouped] = React.useState(true);
   const [hideStale, setHideStale] = React.useState(false);
+  const [hideBlocked, setHideBlocked] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
@@ -193,7 +196,11 @@ function DashboardInner() {
     [run, load],
   );
 
-  const { rows: filtered, hiddenStale } = React.useMemo(() => {
+  const {
+    rows: filtered,
+    hiddenStale,
+    hiddenBlocked,
+  } = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = apps.filter((a) => {
       if (!inTab(a, tab)) return false;
@@ -207,7 +214,10 @@ function DashboardInner() {
       );
     });
 
-    const { shown, hidden } = filterLikelyStale(list, hideStale);
+    const visible = hideBlocked ? list.filter((a) => !isBlocked(a)) : list;
+    const blockedHidden = list.length - visible.length;
+
+    const { shown, hidden } = filterLikelyStale(visible, hideStale);
 
     const byMode = (a: Application, b: Application) => {
       switch (sort) {
@@ -228,10 +238,12 @@ function DashboardInner() {
         const pj = statusPriority(b.status);
         if (pi !== pj) return pi - pj;
       }
+      const byBlocked = blockedLast(a, b);
+      if (byBlocked !== 0) return byBlocked;
       return byMode(a, b);
     });
-    return { rows, hiddenStale: hidden };
-  }, [apps, tab, sort, grouped, search, hideStale]);
+    return { rows, hiddenStale: hidden, hiddenBlocked: blockedHidden };
+  }, [apps, tab, sort, grouped, search, hideStale, hideBlocked]);
 
   const changeStatus = React.useCallback(
     async (app: Application, newStatus: string) => {
@@ -506,6 +518,14 @@ function DashboardInner() {
                 >
                   <EyeOff className="h-4 w-4" /> Hide likely-stale listings
                 </Button>
+                <Button
+                  variant={hideBlocked ? "default" : "outline"}
+                  size="sm"
+                  aria-pressed={hideBlocked}
+                  onClick={() => setHideBlocked((h) => !h)}
+                >
+                  <ShieldX className="h-4 w-4" /> Hide jobs I can&apos;t get
+                </Button>
               </div>
             </div>
           </div>
@@ -545,9 +565,11 @@ function DashboardInner() {
                       <td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">
                         {hiddenStale > 0
                           ? "Only likely-stale listings match. Turn off “Hide likely-stale listings” to see them."
-                          : search.trim()
-                            ? `No applications match "${search.trim()}".`
-                            : "No applications match this filter."}
+                          : hiddenBlocked > 0
+                            ? "Only jobs you can't get match. Turn off “Hide jobs I can't get” to see them."
+                            : search.trim()
+                              ? `No applications match "${search.trim()}".`
+                              : "No applications match this filter."}
                       </td>
                     </tr>
                   )}
@@ -669,6 +691,9 @@ const AppRow = React.memo(function AppRow({
   onChangeStatus: RowHandlers["onChangeStatus"];
   onOpenReport: RowHandlers["onOpenReport"];
 }) {
+  const blockedReason = isBlocked(app)
+    ? app.eligibility?.reasons.find((r) => r.level === "blocked")
+    : undefined;
   return (
     <tr
       className={cn(
@@ -717,6 +742,11 @@ const AppRow = React.memo(function AppRow({
       </td>
       <td className="whitespace-nowrap px-3 py-2">
         <RecommendationBadge recommendation={app.recommendation} />
+        {blockedReason && (
+          <span className="mt-0.5 block whitespace-normal text-xs text-ctp-red">
+            {blockedReason.text}
+          </span>
+        )}
       </td>
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
         <StatusSelect
