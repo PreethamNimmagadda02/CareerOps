@@ -172,14 +172,20 @@ const NUMBER_WORD_DIGITS: ReadonlyMap<string, string> = new Map([
 ]);
 const NUMBER_WORD_RE = new RegExp(`\\b(?:${NUMBER_WORDS.join("|")})\\b`, "gi");
 
-/** A scale or unit right after a number: glued ("10k", "30x", "$1.2M", "5bn"), "%", or a word. */
+const NUMBER_WORD_SET: ReadonlySet<string> = new Set(NUMBER_WORDS);
+
+/** A scale or unit right after a number: glued ("10k", "30x", "30×", "$1.2M", "5bn", "$10MM"),
+ *  one space away ("10 M", "5 bn"), "%", or a word ("10 thousand", "30 percent"). Sticky: it is
+ *  matched where the number ends. */
 const NUMBER_UNIT_RE =
-  /^(?:\s?(%)|(bn|[kmbx])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}]))/iu;
+  /\s?(%)|\s?(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])/iuy;
 /** Scales and units that mean the same thing: "10k" and "10 thousand", "30%" and "30 percent". */
 const UNIT_OF: Readonly<Record<string, string>> = {
   k: "k",
   thousand: "k",
   m: "m",
+  mm: "m",
+  mn: "m",
   million: "m",
   b: "b",
   bn: "b",
@@ -188,19 +194,30 @@ const UNIT_OF: Readonly<Record<string, string>> = {
   percent: "%",
   "per cent": "%",
   x: "x",
+  "×": "x",
   times: "x",
 };
+/** "-fold" right after a number: "30-fold" and "ten-fold" are multipliers, like "tenfold". */
+const FOLD_RE = /-?fold(?![\p{L}\p{N}])/iuy;
+
+/** Lower case, on one line: "10\nthousand" → "10 thousand". A flag is one line of text. */
+const oneLine = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 interface NumberToken {
   at: number;
   /** Digits without thousands separators ("10,000" → "10000"), or a number word's digit form,
-   *  or "" for a word that has none ("half"). */
+   *  or "" for a word that has none ("half", "tenfold"). */
   digits: string;
-  /** The number word, lower-cased, or "" for digits. */
+  /** The number word or multiplier, lower case and without a hyphen ("five", "tenfold",
+   *  "30fold"), or "" for digits. */
   word: string;
   /** The scale or unit it carries ("k", "m", "b", "%", "x"), or "" for none. */
   unit: string;
-  /** As written, with its scale or unit, lower-cased: "10m", "30 percent". */
+  /** What a flag shows when the number itself is new: the digits ("45"), the number word
+   *  ("five") or the multiplier as written ("30-fold"). */
+  name: string;
+  /** What a flag shows when only its scale or unit is new: the number as written, with its scale
+   *  or unit ("10m", "30 percent"). */
   written: string;
 }
 
@@ -209,13 +226,31 @@ interface NumberToken {
 function numberTokens(s: string): NumberToken[] {
   const tokens: NumberToken[] = [];
   const unitWordsAt = new Set<number>();
+  const matchAt = (re: RegExp, at: number) => {
+    re.lastIndex = at;
+    return re.exec(s);
+  };
   const add = (at: number, text: string, digits: string, word: string) => {
     const end = at + text.length;
-    const unit = digits === "" ? null : NUMBER_UNIT_RE.exec(s.slice(end));
-    const name = (unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? "").toLowerCase().replace(/\s+/g, " ");
-    if (unit?.[3] !== undefined) unitWordsAt.add(end + unit[0].length - unit[3].length);
-    const written = (text + (unit?.[0] ?? "")).toLowerCase();
-    tokens.push({ at, digits, word, unit: UNIT_OF[name] ?? "", written });
+    const fold = digits === "" ? null : matchAt(FOLD_RE, end);
+    if (fold) {
+      const written = oneLine(text + fold[0]);
+      tokens.push({
+        at,
+        digits: "",
+        word: `${word || digits}fold`,
+        unit: "",
+        name: written,
+        written,
+      });
+      return;
+    }
+    const unit = digits === "" ? null : matchAt(NUMBER_UNIT_RE, end);
+    const unitWord = unit?.[4];
+    if (unit && unitWord !== undefined) unitWordsAt.add(end + unit[0].length - unitWord.length);
+    const unitName = oneLine(unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? unitWord ?? "");
+    const written = oneLine(text + (unit?.[0] ?? ""));
+    tokens.push({ at, digits, word, unit: UNIT_OF[unitName] ?? "", name: word || digits, written });
   };
   for (const match of s.matchAll(NUMBER_RE)) {
     add(match.index, match[0], match[0].replace(/,/g, ""), "");
@@ -228,11 +263,13 @@ function numberTokens(s: string): NumberToken[] {
 }
 
 /**
- * Numbers in `text` that `sourceText` doesn't have, in order of appearance, de-duplicated.
+ * Numbers in `text` that `sourceText` doesn't have, in order of appearance, de-duplicated, each
+ * on one line.
  * - Digits are new when the source has them neither as digits nor as a number word; the flag is
  *   the digits ("45", "1.2").
  * - A number word is new unless the source has the same word, or its digit form as digits; the
- *   flag is the word, lower-cased ("five", "thousands", "halved").
+ *   flag is the word, lower-cased ("five", "thousands", "halved"). A multiplier ("tenfold",
+ *   "ten-fold", "30-fold") is new unless the source has the same one; the flag is as written.
  * - A number the source has, but with a scale or unit that none of the source's copies of it
  *   carries ("10M" against "10k", "30x" against "30%"), is new too; the flag is the number as
  *   written, lower-cased ("10m"). A number with no scale or unit needs only the digits.
@@ -247,11 +284,10 @@ export function findNewNumbers(text: string, sourceText: string): string[] {
   }
 
   const newValue = (t: NumberToken): string | null => {
-    if (t.word) {
-      if (!sourceWords.has(t.word) && !sourceDigits.has(t.digits)) return t.word;
-    } else if (!sourceUnits.has(t.digits)) {
-      return t.digits;
-    }
+    const known = t.word
+      ? sourceWords.has(t.word) || sourceDigits.has(t.digits)
+      : sourceUnits.has(t.digits);
+    if (!known) return t.name;
     return t.unit && !sourceUnits.get(t.digits)?.has(t.unit) ? t.written : null;
   };
   const found = numberTokens(fold(text))
@@ -263,13 +299,12 @@ export function findNewNumbers(text: string, sourceText: string): string[] {
 const SENTENCE_END = /[.!?]$/;
 /** Abbreviations that end in "." without ending the sentence. */
 const NOT_SENTENCE_ENDS: ReadonlySet<string> = new Set(["e.g.", "i.e.", "etc.", "vs.", "cf."]);
+/** Hyphens, dashes and slashes join the words of a chunk. */
+const JOINERS = /[/\u2013\u2014-]/;
+/** List marks separate them ("kafka,redis") but also glue names ("P&G", "AT&T"). */
+const LIST_MARKS = /[,&;|]/;
 /** Where a word breaks inside a chunk, besides spaces. Lexicon entries stay whole ("r&d"). */
 const WORD_BREAK = /[/\u2013\u2014\-,&;|]/;
-const EDGES = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su;
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 const isLexiconEntry = (word: string) => {
   const lower = word.toLowerCase();
@@ -281,30 +316,61 @@ const isLexiconEntry = (word: string) => {
   );
 };
 
-/** A word without the punctuation around it or a trailing "'s". A lexicon entry keeps its own
- *  symbols: "(.NET)," → ".NET", "C++," → "C++". */
+const WORD_CHAR = /^[\p{L}\p{N}]$/u;
+const isWordChar = (char: string) => WORD_CHAR.test(char);
+/** How many symbols `chars` starts with. */
+const symbolRun = (chars: string[]) => {
+  let n = 0;
+  while (n < chars.length && !isWordChar(chars[n])) n++;
+  return n;
+};
+const LEXICON_ENTRIES = [...KNOWN_SKILLS, ...COMMON_TERMS, ...RESUME_VERBS, ...FUNCTION_WORDS];
+/** The most symbols a lexicon entry starts with (".net": 1) or ends with ("c++": 2). */
+const MAX_LEAD = Math.max(0, ...LEXICON_ENTRIES.map((e) => symbolRun(Array.from(e))));
+const MAX_TRAIL = Math.max(0, ...LEXICON_ENTRIES.map((e) => symbolRun(Array.from(e).reverse())));
+
+/**
+ * A word without the punctuation around it or a trailing "'s". A trailing "+" or "#" stays: it
+ * is part of names such as "C++", "Q#" and "Disney+". A lexicon entry keeps its own symbols:
+ * "(.NET)," → ".NET". One pass over the characters, so a long run of punctuation costs little.
+ */
 function trimWord(piece: string): string {
-  const [, lead, core, trail] = EDGES.exec(piece) as RegExpExecArray;
-  let word = core;
-  for (let i = 0; i < lead.length; i++) {
-    if (isLexiconEntry(lead.slice(i) + word)) {
-      word = lead.slice(i) + word;
+  const chars = Array.from(piece);
+  let start = 0;
+  while (start < chars.length && !isWordChar(chars[start])) start++;
+  let end = chars.length;
+  while (end > start && !isWordChar(chars[end - 1])) end--;
+  if (start === end) return "";
+  while (end < chars.length && (chars[end] === "+" || chars[end] === "#")) end++;
+  const span = (from: number, to: number) => chars.slice(from, to).join("");
+  let from = start;
+  for (let i = Math.max(0, start - MAX_LEAD); i < start; i++) {
+    if (isLexiconEntry(span(i, end))) {
+      from = i;
       break;
     }
   }
-  for (let j = trail.length; j > 0; j--) {
-    if (isLexiconEntry(word + trail.slice(0, j))) {
-      word += trail.slice(0, j);
+  let to = end;
+  for (let j = Math.min(chars.length, end + MAX_TRAIL); j > end; j--) {
+    if (isLexiconEntry(span(from, j))) {
+      to = j;
       break;
     }
   }
-  return word.replace(/['’]s$/, "");
+  return span(from, to).replace(/['’]s$/, "");
 }
 
 /** Whether the chunk before a word ends a sentence: "dashboards." does; "team:", "e.g." don't. */
 function endsSentence(chunk: string): boolean {
   if (!SENTENCE_END.test(chunk)) return false;
   return !NOT_SENTENCE_ENDS.has(chunk.replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase());
+}
+
+/** "Re-architected", "Hands-on", "Company-wide": a hyphenated word whose later pieces are all
+ *  lower case. Its first piece may open a highlight without counting as a name. */
+function isLowerTailedCompound(word: string): boolean {
+  const pieces = word.split(LIST_MARKS)[0].split("-");
+  return pieces.length > 1 && pieces.slice(1).every((p) => p !== "" && !/\p{Lu}/u.test(p));
 }
 
 /** "Go", "React": a skill that is also an English word, capitalised. */
@@ -328,39 +394,59 @@ function isResumeVerb(lower: string): boolean {
   return stems.some((stem) => RESUME_VERBS.has(stem));
 }
 
-/** Where a word stands: inside a sentence, or starting one in the summary or in a highlight. */
-type WordPosition = "inside" | "summary-start" | "highlight-start";
+/**
+ * Where a word stands: inside a sentence; starting one where any word may stand (the summary's
+ * sentences, or the first piece of "Re-architected"); or starting a highlight's sentence.
+ */
+type WordPosition = "inside" | "free-start" | "highlight-start";
 
 /** Whether a word names something (a tool, a product, a company) rather than being plain English. */
 function isTerm(word: string, position: WordPosition): boolean {
   if (word.length < 2 || /^[\d$€£]/.test(word)) return false;
   const lower = word.toLowerCase();
+  // A number word opening a sentence is the number check's to judge: "Four engineers…".
+  if (position !== "inside" && NUMBER_WORD_SET.has(lower)) return false;
   if (COMMON_TERMS.has(lower)) return false;
   if (KNOWN_SKILLS.has(lower)) return true;
   if (isAmbiguousSkill(word)) return true; // "Go", "React", wherever it stands
-  if (/\p{Lu}/u.test(word.slice(1))) return true; // PostgreSQL, AWS, iOS
+  if (/\p{Lu}/u.test(word.slice(1))) return true; // PostgreSQL, AWS, iOS, P&G
   if (/\d/.test(word) || /[+#]/.test(word) || /[a-z]\.[a-z]{2,}/i.test(word)) return true; // EC2, C++, Node.js
   if (!/^\p{Lu}/u.test(word)) return false;
   if (position === "inside") return true; // "Kafka" mid-sentence
-  if (position === "summary-start") return false; // the summary may start a sentence with any word
+  if (position === "free-start") return false;
   // A highlight's sentence may open with a verb or an ordinary word: "Led", "Managing", "This".
   // Anything else capitalised there is a name: "Stripe dashboards…".
   return !lower.endsWith("ed") && !isResumeVerb(lower) && !FUNCTION_WORDS.has(lower);
+}
+
+/** Whether `word` stands in `text` as a whole word: not touching a letter or a digit (or, with
+ *  `hyphenJoins`, a hyphen). A plain search, not a regular expression built from the word. */
+function hasWholeWord(text: string, word: string, hyphenJoins: boolean): boolean {
+  if (word === "") return false;
+  const joinsBefore = hyphenJoins ? /[\p{L}\p{N}-]$/u : /[\p{L}\p{N}]$/u;
+  const joinsAfter = hyphenJoins ? /^[\p{L}\p{N}-]/u : /^[\p{L}\p{N}]/u;
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    const end = at + word.length;
+    if (
+      !joinsBefore.test(text.slice(Math.max(0, at - 2), at)) &&
+      !joinsAfter.test(text.slice(end, end + 2))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whole word, case-insensitive, give or take a plural "s". */
 function cvHas(cvText: string, word: string): boolean {
   const w = word.toLowerCase();
   const forms = [w, w + "s", ...(w.length > 3 && w.endsWith("s") ? [w.slice(0, -1)] : [])];
-  return forms.some((f) =>
-    new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(f)}($|[^\\p{L}\\p{N}])`, "u").test(cvText),
-  );
+  return forms.some((f) => hasWholeWord(cvText, f, false));
 }
 
 /** The same spelling, case-sensitive, as a whole word: "go-to-market" has no "Go". */
 function cvHasExactly(cvCasedText: string, word: string): boolean {
-  const pattern = `(^|[^\\p{L}\\p{N}-])${escapeRegExp(word)}($|[^\\p{L}\\p{N}-])`;
-  return new RegExp(pattern, "u").test(cvCasedText);
+  return hasWholeWord(cvCasedText, word, true);
 }
 
 export interface TermOptions {
@@ -370,8 +456,9 @@ export interface TermOptions {
   cvCasedText?: string;
   /** Check the summary, which may start a sentence with any capitalised word. By default the text
    *  is checked as a highlight: a capitalised word that starts a sentence is a name unless it is
-   *  in the CV, ends in "ed", is a résumé verb ("Led", "Managing") or is an ordinary opening
-   *  word ("This", "Across"). */
+   *  in the CV, ends in "ed", is a résumé verb ("Led", "Managing"), is an ordinary opening word
+   *  ("This", "Across"), is a number word ("Four"), or is the first piece of a hyphenated word
+   *  whose other pieces are lower case ("Re-architected"). */
   summary?: boolean;
 }
 
@@ -384,21 +471,41 @@ export function findUnknownTerms(
 ): string[] {
   const cvLower = fold(cvText).toLowerCase();
   const cvCased = fold(options.cvCasedText ?? cvText);
-  const sentenceStart: WordPosition = options.summary ? "summary-start" : "highlight-start";
-  const unknown: string[] = [];
+  const inCv = new Map<string, boolean>();
+  const isInCv = (word: string) => {
+    let found = inCv.get(word);
+    if (found === undefined) {
+      found = isAmbiguousSkill(word) ? cvHasExactly(cvCased, word) : cvHas(cvLower, word);
+      inCv.set(word, found);
+    }
+    return found;
+  };
+  const unknown = new Set<string>();
   const chunks = fold(text).trim().split(/\s+/);
   chunks.forEach((chunk, c) => {
     const whole = trimWord(chunk);
-    const words = isLexiconEntry(whole) ? [whole] : chunk.split(WORD_BREAK).map(trimWord);
     const startsSentence = c === 0 || endsSentence(chunks[c - 1]);
-    words.forEach((word, i) => {
-      if (word === "" || unknown.includes(word)) return;
-      if (!isTerm(word, i === 0 && startsSentence ? sentenceStart : "inside")) return;
-      const known = isAmbiguousSkill(word) ? cvHasExactly(cvCased, word) : cvHas(cvLower, word);
-      if (!known) unknown.push(word);
-    });
+    const opening: WordPosition = !startsSentence
+      ? "inside"
+      : options.summary || isLowerTailedCompound(whole)
+        ? "free-start"
+        : "highlight-start";
+    const pieces = (breaks: RegExp) => chunk.split(breaks).map(trimWord);
+    // A chunk with list marks is also checked as it reads without them, so "P&G" and "AT&T"
+    // are names, not "P", "G" and "AT".
+    const groups = isLexiconEntry(whole)
+      ? [[whole]]
+      : LIST_MARKS.test(chunk)
+        ? [pieces(JOINERS), pieces(WORD_BREAK)]
+        : [pieces(WORD_BREAK)];
+    for (const words of groups) {
+      words.forEach((word, i) => {
+        if (word === "" || unknown.has(word)) return;
+        if (isTerm(word, i === 0 ? opening : "inside") && !isInCv(word)) unknown.add(word);
+      });
+    }
   });
-  return unknown;
+  return [...unknown];
 }
 
 // ─── Reading drafts ───────────────────────────────────────────────────────────

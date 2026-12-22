@@ -558,6 +558,182 @@ describe("verifyTailoredCv: ordinary words that start a highlight (P5-T3I1widen)
   });
 });
 
+describe("verifyTailoredCv: fix round 2", () => {
+  const dashboards = "experience[0].highlights[2]";
+  const flagsOf = (text: string, cv: CV = CV_FIXTURE) => verifyLineIn(cv, text, dashboards).flags;
+
+  describe("names glued with & (N1)", () => {
+    it.each(["P&G", "H&M", "J&J", "M&S", "S&P"])("reverts %s inside a highlight", (name) => {
+      expect(flagsOf(`Made internal dashboards for the ${name} finance team`)).toEqual([
+        `reverted:term:${name}`,
+      ]);
+    });
+    it("reverts P&G with 's, and at the start of a highlight", () => {
+      expect(flagsOf("Made internal dashboards for P&G's finance team")).toEqual([
+        "reverted:term:P&G",
+      ]);
+      expect(flagsOf("P&G finance team dashboards, made internally")).toEqual([
+        "reverted:term:P&G",
+      ]);
+    });
+    it('reverts AT&T even when the CV has the word "at"', () => {
+      const text = "Made internal dashboards for the AT&T finance team";
+      expect(flagsOf(text, withSummary(" Worked at a fintech."))).toEqual(["reverted:term:AT&T"]);
+      expect(flagsOf(text)).toEqual(["reverted:term:AT&T"]);
+    });
+    it("keeps such a name when the CV has it", () => {
+      expect(
+        flagsOf(
+          "Made internal dashboards for the P&G finance team",
+          withSummary(" Consulted for P&G."),
+        ),
+      ).toEqual(["rewritten"]);
+    });
+  });
+
+  describe("names ending in + or # (N2)", () => {
+    it.each(["Q#", "X++", "zig++"])("reverts %s when the CV doesn't have it", (name) => {
+      expect(flagsOf(`Made internal dashboards in ${name} for the finance team`)).toEqual([
+        `reverted:term:${name}`,
+      ]);
+    });
+    it("keeps C++ and C# when the CV has them", () => {
+      const cv: CV = { ...CV_FIXTURE, skills: [{ category: "Languages", items: ["C++", "C#"] }] };
+      expect(flagsOf("Made internal dashboards in C++, and C# for the finance team", cv)).toEqual([
+        "rewritten",
+      ]);
+    });
+  });
+
+  describe("words that open a highlight (N3, P5-T3openers)", () => {
+    // The re-review's list (p5t3-rr1/overrevert.mts): none of these is a name.
+    const OPENERS = [
+      "Leveraging", "Utilizing", "Conducting", "Ensuring", "Fostering", "Enhancing", "Performing",
+      "Executing", "Troubleshooting", "Reporting", "Acting", "Interviewing", "Supervising",
+      "Paid", "Laid", "Split", "Shut", "Spoke", "Broke", "Saw", "Dealt", "Sought", "Learnt", "Struck",
+      "Re-architected", "Re-designed", "Co-developed", "Co-owned", "Fast-tracked", "Kick-started",
+      "Responsible", "Member", "Part", "Sole", "Currently", "Proactively", "Hands-on", "Full-stack",
+      "Company-wide", "Following", "Including", "Throughout",
+      "Led", "Built", "Leading", "Managing", "Using", "Owned", "Co-founded", "Partnered", "Re-built",
+    ]; // prettier-ignore
+
+    it("covers the re-review's 51 openers", () => {
+      expect(OPENERS).toHaveLength(51);
+    });
+    it.each(OPENERS)('keeps a highlight that opens with "%s"', (opener) => {
+      expect(flagsOf(`${opener} internal dashboards for the finance team`)).toEqual(["rewritten"]);
+    });
+    it.each([
+      ["Stripe dashboards for the finance team", "Stripe"],
+      ["Atlas dashboards for the finance team", "Atlas"],
+      ["Beijing office dashboards for the finance team", "Beijing"],
+      ["Bitly links on internal dashboards for the finance team", "Bitly"],
+      ["React-based dashboards for the finance team", "React"],
+      ["Coca-Cola dashboards for the finance team", "Coca"],
+    ])("still reverts %j", (text, name) => {
+      expect(flagsOf(text)).toEqual([`reverted:term:${name}`]);
+    });
+    it('no longer treats "Next" as a skill', () => {
+      expect(flagsOf("Next-gen internal dashboards for the finance team")).toEqual(["rewritten"]);
+    });
+    it("leaves a number word that opens a highlight to the number check", () => {
+      const team = "experience[0].highlights[0]";
+      expect(
+        verifyLine("Four engineers rebuilt the billing service in Python under my lead", team)
+          .flags,
+      ).toEqual(["rewritten"]);
+      expect(
+        verifyLine("Five engineers rebuilt the billing service in Python under my lead", team)
+          .flags,
+      ).toEqual(["reverted:number:five"]);
+      expect(
+        verifyLine(
+          "Twelve services migrated from a monolith to Docker containers on AWS",
+          "experience[1].highlights[0]",
+        ).flags,
+      ).toEqual(["rewritten"]);
+    });
+  });
+
+  describe("more ways to write a scale or a multiplier (N4)", () => {
+    it.each([
+      ["Cut failures 30×", "Cut failures by 30%", "30×"],
+      ["Cut failures 30-fold", "Cut failures by 30%", "30-fold"],
+      ["Sped reports up ten-fold", "Sped reports up 10 times", "ten-fold"],
+      ["Raised $10MM", "Raised $10K", "10mm"],
+      ["Served 10 M users", "Served 10k users", "10 m"],
+      ["Raised £5 bn", "Raised £5m", "5 bn"],
+      ["Raised 5 mn", "Raised 5k", "5 mn"],
+      ["Served 10 K users", "Served 10M users", "10 k"],
+    ])("reverts %j against %j", (text, source, flag) => {
+      expect(findNewNumbers(text, source)).toEqual([flag]);
+    });
+    it.each([
+      ["Cut failures 30×", "Cut failures 30x"],
+      ["Cut failures 30×", "Cut failures 30 times"],
+      ["Cut failures 30-fold", "Cut failures 30-fold"],
+      ["Sped reports up ten-fold", "Sped reports up ten-fold"],
+      ["Sped reports up ten-fold", "Sped reports up tenfold"],
+      ["Raised $10MM", "Raised $10M"],
+      ["Raised $10MM", "Raised 10 million dollars"],
+      ["Served 10 M users", "Served 10M users"],
+      ["Raised £5 bn", "Raised £5bn"],
+      ["Raised 5 mn", "Raised 5 million"],
+      ["Served 10 K users", "Served 10k users"],
+    ])("keeps %j against %j", (text, source) => {
+      expect(findNewNumbers(text, source)).toEqual([]);
+    });
+    it("reverts a highlight whose multiplier changed", () => {
+      expect(
+        verifyLine(
+          "Cut payment failures 30× by adding retries and idempotency keys",
+          "experience[0].highlights[1]",
+        ).flags,
+      ).toEqual(["reverted:number:30×"]);
+    });
+    it("doesn't read a unit into ordinary words after a number", () => {
+      expect(findNewNumbers("Shipped 10 kits in 5 bins", "Shipped 10 in 5")).toEqual([]);
+      expect(findNewNumbers("Won 5 B2B deals", "Won 5 deals")).toEqual([]);
+    });
+  });
+
+  it("writes a number flag on one line (N6)", () => {
+    const cv = withFirstLine("Served 10 users with the billing service in Python");
+    for (const gap of ["\n", "\t\t", "   "]) {
+      const out = verifyLineIn(
+        cv,
+        `Served 10${gap}thousand users with the billing service in Python`,
+        "experience[0].highlights[0]",
+      );
+      expect(out.flags).toEqual(["reverted:number:10 thousand"]);
+      expect(describeFlag(out.flags[0])).toBe(
+        'Put back: "10 thousand" isn\'t in your original line',
+      );
+      const stored = readStoredDraft({
+        ...VERIFIED,
+        experience: [{ source: 0, highlights: [out] }],
+      });
+      expect(stored?.experience[0].highlights[0].flags).toEqual(out.flags);
+    }
+  });
+
+  describe("long runs of punctuation (N7)", () => {
+    const run = "!".repeat(100_000);
+    it.each([
+      ["between two letters", `a${run}a`],
+      ["between two capitals", `Made A${run}A dashboards`],
+      ["before a skill", `${run}kafka`],
+      ["after a skill", `kafka${run}`],
+      ["of brackets around a word", `${"(".repeat(100_000)}dashboards${")".repeat(100_000)}`],
+      ["of commas", `Made ${",".repeat(100_000)} dashboards`],
+    ])("checks a line with a 100k-character run %s in under 500 ms", (_, text) => {
+      const started = performance.now();
+      verifyLine(text, dashboards);
+      expect(performance.now() - started).toBeLessThan(500);
+    });
+  });
+});
+
 describe("verifyTailoredCv: scales and units on a number (I2)", () => {
   it("reverts a number whose scale or unit changed", () => {
     expect(

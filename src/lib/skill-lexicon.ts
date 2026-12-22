@@ -167,11 +167,12 @@ export const COMMON_TERMS: ReadonlySet<string> = new Set([
  *  spelling as a whole word: "go-to-market" or "react to" don't back "Go" or "React". In lower
  *  case they are just words. The single letters "r" and "c" are left out: a capital single
  *  letter is usually an initial or a grade ("Series C", "Plan B"). Words in KNOWN_SKILLS (such
- *  as "ruby" and "dart") are left out too: those count in any case. */
+ *  as "ruby" and "dart") are left out too: those count in any case. "next" is left out because
+ *  "Next-gen" and "Next" open ordinary sentences; "Next.js" is its own token. */
 export const AMBIGUOUS_SKILLS: ReadonlySet<string> = new Set(
   (
     "go rust swift spring express react rails chef puppet salt spark excel helm bootstrap " +
-    "elm julia flutter ember hive next"
+    "elm julia flutter ember hive"
   ).split(" "),
 );
 
@@ -187,6 +188,9 @@ export const RESUME_VERBS: ReadonlySet<string> = new Set(
     "oversaw undertake undertook rebuild rebuilt rewrite rewrote begin began become became " +
     "spin spun stand stood speed sped give gave meet met send sent spend spent choose chose " +
     "draw drew beat hit put uphold upheld overcome overcame forecast " +
+    "paid laid split shut spoke broke saw dealt sought learnt struck fed got knew left let " +
+    "lost read rose stuck threw told thought understood overtook outgrew underwent withstood " +
+    "rethought redid remade bought caught fought spread " +
     // Base forms of regular verbs.
     "accelerate achieve advise align analyse analyze architect assess audit automate boost " +
     "chair coach collaborate consolidate contribute convert coordinate create debug define " +
@@ -199,6 +203,11 @@ export const RESUME_VERBS: ReadonlySet<string> = new Set(
     "serve ship shorten simplify solve spearhead standardise standardize start steer " +
     "streamline support test train transform triage tune unify upgrade validate " +
     "use work champion onboard present push " +
+    "leverage utilize utilise ensure conduct perform execute report foster enhance " +
+    "troubleshoot act interview supervise track translate advocate participate administer " +
+    "configure iterate diagnose scope estimate budget instrument benchmark deprecate " +
+    "decommission centralize centralise revamp overhaul pioneer cultivate extend empower " +
+    "educate pitch close " +
     // Hyphenated forms, which would otherwise be split at the hyphen.
     "co-founded co-led co-built co-wrote co-authored co-created co-designed " +
     "co-hosted co-managed co-organised co-organized co-ran co-taught"
@@ -219,6 +228,10 @@ export const FUNCTION_WORDS: ReadonlySet<string> = new Set(
     "while when where also then together both all each every as and or but not now here there " +
     "again still once often always regularly independently successfully primarily " +
     // A few adjectives.
-    "new key multiple several various major critical early end-to-end cross-functional"
+    "new key multiple several various major critical early end-to-end cross-functional " +
+    // Other common openers ("Responsible for…", "Currently…").
+    "responsible member part sole primary main core following including throughout " +
+    "currently previously recently proactively consistently continuously personally jointly " +
+    "single-handedly"
   ).split(" "),
 );
