@@ -29,6 +29,7 @@ import {
 import { db } from "../../src/lib/db.js";
 import { claimNextJob } from "../../src/lib/jobs.js";
 import { getActivePostings } from "../../src/lib/postings.js";
+import { isolatedDatabase, removeWorkerEnv } from "./setup/isolated-db.js";
 
 const NOW = new Date("2026-12-22T12:00:00Z");
 const MINUTE = 60_000;
@@ -140,43 +141,12 @@ let A3: Match;
 let A12: Match;
 let A13: Match;
 
-/** The database name in a connection URL; null when there is none or it can't be read. */
-function databaseName(url: string | undefined): string | null {
-  if (!url) return null;
-  try {
-    return decodeURIComponent(new URL(url).pathname.slice(1)) || null;
-  } catch {
-    return null;
-  }
-}
-
-// Only a database whose name ends in `_test` counts as isolated. The other e2e
-// files run against the dev database in .env, so this file skips rather than
-// failing the whole `npm run test:e2e`.
-const DB_NAME = databaseName(process.env.DATABASE_URL);
-const ISOLATED = DB_NAME?.endsWith("_test") ?? false;
-if (!ISOLATED) {
-  console.warn(
-    "[alerts.e2e] skipped: it queues and claims jobs, so it runs only against a database " +
-      `whose name ends in "_test" (DATABASE_URL names ${DB_NAME === null ? "none" : `"${DB_NAME}"`}).`,
-  );
-}
-
-/**
- * Set, these make the enqueue publish to Redis and ask ECS to start a worker.
- * job-signal.ts and worker-scaling.ts read them when called, not at import, so
- * removing them in `beforeAll` is early enough, even after dotenv loaded .env.
- */
-const WORKER_ENV = ["REDIS_URL", "ECS_CLUSTER_NAME", "WORKER_SERVICE_NAME"] as const;
-const savedWorkerEnv = new Map<string, string>();
+const ISOLATED = isolatedDatabase("alerts.e2e");
+let restoreWorkerEnv = () => {};
 
 describe.skipIf(!ISOLATED)("in-app alerts (live Postgres)", () => {
   beforeAll(async () => {
-    for (const name of WORKER_ENV) {
-      const value = process.env[name];
-      if (value !== undefined) savedWorkerEnv.set(name, value);
-      delete process.env[name];
-    }
+    restoreWorkerEnv = removeWorkerEnv();
 
     const outsiders = await db.user.count({ where: refreshCandidateWhere(NOW) });
     if (outsiders > 0) {
@@ -241,7 +211,7 @@ describe.skipIf(!ISOLATED)("in-app alerts (live Postgres)", () => {
     await db.user.deleteMany({ where: { id: { in: testUserIds } } });
     await db.posting.deleteMany({ where: { url: { startsWith: URL_PREFIX } } });
     await db.$disconnect();
-    for (const [name, value] of savedWorkerEnv) process.env[name] = value;
+    restoreWorkerEnv();
   });
 
   it("queues a refresh only for the user who meets every rule", async () => {

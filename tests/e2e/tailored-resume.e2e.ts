@@ -47,6 +47,7 @@ import { readDashboardMetrics } from "../../web/lib/metrics-db.ts";
 import { readApplications } from "../../web/lib/tracker.ts";
 import { VERIFIED } from "../fixtures/tailor.js";
 import { s3Delete } from "./setup/clients.js";
+import { isolatedDatabase, removeWorkerEnv } from "./setup/isolated-db.js";
 
 // The download route reads the session through the web app's "@/" alias, which vitest doesn't
 // resolve. Only the session is a stand-in; storage and the view helpers are the real modules.
@@ -120,42 +121,12 @@ const PDF_BYTES = Buffer.from(
   "latin1",
 );
 
-/** The database name in a connection URL; null when there is none or it can't be read. */
-function databaseName(url: string | undefined): string | null {
-  if (!url) return null;
-  try {
-    return decodeURIComponent(new URL(url).pathname.slice(1)) || null;
-  } catch {
-    return null;
-  }
-}
-
-// Only a database whose name ends in `_test` counts as isolated. The other e2e files run against
-// the dev database in .env, so this file skips rather than failing the whole `npm run test:e2e`.
-const DB_NAME = databaseName(process.env.DATABASE_URL);
-const ISOLATED = DB_NAME?.endsWith("_test") ?? false;
-if (!ISOLATED) {
-  console.warn(
-    "[tailored-resume.e2e] skipped: it queues and claims jobs, so it runs only against a " +
-      `database whose name ends in "_test" (DATABASE_URL names ${DB_NAME === null ? "none" : `"${DB_NAME}"`}).`,
-  );
-}
-
-/**
- * Set, these make the enqueue publish to Redis and ask ECS to start a worker. job-signal.ts and
- * worker-scaling.ts read them when called, not at import, so removing them in `beforeAll` is
- * early enough, even after dotenv loaded .env.
- */
-const WORKER_ENV = ["REDIS_URL", "ECS_CLUSTER_NAME", "WORKER_SERVICE_NAME"] as const;
-const savedWorkerEnv = new Map<string, string>();
+const ISOLATED = isolatedDatabase("tailored-resume.e2e");
+let restoreWorkerEnv = () => {};
 
 describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () => {
   beforeAll(() => {
-    for (const name of WORKER_ENV) {
-      const value = process.env[name];
-      if (value !== undefined) savedWorkerEnv.set(name, value);
-      delete process.env[name];
-    }
+    restoreWorkerEnv = removeWorkerEnv();
   });
 
   afterAll(async () => {
@@ -164,7 +135,7 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     // Their applications cascade, and the tailored résumés with them.
     await db.user.deleteMany({ where: { id: { in: testUserIds } } });
     await db.$disconnect();
-    for (const [name, value] of savedWorkerEnv) process.env[name] = value;
+    restoreWorkerEnv();
   });
 
   it("starts, is busy, fails, then restarts with a fresh createdAt and no draft", async () => {
