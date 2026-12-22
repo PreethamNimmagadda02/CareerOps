@@ -496,9 +496,17 @@ const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
   ...["united states of america", "united states", "u s a", "u s", "usa", "america", "us"].map(
     (phrase): [string, string] => [phrase, "us"],
   ),
-  ...["united kingdom", "great britain", "britain", "england", "gb", "uk"].map(
-    (phrase): [string, string] => [phrase, "uk"],
-  ),
+  ...[
+    "united kingdom",
+    "great britain",
+    "britain",
+    "england",
+    "scotland",
+    "wales",
+    "northern ireland",
+    "gb",
+    "uk",
+  ].map((phrase): [string, string] => [phrase, "uk"]),
   ...["united arab emirates", "uae"].map((phrase): [string, string] => [phrase, "ae"]),
 ]);
 
@@ -569,20 +577,28 @@ interface CountryName {
 }
 
 /**
- * Break a country as written into comparable tokens. Drop accents ("México" is
- * "Mexico"), lower-case, drop dots and apostrophes, turn every other non-letter (commas, slashes, brackets, hyphens)
- * into a space, map alias phrases to one key ("USA", "U.S." and "United States
- * of America" are all "us"), and drop the noise words. "USA-based" and
- * "United States (remote)" both come out as just "us".
+ * A country as written, cleaned up: drop accents ("México" is "mexico"),
+ * lower-case, drop dots and apostrophes, and turn every other non-letter
+ * (commas, slashes, brackets, hyphens) into a space.
  */
-function readCountryName(name: string): CountryName {
-  const text = name
+function cleanCountryText(name: string): string {
+  return name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[.'‘’`´]/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+/**
+ * Break a country as written into comparable tokens. Clean it up
+ * (`cleanCountryText`), map alias phrases to one key ("USA", "U.S." and
+ * "United States of America" are all "us"), and drop the noise words.
+ * "USA-based" and "United States (remote)" both come out as just "us".
+ */
+function readCountryName(name: string): CountryName {
+  const text = cleanCountryText(name);
   const tokens = new Set<string>();
   let region = false;
   for (const match of text.matchAll(COUNTRY_PIECE)) {
@@ -611,13 +627,70 @@ const NO_COUNTRY: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The user's country as tokens; none when the field holds nothing but "N/A",
- * "Other", "Worldwide" and the like ("Remote" is already dropped as filler).
+ * Placeholder words. A profile country holding any of them ("Not specified",
+ * "TBD", "Anywhere in the world") names no country, so it counts as empty.
+ */
+const PLACEHOLDER_COUNTRY =
+  /(?:^| )(?:not|tbd|unspecified|specified|applicable|n a|none|world|earth|anywhere|global|remote)(?= |$)/;
+
+/**
+ * The user's country as tokens; none when the field holds a placeholder word
+ * or nothing but "Other", "Unknown", "Worldwide" and the like.
  */
 function userCountryTokens(country: string): string[] {
+  if (PLACEHOLDER_COUNTRY.test(cleanCountryText(country))) return [];
   const { tokens } = readCountryName(country);
-  const empty = tokens.join(" ") === "n a" || tokens.every((token) => NO_COUNTRY.has(token));
-  return empty ? [] : tokens;
+  return tokens.every((token) => NO_COUNTRY.has(token)) ? [] : tokens;
+}
+
+/** A country as `cleanCountryText` writes it, without the noise words: "the United States (remote)" is "united states". */
+function countryWords(name: string): string {
+  return cleanCountryText(name)
+    .split(" ")
+    .filter((word) => word !== "" && !COUNTRY_NOISE.has(word))
+    .join(" ");
+}
+
+/**
+ * Region codes Intl may name that aren't countries: the private-use codes (AA,
+ * QM–QZ, XA–XZ, ZZ, e.g. "Unknown Region") and the groupings EU, EZ and UN.
+ */
+const NOT_A_COUNTRY_CODE = /^(?:AA|Q[M-Z]|X[A-Z]|ZZ|EU|EZ|UN)$/;
+
+let knownCountries: ReadonlySet<string> | null = null;
+
+/**
+ * Every country name as `countryWords` writes it: the English name Intl gives
+ * each two-letter region code (also with "&" as "and" and without a bracketed
+ * part, so "Bosnia and Herzegovina" and "Myanmar" count), plus the aliases.
+ */
+function knownCountryNames(): ReadonlySet<string> {
+  if (knownCountries) return knownCountries;
+  const names = new Set<string>(COUNTRY_ALIASES.keys());
+  const display = new Intl.DisplayNames(["en"], { type: "region" });
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  for (const first of letters) {
+    for (const second of letters) {
+      const code = first + second;
+      if (NOT_A_COUNTRY_CODE.test(code)) continue;
+      const name = display.of(code);
+      if (!name || name === code) continue;
+      for (const variant of [name, name.replace(/&/g, "and"), name.replace(/\([^)]*\)/g, "")]) {
+        names.add(countryWords(variant));
+      }
+    }
+  }
+  knownCountries = names;
+  return names;
+}
+
+/**
+ * True when the user's country, cleaned up, is exactly one known country name
+ * or alias. "India", "USA" and "the UK" are; "California", "Bay Area" and
+ * "San Francisco, CA" aren't, and neither is "United States, California".
+ */
+function isRecognisedCountry(country: string): boolean {
+  return knownCountryNames().has(countryWords(country));
 }
 
 /** A country name as one comparable key: "USA", "U.S." and "United States of America" are all "us". */
@@ -635,9 +708,10 @@ function orList(items: string[]): string {
  * The reason a remote role limited to some countries doesn't fit the user, or
  * null when it fits (or isn't limited). An entry fits when it shares a name part
  * with the user's country ("US only" fits "United States, California"). It
- * blocks only when the user needs sponsorship, their country is known, every
- * entry is a real country (no region, nothing left but filler), and the limit's
- * quote was found in the posting; otherwise the user is asked to check.
+ * blocks only when the user needs sponsorship, their country is a recognised
+ * country (not empty, not a placeholder, not a city or state), every entry is a
+ * real country (no region, nothing left but filler), and the limit's quote was
+ * found in the posting; otherwise the user is asked to check.
  */
 function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
   const countries = scope.value;
@@ -647,7 +721,12 @@ function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): Eligib
   if (entries.some((entry) => entry.tokens.some((token) => user.includes(token)))) return null;
   // An entry with nothing left but filler ("Remote") counts like a region.
   const onlyCountries = entries.every((entry) => entry.tokens.length > 0 && !entry.region);
-  const blocked = ctx.need === "needs" && user.length > 0 && onlyCountries && scope.quote !== null;
+  const blocked =
+    ctx.need === "needs" &&
+    user.length > 0 &&
+    isRecognisedCountry(ctx.country) &&
+    onlyCountries &&
+    scope.quote !== null;
   const shown = countries.map((country) => country.trim().replace(/\s+only$/i, ""));
   return {
     kind: "remote",

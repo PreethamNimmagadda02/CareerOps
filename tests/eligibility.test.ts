@@ -718,18 +718,14 @@ describe("judgeEligibility", () => {
       }
     });
 
-    it.each<[string, string[], string, "ok" | "blocked"]>([
+    it.each<[string, string[], string, "ok" | "check" | "blocked"]>([
       ["a filler word and a bracketed name", ["Remote (US)"], "USA", "ok"],
       ["a country with a state after it", ["US only"], "United States, California", "ok"],
       ["a list of countries in the profile", ["Canada"], "US/Canada", "ok"],
       ["a bracketed qualifier", ["US (East Coast)"], "United States", "ok"],
       ["a bracketed qualifier, another country", ["US (East Coast)"], "India", "blocked"],
-      [
-        "a state in the profile, another country",
-        ["Canada"],
-        "United States, California",
-        "blocked",
-      ],
+      // "United States, California" isn't one recognised country name, so it never blocks.
+      ["a state in the profile, another country", ["Canada"], "United States, California", "check"],
     ])("matches by name parts: %s", (_label, entries, country, status) => {
       const out = judgeEligibility(remote(entries, R), { need: "needs", country });
       expect(out.status).toBe(status);
@@ -781,18 +777,26 @@ describe("judgeEligibility", () => {
       expect(out.reasons[0]).toMatchObject({ kind: "remote", level: "check" });
     });
 
-    it("a country next to a placeholder word still counts", () => {
+    it("a country next to another word still matches, but isn't a recognised country so never blocks", () => {
       const ok = judgeEligibility(remote(["Canada"], R), {
         need: "needs",
         country: "Other, Canada",
       });
       expect(ok).toEqual({ status: "ok", reasons: [] });
-      const blocked = judgeEligibility(remote(["US"], R), {
+      const check = judgeEligibility(remote(["US"], R), {
         need: "needs",
         country: "Other, Canada",
       });
-      expect(blocked.status).toBe("blocked");
+      expect(check.status).toBe("check");
     });
+
+    it.each(["Germany", "Japan", "Bosnia and Herzegovina", "Myanmar", "Côte d'Ivoire", "the UK"])(
+      "a recognised country such as %j still blocks",
+      (country) => {
+        const out = judgeEligibility(remote(["Canada"], R), { need: "needs", country });
+        expect(out.status).toBe("blocked");
+      },
+    );
 
     it("a region never blocks", () => {
       const out = judgeEligibility(remote(["EMEA"], R), { need: "needs", country: "India" });
@@ -865,6 +869,65 @@ describe("judgeEligibility", () => {
     it("doesn't say 'only' twice when the posting's own entry already does", () => {
       const out = judgeEligibility(remote(["US only"], R), { need: "needs", country: "India" });
       expect(out.reasons[0]?.text).toBe("Remote, US only");
+    });
+  });
+
+  // FR3-I2: the user's country, judged against a remote limit whose quote is in the posting.
+  describe("the user's country", () => {
+    const jd = `${JD}\nThis role is remote within the US only.\nThis role is remote within the UK only.`;
+    const judged = (scope: "US" | "UK", country: string) => {
+      const quote = `remote within the ${scope} only`;
+      const parsed = facts(["SPONSORSHIP: YES — none", `REMOTE_SCOPE: ${scope} — "${quote}"`], jd);
+      expect(parsed.remoteScope).toEqual({ value: [scope], quote });
+      return judgeEligibility(parsed, { need: "needs", country });
+    };
+
+    it.each([
+      "Not specified",
+      "Unspecified",
+      "TBD",
+      "Not applicable",
+      "Earth",
+      "Anywhere in the world",
+      "California",
+      "Bay Area",
+      "San Francisco, CA",
+    ])("never blocks a user whose country is %j", (country) => {
+      expect(judged("US", country)).toEqual({
+        status: "check",
+        reasons: [
+          {
+            kind: "remote",
+            level: "check",
+            text: "Remote, US only",
+            quote: "remote within the US only",
+          },
+        ],
+      });
+    });
+
+    it("matches Scotland, Wales, Northern Ireland and England against the UK", () => {
+      for (const country of ["Scotland", "Wales", "Northern Ireland", "England"]) {
+        expect(judged("UK", country), country).toEqual({ status: "ok", reasons: [] });
+      }
+    });
+
+    it.each(["USA", "United States", "U.S."])("matches %j against the US", (country) => {
+      expect(judged("US", country)).toEqual({ status: "ok", reasons: [] });
+    });
+
+    it("still blocks a user in India from a US-only remote role", () => {
+      expect(judged("US", "India")).toEqual({
+        status: "blocked",
+        reasons: [
+          {
+            kind: "remote",
+            level: "blocked",
+            text: "Remote, US only",
+            quote: "remote within the US only",
+          },
+        ],
+      });
     });
   });
 
