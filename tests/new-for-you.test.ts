@@ -46,7 +46,11 @@ vi.mock("@/components/status-badge", () => ({
   ScoreBadge: ({ score }: { score: number | null }) => (score === null ? "—" : score.toFixed(1)),
 }));
 vi.mock("lucide-react", () => ({ ExternalLink: () => null }));
+// Only the real provider (imported by path below, so the stand-in above doesn't
+// replace it) uses toasts; the region test never shows one.
+vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ error: () => {} }) }));
 
+import { AlertsProvider } from "../web/components/alerts-provider.tsx";
 import { NewForYou } from "../web/components/new-for-you.tsx";
 
 const NOW = new Date("2026-12-22T12:00:00Z");
@@ -156,15 +160,28 @@ describe("NewForYou", () => {
     expect(html).toContain('aria-label="Open the Platform Lead posting at Globex"');
   });
 
-  it('has a real "Mark all as seen" button, disabled with a spinner while it saves', () => {
+  it('has a real "Mark all as seen" button, aria-disabled with a spinner while it saves', () => {
     const idle = show({ count: 1, items: [item({})], marking: false });
     const saving = show({ count: 1, items: [item({})], marking: true });
 
     expect(idle).toMatch(/<button type="button"[^>]*>Mark all as seen<\/button>/);
+    expect(idle).toContain('aria-disabled="false"');
     expect(idle).not.toContain("data-spinner");
     expect(saving).toMatch(
-      /<button type="button"[^>]*disabled=""[^>]*><span data-spinner=""><\/span>Mark all as seen<\/button>/,
+      /<button type="button"[^>]*aria-disabled="true"[^>]*><span data-spinner=""><\/span>Mark all as seen<\/button>/,
     );
+    // Button's own `disabled:` styles don't apply to aria-disabled, so it carries its own.
+    expect(saving).toContain("aria-disabled:pointer-events-none aria-disabled:opacity-50");
+  });
+
+  it("stays focusable while it saves: aria-disabled, never the disabled attribute", () => {
+    // A focused button that becomes `disabled` loses keyboard focus, so after a failed
+    // save a keyboard user would land on the page body.
+    for (const marking of [false, true]) {
+      expect(show({ count: 1, items: [item({})], marking })).not.toMatch(/\sdisabled[=\s>]/);
+    }
+    alerts.current = { ...alerts.current, count: 1, items: [item({})], marking: true };
+    expect(markButtonProps().disabled).toBeUndefined();
   });
 
   it('clears the list through the provider when "Mark all as seen" is clicked', () => {
@@ -180,5 +197,31 @@ describe("NewForYou", () => {
     (markButtonProps().onClick as () => void)();
 
     expect(markAllSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a click while it saves, so a second click can't send a second save", () => {
+    const markAllSeen = vi.fn(async () => {});
+    alerts.current = {
+      ...alerts.current,
+      count: 1,
+      items: [item({})],
+      marking: true,
+      markAllSeen,
+    };
+
+    (markButtonProps().onClick as () => void)();
+
+    expect(markAllSeen).not.toHaveBeenCalled();
+  });
+});
+
+describe("AlertsProvider", () => {
+  it("renders an empty status region beside the page, ready to announce a cleared list", () => {
+    // Effects don't run under react-dom/server, so this render never polls.
+    const html = renderToStaticMarkup(
+      createElement(AlertsProvider, null, createElement("p", null, "page")),
+    );
+
+    expect(html).toBe('<p>page</p><div role="status" class="sr-only"></div>');
   });
 });

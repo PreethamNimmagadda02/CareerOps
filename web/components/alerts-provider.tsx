@@ -43,6 +43,9 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   const toast = useToast();
   const [alerts, setAlerts] = React.useState<AlertsResponse>(NO_ALERTS);
   const [marking, setMarking] = React.useState(false);
+  // Read out by the status region below. Clearing the strip removes the focused
+  // button with it, so this is the only confirmation a screen reader gets.
+  const [announcement, setAnnouncement] = React.useState("");
   /** Epoch ms of the last poll that was started, or null before the first. */
   const lastFetchedRef = React.useRef<number | null>(null);
   // Bumped by every poll and by "Mark all as seen". A response is stored only if
@@ -75,6 +78,8 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
 
   const markAllSeen = React.useCallback(async () => {
     setMarking(true);
+    // Emptied first, so marking a second time is announced again.
+    setAnnouncement("");
     try {
       const res = await fetch("/api/alerts/seen", { method: "POST" });
       if (!res.ok) {
@@ -83,6 +88,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
       }
       generationRef.current += 1; // drop any poll that is still in flight
       setAlerts(NO_ALERTS);
+      setAnnouncement("Marked all new matches seen.");
     } catch {
       // A network error: the list stays as it was, and the user is told so they can
       // try again.
@@ -114,5 +120,14 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
     [alerts, marking, refresh, markAllSeen],
   );
 
-  return <AlertsContext.Provider value={value}>{children}</AlertsContext.Provider>;
+  return (
+    <AlertsContext.Provider value={value}>
+      {children}
+      {/* Stays mounted, because the provider lives in the layout, so screen readers
+          hear the announcement even though the strip itself is gone. */}
+      <div role="status" className="sr-only">
+        {announcement}
+      </div>
+    </AlertsContext.Provider>
+  );
 }

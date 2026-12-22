@@ -38,12 +38,18 @@ export function NewForYou() {
             {stripSummary(count, items.length)}
           </p>
         </div>
+        {/* aria-disabled, not disabled: a focused button that becomes disabled loses
+            keyboard focus, so after a failed save a keyboard user would land on the
+            page body. Button's own disabled styles don't apply, so it has its own. */}
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => void markAllSeen()}
-          disabled={marking}
+          aria-disabled={marking}
+          onClick={() => {
+            if (!marking) void markAllSeen();
+          }}
+          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
         >
           {marking && <Spinner className="h-4 w-4" />}
           Mark all as seen
