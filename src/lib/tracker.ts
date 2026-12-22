@@ -1,6 +1,7 @@
 import type { ApplicationRow } from "../types.js";
 import { AppStatus, Prisma } from "@prisma/client";
 import {
+  eligibilityContext,
   judgeEligibility,
   readEligibilityFacts,
   type EligibilityContext,
@@ -11,6 +12,7 @@ import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
 import { reportObjectUrl, uploadReport } from "./minio.js";
+import { getProfile, type Profile } from "./profile-store.js";
 
 /** Fetch all applications belonging to one user. */
 export async function getApplications(userId: string): Promise<ApplicationRow[]> {
@@ -257,7 +259,11 @@ export async function updateTracker(
       },
     });
     return count > 0;
-  } catch {
+  } catch (err) {
+    console.error(
+      `[tracker] could not update application ${id}:`,
+      err instanceof Error ? err.message : "unknown error",
+    );
     return false;
   }
 }
@@ -292,4 +298,33 @@ export async function rejudgeEligibility(userId: string, ctx: EligibilityContext
     changed += count;
   }
   return changed;
+}
+
+/**
+ * Re-judge every stored eligibility status at the end of an evaluate run. The
+ * run judged each job against the profile it read when it started; a profile
+ * saved during the run left the rows scored after it judged against the old
+ * one. The profile is read again (by default with a consistent read). A
+ * profile that can't be found skips the re-judge: judged as an unknown need,
+ * every stored "blocked" would become "check". A failure is logged with the
+ * user id and the reason only, never profile data, and never fails the run.
+ */
+export async function rejudgeAfterEvaluate(
+  userId: string,
+  readProfile: (userId: string) => Promise<Profile | null> = (id) =>
+    getProfile(id, { consistent: true }),
+): Promise<void> {
+  try {
+    const profile = await readProfile(userId);
+    if (!profile) {
+      console.error(`[eligibility] no profile after the run, skipping re-judge for user ${userId}`);
+      return;
+    }
+    await rejudgeEligibility(userId, eligibilityContext(profile));
+  } catch (err) {
+    console.error(
+      `[eligibility] could not re-judge jobs after the run for user ${userId}:`,
+      err instanceof Error ? err.message : "unknown error",
+    );
+  }
 }

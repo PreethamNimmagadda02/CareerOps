@@ -41,6 +41,7 @@ import {
   nextReportNumber,
   getApplications,
   markJdUnreadable,
+  rejudgeAfterEvaluate,
   updateTracker,
   writeReport,
 } from "../lib/tracker.js";
@@ -152,6 +153,7 @@ async function main(): Promise<void> {
   const date = today();
   const results = { evaluated: 0, skipped: 0, unreadable: 0, errors: 0 };
   let completed = 0;
+  let eligibilityStored = 0;
 
   const sem = createSemaphore(concurrency);
 
@@ -285,6 +287,7 @@ async function main(): Promise<void> {
                 log.info(
                   `${tag} ✅ Tracker → #${job.num} score=${score}/5  report=[${String(reportNum).padStart(3, "0")}]`,
                 );
+                if (facts) eligibilityStored += 1;
               }
 
               results.evaluated += 1;
@@ -311,6 +314,10 @@ async function main(): Promise<void> {
     log.info(`☁️  Reports  → MinIO / ${process.env.MINIO_BUCKET ?? "careerops"}/`);
     log.info(`📋 Tracker  → Postgres (Application table)`);
   }
+
+  // Each job was judged against the profile read at the start. If the profile
+  // was saved meanwhile, bring every stored status in line with it now.
+  if (eligibilityStored > 0) await rejudgeAfterEvaluate(userId);
 
   // Every attempt failed (e.g. the model was retired and each call got a
   // 410): fail the run, so the job shows as failed instead of "checked".
