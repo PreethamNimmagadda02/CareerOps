@@ -6,6 +6,7 @@ import {
   uploadResume,
   downloadResume,
   deleteResume,
+  openCvPdf,
   RESUME_MAX_BYTES,
 } from "../web/lib/storage.ts";
 
@@ -135,5 +136,58 @@ describe("deleteResume", () => {
       Bucket: "careerops",
       Key: "Resumes/user-1/resume.pdf",
     });
+  });
+});
+
+describe("openCvPdf", () => {
+  it("opens a stored PDF as a web stream", async () => {
+    const stream = new ReadableStream<Uint8Array>();
+    s3send.mockResolvedValueOnce({
+      Body: { transformToWebStream: () => stream },
+      ContentLength: 7,
+    });
+
+    const res = await openCvPdf("cv/user-1/app-1.pdf");
+
+    expect(res).toEqual({ stream, size: 7 });
+    expect(res!.stream).toBe(stream);
+    expect(s3send.mock.calls[0][0].input).toEqual({
+      Bucket: "careerops",
+      Key: "cv/user-1/app-1.pdf",
+    });
+  });
+
+  it("reports an unknown size as null", async () => {
+    const stream = new ReadableStream<Uint8Array>();
+    s3send.mockResolvedValueOnce({ Body: { transformToWebStream: () => stream } });
+
+    expect(await openCvPdf("cv/user-1/app-1.pdf")).toEqual({ stream, size: null });
+  });
+
+  it("returns null when the PDF is missing", async () => {
+    const err = Object.assign(new Error("gone"), { name: "NoSuchKey" });
+    s3send.mockRejectedValueOnce(err);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await openCvPdf("cv/user-1/missing.pdf")).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("returns null and logs only the error name when the read fails", async () => {
+    s3send.mockRejectedValueOnce(
+      Object.assign(new Error("secret detail"), { name: "AccessDenied" }),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await openCvPdf("cv/user-1/app-1.pdf")).toBeNull();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("[storage] openCvPdf failed: AccessDenied");
+    log.mockRestore();
+  });
+
+  it("returns null when the response has no body", async () => {
+    s3send.mockResolvedValueOnce({ ContentLength: 7 });
+    expect(await openCvPdf("cv/user-1/app-1.pdf")).toBeNull();
   });
 });

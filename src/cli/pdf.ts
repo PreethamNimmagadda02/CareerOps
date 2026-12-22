@@ -38,7 +38,7 @@ async function main(): Promise<void> {
 
   const result = await generatePdf({ inputPath, outputPath, format: format as PdfFormat });
 
-  log.info(`✅ PDF generated: ${result.outputPath}`);
+  log.info(`✅ PDF generated: ${result.outputPath ?? outputPath}`);
   log.info(`📊 Pages: ${result.pageCount}`);
   log.info(`📦 Size: ${(result.size / 1024).toFixed(1)} KB`);
 }

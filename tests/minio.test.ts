@@ -3,6 +3,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
   reportObjectKey,
   reportObjectUrl,
+  cvPdfObjectKey,
+  uploadCvPdf,
   uploadReport,
   downloadReport,
   listReports,
@@ -89,6 +91,36 @@ describe("uploadReport", () => {
   it("throws a configuration error when MinIO env is missing", async () => {
     delete process.env.MINIO_ENDPOINT;
     await expect(uploadReport("user-1", "f.md", "x")).rejects.toThrow(/MinIO not configured/);
+    expect(s3send).not.toHaveBeenCalled();
+  });
+});
+
+describe("tailored résumé PDF", () => {
+  it("keys a tailored résumé PDF per user and job", () => {
+    expect(cvPdfObjectKey("user-1", "app-1")).toBe("cv/user-1/app-1.pdf");
+  });
+
+  it("uploads the PDF with its type and length", async () => {
+    s3send.mockResolvedValueOnce({});
+    const buf = Buffer.from("%PDF-1.7 body");
+
+    const key = await uploadCvPdf("user-1", "app-1", buf);
+
+    expect(key).toBe("cv/user-1/app-1.pdf");
+    expect(s3send.mock.calls[0][0].input).toEqual({
+      Bucket: "careerops",
+      Key: "cv/user-1/app-1.pdf",
+      Body: buf,
+      ContentType: "application/pdf",
+      ContentLength: buf.length,
+    });
+  });
+
+  it("throws a configuration error when MinIO env is missing", async () => {
+    delete process.env.MINIO_ENDPOINT;
+    await expect(uploadCvPdf("user-1", "app-1", Buffer.from("x"))).rejects.toThrow(
+      /MinIO not configured/,
+    );
     expect(s3send).not.toHaveBeenCalled();
   });
 });

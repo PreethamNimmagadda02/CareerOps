@@ -4,6 +4,7 @@
  * Key layout (inside the "careerops" bucket):
  *   Reports/<userId>/<filename>   ← evaluation reports (per-user namespace)
  *   Resumes/<userId>.<ext>        ← resumes (handled in web/lib/storage.ts)
+ *   cv/<userId>/<applicationId>.pdf ← tailored résumé PDFs
  *
  * Uploads report markdown files to a MinIO bucket using the AWS S3 SDK
  * (MinIO is S3-compatible). Reads connection details from environment variables:
@@ -49,6 +50,11 @@ export function reportObjectUrl(userId: string, filename: string): string {
   }
 
   return `${endpoint}/${BUCKET}/${reportObjectKey(userId, filename)}`;
+}
+
+/** Build the MinIO object key for a tailored résumé PDF. */
+export function cvPdfObjectKey(userId: string, applicationId: string): string {
+  return `cv/${userId}/${applicationId}.pdf`;
 }
 
 export function resolveConfig(): S3Client {
@@ -105,6 +111,35 @@ export async function uploadReport(
   );
 
   return filename; // callers store only the filename; userId is implicit
+}
+
+/**
+ * Upload a tailored résumé PDF to MinIO, scoped under the user's prefix.
+ *
+ * @param userId        — the owner's user id
+ * @param applicationId — the job the résumé was tailored for
+ * @param pdf           — the rendered PDF bytes
+ * @returns the full S3 object key of the uploaded file
+ */
+export async function uploadCvPdf(
+  userId: string,
+  applicationId: string,
+  pdf: Buffer,
+): Promise<string> {
+  const client = resolveConfig();
+  const key = cvPdfObjectKey(userId, applicationId);
+
+  await client.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: pdf,
+      ContentType: "application/pdf",
+      ContentLength: pdf.length,
+    }),
+  );
+
+  return key;
 }
 
 /**

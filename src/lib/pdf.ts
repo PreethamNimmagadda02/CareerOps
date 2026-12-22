@@ -8,30 +8,40 @@ import { paths } from "./paths.js";
 export type PdfFormat = "a4" | "letter";
 
 export interface PdfResult {
-  outputPath: string;
+  /** Where the PDF was written, or null when it was only returned in memory. */
+  outputPath: string | null;
   pageCount: number;
   size: number;
+  buffer: Buffer;
 }
 
 /**
- * Render an HTML file to a PDF using headless Chromium. Self-hosted fonts
- * referenced via `./fonts/` are rewritten to absolute `file://` URLs so they
- * load correctly during rendering.
+ * Point self-hosted fonts referenced as `./fonts/` at absolute `file://` URLs
+ * so Chromium can load them while rendering an in-memory page.
  */
-export async function generatePdf(opts: {
-  inputPath: string;
-  outputPath: string;
-  format?: PdfFormat;
-  fontsDir?: string;
-}): Promise<PdfResult> {
-  const inputPath = resolve(opts.inputPath);
-  const outputPath = resolve(opts.outputPath);
+export function rewriteFontUrls(html: string, fontsDir: string): string {
+  return html
+    .replace(/url\(['"]?\.\/fonts\//g, `url('file://${fontsDir}/`)
+    .replace(/file:\/\/([^'")]+)\.woff2['"]\)/g, `file://$1.woff2')`);
+}
+
+/**
+ * Render HTML to a PDF using headless Chromium. The HTML comes from a file
+ * (`inputPath`) or straight from memory (`html`). The PDF is always returned
+ * as `buffer`, and is written to disk only when `outputPath` is given.
+ */
+export async function generatePdf(
+  opts: ({ inputPath: string } | { html: string }) & {
+    outputPath?: string;
+    format?: PdfFormat;
+    fontsDir?: string;
+  },
+): Promise<PdfResult> {
   const format = opts.format ?? "a4";
   const fontsDir = opts.fontsDir ?? paths.fontsDir;
 
-  let html = await readFile(inputPath, "utf-8");
-  html = html.replace(/url\(['"]?\.\/fonts\//g, `url('file://${fontsDir}/`);
-  html = html.replace(/file:\/\/([^'")]+)\.woff2['"]\)/g, `file://$1.woff2')`);
+  const source = "html" in opts ? opts.html : await readFile(resolve(opts.inputPath), "utf-8");
+  const html = rewriteFontUrls(source, fontsDir);
 
   const browser = await chromium.launch({ headless: true });
   try {
@@ -39,18 +49,18 @@ export async function generatePdf(opts: {
     await page.setContent(html, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready);
 
-    const pdfBuffer = await page.pdf({
+    const buffer = await page.pdf({
       format,
       printBackground: true,
       margin: { top: "0.6in", right: "0.6in", bottom: "0.6in", left: "0.6in" },
       preferCSSPageSize: false,
     });
 
-    await writeFile(outputPath, pdfBuffer);
+    const outputPath = opts.outputPath ? resolve(opts.outputPath) : null;
+    if (outputPath) await writeFile(outputPath, buffer);
 
-    const pdfString = pdfBuffer.toString("latin1");
-    const pageCount = (pdfString.match(/\/Type\s*\/Page[^s]/g) || []).length;
-    return { outputPath, pageCount, size: pdfBuffer.length };
+    const pageCount = (buffer.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length;
+    return { outputPath, pageCount, size: buffer.length, buffer };
   } finally {
     await browser.close();
   }
