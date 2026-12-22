@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CV } from "../src/lib/cv-store.js";
+import type { Profile } from "../src/lib/profile-store.js";
 import { TAILOR_ERRORS, type TailoredCv } from "../src/lib/tailor.js";
 import { runRenderCv, runTailor, type RenderDeps, type TailorDeps } from "../src/lib/tailor-run.js";
 import type { OwnedApplication } from "../src/lib/tailored-resume-store.js";
@@ -471,6 +472,25 @@ describe("runRenderCv", () => {
     });
     expect(noProfile.markFailed).toHaveBeenCalledWith(USER_ID, APP_ID, TAILOR_ERRORS.noProfile);
     expect(noProfile.makePdf).not.toHaveBeenCalled();
+  });
+
+  // Final review M9: the copy asks for a name, and a PDF with an empty name header is no use.
+  it("fails with the profile message when the profile has no name", async () => {
+    for (const candidate of [
+      { ...PROFILE_FIXTURE.candidate, full_name: "" },
+      { ...PROFILE_FIXTURE.candidate, full_name: "   " },
+      undefined,
+    ]) {
+      const deps = fakeRenderDeps({
+        loadProfile: async () => ({ ...PROFILE_FIXTURE, candidate }) as Profile,
+      });
+      expect(await runRenderCv(USER_ID, APP_ID, deps)).toEqual({
+        ok: false,
+        error: TAILOR_ERRORS.noProfile,
+      });
+      expect(deps.markFailed).toHaveBeenCalledWith(USER_ID, APP_ID, TAILOR_ERRORS.noProfile);
+      expect(deps.makePdf).not.toHaveBeenCalled();
+    }
   });
 
   it("fails with the generic message when marking ready throws", async () => {

@@ -215,7 +215,8 @@ export async function runRenderCv(
     const cv = await deps.loadCv(userId);
     if (!cv) return await fail(TAILOR_ERRORS.noCv);
     const profile = await deps.loadProfile(userId);
-    if (!profile) return await fail(TAILOR_ERRORS.noProfile);
+    // The PDF's header is the profile's name: without one, ask for it (the copy says so).
+    if (!profile?.candidate?.full_name?.trim()) return await fail(TAILOR_ERRORS.noProfile);
 
     if (isDraftStale(cv.updatedAt, row.createdAt)) return await fail(TAILOR_ERRORS.cvChanged);
 
