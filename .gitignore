@@ -3,6 +3,7 @@
 # old build or git op can never resurrect/track it again.
 data/applications.md
 data/pipeline.md
+data/uscis/
 data/scan-history.tsv
 output/*
 !output/.gitkeep

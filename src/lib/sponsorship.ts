@@ -1,0 +1,236 @@
+/**
+ * USCIS H-1B employer approvals: read the Employer Data Hub files and store one
+ * row per employer and fiscal year in `EmployerSponsorship`.
+ *
+ * Two file layouts are read. The hub's current download is UTF-16, tab-separated
+ * and splits approvals into six I-129 categories; the archived yearly files
+ * (FY2009–FY2023) are UTF-8, comma-separated, with "Initial" and "Continuing"
+ * columns. Both have many rows per employer (one per tax ID and address) and
+ * spelling variants of one name, so rows are summed per `employerKey` and year.
+ */
+import { Prisma } from "@prisma/client";
+
+import { db } from "./db.js";
+
+/** One employer's approvals in one fiscal year, all its rows summed. */
+export interface EmployerYear {
+  employerKey: string;
+  employerName: string;
+  fiscalYear: number;
+  initialApprovals: number;
+  continuingApprovals: number;
+}
+
+/** Legal-form words that don't tell two spellings of one employer apart. */
+const LEGAL_SUFFIXES = new Set(
+  (
+    "inc incorporated llc llp lp ltd limited corp corporation co company plc pllc pc " +
+    "gmbh ag sa bv nv pvt private"
+  ).split(" "),
+);
+
+/**
+ * The key two spellings of one employer share: lower-case words with the
+ * legal-form suffix ("Inc", "LLC", "Co., Ltd.") and a leading "The" dropped.
+ * Never empty: a name made only of suffixes keeps them.
+ */
+export function employerKey(name: string): string {
+  const words = name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\bl[.\s]+l[.\s]+c\b/g, "llc")
+    .replace(/\bl[.\s]+l[.\s]+p\b/g, "llp")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const tokens = words === "" ? [] : words.split(" ");
+  if (tokens[0] === "the") tokens.shift();
+  while (tokens.length > 0 && LEGAL_SUFFIXES.has(tokens[tokens.length - 1] as string)) {
+    tokens.pop();
+  }
+  return tokens.length > 0 ? tokens.join(" ") : words;
+}
+
+/**
+ * Split delimited text into rows of fields. Handles quoted fields, doubled
+ * quotes inside them, delimiters and line breaks inside quotes, and CRLF.
+ * Blank lines are dropped.
+ */
+export function parseDelimited(text: string, delimiter: "," | "\t"): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+
+  const endRow = (): void => {
+    row.push(field);
+    field = "";
+    if (row.length > 1 || row[0] !== "") rows.push(row);
+    row = [];
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] as string;
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (text[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if (ch === delimiter) {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n") endRow();
+    else if (ch !== "\r") field += ch;
+  }
+  if (field !== "" || row.length > 0) endRow();
+  return rows;
+}
+
+/** Decode a download by its byte-order mark: UTF-16 either way, else UTF-8. */
+function decode(file: Buffer): string {
+  if (file[0] === 0xff && file[1] === 0xfe) return file.subarray(2).toString("utf16le");
+  if (file[0] === 0xfe && file[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(file.subarray(2));
+  }
+  if (file[0] === 0xef && file[1] === 0xbb && file[2] === 0xbf) {
+    return file.subarray(3).toString("utf8");
+  }
+  return file.toString("utf8");
+}
+
+const UNRECOGNISED =
+  "Unrecognised USCIS file: expected the H-1B Employer Data Hub export " +
+  '("Fiscal Year", "Employer (Petitioner) Name", "New Employment Approval", …) or a yearly file ' +
+  '("Fiscal Year", "Employer", "Initial Approval", "Continuing Approval", …).';
+
+/** Column positions of the fields the importer reads. */
+interface Layout {
+  fiscalYear: number;
+  employer: number;
+  /** Columns summed into `initialApprovals`. */
+  initial: number[];
+  /** Columns summed into `continuingApprovals`. */
+  continuing: number[];
+}
+
+/** The hub's six approval columns, split the way USCIS's own yearly files were. */
+const HUB_INITIAL = ["new employment approval", "new concurrent approval"];
+const HUB_CONTINUING = [
+  "continuation approval",
+  "change with same employer approval",
+  "change of employer approval",
+  "amended approval",
+];
+
+/** Work out which file layout a header row is, or null if it is neither. */
+function detectLayout(header: string[]): Layout | null {
+  const names = header.map((h) => h.trim().toLowerCase().replace(/\s+/g, " "));
+  const find = (match: string | RegExp): number =>
+    names.findIndex((n) => (typeof match === "string" ? n === match : match.test(n)));
+  const all = (indexes: number[]): boolean => indexes.every((i) => i !== -1);
+
+  const fiscalYear = find("fiscal year");
+
+  const hubEmployer = find("employer (petitioner) name");
+  const hubInitial = HUB_INITIAL.map(find);
+  const hubContinuing = HUB_CONTINUING.map(find);
+  if (all([fiscalYear, hubEmployer, ...hubInitial, ...hubContinuing])) {
+    return { fiscalYear, employer: hubEmployer, initial: hubInitial, continuing: hubContinuing };
+  }
+
+  const employer = find("employer");
+  const initial = find(/^initial approvals?$/);
+  const continuing = find(/^continuing approvals?$/);
+  if (all([fiscalYear, employer, initial, continuing])) {
+    return { fiscalYear, employer, initial: [initial], continuing: [continuing] };
+  }
+  return null;
+}
+
+/** A count cell: thousands separators and spaces removed; empty or not a number is 0. */
+function count(cell: string | undefined): number {
+  const digits = (cell ?? "").replace(/[,\s]/g, "");
+  return /^\d+$/.test(digits) ? Number(digits) : 0;
+}
+
+/**
+ * Read a USCIS download (either layout) into one row per employer and fiscal
+ * year. Rows with no employer or no four-digit fiscal year are skipped. The
+ * employer name kept is the spelling on the row with the most approvals (the
+ * first one on a tie). Throws "Unrecognised USCIS file: …" for any other file.
+ */
+export function readUscisRows(file: Buffer): EmployerYear[] {
+  const text = decode(file);
+  const firstLine = text.split("\n", 1)[0] as string;
+  const table = parseDelimited(text, firstLine.includes("\t") ? "\t" : ",");
+  const layout = table[0] ? detectLayout(table[0]) : null;
+  if (!layout) throw new Error(UNRECOGNISED);
+
+  const byEmployerYear = new Map<string, EmployerYear>();
+  // The largest single row seen so far for each employer-year, to pick its name.
+  const bestRow = new Map<string, number>();
+  for (const cells of table.slice(1)) {
+    const name = (cells[layout.employer] ?? "").trim();
+    const year = (cells[layout.fiscalYear] ?? "").trim();
+    if (name === "" || !/^\d{4}$/.test(year)) continue;
+
+    const initial = layout.initial.reduce((sum, i) => sum + count(cells[i]), 0);
+    const continuing = layout.continuing.reduce((sum, i) => sum + count(cells[i]), 0);
+    const key = employerKey(name);
+    const mapKey = `${key}|${year}`;
+
+    const existing = byEmployerYear.get(mapKey);
+    if (!existing) {
+      byEmployerYear.set(mapKey, {
+        employerKey: key,
+        employerName: name,
+        fiscalYear: Number(year),
+        initialApprovals: initial,
+        continuingApprovals: continuing,
+      });
+      bestRow.set(mapKey, initial + continuing);
+      continue;
+    }
+    existing.initialApprovals += initial;
+    existing.continuingApprovals += continuing;
+    if (initial + continuing > (bestRow.get(mapKey) as number)) {
+      existing.employerName = name;
+      bestRow.set(mapKey, initial + continuing);
+    }
+  }
+
+  return [...byEmployerYear.values()];
+}
+
+/**
+ * Save employer-years, replacing the stored figures for any employer and year
+ * already there. Returns rows written.
+ */
+export async function importSponsorship(rows: EmployerYear[]): Promise<number> {
+  // Collapse repeats within the batch — employer and year are the identity, and
+  // a repeat inside one INSERT would make Postgres refuse the whole statement.
+  const byEmployerYear = new Map<string, EmployerYear>();
+  for (const r of rows) byEmployerYear.set(`${r.employerKey}|${r.fiscalYear}`, r);
+  const unique = [...byEmployerYear.values()];
+
+  const CHUNK = 1000;
+  let written = 0;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const values = unique
+      .slice(i, i + CHUNK)
+      .map(
+        (r) =>
+          Prisma.sql`(gen_random_uuid(), ${r.employerKey}, ${r.employerName}, ${r.fiscalYear}, ${r.initialApprovals}, ${r.continuingApprovals})`,
+      );
+    written += await db.$executeRaw`
+      INSERT INTO "EmployerSponsorship" (id, "employerKey", "employerName", "fiscalYear", "initialApprovals", "continuingApprovals")
+      VALUES ${Prisma.join(values)}
+      ON CONFLICT ("employerKey", "fiscalYear") DO UPDATE SET
+        "employerName" = EXCLUDED."employerName",
+        "initialApprovals" = EXCLUDED."initialApprovals",
+        "continuingApprovals" = EXCLUDED."continuingApprovals"
+    `;
+  }
+  return written;
+}
