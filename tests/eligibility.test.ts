@@ -178,6 +178,38 @@ describe("parseEligibility", () => {
     }
   });
 
+  it("drops SPONSORSHIP: NO when its quote has no restrictive wording", () => {
+    const jd = `${JD}\nWe offer visa sponsorship for strong candidates.`;
+    const out = facts(['SPONSORSHIP: NO — "We offer visa sponsorship"'], jd);
+    expect(out.sponsorship).toEqual({ value: "unknown", quote: null });
+  });
+
+  it("keeps SPONSORSHIP: NO when its quote says the restriction in any of its forms", () => {
+    const quotes = [
+      "must be authorized to work in the United States without sponsorship",
+      "Visa sponsorship is not available",
+      "We cannot sponsor visas",
+      "We can’t sponsor work visas",
+      "We won’t sponsor visas for this role",
+      "Sponsorship will not be provided",
+      "Applicants require existing work authorization",
+      "Valid work authorization is a requirement",
+    ];
+    const jd = `${JD}\n${quotes.join("\n")}`;
+    for (const quote of quotes) {
+      const out = facts([`SPONSORSHIP: NO — "${quote}"`], jd);
+      expect(out.sponsorship, quote).toEqual({ value: "no", quote });
+    }
+  });
+
+  it("skips a template echo written with slashes", () => {
+    expect(parseEligibility(withSection(['SPONSORSHIP: YES/NO/UNKNOWN — "none"']), JD)).toBeNull();
+    const out = facts([YEARS_LINE, "CLEARANCE: YES/NO — none", "CLEARANCE: yes / no — none"]);
+    expect(out.clearance).toEqual({ value: false, quote: null });
+    const later = facts(["SPONSORSHIP: YES / NO / UNKNOWN", SPONSOR_LINE]);
+    expect(later.sponsorship.value).toBe("no");
+  });
+
   it("keeps SPONSORSHIP: YES with its value when the quote can't be verified", () => {
     const out = facts(['SPONSORSHIP: YES — "we sponsor H-1B visas for all hires"']);
     expect(out.sponsorship).toEqual({ value: "yes", quote: null });

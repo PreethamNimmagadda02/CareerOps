@@ -73,6 +73,17 @@ const MAX_MIN_YEARS = 40;
 const SPONSORSHIP_TOPIC =
   /(?:^|[^\w-])(?:sponsor\w*|visas?|h-?1b|citizen\w*|permanent\s+resident\w*|green\s+card|authori[sz]ed\s+to\s+work|work\s+authori[sz]ation|eligible\s+to\s+work|right\s+to\s+work|work\s+permit|immigration)\b/;
 
+/**
+ * What a quote must also say to count as evidence for `SPONSORSHIP: NO`: a word
+ * that restricts. "We offer visa sponsorship" is on topic and found in the
+ * posting, but it says the opposite.
+ */
+const RESTRICTIVE_CUE =
+  /\b(?:not|no|unable|cannot|can't|cant|won't|wont|will\s+not|without|only|must|requires?|required|requirement)\b/;
+
+/** A value copied from the prompt's `YES/NO/UNKNOWN` style template: yes, no or unknown, a slash, and another. */
+const SLASHED_ECHO = /^(?:yes|no|unknown)\s*\/\s*(?:yes|no|unknown)\b/i;
+
 interface RawLine {
   value: string;
   quote: string | null;
@@ -144,8 +155,8 @@ function factKeyOf(rawKey: string): FactKey {
 function readLine(rest: string): RawLine | null {
   const split = VALUE_QUOTE_SPLIT.exec(rest) ?? SPACED_DASH_SPLIT.exec(rest);
   const value = trimValue(split ? rest.slice(0, split.index) : rest);
-  // The prompt's template reads `YES | NO | UNKNOWN` and `<number or NONE>`.
-  if (value === "" || /[|<]/.test(value)) return null;
+  // The prompt's template reads `YES | NO | UNKNOWN` and `<number or NONE>`; a copy may use slashes.
+  if (value === "" || /[|<]/.test(value) || SLASHED_ECHO.test(value)) return null;
   return { value, quote: split ? trimQuote(rest.slice(split.index + split[0].length)) : null };
 }
 
@@ -188,7 +199,8 @@ function readLanguages(value: string): string[] {
  * there is no section or none of its lines is a real fact line. A missing fact
  * gets a quiet default (unknown / none / not remote). Every quote is checked
  * against `jdText`: one that isn't found becomes null, and a `SPONSORSHIP: NO`
- * left without a found quote about sponsorship becomes UNKNOWN.
+ * left without a found quote that is about sponsorship and restricts it
+ * becomes UNKNOWN.
  */
 export function parseEligibility(report: string, jdText: string): EligibilityFacts | null {
   const body = section(report, "ELIGIBILITY");
@@ -217,10 +229,10 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
   }
 
   const sponsorship = fact<SponsorshipValue>("sponsorship", "unknown", readSponsorship);
-  const evidence = sponsorship.quote;
+  const evidence = sponsorship.quote === null ? null : fold(sponsorship.quote);
   if (
     sponsorship.value === "no" &&
-    (evidence === null || !SPONSORSHIP_TOPIC.test(fold(evidence)))
+    (evidence === null || !SPONSORSHIP_TOPIC.test(evidence) || !RESTRICTIVE_CUE.test(evidence))
   ) {
     sponsorship.value = "unknown";
     sponsorship.quote = null;
