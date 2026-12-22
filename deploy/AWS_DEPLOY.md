@@ -313,6 +313,41 @@ tasks get 512 MB.
 5. **Close the tunnel** with Ctrl-C in the first terminal. If you started the
    bastion, stop it again: `aws ec2 stop-instances --instance-ids "$BASTION"`.
 
+### Background refreshes (in-app alerts)
+
+The scheduled scan does more than fill the shared `Posting` table now. When it
+finishes, it queues a background `refresh` job for each onboarded user who has
+automatic matching on and opened the dashboard in the last 14 days, then
+starts the worker to run them. Each refresh scores at most 20 jobs per user a
+day. `scan-portals --no-refresh` skips the queueing.
+
+To start the worker, the scanner's ECS task needs `ECS_CLUSTER_NAME` and
+`WORKER_SERVICE_NAME`, as the app and worker tasks already have.
+`deploy/terraform/eventbridge.tf` sets them, but CI deploys images and doesn't
+run Terraform. Until someone applies it, refreshes are queued but wait until
+the worker starts for some other reason. Do this once, after the change that
+added them has deployed:
+
+1. **Preview the change** from the project root.
+
+   ```bash
+   terraform -chdir=deploy/terraform plan
+   ```
+
+   The scanner task definition (`aws_ecs_task_definition.scanner`) should be
+   replaced by a new revision whose only change is the two variables above.
+   The schedule (`aws_scheduler_schedule.scan`) follows it to the new
+   revision. If the plan changes anything else, stop and find out why first.
+2. **Apply it.**
+
+   ```bash
+   terraform -chdir=deploy/terraform apply
+   ```
+
+3. **Check the next scheduled scan.** Its log shows
+   `🔔 Queued a background refresh for N user(s).`, and the worker service
+   starts if any were queued.
+
 ### Tear everything down
 
 ```bash

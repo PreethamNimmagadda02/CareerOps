@@ -45,6 +45,8 @@ All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/p
 | `npm run evaluate` | Evaluate up to 5 pending `N/A` jobs via the LLM. |
 | `npm run evaluate:all` | Evaluate up to 50 pending jobs. |
 | `npm run evaluate:dry` | Fetch JDs only — skip the AI call and any writes. |
+| `npm run refresh` | Background refresh for one user: match the shared postings, then score up to 20 of the newest unscored jobs a day. The worker runs it after each shared scan. |
+| `npm run scan:portals -- --no-refresh` | Run the shared portal scan without queueing a background refresh for each active user. |
 | `npm run pdf -- <in.html> <out.pdf> [--format=a4\|letter]` | Render an HTML CV to PDF. |
 | `npm run tracker -- list\|add\|update\|save` | Read/write applications in Postgres and reports in Nextcloud. |
 
