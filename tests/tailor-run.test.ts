@@ -84,7 +84,8 @@ describe("runTailor", () => {
     const prompt = vi.mocked(deps.askModel).mock.calls[0]?.[0];
     expect(prompt).toContain("Lead with billing work");
     expect(prompt).not.toContain("INTERVIEW PREP");
-    expect(prompt).toContain("JOB: Acme — Backend Engineer\nWe use Python.");
+    expect(prompt).toContain("JOB: Acme — Backend Engineer\n");
+    expect(prompt).toContain("\n<<<JOB DESCRIPTION\nWe use Python.\nJOB DESCRIPTION>>>\n");
   });
 
   it("tailors without section E when the job has no report, or it can't be read", async () => {

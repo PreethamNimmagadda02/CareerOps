@@ -88,12 +88,11 @@ function prompt(): string {
   return (m.callLLM.mock.calls[0]?.[0] as { prompt: string }).prompt;
 }
 
-/** The job description as it appears in the prompt: between the JOB line and the fit check. */
+/** The job description as it appears in the prompt: between its start and end markers. */
 function jobSection(): string {
   const text = prompt();
-  const start =
-    text.indexOf("JOB: Acme — Backend Engineer\n") + "JOB: Acme — Backend Engineer\n".length;
-  return text.slice(start, text.indexOf("\n\nSUGGESTED CHANGES FROM THE FIT CHECK"));
+  const start = text.indexOf("<<<JOB DESCRIPTION\n") + "<<<JOB DESCRIPTION\n".length;
+  return text.slice(start, text.indexOf("\nJOB DESCRIPTION>>>"));
 }
 
 beforeEach(() => {
