@@ -181,10 +181,11 @@ const NUMBER_WORD_SET: ReadonlySet<string> = new Set(NUMBER_WORDS);
 
 /** A scale or unit right after a number: glued ("10k", "30x", "30×", "$1.2M", "5bn", "$10MM"),
  *  one space away ("10 M", "5 bn"), "%", or a word ("10 thousand", "30 percent"). A spaced scale
- *  counts only before the end, a space, `, ; : ! ? ) ]` or a "." that ends it, so "5 M&A",
- *  "5 K-12", "3 M.S." and "2 B.A." carry none. Sticky: it is matched where the number ends. */
+ *  counts only before the end, a space, `, ; : ! ? ) ] + /` or a "." that ends it, so "10 M+"
+ *  and "$10 M/yr" carry one and "5 M&A", "5 K-12", "3 M.S." and "2 B.A." don't. Sticky: it is
+ *  matched where the number ends. */
 const NUMBER_UNIT_RE =
-  /\s?(%)|(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|\s(bn|mm|mn|[kmb])(?=$|\s|[,;:!?)\]]|\.(?![\p{L}\p{N}]))|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])/iuy;
+  /\s?(%)|(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|\s(bn|mm|mn|[kmb])(?=$|\s|[,;:!?)\]+/]|\.(?![\p{L}\p{N}]))|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])/iuy;
 /** Scales and units that mean the same thing: "10k" and "10 thousand", "30%" and "30 percent". */
 const UNIT_OF: Readonly<Record<string, string>> = {
   k: "k",
@@ -436,6 +437,22 @@ function isTerm(word: string, position: WordPosition): boolean {
   return !lower.endsWith("ed") && !isResumeVerb(lower) && !FUNCTION_WORDS.has(lower);
 }
 
+/** A chunk that ends in a number as the number check reads one: "10", "$1.2", not "EC2". One
+ *  digit is enough to test, so a long chunk costs one scan. */
+const NUMBER_AT_END = /(?<![A-Za-z])\d$/;
+/** A scale on its own, with any "+" after it: "M", "M+", "BN", "mm". */
+const BARE_SCALE = /^(?:bn|mm|mn|[kmb])\+*$/i;
+
+/**
+ * Whether `chunk` is the spaced scale of a number that ends the chunk before it, `gap` apart:
+ * "10 M+ users", "£5 BN". The number check judges that scale, so it isn't a name.
+ */
+function isSpacedScale(before: string, gap: string, chunk: string): boolean {
+  if (gap.length !== 1 || !NUMBER_AT_END.test(before)) return false;
+  NUMBER_UNIT_RE.lastIndex = 0;
+  return NUMBER_UNIT_RE.exec(` ${chunk}`)?.[3] !== undefined;
+}
+
 /** Whether `word` stands in `text` as a whole word: not touching a letter or a digit (or, with
  *  `hyphenJoins`, a hyphen). A plain search, not a regular expression built from the word. */
 function hasWholeWord(text: string, word: string, hyphenJoins: boolean): boolean {
@@ -498,8 +515,11 @@ export function findUnknownTerms(
     return found;
   };
   const unknown = new Set<string>();
-  const chunks = fold(text).trim().split(/\s+/);
+  const folded = fold(text).trim();
+  const chunks = folded.split(/\s+/);
+  const gaps = folded.match(/\s+/g) ?? []; // gaps[c - 1] comes before chunks[c]
   chunks.forEach((chunk, c) => {
+    const scaled = c > 0 && isSpacedScale(chunks[c - 1], gaps[c - 1], chunk);
     const whole = trimWord(chunk);
     const startsSentence = c === 0 || endsSentence(chunks[c - 1]);
     const opening: WordPosition = !startsSentence
@@ -518,6 +538,7 @@ export function findUnknownTerms(
     for (const words of groups) {
       words.forEach((word, i) => {
         if (word === "" || unknown.has(word)) return;
+        if (i === 0 && scaled && BARE_SCALE.test(word)) return; // "10 M+ users"
         if (isTerm(word, i === 0 ? opening : "inside") && !isInCv(word)) unknown.add(word);
       });
     }

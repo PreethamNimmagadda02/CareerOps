@@ -837,6 +837,50 @@ describe("verifyTailoredCv: fix round 3", () => {
       expect(findNewNumbers(same, spaced)).toEqual([]);
       expect(findNewNumbers(different, spaced)).toEqual([differentFlag]);
     });
+
+    describe('a spaced scale before "+" or "/" (P5-T3B1plus)', () => {
+      const tenK = "Ran the billing service in Python for 10k users";
+      const tenMillion = "Ran the billing service in Python for 10 million users";
+      it.each([
+        "Ran the billing service in Python for 10 M+ users",
+        "Ran the billing service in Python, earning $10 M/yr",
+      ])("reverts %j against a cited 10k", (text) => {
+        expect(flagsAgainst(tenK, text)).toEqual(["reverted:number:10 m"]);
+      });
+      it.each([
+        "Ran the billing service in Python for 10 M+ users",
+        "Ran the billing service in Python, earning $10 M/yr",
+      ])("keeps %j against a cited 10 million", (text) => {
+        expect(flagsAgainst(tenMillion, text)).toEqual(["rewritten"]);
+      });
+      it.each(["Served 10 M+ users", "Raised $10 M/yr"])("reads %j in the source", (sourceLine) => {
+        expect(findNewNumbers("Served 10M users", sourceLine)).toEqual([]);
+        expect(findNewNumbers("Served 10k users", sourceLine)).toEqual(["10k"]);
+      });
+      it("leaves a spaced scale in capitals to the number check, not the name check", () => {
+        const fiveBn = "Ran the billing service in Python, raising £5bn";
+        expect(flagsAgainst(fiveBn, "Ran the billing service in Python, raising £5 BN")).toEqual([
+          "rewritten",
+        ]);
+        expect(flagsAgainst(tenK, "Ran the billing service in Python, raising £5 BN")).toEqual([
+          "reverted:number:5",
+        ]);
+      });
+      it('still checks "M+" as a name unless it is the bare scale of the number before it', () => {
+        expect(
+          verifyLine(
+            "Made internal M+ dashboards for the finance team",
+            "experience[0].highlights[2]",
+          ).flags,
+        ).toEqual(["reverted:term:M+"]);
+        expect(
+          flagsAgainst(
+            "Ran the billing service in Python for 10M users",
+            "Ran the billing service in Python for 10 M+Stripe users",
+          ),
+        ).toEqual(["reverted:term:M+Stripe"]);
+      });
+    });
   });
 
   describe("a number word glued to _ (B2, P5-T3B2fold)", () => {
