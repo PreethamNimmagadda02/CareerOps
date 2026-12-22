@@ -295,13 +295,16 @@ function DashboardInner() {
         // A status change shifts the funnel — refresh the SQL-aggregated
         // metrics + tab counts so the cards and tab badges stay accurate.
         void refreshMetrics();
+        // A job that is no longer "Evaluated" stops being a new match: drop it
+        // from the strip and the badge now, not at the next poll.
+        void refreshAlerts();
       } catch (err) {
         toast.error("Couldn't update status", (err as Error).message);
       } finally {
         setSavingNum(null);
       }
     },
-    [toast, refreshMetrics],
+    [toast, refreshMetrics, refreshAlerts],
   );
 
   // "I followed up" / "Not now" on a follow-up nudge. The server stamps the
