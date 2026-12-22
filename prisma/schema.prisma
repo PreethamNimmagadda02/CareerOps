@@ -147,6 +147,7 @@ model Application {
 
   user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   events ApplicationEvent[]
+  tailoredResume TailoredResume?
 
   @@unique([userId, url])
   @@index([userId])
@@ -174,6 +175,29 @@ model ApplicationEvent {
 
   @@index([userId, at])
   @@index([applicationId])
+}
+
+/// One tailored résumé per application: the draft the user reviews and, once
+/// approved, the PDF made from it. Deleted together with its application.
+model TailoredResume {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String
+  applicationId String    @unique @db.Uuid
+  /// "drafting" | "draft" | "rendering" | "ready" | "failed"
+  status        String
+  /// TailoredCv (src/lib/tailor.ts)
+  draft         Json?
+  /// Plain-language reason shown to the user when status is "failed".
+  error         String?
+  /// Object-storage key of the rendered PDF: cv/<userId>/<applicationId>.pdf
+  pdfKey        String?
+  approvedAt    DateTime?
+  /// When the current draft was started. Reset each time tailoring (re)starts,
+  /// so a CV saved after this makes the draft stale.
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
 /// A scan target — global, shared across all users.
@@ -271,8 +295,10 @@ enum JobStatus {
 model Job {
   id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId    String
-  /// PipelineCommand: scan | scan:fallback | evaluate | evaluate:all | evaluate:dry
+  /// PipelineCommand: scan | scan:fallback | evaluate | evaluate:all | evaluate:dry | refresh | tailor | render-cv
   command   String
+  /// The Application.id a per-job command (tailor, render-cv) acts on; null for scan/score runs.
+  target    String?
   status    JobStatus @default(Queued)
   /// Rolling captured stdout/stderr (bounded by the worker before each flush).
   log       String    @default("") @db.Text
