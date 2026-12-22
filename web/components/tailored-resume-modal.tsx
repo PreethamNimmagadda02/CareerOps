@@ -364,10 +364,11 @@ function Review({
     if (ok) focusReview();
   }
 
-  async function saveLine(at: LineAt, line: Line, text: string) {
+  /** True when the line is saved, or there was nothing to save. */
+  async function saveLine(at: LineAt, line: Line, text: string): Promise<boolean> {
     const draft = view?.draft;
     // Nothing to send: a save that changes nothing would make a ready résumé a draft again.
-    if (!draft || isUnchangedText(line.text, text)) return;
+    if (!draft || isUnchangedText(line.text, text)) return true;
     setAnnouncement("");
     setBusy("line");
     const ok = await send(
@@ -376,9 +377,9 @@ function Review({
       "Couldn't save",
     );
     setBusy(null);
-    // Rejecting keeps the line's edit box open, with the user's text, to try again.
-    if (!ok) throw new Error("The line wasn't saved");
-    setAnnouncement("Saved.");
+    // False keeps the line's edit box open, with the user's text, to try again.
+    if (ok) setAnnouncement("Saved.");
+    return ok;
   }
 
   const approveDescribedBy =
@@ -556,7 +557,7 @@ function DraftLines({
   view: TailoredResumeView;
   draft: TailoredCv;
   disabled: boolean;
-  onSave: (at: LineAt, line: Line, text: string) => Promise<void>;
+  onSave: (at: LineAt, line: Line, text: string) => Promise<boolean>;
   registerEdit: (edit: OpenEdit) => () => void;
 }) {
   const original = (line: Line) => view.originals[line.source] ?? "";

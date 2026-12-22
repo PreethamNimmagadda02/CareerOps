@@ -56,7 +56,7 @@ function renderLine(flags: string[]): string {
       original: "Cut payment failures by 30% by adding retries",
       line: line("Cut payment failures by 30%", "experience[0].highlights[0]", flags),
       disabled: false,
-      onSave: async () => {},
+      onSave: async () => true,
     }),
   );
 }

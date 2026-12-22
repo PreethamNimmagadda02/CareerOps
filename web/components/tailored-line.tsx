@@ -31,8 +31,8 @@ export interface OpenEdit {
 
 /**
  * One résumé line beside the CV line it came from, with its badges. "Revert" puts the CV line
- * back; "Edit" lets the user write their own. Saving is the review's job (`onSave`): it rejects
- * when the save failed, and the review has already said why.
+ * back; "Edit" lets the user write their own. Saving is the review's job (`onSave`): it resolves
+ * false when the save failed, and the review has already said why.
  */
 export function TailoredLine({
   original,
@@ -46,7 +46,7 @@ export function TailoredLine({
   line: Line;
   /** No changes now: a job is working on the résumé, or another save is running. */
   disabled: boolean;
-  onSave: (text: string) => Promise<void>;
+  onSave: (text: string) => Promise<boolean>;
   /** Called when the edit box opens. The function it returns is called when the box closes. */
   registerEdit?: (edit: OpenEdit) => () => void;
 }) {
@@ -105,11 +105,18 @@ export function TailoredLine({
     if (busy) return;
     setSaving(true);
     try {
-      await onSave(next);
-      setEditing(false);
-      setFocusNext("edit");
-    } catch {
-      // The review has shown and logged why. An edit stays open, so it can be saved again.
+      // Not saved: the review has shown and logged why. An edit stays open, so it can be saved
+      // again.
+      if (await onSave(next)) {
+        setEditing(false);
+        setFocusNext("edit");
+      }
+    } catch (err) {
+      // `onSave` reports a refused save by resolving false, so a throw here is a bug. Its name
+      // only: a message could quote the line.
+      console.error(
+        `[tailored-resume] saving a line failed (${err instanceof Error ? err.name : "unknown error"})`,
+      );
     } finally {
       setSaving(false);
     }
