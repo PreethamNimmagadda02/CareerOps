@@ -6,6 +6,7 @@ import {
   alertsFromPoll,
   badgeText,
   foundAgo,
+  MARKED_SEEN_ANNOUNCEMENT,
   nextPollAction,
   stripSummary,
 } from "../web/lib/alerts-view.ts";
@@ -55,6 +56,10 @@ describe("alerts view helpers", () => {
     expect(stripSummary(14, 10)).toBe(
       "14 new matches since your last visit · showing the newest 10",
     );
+  });
+
+  it("announces a cleared list in the words of the button that cleared it", () => {
+    expect(MARKED_SEEN_ANNOUNCEMENT).toBe("Marked all new matches as seen.");
   });
 
   it("stores a poll's count and list together, empties both when signed out, and keeps both on errors", () => {

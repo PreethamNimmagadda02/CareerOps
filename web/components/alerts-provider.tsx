@@ -3,7 +3,12 @@
 import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
-import { ALERTS_TICK_MS, alertsFromPoll, nextPollAction } from "@/lib/alerts-view";
+import {
+  ALERTS_TICK_MS,
+  alertsFromPoll,
+  MARKED_SEEN_ANNOUNCEMENT,
+  nextPollAction,
+} from "@/lib/alerts-view";
 import type { AlertItemView, AlertsResponse } from "@/lib/types";
 
 interface AlertsContextValue {
@@ -88,7 +93,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
       }
       generationRef.current += 1; // drop any poll that is still in flight
       setAlerts(NO_ALERTS);
-      setAnnouncement("Marked all new matches seen.");
+      setAnnouncement(MARKED_SEEN_ANNOUNCEMENT);
     } catch {
       // A network error: the list stays as it was, and the user is told so they can
       // try again.

@@ -9,6 +9,9 @@ export const ALERTS_POLL_MS = 300_000;
 /** How often the provider checks whether a poll is due. */
 export const ALERTS_TICK_MS = 30_000;
 
+/** What a screen reader hears once "Mark all as seen" has cleared the list. */
+export const MARKED_SEEN_ANNOUNCEMENT = "Marked all new matches as seen.";
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
