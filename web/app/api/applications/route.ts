@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { touchLastActive } from "../../../../src/lib/alerts";
 import {
   addManualApplication,
   readApplications,
@@ -48,12 +49,24 @@ export async function GET(request: Request) {
     const cursor = searchParams.get("cursor");
     const limit = limitParam ? Number(limitParam) : undefined;
 
-    const eligibility = await loadEligibilityContext(userId);
-    const { applications, nextCursor } = await readApplications(userId, {
-      limit: Number.isFinite(limit) ? limit : undefined,
-      cursor,
-      eligibility,
-    });
+    // Recording that the user is here runs beside the read, so it adds no wait,
+    // and a failure to record it never fails the read.
+    const [{ applications, nextCursor }] = await Promise.all([
+      loadEligibilityContext(userId).then((eligibility) =>
+        readApplications(userId, {
+          limit: Number.isFinite(limit) ? limit : undefined,
+          cursor,
+          eligibility,
+        }),
+      ),
+      touchLastActive(userId, new Date()).catch((err) => {
+        console.error(
+          `[alerts] could not record activity for user ${userId}:`,
+          err instanceof Error ? err.message : "unknown error",
+        );
+        return false;
+      }),
+    ]);
     return NextResponse.json({ applications, nextCursor });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
