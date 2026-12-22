@@ -56,23 +56,29 @@ async function loadJobDescription(app: OwnedApplication): Promise<string | null>
 
   log.info("📄 Fetching the job description...");
   let browser: Browser | undefined;
+  let fetched: string;
   try {
     browser = await chromium.launch({ headless: true });
-    const fetched = await fetchJD(browser, app.url);
-    const readability = checkJdReadable(fetched);
-    if (!readability.ok) {
-      log.warn(`⚠️  Couldn't read the job description: ${readability.reason}`);
-      return null;
-    }
-    const jd = fetched.slice(0, MAX_JD_CHARS);
-    log.info(`📄 Fetched the job description (${jd.length} chars)`);
-    await setPostingJD(app.url, jd).catch((err: unknown) =>
-      log.warn(`JD cache write failed: ${err instanceof Error ? err.name : "unknown"}`),
-    );
-    return jd;
+    fetched = await fetchJD(browser, app.url);
+  } catch (err) {
+    // A browser that won't start or a page that throws: the user can still paste the text.
+    log.warn(`[tailor] JD fetch failed: ${err instanceof Error ? err.name : "unknown"}`);
+    return null;
   } finally {
     await browser?.close();
   }
+
+  const readability = checkJdReadable(fetched);
+  if (!readability.ok) {
+    log.warn(`⚠️  Couldn't read the job description: ${readability.reason}`);
+    return null;
+  }
+  const jd = fetched.slice(0, MAX_JD_CHARS);
+  log.info(`📄 Fetched the job description (${jd.length} chars)`);
+  await setPostingJD(app.url, jd).catch((err: unknown) =>
+    log.warn(`JD cache write failed: ${err instanceof Error ? err.name : "unknown"}`),
+  );
+  return jd;
 }
 
 async function main(): Promise<void> {

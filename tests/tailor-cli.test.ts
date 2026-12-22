@@ -281,6 +281,55 @@ it("fails before asking the AI when the page can't be read, and still closes the
   expect(m.closeBrowser).toHaveBeenCalledTimes(1);
 });
 
+it("asks for the description to be pasted when the browser won't start", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.launch.mockRejectedValue(
+    new Error("browserType.launch: Executable doesn't exist at /ms-playwright/chromium"),
+  );
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.markTailorFailed).toHaveBeenCalledWith(
+    USER,
+    APP_ID,
+    TAILOR_ERRORS.noJobDescription,
+    "drafting",
+  );
+  expect(result.lines).toContain(`❌ ${TAILOR_ERRORS.noJobDescription}`);
+  expect(result.lines.filter((line) => line.includes("JD fetch failed"))).toEqual([
+    "[tailor] JD fetch failed: Error",
+  ]);
+  expect(result.lines.join("\n")).not.toMatch(/Executable|ms-playwright|jobs\.example\.com/);
+  expect(m.fetchJD).not.toHaveBeenCalled();
+  expect(m.callLLM).not.toHaveBeenCalled();
+});
+
+it("asks for the description to be pasted when the page load throws, and closes the browser", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  // A throw that escapes the page fetch after the browser started (the page.goto step).
+  const thrown = new Error(`page.goto: Timeout 30000ms exceeded navigating to "${URL}"`);
+  thrown.name = "TimeoutError";
+  m.fetchJD.mockRejectedValue(thrown);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.markTailorFailed).toHaveBeenCalledWith(
+    USER,
+    APP_ID,
+    TAILOR_ERRORS.noJobDescription,
+    "drafting",
+  );
+  expect(result.lines.filter((line) => line.includes("JD fetch failed"))).toEqual([
+    "[tailor] JD fetch failed: TimeoutError",
+  ]);
+  expect(result.lines.join("\n")).not.toMatch(/page\.goto|Timeout 30000|jobs\.example\.com/);
+  expect(m.closeBrowser).toHaveBeenCalledTimes(1);
+  expect(m.setPostingJD).not.toHaveBeenCalled();
+  expect(m.callLLM).not.toHaveBeenCalled();
+});
+
 it("fails without a browser when the job has no link and nothing pasted", async () => {
   m.getOwnedApplication.mockResolvedValue({ ...APP, url: null });
 
