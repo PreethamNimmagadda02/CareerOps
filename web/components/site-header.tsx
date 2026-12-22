@@ -72,7 +72,7 @@ export function SiteHeader() {
               <Bell className="h-[1.2rem] w-[1.2rem]" aria-hidden="true" />
               <span
                 aria-hidden="true"
-                className="absolute right-0.5 top-0.5 min-w-[1.125rem] rounded-full bg-primary px-1 text-center text-[0.625rem] font-semibold leading-[1.125rem] tabular-nums text-primary-foreground"
+                className="absolute -right-1.5 -top-1.5 min-w-[1.125rem] rounded-full bg-primary px-1 ring-2 ring-background text-center text-[0.625rem] font-semibold leading-[1.125rem] tabular-nums text-primary-foreground"
               >
                 {badge}
               </span>
