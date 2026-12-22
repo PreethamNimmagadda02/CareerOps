@@ -53,6 +53,12 @@ const FACT_LINE =
  */
 const VALUE_QUOTE_SPLIT = /(?:\s*[—–]|\s+-{1,2}\s)\s*(?=["“'‘]|none\b)/i;
 
+/**
+ * The fallback for a quote written without quote marks: the first em or en dash
+ * with whitespace on both sides. "3–5" has none, so it never splits here either.
+ */
+const SPACED_DASH_SPLIT = /\s+[—–]\s+/;
+
 const LIST_SEPARATOR = /\s*(?:[,;/]|\bor\b)\s*/i;
 const LANGUAGE_SEPARATOR = /\s*(?:[,;/]|\b(?:or|and)\b)\s*/i;
 
@@ -136,7 +142,7 @@ function factKeyOf(rawKey: string): FactKey {
 
 /** A fact line's value and quote, or null for an empty line or a copied template line. */
 function readLine(rest: string): RawLine | null {
-  const split = VALUE_QUOTE_SPLIT.exec(rest);
+  const split = VALUE_QUOTE_SPLIT.exec(rest) ?? SPACED_DASH_SPLIT.exec(rest);
   const value = trimValue(split ? rest.slice(0, split.index) : rest);
   // The prompt's template reads `YES | NO | UNKNOWN` and `<number or NONE>`.
   if (value === "" || /[|<]/.test(value)) return null;

@@ -129,6 +129,29 @@ describe("parseEligibility", () => {
     expect(out.minYears).toEqual({ value: 3, quote: "3–5 years" });
   });
 
+  it("reads a quote written without quote marks after a spaced dash", () => {
+    const out = facts([
+      "LANGUAGES: German — Fluency in German is required",
+      "SPONSORSHIP: NO – we are unable to sponsor visas for this role.",
+    ]);
+    expect(out.languages).toEqual({ value: ["German"], quote: "Fluency in German is required" });
+    expect(out.sponsorship).toEqual({
+      value: "no",
+      quote: "we are unable to sponsor visas for this role.",
+    });
+  });
+
+  it("checks an unmarked quote like any other, and keeps a dash inside the value", () => {
+    const jd = `${JD}\nWe want 3–5 years of experience.`;
+    const out = facts(["MIN_YEARS: 3–5 — 3–5 years of experience"], jd);
+    expect(out.minYears).toEqual({ value: 3, quote: "3–5 years of experience" });
+
+    const unverified = facts(["MIN_YEARS: 3–5 — 9–12 years of experience"], jd);
+    expect(unverified.minYears).toEqual({ value: 3, quote: null });
+    const invented = facts(["LANGUAGES: French — Fluency in French is required"]);
+    expect(invented.languages).toEqual({ value: ["French"], quote: null });
+  });
+
   it("drops an unverified SPONSORSHIP: NO to UNKNOWN", () => {
     const out = facts(['SPONSORSHIP: NO — "this role is not eligible for visa sponsorship"']);
     expect(out.sponsorship).toEqual({ value: "unknown", quote: null });
