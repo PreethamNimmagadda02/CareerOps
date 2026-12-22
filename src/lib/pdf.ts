@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -15,14 +16,40 @@ export interface PdfResult {
   buffer: Buffer;
 }
 
+/** A `<style>` block. Résumé text is HTML-escaped, so it can't open one. */
+const STYLE_BLOCK = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
+
 /**
- * Point self-hosted fonts referenced as `./fonts/` at absolute `file://` URLs
- * so Chromium can load them while rendering an in-memory page.
+ * A self-hosted font in a stylesheet: `url(./fonts/<name>.woff2)`, quoted or not. The name is a
+ * plain file name (no slash, no leading dot), so only files in the fonts directory are read.
+ */
+const FONT_URL = /url\(\s*(['"]?)\.\/fonts\/([\w-][\w.-]*\.woff2)\1\s*\)/g;
+
+/**
+ * Inline the self-hosted fonts that `<style>` blocks reference as `./fonts/<name>.woff2`, as
+ * `data:` URLs read from `fontsDir`. Chromium renders the PDF from an in-memory page
+ * (`about:blank`), which isn't allowed to load `file://` URLs: a font pointed at on disk never
+ * loads, and the PDF falls back to a system font.
+ *
+ * Only `<style>` blocks change, so text that happens to read `url(./fonts/…)` stays text. A
+ * referenced font that isn't in `fontsDir` throws (ENOENT, naming the file): the template's
+ * fonts ship with the app, so a missing one is a broken build, not a reason to print quietly in
+ * another font.
  */
 export function rewriteFontUrls(html: string, fontsDir: string): string {
-  return html
-    .replace(/url\(['"]?\.\/fonts\//g, `url('file://${fontsDir}/`)
-    .replace(/file:\/\/([^'")]+)\.woff2['"]\)/g, `file://$1.woff2')`);
+  const inlined = new Map<string, string>();
+  const dataUrl = (name: string): string => {
+    let url = inlined.get(name);
+    if (url === undefined) {
+      const font = readFileSync(resolve(fontsDir, name));
+      url = `data:font/woff2;base64,${font.toString("base64")}`;
+      inlined.set(name, url);
+    }
+    return url;
+  };
+  return html.replace(STYLE_BLOCK, (block) =>
+    block.replace(FONT_URL, (_match, _quote: string, name: string) => `url('${dataUrl(name)}')`),
+  );
 }
 
 /**
