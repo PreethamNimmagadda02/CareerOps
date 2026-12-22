@@ -149,23 +149,28 @@ export async function markTailorFailed(
 /**
  * The PDF is stored: `rendering` → `ready`, and the application's PDF column
  * becomes ✅, in one transaction. Returns whether the row was still `rendering`.
+ *
+ * The application is touched only when the row moved. If the user edited or
+ * tried again mid-render, the row isn't ready and its `pdfKey` wasn't saved, so a
+ * ✅ would promise a download that isn't there.
  */
 export async function markTailorReady(
   userId: string,
   applicationId: string,
   pdfKey: string,
 ): Promise<boolean> {
-  const [resume] = await db.$transaction([
-    db.tailoredResume.updateMany({
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.tailoredResume.updateMany({
       where: { userId, applicationId, status: "rendering" },
       data: { status: "ready", pdfKey, error: null },
-    }),
-    db.application.updateMany({
+    });
+    if (count === 0) return false;
+    await tx.application.updateMany({
       where: { id: applicationId, userId },
       data: { pdf: "✅" },
-    }),
-  ]);
-  return resume.count > 0;
+    });
+    return true;
+  });
 }
 
 /**

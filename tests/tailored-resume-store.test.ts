@@ -14,6 +14,9 @@ const m = vi.hoisted(() => ({
   appFindFirst: vi.fn(),
   appUpdateMany: vi.fn(),
   transaction: vi.fn(),
+  // The writes inside an interactive transaction go through `tx`, not `db`.
+  txUpdateMany: vi.fn(),
+  txAppUpdateMany: vi.fn(),
   latestJobForTarget: vi.fn(),
 }));
 
@@ -66,11 +69,19 @@ const VERIFIED: TailoredCv = {
   skills: ["TypeScript"],
 };
 
+const tx = {
+  tailoredResume: { updateMany: m.txUpdateMany },
+  application: { updateMany: m.txAppUpdateMany },
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   m.updateMany.mockResolvedValue({ count: 1 });
   m.appUpdateMany.mockResolvedValue({ count: 1 });
-  m.transaction.mockImplementation((ops: Promise<unknown>[]) => Promise.all(ops));
+  m.txUpdateMany.mockResolvedValue({ count: 1 });
+  m.txAppUpdateMany.mockResolvedValue({ count: 1 });
+  // The callback form: run it with the transaction client.
+  m.transaction.mockImplementation(async (run: (client: typeof tx) => Promise<unknown>) => run(tx));
 });
 
 describe("getOwnedApplication", () => {
@@ -236,19 +247,27 @@ describe("markTailorReady", () => {
     expect(await markTailorReady(USER_ID, APP_ID, "cv/user-1/x.pdf")).toBe(true);
 
     expect(m.transaction).toHaveBeenCalledTimes(1);
-    expect(m.updateMany.mock.calls[0][0]).toEqual({
+    expect(m.txUpdateMany.mock.calls[0][0]).toEqual({
       where: { userId: USER_ID, applicationId: APP_ID, status: "rendering" },
       data: { status: "ready", pdfKey: "cv/user-1/x.pdf", error: null },
     });
-    expect(m.appUpdateMany.mock.calls[0][0]).toEqual({
+    expect(m.txAppUpdateMany.mock.calls[0][0]).toEqual({
       where: { id: APP_ID, userId: USER_ID },
       data: { pdf: "✅" },
     });
+    // Both writes ran inside the transaction, not on the shared client.
+    expect(m.updateMany).not.toHaveBeenCalled();
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("returns false when the row wasn't rendering", async () => {
-    m.updateMany.mockResolvedValueOnce({ count: 0 });
+  it("leaves Application.pdf alone when the row has moved on", async () => {
+    m.txUpdateMany.mockResolvedValueOnce({ count: 0 });
+
     expect(await markTailorReady(USER_ID, APP_ID, "cv/user-1/x.pdf")).toBe(false);
+
+    expect(m.txUpdateMany).toHaveBeenCalledTimes(1);
+    expect(m.txAppUpdateMany).not.toHaveBeenCalled();
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -265,9 +284,13 @@ describe("scoping", () => {
 
     expect(m.create.mock.calls.length).toBeGreaterThan(0);
     for (const [arg] of m.create.mock.calls) expect(arg.data.userId).toBe(USER_ID);
-    expect(m.updateMany.mock.calls.length).toBe(5);
+    expect(m.updateMany.mock.calls.length).toBe(4);
     for (const [arg] of m.updateMany.mock.calls) expect(arg.where.userId).toBe(USER_ID);
-    for (const [arg] of m.appUpdateMany.mock.calls) expect(arg.where.userId).toBe(USER_ID);
+    // markTailorReady writes inside its transaction.
+    expect(m.txUpdateMany.mock.calls.length).toBe(1);
+    expect(m.txAppUpdateMany.mock.calls.length).toBe(1);
+    for (const [arg] of m.txUpdateMany.mock.calls) expect(arg.where.userId).toBe(USER_ID);
+    for (const [arg] of m.txAppUpdateMany.mock.calls) expect(arg.where.userId).toBe(USER_ID);
   });
 });
 
