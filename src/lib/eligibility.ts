@@ -9,7 +9,8 @@
  * the posting.
  *
  * Pure and dependency-free (apart from the report-section helper and a
- * type-only import): the web dashboard imports this module too.
+ * type-only import). The CLIs use it, and on the web only server-side code
+ * imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`.
  */
 import { section } from "./evaluation.js";
 import type { Profile } from "./profile-store.js";

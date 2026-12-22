@@ -161,7 +161,7 @@ describe("rejudgeAfterProfileSave", () => {
 
     await rejudgeAfterProfileSave("u", null);
 
-    // Judging a missing profile as "unknown" would flip every blocked job to ok.
+    // Judging a missing profile as "unknown" would turn every blocked job into a "check" (E-D8).
     expect(rejudgeEligibility).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
   });

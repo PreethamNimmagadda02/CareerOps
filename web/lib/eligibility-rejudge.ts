@@ -13,7 +13,8 @@ import { rejudgeEligibility } from "../../src/lib/tracker";
  * save, but is always logged (the user id and the reason only, never profile data).
  *
  * A profile that couldn't be read back (null) skips the re-judge: judged as "unknown",
- * every stored "blocked" would flip to "ok".
+ * every stored "blocked" would become "check" (under E-D8 a sponsorship block judged
+ * for an unknown need is a "check").
  */
 export async function rejudgeAfterProfileSave(
   userId: string,

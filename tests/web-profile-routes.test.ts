@@ -88,7 +88,7 @@ describe("PATCH /api/profile", () => {
 
     const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
-    // Judged as "unknown", every stored "blocked" would flip to "ok".
+    // Judged as "unknown", every stored "blocked" would become "check" (E-D8).
     expect(res.status).toBe(200);
     expect(rejudgeEligibility).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
