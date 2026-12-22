@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { slugify, today } from "../src/lib/text.js";
 import type { writeReport } from "../src/lib/tracker.js";
@@ -140,6 +140,7 @@ beforeEach(() => {
     throw new Error("network disabled in tests");
   });
   vi.stubEnv("NVIDIA_API_KEY", "test-key");
+  vi.stubEnv("OPENCODE_API_KEY", undefined);
   vi.stubEnv("CAREER_OPS_PROVIDER", undefined);
   vi.stubEnv("CAREER_OPS_MODEL", undefined);
   vi.stubEnv("MINIO_BUCKET", "test-bucket"); // printed in the summary: never the shell's
@@ -271,4 +272,96 @@ it("stores no eligibility and skips the re-judge when the section can't be read"
   expect(m.writeReport.mock.calls[0][0].evaluation).not.toContain("| Sponsorship | No |");
   expect(m.updateTracker.mock.calls[0][7]).toEqual({ facts: null, status: null });
   expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+});
+
+// Which provider, model and key the run uses, and what it says about them.
+// Values are from BUILTIN_PROVIDERS in src/lib/llm.ts. No snapshots here.
+describe("provider, model and API key", () => {
+  const ONE_JOB = ["--limit", "1", "--concurrency", "1"]; // only `cached` is scored
+  const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
+  const ZEN_URL = "https://opencode.ai/zen/v1";
+  const NO_KEY = "⚠️  No API key found. Set NVIDIA_API_KEY in .env or env.";
+  const GET_KEY = "   Get your key at: https://opencode.ai/auth  then run /connect in opencode";
+
+  function llmCall(baseURL: string, model: string, apiKey: string) {
+    return { prompt: expect.any(String), apiKey, baseURL, model };
+  }
+
+  it("uses --provider and --model, with that provider's own key", async () => {
+    vi.stubEnv("OPENCODE_API_KEY", "zen-key"); // zen's own key; NVIDIA_API_KEY is set too
+    const run = await runCli(
+      load,
+      ["--provider", "zen", "--model", "some-model", ...ONE_JOB],
+      m.closeDb,
+    );
+    expect(run.exitCode).toBe(0);
+    expect(m.callLLM).toHaveBeenCalledWith(llmCall(ZEN_URL, "some-model", "zen-key"));
+    expect(run.lines).toContain(`   provider    : zen  (${ZEN_URL})`);
+    expect(run.lines).toContain("   model       : some-model");
+    expect(run.lines).toContain("[#cached] 🤖 Evaluating via zen / some-model...");
+    expect(m.writeReport).toHaveBeenCalledWith(
+      expect.objectContaining({ providerLabel: "zen / some-model" }),
+    );
+  });
+
+  it("takes the provider and model from CAREER_OPS_PROVIDER and CAREER_OPS_MODEL with no flags", async () => {
+    vi.stubEnv("CAREER_OPS_PROVIDER", "zen");
+    vi.stubEnv("CAREER_OPS_MODEL", "env-model");
+    vi.stubEnv("OPENCODE_API_KEY", "zen-key");
+    const run = await runCli(load, ONE_JOB, m.closeDb);
+    expect(m.callLLM).toHaveBeenCalledWith(llmCall(ZEN_URL, "env-model", "zen-key"));
+    expect(run.lines).toContain(`   provider    : zen  (${ZEN_URL})`);
+    expect(run.lines).toContain("   model       : env-model");
+  });
+
+  it("lets --provider and --model win over CAREER_OPS_PROVIDER and CAREER_OPS_MODEL", async () => {
+    vi.stubEnv("CAREER_OPS_PROVIDER", "zen");
+    vi.stubEnv("CAREER_OPS_MODEL", "env-model");
+    vi.stubEnv("OPENCODE_API_KEY", "zen-key");
+    const run = await runCli(
+      load,
+      ["--provider", "nvidia", "--model", "flag-model", ...ONE_JOB],
+      m.closeDb,
+    );
+    expect(m.callLLM).toHaveBeenCalledWith(llmCall(NVIDIA_URL, "flag-model", "test-key"));
+    expect(run.lines).toContain(`   provider    : nvidia  (${NVIDIA_URL})`);
+    expect(run.lines).toContain("   model       : flag-model");
+  });
+
+  it("uses the provider's own key ahead of OPENCODE_API_KEY", async () => {
+    vi.stubEnv("OPENCODE_API_KEY", "opencode-key"); // NVIDIA_API_KEY is "test-key"
+    await runCli(load, ONE_JOB, m.closeDb);
+    expect(m.callLLM).toHaveBeenCalledWith(
+      llmCall(NVIDIA_URL, "nvidia/nemotron-3.5-super-vl-120b-a12b", "test-key"),
+    );
+  });
+
+  it("falls back to OPENCODE_API_KEY when the provider's own key isn't set", async () => {
+    vi.stubEnv("NVIDIA_API_KEY", undefined);
+    vi.stubEnv("OPENCODE_API_KEY", "opencode-key");
+    const run = await runCli(load, ONE_JOB, m.closeDb);
+    expect(m.callLLM).toHaveBeenCalledWith(
+      llmCall(NVIDIA_URL, "nvidia/nemotron-3.5-super-vl-120b-a12b", "opencode-key"),
+    );
+    expect(run.lines).not.toContain(NO_KEY);
+  });
+
+  it("warns before the header when there is no API key, then calls with a placeholder", async () => {
+    vi.stubEnv("NVIDIA_API_KEY", undefined);
+    const run = await runCli(load, ONE_JOB, m.closeDb);
+    expect(run.lines).toContain(NO_KEY);
+    expect(run.lines).toContain(GET_KEY);
+    expect(run.lines.indexOf(NO_KEY)).toBeLessThan(run.lines.indexOf("🤖 evaluate-agent"));
+    expect(m.callLLM).toHaveBeenCalledWith(
+      llmCall(NVIDIA_URL, "nvidia/nemotron-3.5-super-vl-120b-a12b", "dummy"),
+    );
+  });
+
+  it("doesn't warn about a missing key with --dry-run", async () => {
+    vi.stubEnv("NVIDIA_API_KEY", undefined);
+    const run = await runCli(load, ["--dry-run", ...ONE_JOB], m.closeDb);
+    expect(run.lines).not.toContain(NO_KEY);
+    expect(run.lines).not.toContain(GET_KEY);
+    expect(run.lines).toContain("🤖 evaluate-agent");
+  });
 });
