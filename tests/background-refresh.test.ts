@@ -116,10 +116,13 @@ describe("refreshUser", () => {
     expect(m.count).toHaveBeenCalledWith({
       where: { userId: "u1", evaluatedAt: { gte: A_DAY_BEFORE } },
     });
+    // Discarded, Rejected and SKIP rows can't become new matches, so they don't
+    // use up the day's scoring.
     expect(m.evaluatePending).toHaveBeenCalledWith("u1", {
       limit: 13,
       newestFirst: true,
       skipUnreadable: true,
+      skipClosedOut: true,
       concurrency: 12,
     });
     expect(result).toEqual({ status: "done", added: 3, scoreLimit: 13, evaluated: 4 });

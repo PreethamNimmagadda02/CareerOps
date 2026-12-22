@@ -11,6 +11,7 @@
  * caller decides what that means. A run where every attempt failed still
  * throws, as the CLI always has.
  */
+import type { AppStatus } from "@prisma/client";
 import { chromium, type Browser } from "playwright";
 
 import { loadCandidateContext } from "./candidate-loader.js";
@@ -53,7 +54,11 @@ export interface EvaluateOptions {
   model?: string | null;
   newestFirst?: boolean; // take the newest pending rows first; default false
   skipUnreadable?: boolean; // skip rows with jdError and no pasted jdText; default false
+  skipClosedOut?: boolean; // skip Discarded, Rejected and SKIP rows (CLOSED_OUT); default false
 }
+
+/** Statuses the user has closed a job out with: such a row can never become a new match. */
+const CLOSED_OUT: ReadonlySet<AppStatus> = new Set<AppStatus>(["Discarded", "Rejected", "SKIP"]);
 
 export type EvaluateResult =
   | { status: "not_ready"; missing: string[] }
@@ -158,6 +163,18 @@ export async function evaluatePending(
     if (dropped > 0) {
       log.info(
         `⏭️  Skipping ${dropped} job(s) whose page couldn't be read — paste the description to score them.`,
+      );
+    }
+  }
+  // Background runs score to find new matches, and a job the user has closed out
+  // can't become one. Filtered before the limit, so these rows don't use it up.
+  if (opts.skipClosedOut) {
+    const open = targets.filter((j) => !CLOSED_OUT.has(j.status));
+    const dropped = targets.length - open.length;
+    targets = open;
+    if (dropped > 0) {
+      log.info(
+        `⏭️  Skipping ${dropped} job(s) marked Discarded, Rejected or SKIP — they can't become new matches.`,
       );
     }
   }

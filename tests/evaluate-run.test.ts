@@ -232,6 +232,62 @@ describe("which rows it scores", () => {
     expect(lines.some((l) => l.includes("whose page couldn't be read"))).toBe(false);
   });
 
+  // Unscored, with a cached page, one per tracker status (the AppStatus enum).
+  const BY_STATUS = [
+    "Evaluated",
+    "Applied",
+    "Responded",
+    "Interview",
+    "Offer",
+    "Rejected",
+    "Discarded",
+    "SKIP",
+  ].map((status) => row(status, { status }));
+
+  it("skips Discarded, Rejected and SKIP rows when asked", async () => {
+    m.getApplications.mockResolvedValue(BY_STATUS);
+    const result = await evaluatePending("u1", { limit: 20, skipClosedOut: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["Evaluated", "Applied", "Responded", "Interview", "Offer"]);
+    expect(lines).toContain(
+      "⏭️  Skipping 3 job(s) marked Discarded, Rejected or SKIP — they can't become new matches.",
+    );
+    expect(result).toEqual({ status: "done", evaluated: 5, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("still scores Discarded, Rejected and SKIP rows by default, as the CLI does", async () => {
+    m.getApplications.mockResolvedValue(BY_STATUS);
+    await evaluatePending("u1", { limit: 20, concurrency: 1 });
+    expect(updatedIds()).toEqual(BY_STATUS.map((r) => r.num));
+    expect(lines.some((l) => l.includes("marked Discarded, Rejected or SKIP"))).toBe(false);
+  });
+
+  it("doesn't let a closed-out row use up the limit", async () => {
+    // Newest first, the three newest rows are closed out. With a limit of 2 the two
+    // newest rows that can still become matches are the ones scored.
+    m.getApplications.mockResolvedValue([
+      row("older"),
+      row("old"),
+      row("rejected", { status: "Rejected" }),
+      row("skip", { status: "SKIP" }),
+      row("discarded", { status: "Discarded" }),
+    ]);
+    const result = await evaluatePending("u1", {
+      limit: 2,
+      newestFirst: true,
+      skipClosedOut: true,
+      concurrency: 1,
+    });
+    expect(updatedIds()).toEqual(["old", "older"]);
+    expect(result).toEqual({ status: "done", evaluated: 2, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("has nothing to do when every pending row is closed out and they're skipped", async () => {
+    m.getApplications.mockResolvedValue([DONE, row("gone", { status: "Discarded" })]);
+    const result = await evaluatePending("u1", { limit: 5, skipClosedOut: true });
+    expect(result).toEqual({ status: "nothing_to_do" });
+    expect(m.callLLM).not.toHaveBeenCalled();
+  });
+
   it("has nothing to do when every pending row is unreadable and they're skipped", async () => {
     m.getApplications.mockResolvedValue([DONE, row("wall", { jdError: CANT_READ })]);
     const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true });
