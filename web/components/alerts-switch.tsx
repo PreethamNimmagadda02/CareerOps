@@ -11,6 +11,10 @@ import { cn } from "@/lib/utils";
  * It only shows the value it is given: the parent saves the change and passes the
  * saved value back in, so the switch moves once the save has gone through. It works
  * whether or not any profile section is open for editing.
+ *
+ * While a save is in flight a click does nothing, so one toggle can't send two saves.
+ * The button is marked `aria-disabled` and not `disabled`: a focused button that
+ * becomes `disabled` loses keyboard focus, so the next toggle would need a Shift+Tab.
  */
 export function AlertsSwitch({
   enabled,
@@ -41,9 +45,11 @@ export function AlertsSwitch({
         aria-checked={enabled}
         aria-labelledby={titleId}
         aria-describedby={helpId}
-        disabled={saving}
-        onClick={() => onChange(!enabled)}
-        className="inline-flex min-h-[44px] shrink-0 items-center gap-3 self-start rounded-lg px-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-60 sm:self-center"
+        aria-disabled={saving}
+        onClick={() => {
+          if (!saving) onChange(!enabled);
+        }}
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-3 self-start rounded-lg px-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-disabled:pointer-events-none aria-disabled:opacity-60 sm:self-center"
       >
         <span
           aria-hidden="true"
