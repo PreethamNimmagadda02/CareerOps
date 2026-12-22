@@ -87,14 +87,25 @@ const RESTRICTIVE_CUE =
   /\b(?:not|no|never|unable|unavailable|ineligible|cannot|can't|cant|won't|wont|don't|dont|doesn't|doesnt|isn't|isnt|aren't|arent|will\s+not|without|only|must|requires?|required|requirement)\b/;
 
 /**
- * Equal-opportunity wording. It often mentions citizenship ("does not
- * discriminate on the basis of ... citizenship status"), which is about hiring
- * fairly, not about sponsoring visas.
+ * Equal-opportunity wording. It often mentions citizenship or visas ("does not
+ * discriminate on the basis of ... citizenship status", "visa status will not
+ * be a factor"), which is about hiring fairly, not about sponsoring visas.
  */
-const EQUAL_OPPORTUNITY = /discriminat|equal opportunity|without regard|regardless of/;
+const EQUAL_OPPORTUNITY =
+  /discriminat|equal opportunity|without regard|regardless of|\b(?:citizenship|immigration|visa)\s+status\b/;
 
-/** A quote that names sponsorship or visas itself. */
-const NAMES_SPONSORSHIP = /(?:^|[^\w-])(?:sponsor\w*|visas?)\b/;
+/** A quote that names sponsorship itself; only this keeps an equal-opportunity sentence as evidence. */
+const NAMES_SPONSORSHIP = /(?:^|[^\w-])sponsor\w*\b/;
+
+/**
+ * Work-authorization boilerplate: "must be authorized to work in the US",
+ * "valid work authorization is required". Postings that do sponsor say it too.
+ */
+const WORK_AUTHORIZATION_WORDING =
+  /authori[sz]ed\s+to\s+work|eligible\s+to\s+work|work\s+authori[sz]ation|right\s+to\s+work|work\s+permit/;
+
+/** What makes that boilerplate a refusal: "without sponsorship", "US citizens", "green card holders". */
+const BEYOND_WORK_AUTHORIZATION = /sponsor|without|citizen|permanent\s+resident|green\s+card/;
 
 /** A value copied from the prompt's `YES/NO/UNKNOWN` style template: yes, no or unknown, a slash, and another. */
 const SLASHED_ECHO = /^(?:yes|no|unknown)\s*\/\s*(?:yes|no|unknown)\b/i;
@@ -215,7 +226,8 @@ function readLanguages(value: string): string[] {
  * gets a quiet default (unknown / none / not remote). Every quote is checked
  * against `jdText`: one that isn't found becomes null, and a `SPONSORSHIP: NO`
  * left without a found quote that is about sponsorship and restricts it
- * (and isn't an equal-opportunity sentence) becomes UNKNOWN.
+ * (and isn't an equal-opportunity sentence, or work-authorization wording
+ * alone) becomes UNKNOWN.
  */
 export function parseEligibility(report: string, jdText: string): EligibilityFacts | null {
   const body = section(report, "ELIGIBILITY");
@@ -250,7 +262,8 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
     (evidence === null ||
       !SPONSORSHIP_TOPIC.test(evidence) ||
       !RESTRICTIVE_CUE.test(evidence) ||
-      (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)))
+      (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)) ||
+      (WORK_AUTHORIZATION_WORDING.test(evidence) && !BEYOND_WORK_AUTHORIZATION.test(evidence)))
   ) {
     sponsorship.value = "unknown";
     sponsorship.quote = null;

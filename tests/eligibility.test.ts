@@ -178,8 +178,12 @@ describe("parseEligibility", () => {
   });
 
   it("keeps SPONSORSHIP: NO when the quote names sponsorship, visas or work authorization", () => {
-    const jd = `${JD}\nNo H-1B support. Work authorization is required. US citizens only.`;
-    for (const quote of ["No H-1B support", "Work authorization is required", "US citizens only"]) {
+    const jd = `${JD}\nNo H-1B support. Work authorization without sponsorship is required. US citizens only.`;
+    for (const quote of [
+      "No H-1B support",
+      "Work authorization without sponsorship is required",
+      "US citizens only",
+    ]) {
       const out = facts([`SPONSORSHIP: NO — "${quote}"`], jd);
       expect(out.sponsorship).toEqual({ value: "no", quote });
     }
@@ -199,8 +203,8 @@ describe("parseEligibility", () => {
       "We can’t sponsor work visas",
       "We won’t sponsor visas for this role",
       "Sponsorship will not be provided",
-      "Applicants require existing work authorization",
-      "Valid work authorization is a requirement",
+      "Applicants require existing work authorization without sponsorship",
+      "Valid work authorization as a US citizen or green card holder is a requirement",
     ];
     const jd = `${JD}\n${quotes.join("\n")}`;
     for (const quote of quotes) {
@@ -243,9 +247,56 @@ describe("parseEligibility", () => {
     }
   });
 
-  it("keeps SPONSORSHIP: NO when an equal-opportunity sentence also names sponsorship or visas", () => {
+  it("keeps SPONSORSHIP: NO when an equal-opportunity sentence also names sponsorship", () => {
     const quote = "We are an equal opportunity employer and cannot sponsor visas";
     const out = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}`);
+    expect(out.sponsorship).toEqual({ value: "no", quote });
+  });
+
+  // FR3-I3: an equal-opportunity sentence is never sponsorship evidence, even when it says "visa".
+  it.each([
+    "We do not discriminate on the basis of race, religion, national origin, or visa status",
+    "We do not discriminate based on immigration or visa status",
+    "Citizenship status will not be a factor",
+  ])("drops SPONSORSHIP: NO resting on %j", (quote) => {
+    const out = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}.`);
+    expect(out.sponsorship).toEqual({ value: "unknown", quote: null });
+  });
+
+  // FR3-M5: work-authorization boilerplate alone doesn't say the employer can't sponsor.
+  it.each([
+    "Must be authorized to work in the United States",
+    "Applicants must be legally authorized to work in the US",
+    "Candidates must be eligible to work in Canada",
+    "Applicants require existing work authorization",
+    "Valid work authorization is a requirement",
+    "Work authorization is required",
+    "You must have the right to work in the UK",
+  ])("drops SPONSORSHIP: NO resting only on work-authorization wording: %j", (quote) => {
+    const out = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}.`);
+    expect(out.sponsorship).toEqual({ value: "unknown", quote: null });
+  });
+
+  it("asks a user who needs sponsorship to check, not blocks, on work-authorization wording alone", () => {
+    const needs: EligibilityContext = { need: "needs", country: "India" };
+    const quote = "Must be authorized to work in the United States";
+    const parsed = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}.`);
+    expect(judgeEligibility(parsed, needs).status).toBe("check");
+
+    const refusal = "Must be authorized to work in the US without sponsorship";
+    const blocked = facts([`SPONSORSHIP: NO — "${refusal}"`], `${JD}\n${refusal}.`);
+    expect(blocked.sponsorship).toEqual({ value: "no", quote: refusal });
+    expect(judgeEligibility(blocked, needs).status).toBe("blocked");
+  });
+
+  it.each([
+    "Must be authorized to work in the US; we cannot sponsor",
+    "Must be authorized to work in the US without a visa",
+    "Must be authorized to work in the US as a citizen",
+    "Must be authorized to work in the US as a permanent resident",
+    "Must be authorized to work in the US and hold a green card",
+  ])("keeps SPONSORSHIP: NO when work-authorization wording says more: %j", (quote) => {
+    const out = facts([`SPONSORSHIP: NO — "${quote}"`], `${JD}\n${quote}.`);
     expect(out.sponsorship).toEqual({ value: "no", quote });
   });
 
