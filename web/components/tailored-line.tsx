@@ -1,0 +1,228 @@
+"use client";
+
+import * as React from "react";
+import { Check, Pencil, Undo2, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { editMaxLength, isUnchangedText, lineBadges, type BadgeTone } from "@/lib/tailored-resume";
+import { cn } from "@/lib/utils";
+import { TAILOR_ERRORS, TAILOR_LINE_MAX_CHARS, type Line } from "../../src/lib/tailor";
+
+const BADGE_TONES: Record<BadgeTone, string> = {
+  neutral: "bg-muted text-muted-foreground",
+  blue: "bg-ctp-blue/15 text-ctp-blue",
+  amber: "bg-ctp-yellow/15 text-ctp-yellow",
+};
+
+// Busy buttons are aria-disabled with a click guard, never `disabled`: a focused button that
+// becomes disabled loses keyboard focus. Button's own disabled styles don't apply, so these do.
+const BUSY = "aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
+/**
+ * One résumé line beside the CV line it came from, with its badges. "Revert" puts the CV line
+ * back; "Edit" lets the user write their own. Saving is the review's job (`onSave`): it rejects
+ * when the save failed, and the review has already said why.
+ */
+export function TailoredLine({
+  original,
+  line,
+  disabled,
+  onSave,
+  onEditingChange,
+}: {
+  /** The CV line this one came from; empty when the CV no longer has it. */
+  original: string;
+  line: Line;
+  /** No changes now: a job is working on the résumé, or another save is running. */
+  disabled: boolean;
+  onSave: (text: string) => Promise<void>;
+  /** Called with true when an edit box opens and false when it closes. */
+  onEditingChange?: (editing: boolean) => void;
+}) {
+  const [editing, setEditing] = React.useState(false);
+  const [text, setText] = React.useState(line.text);
+  const [saving, setSaving] = React.useState(false);
+  const [focusNext, setFocusNext] = React.useState<"box" | "edit" | null>(null);
+  const editRef = React.useRef<HTMLButtonElement>(null);
+  const boxRef = React.useRef<HTMLTextAreaElement>(null);
+  const id = React.useId();
+  const busy = disabled || saving;
+
+  React.useEffect(() => {
+    if (!editing) return;
+    onEditingChange?.(true);
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
+
+  // Focus follows the change: into the box when it opens, back to "Edit" when it closes or the
+  // "Revert" button that was pressed goes away.
+  React.useEffect(() => {
+    if (focusNext === null) return;
+    if (focusNext === "box" && boxRef.current) {
+      const box = boxRef.current;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
+    if (focusNext === "edit") editRef.current?.focus();
+    setFocusNext(null);
+  }, [focusNext]);
+
+  function startEditing() {
+    if (busy) return;
+    setText(line.text);
+    setEditing(true);
+    setFocusNext("box");
+  }
+
+  function cancel() {
+    if (saving) return;
+    setEditing(false);
+    setFocusNext("edit");
+  }
+
+  async function save(next: string) {
+    if (busy) return;
+    setSaving(true);
+    try {
+      await onSave(next);
+      setEditing(false);
+      setFocusNext("edit");
+    } catch {
+      // The review has shown and logged why. An edit stays open, so it can be saved again.
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const badges = lineBadges(line.flags);
+  const trimmed = text.trim();
+  // The server caps only the user's own words: not an unchanged line, nor the CV line.
+  const ownWords =
+    !isUnchangedText(line.text, text) && trimmed !== "" && trimmed !== original.trim();
+  const tooLong = ownWords && trimmed.length > TAILOR_LINE_MAX_CHARS;
+
+  return (
+    <div className="grid gap-x-6 gap-y-3 rounded-lg border border-border/70 bg-background/40 p-3 md:grid-cols-2">
+      <div className="min-w-0">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Your CV
+        </p>
+        <p className="mt-1 break-words text-sm text-muted-foreground">
+          {original || <span className="italic">No matching line in your CV</span>}
+        </p>
+      </div>
+
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Tailored
+          </p>
+          {badges.map((badge, i) => (
+            <span
+              key={i}
+              className={cn(
+                "rounded-md px-1.5 py-0.5 text-xs font-medium",
+                BADGE_TONES[badge.tone],
+              )}
+            >
+              {badge.label}
+            </span>
+          ))}
+        </div>
+
+        {editing ? (
+          <div className="mt-1.5">
+            <label htmlFor={`${id}-box`} className="sr-only">
+              Your words for this line
+            </label>
+            <textarea
+              id={`${id}-box`}
+              ref={boxRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                // Escape closes this box, not the review: Modal listens for it on the document.
+                e.preventDefault();
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+                cancel();
+              }}
+              maxLength={editMaxLength(line.text)}
+              readOnly={saving}
+              rows={3}
+              aria-describedby={`${id}-count`}
+              className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+            />
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                aria-disabled={busy}
+                onClick={() => void save(text)}
+                className={BUSY}
+              >
+                {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+                Save
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-disabled={saving}
+                onClick={cancel}
+                className={BUSY}
+              >
+                <X className="h-3.5 w-3.5" />
+                Cancel
+              </Button>
+              <p
+                id={`${id}-count`}
+                className={cn(
+                  "text-xs tabular-nums",
+                  tooLong ? "text-ctp-red" : "text-muted-foreground",
+                )}
+              >
+                {text.length}/{TAILOR_LINE_MAX_CHARS} characters.
+                {tooLong && ` ${TAILOR_ERRORS.lineTooLong}`}
+                {trimmed === "" && " Saving an empty line puts back your CV line."}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="mt-1 break-words text-sm text-foreground">{line.text}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {original !== "" && !isUnchangedText(line.text, original) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-disabled={busy}
+                  onClick={() => void save(original)}
+                  className={BUSY}
+                >
+                  {saving ? <Spinner className="h-3.5 w-3.5" /> : <Undo2 className="h-3.5 w-3.5" />}
+                  Revert
+                </Button>
+              )}
+              <Button
+                ref={editRef}
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-disabled={busy}
+                onClick={startEditing}
+                className={BUSY}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

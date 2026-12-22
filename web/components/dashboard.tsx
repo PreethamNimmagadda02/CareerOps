@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   ArrowUpDown,
   ChevronRight,
+  Download,
   ExternalLink,
   EyeOff,
   FileText,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   Search,
   ShieldX,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
@@ -38,13 +40,16 @@ import { LaunchPad } from "@/components/launch-pad";
 import { ReportModal } from "@/components/report-modal";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
+import { TailoredResumeModal } from "@/components/tailored-resume-modal";
 import { useToast } from "@/components/ui/toast";
 import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
+import { retryAfterMs, tailorButtonLabel } from "@/lib/tailored-resume";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { cn } from "@/lib/utils";
+import { TAILOR_ERRORS } from "../../src/lib/tailor";
 
 type SortMode = "score" | "date" | "company" | "status";
 
@@ -106,7 +111,12 @@ function DashboardInner() {
   const [hideBlocked, setHideBlocked] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
+  const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
+  /** The row whose "Tailor my résumé" request is in flight. */
+  const [tailoringNum, setTailoringNum] = React.useState<string | null>(null);
+  /** The row asked to wait before tailoring again (the server answered 429). */
+  const [tailorWaitNum, setTailorWaitNum] = React.useState<string | null>(null);
   const [expandedNum, setExpandedNum] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
@@ -414,6 +424,68 @@ function DashboardInner() {
     [],
   );
 
+  // The row's Tailor button. A job with a tailored résumé opens its review. One without starts
+  // tailoring first, then opens the review, which follows the job as it runs.
+  const tailorWaitTimerRef = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => () => window.clearTimeout(tailorWaitTimerRef.current), []);
+
+  const startTailor = React.useCallback(
+    async (app: Application) => {
+      const open = () => setOpenTailor({ num: app.num, title: `${app.company} — ${app.role}` });
+      if (app.tailorStatus !== null) {
+        open();
+        return;
+      }
+      setTailoringNum(app.num);
+      try {
+        const res = await fetch(`/api/applications/${app.num}/tailored-resume`, {
+          method: "POST",
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const tailorStatus = typeof data.status === "string" ? data.status : "drafting";
+          setApps((prev) => prev.map((a) => (a.num === app.num ? { ...a, tailorStatus } : a)));
+        } else if (res.status === 409) {
+          // Already being made (say, from another tab): the review shows how it's going, and
+          // the reload gives the row its real status.
+          void load({ background: true });
+        } else {
+          // Only the status is logged: the body can carry the user's details.
+          console.warn(`[tailored-resume] couldn't start tailoring (HTTP ${res.status})`);
+          toast.error("Couldn't start tailoring", data.error || TAILOR_ERRORS.unknown);
+          if (res.status === 429) {
+            // Too soon after the last start: hold the button for as long as the server asks.
+            setTailorWaitNum(app.num);
+            window.clearTimeout(tailorWaitTimerRef.current);
+            tailorWaitTimerRef.current = window.setTimeout(
+              () => setTailorWaitNum(null),
+              retryAfterMs(res.headers.get("Retry-After")),
+            );
+          }
+          return;
+        }
+        open();
+      } catch (err) {
+        console.warn(
+          `[tailored-resume] couldn't start tailoring (${err instanceof Error ? err.name : "unknown error"})`,
+        );
+        toast.error("Couldn't start tailoring", TAILOR_ERRORS.unknown);
+      } finally {
+        setTailoringNum(null);
+      }
+    },
+    [toast, load],
+  );
+
+  const closeTailor = React.useCallback(
+    (changed: boolean) => {
+      setOpenTailor(null);
+      // `load` refreshes the metrics too, so the "With PDF" count follows the row's download icon.
+      if (changed) void load({ background: true });
+    },
+    [load],
+  );
+
   const toggleExpanded = React.useCallback(
     (num: string) => setExpandedNum((cur) => (cur === num ? null : num)),
     [],
@@ -584,6 +656,9 @@ function DashboardInner() {
                     onReferralCopied={referralCopied}
                     onSaveNotes={saveNotes}
                     onSaveJd={saveJobDescription}
+                    tailoringNum={tailoringNum}
+                    tailorWaitNum={tailorWaitNum}
+                    onTailor={startTailor}
                   />
                   {filtered.length === 0 && (
                     <tr>
@@ -642,6 +717,11 @@ function DashboardInner() {
         title={openReport?.title}
         onClose={() => setOpenReport(null)}
       />
+      <TailoredResumeModal
+        applicationId={openTailor?.num ?? null}
+        title={openTailor?.title}
+        onClose={closeTailor}
+      />
     </div>
   );
 }
@@ -694,6 +774,9 @@ interface RowHandlers {
   onReferralCopied: (num: string) => void;
   onSaveNotes: (num: string, notes: string) => Promise<void>;
   onSaveJd: (num: string, jdText: string) => Promise<void>;
+  tailoringNum: string | null;
+  tailorWaitNum: string | null;
+  onTailor: (app: Application) => void;
 }
 
 /**
@@ -797,6 +880,16 @@ const AppRow = React.memo(function AppRow({
               <FileText className="h-4 w-4" /> #{app.reportNumber}
             </Button>
           )}
+          {app.tailoredPdf && (
+            <a
+              href={`/api/applications/${app.num}/tailored-resume/pdf`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              title="Download tailored résumé (PDF)"
+              aria-label="Download tailored résumé (PDF)"
+            >
+              <Download className="h-4 w-4" />
+            </a>
+          )}
           {app.jobUrl && (
             <a
               href={app.jobUrl}
@@ -827,6 +920,9 @@ function Rows({
   onReferralCopied,
   onSaveNotes,
   onSaveJd,
+  tailoringNum,
+  tailorWaitNum,
+  onTailor,
 }: RowHandlers & { apps: Application[]; grouped: boolean; senderName: string | null }) {
   const rows: React.ReactNode[] = [];
   let prevStatus = "";
@@ -848,6 +944,7 @@ function Rows({
     }
 
     const expanded = expandedNum === app.num;
+    const tailorHeld = tailoringNum === app.num || tailorWaitNum === app.num;
     rows.push(
       <AppRow
         key={app.num}
@@ -866,6 +963,34 @@ function Rows({
           <td />
           <td colSpan={6} className="animate-fade-in px-3 pb-4 pt-2">
             <ApplicationInsights app={app} />
+            {app.score !== null && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {/* aria-disabled, not disabled: the button keeps keyboard focus while its
+                    request runs, and the review hands focus back to it when it closes. */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-disabled={tailorHeld}
+                  onClick={() => {
+                    if (!tailorHeld) onTailor(app);
+                  }}
+                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                >
+                  {tailoringNum === app.num ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {tailorButtonLabel(app.tailorStatus)}
+                </Button>
+                {tailorWaitNum === app.num && (
+                  <span className="text-xs text-muted-foreground">
+                    Wait a few seconds, then try again.
+                  </span>
+                )}
+              </div>
+            )}
             {app.score === null && app.jdError && (
               <PasteJobDescription
                 key={`jd-${app.num}`}

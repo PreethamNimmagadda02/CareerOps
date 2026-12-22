@@ -15,7 +15,15 @@ export interface Application {
   status: string;
   /** Normalized canonical status (e.g. "evaluated", "applied"). */
   normStatus: string;
+  /** The tracker's PDF cell says ✅. Rows made by the old CLI set it too, so it can't link a file. */
   hasPdf: boolean;
+  /**
+   * The tailored résumé's status: "drafting" | "draft" | "rendering" | "ready" | "failed",
+   * or null when none has been started for this job.
+   */
+  tailorStatus: string | null;
+  /** The tailored résumé is ready and its PDF downloads from this job's row. */
+  tailoredPdf: boolean;
   reportNumber: string | null;
   reportPath: string | null;
   reportUrl: string | null;

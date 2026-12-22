@@ -90,6 +90,8 @@ export async function readApplications(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    // The row's Tailor button and download icon need only these two; drafts stay unread.
+    include: { tailoredResume: { select: { status: true, pdfKey: true } } },
   });
 
   const hasMore = dbApps.length > limit;
@@ -159,6 +161,9 @@ export async function readApplications(
       status,
       normStatus: normalizeStatus(status),
       hasPdf: (app.pdf ?? "").includes("✅"),
+      tailorStatus: app.tailoredResume?.status ?? null,
+      // The review's `hasPdf` rule: the PDF route serves only a ready résumé's PDF.
+      tailoredPdf: app.tailoredResume?.status === "ready" && app.tailoredResume.pdfKey != null,
       reportNumber: numMatch ? (numMatch[1] as string) : null,
       // `report` now stores the MinIO object name directly.
       reportPath: reportCell || null,

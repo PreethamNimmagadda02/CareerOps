@@ -682,6 +682,33 @@ describe("readApplications: dates and the taken-down notice", () => {
     expect(applications.map((a) => a.postingClosedAt)).toEqual([null, null]);
   });
 
+  // P5-D8: the row's Tailor button and download icon. Only a ready résumé's PDF downloads
+  // (P5-T9concerns), and the page reads each résumé's status and key, never its draft.
+  it("returns each job's tailored-résumé status and whether its PDF downloads", async () => {
+    pageIs([
+      row("a1", null, { tailoredResume: { status: "ready", pdfKey: "cv/u/a.pdf" } }),
+      row("a2", null),
+      row("a3", null, { tailoredResume: { status: "draft", pdfKey: "cv/u/a.pdf" } }),
+      row("a4", null, { tailoredResume: { status: "drafting", pdfKey: null } }),
+    ]);
+
+    const { applications } = await readApplications(USER);
+
+    expect(
+      applications.map(({ tailorStatus, tailoredPdf }) => ({ tailorStatus, tailoredPdf })),
+    ).toEqual([
+      { tailorStatus: "ready", tailoredPdf: true },
+      { tailorStatus: null, tailoredPdf: false },
+      { tailorStatus: "draft", tailoredPdf: false },
+      { tailorStatus: "drafting", tailoredPdf: false },
+    ]);
+    expect(db.application.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: { tailoredResume: { select: { status: true, pdfKey: true } } },
+      }),
+    );
+  });
+
   describe("listing trust", () => {
     const url = "https://boards.greenhouse.io/groww/jobs/321";
     const P = new Date("2026-08-01T00:00:00.000Z");

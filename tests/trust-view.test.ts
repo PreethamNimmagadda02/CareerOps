@@ -22,6 +22,8 @@ function app(o: Partial<Application>): Application {
     status: "Evaluated",
     normStatus: "evaluated",
     hasPdf: false,
+    tailorStatus: null,
+    tailoredPdf: false,
     reportNumber: null,
     reportPath: null,
     reportUrl: null,
