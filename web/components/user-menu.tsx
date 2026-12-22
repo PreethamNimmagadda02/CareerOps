@@ -24,10 +24,10 @@ export function UserMenu() {
 
   if (status === "loading") {
     return (
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 rounded-full border border-border bg-card/50 py-1 pl-1 pr-3">
+      <div className="flex items-center gap-1 sm:gap-2">
+        <div className="flex items-center gap-2 rounded-full border border-border bg-card/50 py-1 pl-1 pr-1 sm:pr-3">
           <Skeleton className="h-7 w-7 rounded-full" />
-          <Skeleton className="h-4 w-20" />
+          <Skeleton className="hidden h-4 w-20 sm:block" />
         </div>
         <Skeleton className="h-8 w-8 rounded-md" />
       </div>
@@ -42,10 +42,10 @@ export function UserMenu() {
   const label = profileName || session.user.name || email || "Account";
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1 sm:gap-2">
       <Link
         href="/profile"
-        className="flex items-center gap-2 rounded-full border border-border bg-card/50 py-1 pl-1 pr-3 transition-colors hover:border-primary/30 hover:bg-accent"
+        className="flex items-center gap-2 rounded-full border border-border bg-card/50 py-1 pl-1 pr-1 sm:pr-3 transition-colors hover:border-primary/30 hover:bg-accent"
         title="View profile"
       >
         {image ? (
@@ -56,9 +56,11 @@ export function UserMenu() {
             <UserIcon className="h-4 w-4" />
           </span>
         )}
-        <span className="max-w-[12rem] truncate text-sm text-muted-foreground" title={email ?? undefined}>
+        {/* Phones show the avatar only, so the header fits; the name stays for screen readers. */}
+        <span className="hidden max-w-[12rem] truncate text-sm text-muted-foreground sm:inline" title={email ?? undefined}>
           {label}
         </span>
+        <span className="sr-only sm:hidden">{label}</span>
       </Link>
       <Button
         variant="outline"

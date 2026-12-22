@@ -30,7 +30,7 @@ export function SiteHeader() {
 
   return (
     <header className="glass sticky top-0 z-30 border-b border-border/70">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Link
             href={onboarding ? "/onboarding" : "/"}
@@ -40,7 +40,9 @@ export function SiteHeader() {
             <Wordmark size="sm" />
           </Link>
 
-          <nav className={cn("items-center gap-1", onboarding ? "hidden" : "flex")} aria-label="Primary">
+          {/* Below sm the only nav item would be an icon-only link to "/", which the
+              wordmark already is, so it gives its room to the account controls. */}
+          <nav className={cn("items-center gap-1", onboarding ? "hidden" : "hidden sm:flex")} aria-label="Primary">
             {NAV.map(({ href, label, icon: Icon }) => {
               const active = pathname === href;
               return (
@@ -62,7 +64,7 @@ export function SiteHeader() {
             })}
           </nav>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           {!onboarding && badge && (
             <Link
               href="/#new-for-you"
