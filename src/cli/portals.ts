@@ -7,8 +7,8 @@
  * Usage:
  *   career-ops-portals list     [--json] [--disabled]
  *   career-ops-portals count
- *   career-ops-portals add      --name "Acme" --url "https://jobs.ashbyhq.com/acme" [--api URL]
- *   career-ops-portals update   --name "Acme" [--url URL] [--api URL]
+ *   career-ops-portals add      --name "Acme" --url "https://jobs.ashbyhq.com/acme" [--api URL] [--employer-name "Acme Inc."]
+ *   career-ops-portals update   --name "Acme" [--url URL] [--api URL] [--employer-name "Acme Inc."]
  *   career-ops-portals delete   --name "Acme"
  *   career-ops-portals enable   --name "Acme"
  *   career-ops-portals disable  --name "Acme"
@@ -52,7 +52,8 @@ async function cmdList(args: Args): Promise<void> {
   for (const p of portals) {
     const m = detectMethod(p.careersUrl, p.api);
     const flag = p.enabled ? "✓" : "✗";
-    log.info(`${flag} [${p.id}] ${p.name}  [${m}]  ${p.careersUrl ?? p.api ?? "(no url)"}`);
+    const uscis = p.employerName ? `  (USCIS: ${p.employerName})` : "";
+    log.info(`${flag} [${p.id}] ${p.name}  [${m}]  ${p.careersUrl ?? p.api ?? "(no url)"}${uscis}`);
   }
   log.info(`\n${portals.length} portal(s)${showDisabled ? "" : " (enabled)"}.`);
 }
@@ -77,6 +78,7 @@ async function cmdAdd(args: Args): Promise<void> {
       name,
       careersUrl: args.get("--url") ?? null,
       api: args.get("--api") ?? null,
+      employerName: args.get("--employer-name") || null,
       enabled: true,
     },
   });
@@ -95,6 +97,10 @@ async function cmdUpdate(args: Args): Promise<void> {
   const fields: Record<string, string | null> = {};
   if (args.get("--url") !== undefined) fields.careersUrl = args.get("--url") ?? null;
   if (args.get("--api") !== undefined) fields.api = args.get("--api") ?? null;
+  // An empty value clears the legal name.
+  if (args.get("--employer-name") !== undefined) {
+    fields.employerName = args.get("--employer-name") || null;
+  }
   if (Object.keys(fields).length === 0) {
     log.error("❌ Nothing to update. Pass at least one field.");
     process.exit(1);
@@ -170,8 +176,9 @@ async function main(): Promise<void> {
         "Usage: career-ops-portals <command> [options]\n\n" +
           "  list     [--json] [--disabled]          list portals (global)\n" +
           "  count                                   total / enabled count\n" +
-          "  add      --name X --url U [--api]       add a portal (global)\n" +
-          "  update   --name X [--url --api]\n" +
+          "  add      --name X --url U [--api] [--employer-name L]   add a portal (global)\n" +
+          "  update   --name X [--url --api --employer-name L]\n" +
+          "           --employer-name is the company's legal name in USCIS H-1B data ('' clears it)\n" +
           "  delete   --name X\n" +
           "  enable   --name X\n" +
           "  disable  --name X\n",

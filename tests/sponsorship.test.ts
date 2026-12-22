@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/lib/db.js", () => ({
-  db: { $executeRaw: vi.fn() },
+  db: {
+    $executeRaw: vi.fn(),
+    portal: { findMany: vi.fn() },
+    employerSponsorship: { findMany: vi.fn() },
+  },
 }));
 
 import type { Prisma } from "@prisma/client";
@@ -14,6 +18,8 @@ import {
   importSponsorship,
   parseDelimited,
   readUscisRows,
+  sponsorHistoryFor,
+  sponsorHistoryLine,
   type EmployerYear,
 } from "../src/lib/sponsorship.js";
 
@@ -216,5 +222,157 @@ describe("importSponsorship", () => {
   it("writes nothing for no rows", async () => {
     await expect(importSponsorship([])).resolves.toBe(0);
     expect(db.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+/** A stored employer-year, as the db returns it. */
+function stored(employerKey: string, fiscalYear: number, initialApprovals: number) {
+  return {
+    id: `${employerKey}-${fiscalYear}`,
+    employerKey,
+    employerName: employerKey.toUpperCase(),
+    fiscalYear,
+    initialApprovals,
+    continuingApprovals: 10,
+  };
+}
+
+describe("sponsorHistoryFor", () => {
+  it("matches through the portal's employer name first", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([
+      { name: "Amazon", employerName: "Amazon.com Services LLC" },
+    ] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("amazon com services", 2025, 140),
+      stored("amazon com services", 2024, 90),
+    ] as never);
+
+    const history = await sponsorHistoryFor(["Amazon"]);
+
+    expect(history.get("Amazon")).toEqual({
+      employerName: "AMAZON COM SERVICES",
+      fiscalYear: 2025,
+      initialApprovals: 140,
+      continuingApprovals: 10,
+    });
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { employerKey: { in: ["amazon com services"] } } }),
+    );
+  });
+
+  it("falls back to the company name", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("stripe", 2025, 140),
+    ] as never);
+
+    const history = await sponsorHistoryFor(["Stripe, Inc."]);
+
+    expect(history.get("Stripe, Inc.")?.initialApprovals).toBe(140);
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { employerKey: { in: ["stripe"] } } }),
+    );
+  });
+
+  it("falls back to the company name for a portal with no employer name", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([
+      { name: "Stripe", employerName: null },
+      { name: "Plaid", employerName: "" },
+    ] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([] as never);
+
+    await sponsorHistoryFor(["Stripe", "Plaid"]);
+
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { employerKey: { in: ["stripe", "plaid"] } } }),
+    );
+  });
+
+  it("uses each employer's latest year", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    const newest = stored("stripe", 2025, 140);
+    const oldest = stored("stripe", 2023, 30);
+
+    // The query asks for newest first, but the pick must not depend on it.
+    for (const rows of [
+      [newest, oldest],
+      [oldest, newest],
+    ]) {
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue(rows as never);
+
+      const history = await sponsorHistoryFor(["Stripe"]);
+
+      expect(history.get("Stripe")).toMatchObject({ fiscalYear: 2025, initialApprovals: 140 });
+    }
+  });
+
+  it("gives each company its own employer's year, and leaves out one USCIS has no record of", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("stripe", 2025, 140),
+      stored("plaid", 2023, 12),
+    ] as never);
+
+    const history = await sponsorHistoryFor(["Stripe", "Plaid", "Nobody Corp", "Stripe"]);
+
+    expect(history.get("Stripe")?.fiscalYear).toBe(2025);
+    expect(history.get("Plaid")?.fiscalYear).toBe(2023);
+    expect(history.has("Nobody Corp")).toBe(false);
+    expect(db.portal.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { name: { in: ["Stripe", "Plaid", "Nobody Corp"] } },
+      }),
+    );
+  });
+
+  it("skips the database for an empty page", async () => {
+    const history = await sponsorHistoryFor([]);
+
+    expect(history.size).toBe(0);
+    expect(db.portal.findMany).not.toHaveBeenCalled();
+    expect(db.employerSponsorship.findMany).not.toHaveBeenCalled();
+  });
+
+  it("never looks up an empty key", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+
+    const none = await sponsorHistoryFor(["!!!"]);
+
+    expect(none.size).toBe(0);
+    expect(db.employerSponsorship.findMany).not.toHaveBeenCalled();
+
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("stripe", 2025, 140),
+    ] as never);
+
+    const some = await sponsorHistoryFor(["!!!", "Stripe"]);
+
+    expect([...some.keys()]).toEqual(["Stripe"]);
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledTimes(1);
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { employerKey: { in: ["stripe"] } } }),
+    );
+  });
+});
+
+describe("sponsorHistoryLine", () => {
+  const history = (initialApprovals: number, fiscalYear = 2025) => ({
+    employerName: "STRIPE INC",
+    fiscalYear,
+    initialApprovals,
+    continuingApprovals: 7,
+  });
+
+  it("words the USCIS line", () => {
+    expect(sponsorHistoryLine(history(140))).toBe(
+      "This company got 140 new H-1B approvals in FY2025 (USCIS, whole company — not this role)",
+    );
+    expect(sponsorHistoryLine(history(1, 2023))).toBe(
+      "This company got 1 new H-1B approval in FY2023 (USCIS, whole company — not this role)",
+    );
+    expect(sponsorHistoryLine(history(0))).toBe(
+      "This company got no new H-1B approvals in FY2025 (USCIS, whole company — not this role)",
+    );
+    expect(sponsorHistoryLine(history(1234))).toContain("got 1,234 new H-1B approvals");
   });
 });

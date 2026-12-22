@@ -279,3 +279,69 @@ export async function importSponsorship(rows: EmployerYear[]): Promise<number> {
   }
   return written;
 }
+
+/** An employer's USCIS H-1B approvals in its most recent fiscal year on file. */
+export interface SponsorHistory {
+  employerName: string;
+  fiscalYear: number;
+  initialApprovals: number;
+  continuingApprovals: number;
+}
+
+/**
+ * Each company's latest USCIS year, keyed by the company string given. A
+ * company is matched through its portal's legal `employerName` when that is
+ * set, else through its own name. Companies USCIS has no record of, and names
+ * that normalise to nothing, get no entry.
+ */
+export async function sponsorHistoryFor(companies: string[]): Promise<Map<string, SponsorHistory>> {
+  const history = new Map<string, SponsorHistory>();
+  const unique = [...new Set(companies)];
+  if (unique.length === 0) return history;
+
+  const portals = await db.portal.findMany({
+    where: { name: { in: unique } },
+    select: { name: true, employerName: true },
+  });
+  const legalName = new Map(portals.map((p) => [p.name, p.employerName]));
+
+  const keyOf = new Map<string, string>();
+  for (const company of unique) {
+    const key = employerKey(legalName.get(company) || company);
+    if (key !== "") keyOf.set(company, key);
+  }
+  if (keyOf.size === 0) return history;
+
+  const rows = await db.employerSponsorship.findMany({
+    where: { employerKey: { in: [...new Set(keyOf.values())] } },
+    orderBy: { fiscalYear: "desc" },
+  });
+  // The newest year per employer, whatever order the rows arrive in.
+  const latest = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const seen = latest.get(row.employerKey);
+    if (!seen || row.fiscalYear > seen.fiscalYear) latest.set(row.employerKey, row);
+  }
+
+  for (const [company, key] of keyOf) {
+    const row = latest.get(key);
+    if (!row) continue;
+    history.set(company, {
+      employerName: row.employerName,
+      fiscalYear: row.fiscalYear,
+      initialApprovals: row.initialApprovals,
+      continuingApprovals: row.continuingApprovals,
+    });
+  }
+  return history;
+}
+
+/** The dashboard line for an employer's new H-1B approvals. */
+export function sponsorHistoryLine(h: SponsorHistory): string {
+  const n = h.initialApprovals;
+  const approvals =
+    n === 0
+      ? "no new H-1B approvals"
+      : `${n.toLocaleString("en-US")} new H-1B ${n === 1 ? "approval" : "approvals"}`;
+  return `This company got ${approvals} in FY${h.fiscalYear} (USCIS, whole company — not this role)`;
+}
