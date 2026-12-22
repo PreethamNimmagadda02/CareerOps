@@ -1,0 +1,85 @@
+"use client";
+
+import * as React from "react";
+import { ExternalLink } from "lucide-react";
+
+import { useAlerts } from "@/components/alerts-provider";
+import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
+import { foundAgo, stripSummary } from "@/lib/alerts-view";
+
+/**
+ * "New for you": the jobs that became a good match since the user last looked,
+ * newest first. Renders nothing when there are none. The header badge links here.
+ */
+export function NewForYou() {
+  const { count, items, marking, markAllSeen } = useAlerts();
+  const headingId = React.useId();
+
+  if (items.length === 0) return null;
+  const now = new Date();
+
+  return (
+    // scroll-mt keeps the sticky header from covering the heading when the badge links here.
+    <Card
+      id="new-for-you"
+      role="region"
+      aria-labelledby={headingId}
+      className="scroll-mt-20 p-4 sm:p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id={headingId} className="font-display text-base font-semibold">
+            New for you
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {stripSummary(count, items.length)}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void markAllSeen()}
+          disabled={marking}
+        >
+          {marking && <Spinner className="h-4 w-4" />}
+          Mark all as seen
+        </Button>
+      </div>
+
+      <ul className="mt-3 divide-y divide-border/60">
+        {items.map((item) => (
+          <li key={item.id} className="flex items-center gap-3 py-2.5">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <RecommendationBadge recommendation={item.recommendation} />
+              <ScoreBadge score={item.score} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="flex min-w-0 items-baseline gap-2 text-sm">
+                <span className="font-medium">{item.company}</span>
+                <span className="min-w-0 truncate text-muted-foreground" title={item.role}>
+                  {item.role}
+                </span>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {foundAgo(new Date(item.foundAt), now)}
+              </p>
+            </div>
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open the ${item.role} posting at ${item.company}`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

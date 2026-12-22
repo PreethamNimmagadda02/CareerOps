@@ -150,6 +150,24 @@ export interface OnboardingState {
   complete: boolean;
 }
 
+/** One job in the "New for you" strip, as `GET /api/alerts` sends it. */
+export interface AlertItemView {
+  id: string;
+  company: string;
+  role: string;
+  url: string;
+  score: number | null;
+  recommendation: string;
+  /** When the job was found, as an ISO string. */
+  foundAt: string;
+}
+
+/** `GET /api/alerts`: every new match counted, and the newest few to show. */
+export interface AlertsResponse {
+  count: number;
+  items: AlertItemView[];
+}
+
 export interface ReportPayload {
   number: string;
   path: string;

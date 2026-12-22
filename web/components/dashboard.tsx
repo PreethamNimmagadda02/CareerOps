@@ -21,6 +21,8 @@ import { useSession } from "next-auth/react";
 import { ApplicationInsights } from "@/components/application-detail";
 import { ApplicationNotes } from "@/components/application-notes";
 import { AddJobDialog } from "@/components/add-job-dialog";
+import { useAlerts } from "@/components/alerts-provider";
+import { NewForYou } from "@/components/new-for-you";
 import { PasteJobDescription } from "@/components/paste-job-description";
 import { ReferralDraft } from "@/components/referral-draft";
 import { RowSignal, TrackerActions } from "@/components/tracker-signals";
@@ -85,6 +87,7 @@ function DashboardInner() {
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
   const { run, running, percent, progressLabel } = usePipelineStatus();
+  const { count: alertCount, refresh: refreshAlerts } = useAlerts();
   const toast = useToast();
   const senderName = useSession().data?.user?.name ?? null;
 
@@ -191,9 +194,25 @@ function DashboardInner() {
     return () => window.removeEventListener("focus", onFocus);
   }, [load, running]);
 
+  // Background refreshes score jobs without the user pressing anything. When a
+  // poll finds more new matches than before, reload the table so those jobs show
+  // up there too — unless a run is live, since its own `onDone` reloads.
+  const prevAlertCountRef = React.useRef(alertCount);
+  React.useEffect(() => {
+    const prev = prevAlertCountRef.current;
+    prevAlertCountRef.current = alertCount;
+    if (alertCount > prev && !running) void load({ background: true });
+  }, [alertCount, running, load]);
+
   const launchRun = React.useCallback(
-    (command: PipelineCommand) => run(command, { onDone: load }),
-    [run, load],
+    (command: PipelineCommand) =>
+      run(command, {
+        onDone: () => {
+          void load();
+          void refreshAlerts();
+        },
+      }),
+    [run, load, refreshAlerts],
   );
 
   const {
@@ -425,6 +444,8 @@ function DashboardInner() {
           </Button>
         </div>
       </div>
+
+      <NewForYou />
 
       <AddJobDialog open={addOpen} onClose={() => setAddOpen(false)} onAdded={onJobAdded} />
 

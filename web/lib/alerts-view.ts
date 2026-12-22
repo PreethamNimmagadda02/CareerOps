@@ -1,0 +1,75 @@
+/**
+ * Pure helpers behind the "New for you" strip and the header badge. No React, no
+ * Next and no `src/lib` value imports: client components import this file.
+ */
+import type { AlertsResponse } from "./types";
+
+/** How often the badge asks for new matches while the tab is visible. */
+export const ALERTS_POLL_MS = 300_000;
+/** How often the provider checks whether a poll is due. */
+export const ALERTS_TICK_MS = 30_000;
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+function plural(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * "found just now", "found 5 hours ago", "found 3 days ago"; "found 6 Nov" from 30
+ * days on, the same date format as the listing age. A found time in the future
+ * (clock skew) reads "found just now".
+ */
+export function foundAgo(foundAt: Date, now: Date): string {
+  const gap = now.getTime() - foundAt.getTime();
+  if (gap < MINUTE_MS) return "found just now";
+  if (gap < HOUR_MS) return `found ${plural(Math.floor(gap / MINUTE_MS), "minute")} ago`;
+  if (gap < DAY_MS) return `found ${plural(Math.floor(gap / HOUR_MS), "hour")} ago`;
+  const days = Math.floor(gap / DAY_MS);
+  if (days < 30) return `found ${plural(days, "day")} ago`;
+  const date = foundAt.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  return `found ${date}`;
+}
+
+/** The header badge's text: hidden (null) at zero, capped at "99+". */
+export function badgeText(count: number): string | null {
+  if (count <= 0) return null;
+  return count > 99 ? "99+" : String(count);
+}
+
+/** Poll only while the tab is visible, and at most once per `ALERTS_POLL_MS`. */
+export function nextPollAction(
+  visibility: DocumentVisibilityState,
+  lastFetchedAt: number | null,
+  now: number,
+): "fetch" | "wait" {
+  if (visibility !== "visible") return "wait";
+  if (lastFetchedAt === null) return "fetch";
+  return now - lastFetchedAt >= ALERTS_POLL_MS ? "fetch" : "wait";
+}
+
+/** The strip's one-line summary; says so when it shows fewer jobs than it counted. */
+export function stripSummary(count: number, shown: number): string {
+  const summary = `${count} new ${count === 1 ? "match" : "matches"} since your last visit`;
+  return shown < count ? `${summary} · showing the newest ${shown}` : summary;
+}
+
+/**
+ * What a poll of `GET /api/alerts` should show next. A 200 replaces the count and the
+ * list together, a 401 empties both, and anything else returns null: keep what is
+ * shown. A 200 without both a count and a list also returns null, so the strip
+ * never shows a fresh count beside a stale list.
+ */
+export function alertsFromPoll(status: number, body: unknown): AlertsResponse | null {
+  if (status === 401) return { count: 0, items: [] };
+  if (status !== 200 || typeof body !== "object" || body === null) return null;
+  const { count, items } = body as Partial<AlertsResponse>;
+  if (typeof count !== "number" || !Array.isArray(items)) return null;
+  return { count, items };
+}

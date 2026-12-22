@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard } from "lucide-react";
+import { Bell, LayoutDashboard } from "lucide-react";
 
+import { useAlerts } from "@/components/alerts-provider";
 import { Wordmark } from "@/components/brand";
 import { UserMenu } from "@/components/user-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { badgeText } from "@/lib/alerts-view";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -14,14 +16,17 @@ const NAV = [
 ] as const;
 
 /**
- * Persistent app chrome: brand wordmark, primary navigation, and the account
- * menu — frosted and sticky so orientation never scrolls away.
+ * Persistent app chrome: brand wordmark, primary navigation, the new-match
+ * badge, and the account menu — frosted and sticky so orientation never
+ * scrolls away.
  */
 export function SiteHeader() {
   const pathname = usePathname();
   // During onboarding the command center is gated (until the first evaluation
   // completes), so we hide primary nav — no dead links that just bounce back.
   const onboarding = pathname === "/onboarding";
+  const { count } = useAlerts();
+  const badge = badgeText(count);
 
   return (
     <header className="glass sticky top-0 z-30 border-b border-border/70">
@@ -58,6 +63,21 @@ export function SiteHeader() {
           </nav>
         </div>
         <div className="flex items-center gap-2">
+          {!onboarding && badge && (
+            <Link
+              href="/#new-for-you"
+              aria-label={`${count} new ${count === 1 ? "match" : "matches"}`}
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <Bell className="h-[1.2rem] w-[1.2rem]" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="absolute right-0.5 top-0.5 min-w-[1.125rem] rounded-full bg-primary px-1 text-center text-[0.625rem] font-semibold leading-[1.125rem] tabular-nums text-primary-foreground"
+              >
+                {badge}
+              </span>
+            </Link>
+          )}
           <ThemeToggle />
           <UserMenu />
         </div>
