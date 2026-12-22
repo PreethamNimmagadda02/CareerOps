@@ -176,8 +176,9 @@ export const AMBIGUOUS_SKILLS: ReadonlySet<string> = new Set(
 );
 
 /** Résumé action verbs, lower case, in base and irregular past forms. A highlight may start a
- *  sentence with one of these, or with any word ending in "ed", without it counting as a name.
- *  Regular past forms ("Migrated") are covered by the "ed" rule. Never add a tool name here. */
+ *  sentence with one of these, with its -s, -es or -ing form ("Leads", "Pushes", "Managing",
+ *  "Running"), or with any word ending in "ed", without it counting as a name. Regular past
+ *  forms ("Migrated") are covered by the "ed" rule. Never add a tool name here. */
 export const RESUME_VERBS: ReadonlySet<string> = new Set(
   // Irregular past forms, with their base forms.
   (
@@ -197,8 +198,27 @@ export const RESUME_VERBS: ReadonlySet<string> = new Set(
     "redesign reduce refactor remove replace research resolve review rework save scale secure " +
     "serve ship shorten simplify solve spearhead standardise standardize start steer " +
     "streamline support test train transform triage tune unify upgrade validate " +
+    "use work champion onboard present push " +
     // Hyphenated forms, which would otherwise be split at the hyphen.
     "co-founded co-led co-built co-wrote co-authored co-created co-designed " +
     "co-hosted co-managed co-organised co-organized co-ran co-taught"
+  ).split(" "),
+);
+
+/** Ordinary words that open a sentence, lower case. A highlight may start a sentence with one
+ *  ("This", "Across", "With") without it counting as a name. Number words are left out: they
+ *  stay with the number check. */
+export const FUNCTION_WORDS: ReadonlySet<string> = new Set(
+  // Articles, demonstratives and possessives.
+  (
+    "a an the this these that those our my their its " +
+    // Prepositions.
+    "across with for over under from through during within by in on at to into onto via per " +
+    "between among alongside after before since until without beyond around " +
+    // Conjunctions and adverbs.
+    "while when where also then together both all each every as and or but not now here there " +
+    "again still once often always regularly independently successfully primarily " +
+    // A few adjectives.
+    "new key multiple several various major critical early end-to-end cross-functional"
   ).split(" "),
 );

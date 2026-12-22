@@ -19,6 +19,7 @@ import {
 import {
   AMBIGUOUS_SKILLS,
   COMMON_TERMS,
+  FUNCTION_WORDS,
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "../src/lib/skill-lexicon.js";
@@ -504,6 +505,56 @@ describe("verifyTailoredCv: tool names at the start of a sentence (I1)", () => {
     const cvText = cvSearchText(CV_FIXTURE);
     expect(findUnknownTerms("Pragmatic engineer", cvText)).toEqual(["Pragmatic"]);
     expect(findUnknownTerms("Pragmatic engineer", cvText, { summary: true })).toEqual([]);
+  });
+});
+
+describe("verifyTailoredCv: ordinary words that start a highlight (P5-T3I1widen)", () => {
+  const dashboards = "experience[0].highlights[2]";
+  // CV_FIXTURE's summary says "with": this CV has none of the opening words tested below.
+  const cv: CV = { ...CV_FIXTURE, summary: "Backend engineer building payment systems in Python." };
+  const cvLacks = (word: string) =>
+    expect(new RegExp(`(^|[^a-z])${word.toLowerCase()}($|[^a-z])`).test(cvSearchText(cv))).toBe(
+      false,
+    );
+  const flagsOf = (text: string) => verifyLineIn(cv, text, dashboards).flags;
+
+  it("keeps a highlight that starts with an inflected résumé verb", () => {
+    for (const word of ["Leads", "Leading", "Managing", "Running", "Using", "Partnered"]) {
+      cvLacks(word);
+      expect(flagsOf(`${word} internal dashboards for the finance team`)).toEqual(["rewritten"]);
+    }
+  });
+  it("covers -s, -es, -ing, -ing after a dropped e, and -ing after a doubled consonant", () => {
+    for (const word of ["Owns", "Pushes", "Shipping", "Planning", "Onboarding", "Championing"]) {
+      cvLacks(word);
+      expect(flagsOf(`${word} internal dashboards for the finance team`)).toEqual(["rewritten"]);
+    }
+  });
+  it("keeps a highlight that starts with an ordinary opening word", () => {
+    for (const word of ["This", "Across", "With", "End-to-end", "Cross-functional"]) {
+      cvLacks(word);
+      expect(flagsOf(`${word} internal dashboards for the finance team`)).toEqual(["rewritten"]);
+    }
+    expect(flagsOf("Made internal dashboards. With them the finance team closed faster")).toEqual([
+      "rewritten",
+    ]);
+  });
+  it("still reverts a name that starts a highlight, however it ends", () => {
+    expect(flagsOf("Stripe dashboards for the finance team")).toEqual(["reverted:term:Stripe"]);
+    expect(flagsOf("Atlas migration of internal dashboards for the finance team")).toEqual([
+      "reverted:term:Atlas",
+    ]);
+    expect(flagsOf("Beijing dashboards for the finance team")).toEqual(["reverted:term:Beijing"]);
+    expect(flagsOf("React dashboards for the finance team")).toEqual(["reverted:term:React"]);
+    expect(flagsOf("Rails dashboards for the finance team")).toEqual(["reverted:term:Rails"]);
+  });
+  it("keeps the opening words apart from skills and numbers", () => {
+    const words = [...FUNCTION_WORDS];
+    expect(words.length).toBeGreaterThan(0);
+    expect(words.filter((w) => KNOWN_SKILLS.has(w) || AMBIGUOUS_SKILLS.has(w))).toEqual([]);
+    expect(words.filter((w) => w !== w.toLowerCase())).toEqual([]);
+    // Number words stay with the number check.
+    expect(words.filter((w) => findNewNumbers(w, "").length > 0)).toEqual([]);
   });
 });
 

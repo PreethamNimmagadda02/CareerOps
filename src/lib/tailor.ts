@@ -11,7 +11,13 @@
  * as types only.
  */
 import type { CV, ExperienceEntry } from "./cv-store.js";
-import { AMBIGUOUS_SKILLS, COMMON_TERMS, KNOWN_SKILLS, RESUME_VERBS } from "./skill-lexicon.js";
+import {
+  AMBIGUOUS_SKILLS,
+  COMMON_TERMS,
+  FUNCTION_WORDS,
+  KNOWN_SKILLS,
+  RESUME_VERBS,
+} from "./skill-lexicon.js";
 
 // ─── Types and constants ──────────────────────────────────────────────────────
 
@@ -267,7 +273,12 @@ function escapeRegExp(s: string): string {
 
 const isLexiconEntry = (word: string) => {
   const lower = word.toLowerCase();
-  return KNOWN_SKILLS.has(lower) || COMMON_TERMS.has(lower) || RESUME_VERBS.has(lower);
+  return (
+    KNOWN_SKILLS.has(lower) ||
+    COMMON_TERMS.has(lower) ||
+    RESUME_VERBS.has(lower) ||
+    FUNCTION_WORDS.has(lower) // "end-to-end" stays one word
+  );
 };
 
 /** A word without the punctuation around it or a trailing "'s". A lexicon entry keeps its own
@@ -300,6 +311,23 @@ function endsSentence(chunk: string): boolean {
 const isAmbiguousSkill = (word: string) =>
   AMBIGUOUS_SKILLS.has(word.toLowerCase()) && /^\p{Lu}/u.test(word);
 
+/**
+ * A résumé verb, as is or inflected: "leads", "pushes" (push), "leading", "managing" (manage),
+ * "running" (run). A lookup of the stem in RESUME_VERBS, not a rule about endings, so a name
+ * such as "Beijing" or "Atlas" never passes as a verb.
+ */
+function isResumeVerb(lower: string): boolean {
+  const stems = [lower];
+  if (lower.endsWith("s")) stems.push(lower.slice(0, -1));
+  if (lower.endsWith("es")) stems.push(lower.slice(0, -2));
+  if (lower.endsWith("ing")) {
+    const stem = lower.slice(0, -3);
+    stems.push(stem, stem + "e");
+    if (stem.length > 2 && stem.at(-1) === stem.at(-2)) stems.push(stem.slice(0, -1));
+  }
+  return stems.some((stem) => RESUME_VERBS.has(stem));
+}
+
 /** Where a word stands: inside a sentence, or starting one in the summary or in a highlight. */
 type WordPosition = "inside" | "summary-start" | "highlight-start";
 
@@ -315,7 +343,9 @@ function isTerm(word: string, position: WordPosition): boolean {
   if (!/^\p{Lu}/u.test(word)) return false;
   if (position === "inside") return true; // "Kafka" mid-sentence
   if (position === "summary-start") return false; // the summary may start a sentence with any word
-  return !lower.endsWith("ed") && !RESUME_VERBS.has(lower); // "Stripe dashboards…"; not "Led", "Built"
+  // A highlight's sentence may open with a verb or an ordinary word: "Led", "Managing", "This".
+  // Anything else capitalised there is a name: "Stripe dashboards…".
+  return !lower.endsWith("ed") && !isResumeVerb(lower) && !FUNCTION_WORDS.has(lower);
 }
 
 /** Whole word, case-insensitive, give or take a plural "s". */
@@ -340,7 +370,8 @@ export interface TermOptions {
   cvCasedText?: string;
   /** Check the summary, which may start a sentence with any capitalised word. By default the text
    *  is checked as a highlight: a capitalised word that starts a sentence is a name unless it is
-   *  in the CV, ends in "ed" or is a résumé verb ("Led", "Built"). */
+   *  in the CV, ends in "ed", is a résumé verb ("Led", "Managing") or is an ordinary opening
+   *  word ("This", "Across"). */
   summary?: boolean;
 }
 
