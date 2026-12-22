@@ -43,6 +43,16 @@ describe("POST /api/pipeline/[command]", () => {
     expect(rateLimitCooldown).not.toHaveBeenCalled();
   });
 
+  // The worker runs these, but only their own routes queue them, for one job each.
+  it.each(["tailor", "render-cv"])("refuses %s: it acts on one job", async (command) => {
+    const res = await start(command);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: `Invalid pipeline command: ${command}` });
+    expect(rateLimitCooldown).not.toHaveBeenCalled();
+    expect(startUserJob).not.toHaveBeenCalled();
+  });
+
   it("still refuses names that aren't commands", async () => {
     const res = await start("unknown");
 

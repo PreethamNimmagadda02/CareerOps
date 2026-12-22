@@ -1,0 +1,333 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { TAILOR_ERRORS } from "../src/lib/tailor.js";
+import { APP_ID, CV_FIXTURE, VERIFIED } from "./fixtures/tailor.js";
+import { runCli } from "./helpers/run-cli.js";
+
+// `tailor` drafts a tailored résumé for one job. The run itself is
+// tests/tailor-run.test.ts: these tests cover what the CLI adds, which is
+// reading the target and wiring the real stores, the job description, the
+// browser and the AI call into `runTailor`.
+//
+// Nothing here reaches Postgres, DynamoDB, object storage, a browser or an AI
+// provider: every one of them is a stand-in.
+
+const m = vi.hoisted(() => ({
+  closeDb: vi.fn(),
+  loadEnv: vi.fn(),
+  resolveOwnerUserId: vi.fn(),
+  resolveEvaluateProvider: vi.fn(),
+  getOwnedApplication: vi.fn(),
+  saveTailorDraft: vi.fn(),
+  markTailorFailed: vi.fn(),
+  getCV: vi.fn(),
+  downloadReport: vi.fn(),
+  getPostingJD: vi.fn(),
+  setPostingJD: vi.fn(),
+  fetchJD: vi.fn(),
+  launch: vi.fn(),
+  closeBrowser: vi.fn(),
+  callLLM: vi.fn(),
+}));
+
+vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
+vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
+vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
+vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
+vi.mock("../src/lib/evaluate-run.js", () => ({
+  resolveEvaluateProvider: m.resolveEvaluateProvider,
+}));
+vi.mock("../src/lib/tailored-resume-store.js", () => ({
+  getOwnedApplication: m.getOwnedApplication,
+  saveTailorDraft: m.saveTailorDraft,
+  markTailorFailed: m.markTailorFailed,
+}));
+vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
+vi.mock("../src/lib/minio.js", () => ({ downloadReport: m.downloadReport }));
+vi.mock("../src/lib/postings.js", () => ({
+  getPostingJD: m.getPostingJD,
+  setPostingJD: m.setPostingJD,
+}));
+// The readability check and the cap are the real ones; only the page fetch is a stand-in.
+vi.mock("../src/lib/jd.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/jd.js")>()),
+  fetchJD: m.fetchJD,
+}));
+vi.mock("../src/lib/llm.js", () => ({ callLLM: m.callLLM }));
+vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
+
+const load = () => import("../src/cli/tailor.ts");
+
+const USER = "u1";
+const URL = "https://jobs.example.com/acme/1";
+const APP = {
+  id: APP_ID,
+  company: "Acme",
+  role: "Backend Engineer",
+  score: "4.2/5",
+  scoreNumeric: 4.2,
+  url: URL,
+  jdText: null as string | null,
+  reportName: "001-acme.md",
+};
+const REPORT = "## E) CV PERSONALIZATION\nLead with billing work\n## F) INTERVIEW PREP\ny";
+/** A job description checkJdReadable accepts, longer than the 8000-character cap. */
+const LONG_JD = "Requirements: experience with Python and PostgreSQL. ".repeat(200);
+const BROWSER = { close: m.closeBrowser };
+
+/** Run the CLI; its exit code is `process.exit`'s, else the `process.exitCode` it set. */
+async function run(argv: string[] = []) {
+  const result = await runCli(load, argv, m.closeDb);
+  const exitCode = result.exitCode || Number(process.exitCode ?? 0);
+  process.exitCode = undefined;
+  return { ...result, exitCode };
+}
+
+/** The prompt the CLI sent to the model. */
+function prompt(): string {
+  return (m.callLLM.mock.calls[0]?.[0] as { prompt: string }).prompt;
+}
+
+/** The job description as it appears in the prompt: between the JOB line and the fit check. */
+function jobSection(): string {
+  const text = prompt();
+  const start =
+    text.indexOf("JOB: Acme — Backend Engineer\n") + "JOB: Acme — Backend Engineer\n".length;
+  return text.slice(start, text.indexOf("\n\nSUGGESTED CHANGES FROM THE FIT CHECK"));
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("fetch", () => {
+    throw new Error("network disabled in tests");
+  });
+  vi.stubEnv("CAREER_OPS_TARGET", APP_ID);
+  process.exitCode = undefined;
+  m.resolveOwnerUserId.mockResolvedValue(USER);
+  m.resolveEvaluateProvider.mockReturnValue({
+    provider: { baseURL: "https://llm.example.com/v1", defaultModel: "m0", authEnvVar: "K" },
+    model: "m1",
+    apiKey: "test-key",
+    providerLabel: "nvidia / m1",
+    missingKeyWarning: null,
+  });
+  m.getOwnedApplication.mockResolvedValue({ ...APP, jdText: "We use Python. ".repeat(20) });
+  m.getCV.mockResolvedValue(CV_FIXTURE);
+  m.downloadReport.mockResolvedValue(REPORT);
+  m.getPostingJD.mockResolvedValue(null);
+  m.setPostingJD.mockResolvedValue(undefined);
+  m.fetchJD.mockResolvedValue(LONG_JD);
+  m.launch.mockResolvedValue(BROWSER);
+  m.closeBrowser.mockResolvedValue(undefined);
+  m.callLLM.mockResolvedValue(JSON.stringify(VERIFIED));
+  m.saveTailorDraft.mockResolvedValue(true);
+  m.markTailorFailed.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  process.exitCode = undefined;
+});
+
+it("needs an application id", async () => {
+  vi.stubEnv("CAREER_OPS_TARGET", undefined);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.lines).toContain(
+    "❌ Needs an application id: --application <id> or CAREER_OPS_TARGET",
+  );
+  expect(m.getOwnedApplication).not.toHaveBeenCalled();
+  expect(m.callLLM).not.toHaveBeenCalled();
+  expect(m.markTailorFailed).not.toHaveBeenCalled();
+});
+
+it("tailors the job the worker names in CAREER_OPS_TARGET, for the job's owner", async () => {
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.getOwnedApplication).toHaveBeenCalledWith(USER, APP_ID);
+  expect(m.getCV).toHaveBeenCalledWith(USER);
+  expect(m.downloadReport).toHaveBeenCalledWith(USER, "001-acme.md");
+  expect(m.saveTailorDraft).toHaveBeenCalledWith(USER, APP_ID, expect.anything());
+  expect(
+    m.saveTailorDraft.mock.calls[0]?.[2].experience.map((e: { source: number }) => e.source),
+  ).toEqual([0, 1]);
+  expect(prompt()).toContain("Lead with billing work");
+  expect(m.markTailorFailed).not.toHaveBeenCalled();
+  expect(m.closeDb).toHaveBeenCalled();
+});
+
+it("takes the id from --application too", async () => {
+  vi.stubEnv("CAREER_OPS_TARGET", undefined);
+  const other = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+
+  const result = await run(["--application", other]);
+
+  expect(result.exitCode).toBe(0);
+  expect(m.getOwnedApplication).toHaveBeenCalledWith(USER, other);
+});
+
+it("exits 1 when the run fails, and fails the row that was drafting", async () => {
+  m.getOwnedApplication.mockResolvedValue(null);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.markTailorFailed).toHaveBeenCalledWith(
+    USER,
+    APP_ID,
+    TAILOR_ERRORS.noApplication,
+    "drafting",
+  );
+  expect(result.lines).toContain(`❌ ${TAILOR_ERRORS.noApplication}`);
+  expect(m.closeDb).toHaveBeenCalled();
+});
+
+it("exits 1 without failing the row when the row moved on", async () => {
+  m.saveTailorDraft.mockResolvedValue(false);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.markTailorFailed).not.toHaveBeenCalled();
+});
+
+it("asks the model with the run's provider, at temperature 0.2 and up to 6000 tokens", async () => {
+  await run();
+
+  expect(m.resolveEvaluateProvider).toHaveBeenCalledWith();
+  expect(m.callLLM).toHaveBeenCalledWith({
+    prompt: expect.any(String),
+    apiKey: "test-key",
+    baseURL: "https://llm.example.com/v1",
+    model: "m1",
+    temperature: 0.2,
+    maxTokens: 6000,
+  });
+});
+
+it("warns when there is no API key", async () => {
+  m.resolveEvaluateProvider.mockReturnValue({
+    provider: { baseURL: "https://llm.example.com/v1", defaultModel: "m0", authEnvVar: "K" },
+    model: "m1",
+    apiKey: "dummy",
+    providerLabel: "nvidia / m1",
+    missingKeyWarning: ["⚠️  No API key found. Set K in .env or env.", "   Get your key"],
+  });
+
+  const result = await run();
+
+  expect(result.lines).toEqual(
+    expect.arrayContaining(["⚠️  No API key found. Set K in .env or env.", "   Get your key"]),
+  );
+});
+
+it("uses the pasted description, capped, without a browser", async () => {
+  m.getOwnedApplication.mockResolvedValue({ ...APP, jdText: LONG_JD });
+
+  await run();
+
+  expect(jobSection()).toBe(LONG_JD.slice(0, 8000));
+  expect(m.getPostingJD).not.toHaveBeenCalled();
+  expect(m.launch).not.toHaveBeenCalled();
+});
+
+it("uses the cached description, capped, without a browser", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.getPostingJD.mockResolvedValue(LONG_JD);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.getPostingJD).toHaveBeenCalledWith(URL);
+  expect(jobSection()).toBe(LONG_JD.slice(0, 8000));
+  expect(m.launch).not.toHaveBeenCalled();
+});
+
+it("fetches the page when nothing readable is cached, caps it, caches it and closes the browser", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.getPostingJD.mockResolvedValue("Please sign in to continue.");
+  m.fetchJD.mockResolvedValue(`${LONG_JD}TAIL`);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.launch).toHaveBeenCalledTimes(1);
+  expect(m.fetchJD).toHaveBeenCalledWith(BROWSER, URL);
+  expect(jobSection()).toBe(LONG_JD.slice(0, 8000));
+  expect(m.setPostingJD).toHaveBeenCalledWith(URL, LONG_JD.slice(0, 8000));
+  expect(m.closeBrowser).toHaveBeenCalledTimes(1);
+});
+
+it("fails before asking the AI when the page can't be read, and still closes the browser", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.fetchJD.mockResolvedValue("(JD fetch failed: Timeout 30000ms exceeded)");
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.markTailorFailed).toHaveBeenCalledWith(
+    USER,
+    APP_ID,
+    TAILOR_ERRORS.noJobDescription,
+    "drafting",
+  );
+  expect(m.callLLM).not.toHaveBeenCalled();
+  expect(m.setPostingJD).not.toHaveBeenCalled();
+  expect(m.closeBrowser).toHaveBeenCalledTimes(1);
+});
+
+it("fails without a browser when the job has no link and nothing pasted", async () => {
+  m.getOwnedApplication.mockResolvedValue({ ...APP, url: null });
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.markTailorFailed).toHaveBeenCalledWith(
+    USER,
+    APP_ID,
+    TAILOR_ERRORS.noJobDescription,
+    "drafting",
+  );
+  expect(m.launch).not.toHaveBeenCalled();
+});
+
+it("logs a failed cache write by its name and goes on", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.setPostingJD.mockRejectedValue(new Error("posting not found: https://jobs.example.com/acme/1"));
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(result.lines).toContain("JD cache write failed: Error");
+  expect(result.lines.join("\n")).not.toContain("posting not found");
+  expect(m.saveTailorDraft).toHaveBeenCalled();
+});
+
+it("never logs the CV, the job description or the reply", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.getPostingJD.mockResolvedValue(LONG_JD);
+  const ok = await run();
+
+  m.callLLM.mockResolvedValue('```json\n{"summary":{"text":"Backend engineer at Initech');
+  const unreadable = await run();
+
+  expect(unreadable.exitCode).toBe(1);
+  for (const line of [...ok.lines, ...unreadable.lines]) {
+    expect(line).not.toMatch(/Initech|Globex|payment|billing|Python|PostgreSQL|Backend engineer/i);
+  }
+});
+
+it("fails the way the other CLIs do when no owner is configured", async () => {
+  m.resolveOwnerUserId.mockRejectedValue(new Error("No pipeline owner configured."));
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.lines).toContain("❌ Fatal: No pipeline owner configured.");
+  expect(m.getOwnedApplication).not.toHaveBeenCalled();
+});

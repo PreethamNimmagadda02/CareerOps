@@ -12,6 +12,8 @@ export const PIPELINE_COMMANDS = [
   "evaluate:all",
   "evaluate:dry",
   "refresh",
+  "tailor",
+  "render-cv",
 ] as const;
 
 export type PipelineCommand = (typeof PIPELINE_COMMANDS)[number];
@@ -37,7 +39,10 @@ export type BackgroundCommand = (typeof BACKGROUND_COMMANDS)[number];
  * score runs: the worker claims them first, and `latestActiveJobForUser` and
  * `refreshCandidateWhere` don't count them as "a run in flight".
  */
-export const TARGETED_COMMANDS = ["tailor", "render-cv"] as const;
+export const TARGETED_COMMANDS = [
+  "tailor",
+  "render-cv",
+] as const satisfies readonly PipelineCommand[];
 
 export type TargetedCommand = (typeof TARGETED_COMMANDS)[number];
 
@@ -159,6 +164,12 @@ export function resolveCommandProcess(command: PipelineCommand): { cmd: string; 
     refresh: isProd
       ? { cmd: "node", args: ["dist/cli/refresh.js", "--concurrency", "12"] }
       : { cmd: "npm", args: ["run", "refresh"] },
+    tailor: isProd
+      ? { cmd: "node", args: ["dist/cli/tailor.js"] }
+      : { cmd: "npm", args: ["run", "tailor"] },
+    "render-cv": isProd
+      ? { cmd: "node", args: ["dist/cli/render-cv.js"] }
+      : { cmd: "npm", args: ["run", "render-cv"] },
   };
   return map[command];
 }

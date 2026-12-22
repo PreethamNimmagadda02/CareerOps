@@ -11,6 +11,8 @@
     "career-ops-scan-portals": "dist/cli/scan-portals.js",
     "career-ops-evaluate": "dist/cli/evaluate.js",
     "career-ops-refresh": "dist/cli/refresh.js",
+    "career-ops-tailor": "dist/cli/tailor.js",
+    "career-ops-render-cv": "dist/cli/render-cv.js",
     "career-ops-pdf": "dist/cli/pdf.js",
     "career-ops-tracker": "dist/cli/tracker.js",
     "career-ops-portals": "dist/cli/portals.js"
@@ -31,6 +33,8 @@
     "evaluate:all": "tsx src/cli/evaluate.ts --limit 99999 --concurrency 8",
     "evaluate:dry": "tsx src/cli/evaluate.ts --limit 5 --dry-run --concurrency 8",
     "refresh": "tsx src/cli/refresh.ts --concurrency 8",
+    "tailor": "tsx src/cli/tailor.ts",
+    "render-cv": "tsx src/cli/render-cv.ts",
     "pdf": "tsx src/cli/pdf.ts",
     "tracker": "tsx src/cli/tracker.ts",
     "outcomes": "tsx src/cli/outcomes.ts",

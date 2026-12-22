@@ -94,6 +94,10 @@ describe("per-job commands", () => {
     expect(targetProblem({ command: "scan", target: null })).toBeNull();
   });
 
+  it("registers tailor and render-cv with the worker", () => {
+    expect(isPipelineCommand("tailor") && isPipelineCommand("render-cv")).toBe(true);
+  });
+
   it("reads the target from --application before CAREER_OPS_TARGET", () => {
     expect(readTarget(["--application", ID], { CAREER_OPS_TARGET: "x" })).toBe(ID);
     expect(readTarget([`--application=${ID}`], {})).toBe(ID);
@@ -114,6 +118,21 @@ describe("what each command runs", () => {
   it("runs the refresh npm script in dev", () => {
     process.env.NODE_ENV = "development";
     expect(resolveCommandProcess("refresh")).toEqual({ cmd: "npm", args: ["run", "refresh"] });
+  });
+
+  it("runs the compiled tailor and render-cv CLIs in production", () => {
+    process.env.NODE_ENV = "production";
+    expect(resolveCommandProcess("tailor")).toEqual({ cmd: "node", args: ["dist/cli/tailor.js"] });
+    expect(resolveCommandProcess("render-cv")).toEqual({
+      cmd: "node",
+      args: ["dist/cli/render-cv.js"],
+    });
+  });
+
+  it("runs the tailor and render-cv npm scripts in dev", () => {
+    process.env.NODE_ENV = "development";
+    expect(resolveCommandProcess("tailor")).toEqual({ cmd: "npm", args: ["run", "tailor"] });
+    expect(resolveCommandProcess("render-cv")).toEqual({ cmd: "npm", args: ["run", "render-cv"] });
   });
 
   it("points every production command at a CLI that `npm run build` compiles", () => {
