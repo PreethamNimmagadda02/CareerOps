@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { setAlertsEnabled } from "../../../../src/lib/alerts";
 import { db } from "../../../../src/lib/db";
+import { cancelBackgroundJobs } from "../../../../src/lib/jobs";
 import { getProfile, patchProfile } from "../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../src/lib/cv-store";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
@@ -74,6 +75,19 @@ export async function PATCH(request: Request) {
     // isn't true or false is ignored, as a bad name or profile is.
     if (typeof body.alertsEnabled === "boolean") {
       await setAlertsEnabled(userId, body.alertsEnabled);
+    }
+
+    // Off means off: stop a refresh that is already queued or running. If this
+    // fails the switch is still saved, and a queued refresh checks it first.
+    if (body.alertsEnabled === false) {
+      try {
+        await cancelBackgroundJobs(userId);
+      } catch (err) {
+        console.error(
+          `[alerts] could not cancel the background refresh for user ${userId}:`,
+          err instanceof Error ? err.message : "unknown error",
+        );
+      }
     }
 
     if (body.profile && typeof body.profile === "object") {

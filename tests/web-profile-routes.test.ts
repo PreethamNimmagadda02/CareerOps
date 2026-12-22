@@ -5,6 +5,7 @@ vi.mock("../src/lib/db.js", () => ({
   db: { user: { findUnique: vi.fn(), update: vi.fn() } },
 }));
 vi.mock("../src/lib/alerts.js", () => ({ setAlertsEnabled: vi.fn() }));
+vi.mock("../src/lib/jobs.js", () => ({ cancelBackgroundJobs: vi.fn() }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), patchProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), patchCV: vi.fn() }));
 vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
@@ -21,6 +22,7 @@ vi.mock("@/lib/resume-extract", () => ({
 
 import { db } from "../src/lib/db.js";
 import { setAlertsEnabled } from "../src/lib/alerts.js";
+import { cancelBackgroundJobs } from "../src/lib/jobs.js";
 import { getCV, patchCV } from "../src/lib/cv-store.js";
 import { getProfile, patchProfile } from "../src/lib/profile-store.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
@@ -51,6 +53,7 @@ beforeEach(() => {
   } as never);
   vi.mocked(getCV).mockResolvedValue(null);
   vi.mocked(rejudgeEligibility).mockResolvedValue(0);
+  vi.mocked(cancelBackgroundJobs).mockResolvedValue(0);
 });
 
 afterEach(() => {
@@ -185,6 +188,58 @@ describe("PATCH /api/profile alertsEnabled", () => {
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "db down" });
+    // The switch is still on, so a refresh that is running may carry on.
+    expect(cancelBackgroundJobs).not.toHaveBeenCalled();
+  });
+
+  it("stops the user's background refresh once the switch is saved off", async () => {
+    vi.mocked(cancelBackgroundJobs).mockResolvedValue(1);
+
+    const res = await save({ alertsEnabled: false });
+
+    expect(res.status).toBe(200);
+    expect(cancelBackgroundJobs).toHaveBeenCalledTimes(1);
+    expect(cancelBackgroundJobs).toHaveBeenCalledWith(USER);
+    expect(vi.mocked(setAlertsEnabled).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(cancelBackgroundJobs).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("cancels nothing when the switch goes on", async () => {
+    const res = await save({ alertsEnabled: true });
+
+    expect(res.status).toBe(200);
+    expect(cancelBackgroundJobs).not.toHaveBeenCalled();
+  });
+
+  it("cancels nothing for a value that isn't true or false, or a save without the switch", async () => {
+    for (const body of [
+      { alertsEnabled: "false" },
+      { alertsEnabled: 0 },
+      { alertsEnabled: null },
+      { name: "Priya" },
+    ]) {
+      const res = await save(body);
+      expect(res.status).toBe(200);
+    }
+
+    expect(cancelBackgroundJobs).not.toHaveBeenCalled();
+  });
+
+  it("still saves the switch when the refresh can't be canceled, and logs the user and the reason", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(cancelBackgroundJobs).mockRejectedValue(new Error("db down"));
+    vi.mocked(db.user.findUnique).mockResolvedValue({ id: USER, alertsEnabled: false } as never);
+
+    const res = await save({ alertsEnabled: false });
+
+    // The switch is saved, and a queued refresh checks it before doing anything.
+    expect(res.status).toBe(200);
+    expect(setAlertsEnabled).toHaveBeenCalledWith(USER, false);
+    expect((await res.json()).user).toMatchObject({ alertsEnabled: false });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0].join(" ")).toContain(USER);
+    expect(log.mock.calls[0].join(" ")).toContain("db down");
   });
 });
 
