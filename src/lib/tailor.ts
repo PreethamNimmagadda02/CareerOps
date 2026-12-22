@@ -171,15 +171,20 @@ const NUMBER_WORD_DIGITS: ReadonlyMap<string, string> = new Map([
   ["thousand", "1000"],
   ["dozen", "12"],
 ]);
-const NUMBER_WORD_RE = new RegExp(`\\b(?:${NUMBER_WORDS.join("|")})\\b`, "gi");
+/** A number word between letter and digit boundaries: "_Ten_" holds "ten", "often" doesn't. */
+const NUMBER_WORD_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${NUMBER_WORDS.join("|")})(?![\\p{L}\\p{N}])`,
+  "giu",
+);
 
 const NUMBER_WORD_SET: ReadonlySet<string> = new Set(NUMBER_WORDS);
 
 /** A scale or unit right after a number: glued ("10k", "30x", "30×", "$1.2M", "5bn", "$10MM"),
- *  one space away ("10 M", "5 bn"), "%", or a word ("10 thousand", "30 percent"). Sticky: it is
- *  matched where the number ends. */
+ *  one space away ("10 M", "5 bn"), "%", or a word ("10 thousand", "30 percent"). A spaced scale
+ *  counts only before the end, a space, `, ; : ! ? ) ]` or a "." that ends it, so "5 M&A",
+ *  "5 K-12", "3 M.S." and "2 B.A." carry none. Sticky: it is matched where the number ends. */
 const NUMBER_UNIT_RE =
-  /\s?(%)|\s?(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])/iuy;
+  /\s?(%)|(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|\s(bn|mm|mn|[kmb])(?=$|\s|[,;:!?)\]]|\.(?![\p{L}\p{N}]))|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])/iuy;
 /** Scales and units that mean the same thing: "10k" and "10 thousand", "30%" and "30 percent". */
 const UNIT_OF: Readonly<Record<string, string>> = {
   k: "k",
@@ -247,9 +252,9 @@ function numberTokens(s: string): NumberToken[] {
       return;
     }
     const unit = digits === "" ? null : matchAt(NUMBER_UNIT_RE, end);
-    const unitWord = unit?.[4];
+    const unitWord = unit?.[5];
     if (unit && unitWord !== undefined) unitWordsAt.add(end + unit[0].length - unitWord.length);
-    const unitName = oneLine(unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? unitWord ?? "");
+    const unitName = oneLine(unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? unit?.[4] ?? unitWord ?? "");
     const written = oneLine(text + (unit?.[0] ?? ""));
     tokens.push({ at, digits, word, unit: UNIT_OF[unitName] ?? "", name: word || digits, written });
   };

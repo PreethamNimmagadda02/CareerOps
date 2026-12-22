@@ -767,6 +767,103 @@ describe("verifyTailoredCv: fix round 2", () => {
   });
 });
 
+describe("verifyTailoredCv: fix round 3", () => {
+  const cited = "experience[0].highlights[0]";
+  const flagsAgainst = (sourceLine: string, text: string) =>
+    verifyLineIn(withFirstLine(sourceLine), text, cited).flags;
+
+  describe("a letter after a spaced number that isn't a scale (B1, P5-T3B1)", () => {
+    it.each([
+      [
+        "Closed 5 M&A deals for the billing service in Python",
+        "Closed $5M in deals for the billing service in Python",
+        "5m",
+      ],
+      [
+        "Ran the billing service in Python for 5 K-12 schools",
+        "Ran the billing service in Python for 5K schools",
+        "5k",
+      ],
+      [
+        "Mentored 3 M.S. students on the billing service in Python",
+        "Mentored students on the billing service in Python, saving $3M",
+        "3m",
+      ],
+      [
+        "Hired 2 B.A. graduates onto the billing service in Python",
+        "Hired graduates onto the billing service in Python, raising $2B",
+        "2b",
+      ],
+    ])("reverts against %j: %j", (sourceLine, text, flag) => {
+      expect(flagsAgainst(sourceLine, text)).toEqual([`reverted:number:${flag}`]);
+    });
+    it("reverts the re-review's inputs", () => {
+      const deals = "Closed 5 M&A deals for the billing service in Python";
+      expect(
+        flagsAgainst(deals, "Closed $5M in M&A deals for the billing service in Python"),
+      ).toEqual(["reverted:number:5m"]);
+      expect(
+        flagsAgainst(deals, "Closed 5 M&A deals and served 5M users with the billing service"),
+      ).toEqual(["reverted:number:5m"]);
+      expect(
+        flagsAgainst(
+          "Taught 5 K-12 classes to use the billing service in Python",
+          "Taught 5K students to use the billing service in Python",
+        ),
+      ).toEqual(["reverted:number:5k"]);
+      expect(findNewNumbers("Raised $2B", "Earned 2 B.A. degrees")).toEqual(["2b"]);
+    });
+    it("keeps the number when only the scale-like letters stay", () => {
+      expect(
+        flagsAgainst(
+          "Closed 5 M&A deals for the billing service in Python",
+          "Closed five M&A deals for the billing service in Python",
+        ),
+      ).toEqual(["rewritten"]);
+      expect(findNewNumbers("Served 4 schools", "Served 4 K-12 schools")).toEqual([]);
+    });
+
+    // A spaced scale, then the end of the line, a space, , ; : ! ? ) ] or a "." that ends it.
+    it.each([
+      ["Served 10 M users", "Served 10M users", "Served 10k users", "10 m", "10k"],
+      ["Raised £5 bn", "Raised £5bn", "Raised £5m", "5 bn", "5m"],
+      ["Raised 5 mn.", "Raised 5 million", "Raised 5k", "5 mn", "5k"],
+      ["Served 10 K users", "Served 10k users", "Served 10M users", "10 k", "10m"],
+      ["Users grew to 10 M, the most yet", "Users grew to 10M", "Users grew to 10k", "10 m", "10k"],
+      ["Revenue (now $10 M) grew", "Revenue grew to $10M", "Revenue grew to $10K", "10 m", "10k"],
+    ])("still reads %j as a scale", (spaced, same, different, spacedFlag, differentFlag) => {
+      expect(findNewNumbers(spaced, same)).toEqual([]);
+      expect(findNewNumbers(spaced, different)).toEqual([spacedFlag]);
+      expect(findNewNumbers(same, spaced)).toEqual([]);
+      expect(findNewNumbers(different, spaced)).toEqual([differentFlag]);
+    });
+  });
+
+  describe("a number word glued to _ (B2, P5-T3B2fold)", () => {
+    it.each([
+      ["_Ten_ engineers rebuilt the billing service in Python under my lead", "ten"],
+      ["Ten_ engineers rebuilt the billing service in Python under my lead", "ten"],
+      ["Ran a team of _ten_ engineers rebuilding the billing service in Python", "ten"],
+    ])("reverts %j against the cited line's 4", (text, word) => {
+      expect(verifyLine(text, cited).flags).toEqual([`reverted:number:${word}`]);
+    });
+    it("reverts one at a later sentence start", () => {
+      expect(
+        verifyLine(
+          "Made internal dashboards. _Twelve_ teams used them",
+          "experience[0].highlights[2]",
+        ).flags,
+      ).toEqual(["reverted:number:twelve"]);
+    });
+    it("keeps one whose number the cited line has", () => {
+      expect(
+        verifyLine("_Four_ engineers rebuilt the billing service in Python under my lead", cited)
+          .flags,
+      ).toEqual(["rewritten"]);
+    });
+  });
+});
+
 describe("verifyTailoredCv: scales and units on a number (I2)", () => {
   it("reverts a number whose scale or unit changed", () => {
     expect(
