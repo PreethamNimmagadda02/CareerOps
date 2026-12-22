@@ -530,6 +530,44 @@ describe("sponsorshipNeed", () => {
   it("treats a blank status as unknown", () => {
     expect(sponsorshipNeed("   ")).toBe("unknown");
   });
+
+  // FR3-I1: sponsor or visa wording next to a negation or an empty answer is unclear, so it never reads as "needs".
+  it.each([
+    "Sponsorship not currently required",
+    "Sponsorship isn't currently needed",
+    "Sponsorship: N/A",
+    "Sponsorship: none",
+    "Visa sponsorship: Not applicable",
+    "Requires sponsorship - No",
+    "Requires sponsorship — no",
+    "Sponsorship needed? Not at the moment",
+    "Will not now or in the future require sponsorship",
+    "Will not now or in the future require visa sponsorship",
+    "Sponsorship required — no",
+    "Needs sponsorship: false",
+    "Need visa sponsorship? N",
+  ])("never reads %j as needing sponsorship", (visaStatus) => {
+    expect(sponsorshipNeed(visaStatus)).not.toBe("needs");
+  });
+
+  it.each([
+    "need visa sponsorship",
+    "Indian citizen; need visa sponsorship for EU/UK",
+    "F-1 OPT",
+    "H-1B",
+    "Not authorized to work in the US",
+    "Requires sponsorship",
+    "Will require sponsorship",
+  ])("still reads %j as needing sponsorship", (visaStatus) => {
+    expect(sponsorshipNeed(visaStatus)).toBe("needs");
+  });
+
+  it("keeps a named visa type as needing sponsorship even next to a negation", () => {
+    expect(sponsorshipNeed("On a TN visa; sponsorship not currently required")).toBe("needs");
+    expect(sponsorshipNeed("H-1B; sponsorship not currently required")).toBe("needs");
+    // "TN" as a US state is not a visa type.
+    expect(sponsorshipNeed("Nashville, TN. Sponsorship: N/A")).toBe("unknown");
+  });
 });
 
 describe("countryKey", () => {

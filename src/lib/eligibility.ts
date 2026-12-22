@@ -411,6 +411,16 @@ const US_CITIZEN =
   /\b(?:us|usa|united states|american)\s+citizen(?:ship)?\b|\bcitizen(?:ship)? of (?:the )?(?:us|usa|united states)\b/;
 /** A pending application: "H1B, green card in process" still needs sponsorship today. */
 const IN_PROCESS = /\b(?:in process|processing|pending|applied|waiting)\b/;
+/** A TN visa, named as one: "TN visa", "TN status", "on TN". "Nashville, TN" is a US state. */
+const TN_VISA = /\btn\s+(?:visa|status|holder)\b|\bon\s+(?:an?\s+)?tn\b/;
+/**
+ * A negation or an empty answer left over once the recognised phrases are
+ * gone: "sponsorship not currently required", "Sponsorship: N/A", "Requires
+ * sponsorship - No", "Need visa sponsorship? N". Next to sponsor or visa
+ * wording, it makes the text unclear.
+ */
+const NEGATION_OR_EMPTY =
+  /\b(?:no|not|none|n\/a|never|nor|false|isnt|dont|doesnt|wont|without|n)\b/;
 
 /** Lower-case; delete dots, hyphens and apostrophes ("u.s." is "us", "don't" is "dont"); collapse spaces. */
 function normaliseVisaStatus(text: string): string {
@@ -442,6 +452,12 @@ function without(text: string, pattern: RegExp): { text: string; found: boolean 
  * application ("H1B, green card in process") still needs sponsorship. A negated
  * citizenship or status ("not a US citizen", "no green card") is no signal at
  * all, and "Indian citizen" says nothing about the right to work in the US.
+ *
+ * It fails safe: a "needs" that rests only on sponsor or visa wording is
+ * "unknown" when the text still holds a negation or an empty answer ("no",
+ * "not", "N/A", "false", a lone "N"), as in "Sponsorship not currently
+ * required". A named visa type ("F-1", "H-1B", "TN visa") or "not authorized"
+ * still says "needs".
  */
 export function sponsorshipNeed(visaStatus: string): SponsorshipNeed {
   let text = normaliseVisaStatus(visaStatus);
@@ -461,6 +477,8 @@ export function sponsorshipNeed(visaStatus: string): SponsorshipNeed {
 
   const hasVisaType = VISA_TYPE.test(text);
   const needs = notAuthorized.found || hasVisaType || NEEDS_VISA.test(text);
+  const onlyVisaWording = !notAuthorized.found && !hasVisaType && !TN_VISA.test(text);
+  if (needs && onlyVisaWording && NEGATION_OR_EMPTY.test(text)) return "unknown";
   const bare = text.replace(/[^a-z0-9 ]/g, "").trim();
   const noNeed =
     noneNeeded ||
