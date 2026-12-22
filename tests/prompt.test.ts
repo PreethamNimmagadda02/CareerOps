@@ -58,6 +58,52 @@ describe("buildPrompt eligibility section", () => {
     ].join("\n");
     expect(parseEligibility(report, "JD-TEXT")).toBeNull();
   });
+
+  // FR3-I4: the whole section as the prompt writes it, instruction bullets included.
+  describe("the whole ELIGIBILITY block copied back", () => {
+    const start = BLANK_PROMPT.indexOf("## ELIGIBILITY");
+    const block = BLANK_PROMPT.slice(start, BLANK_PROMPT.indexOf("## SCORE BREAKDOWN")).trimEnd();
+    const tail = "\n\n## SCORE BREAKDOWN\n- Technical Fit: 4/5 — ok\n";
+    const jd = [
+      "We are unable to sponsor visas for this role.",
+      "Candidates must be authorized to work in the United States without sponsorship.",
+      "This role is remote within the US only.",
+    ].join("\n");
+
+    it("copies every instruction bullet into the block under test", () => {
+      expect(block).toContain("How to choose each value:");
+      expect(block).toContain("- CLEARANCE: YES only if a security clearance is required.");
+      expect(block).toContain(
+        "- LANGUAGES: languages other than English that the posting requires",
+      );
+    });
+
+    it("reads nothing from the block on its own", () => {
+      expect(parseEligibility(`${block}${tail}`, jd)).toBeNull();
+    });
+
+    it("lets the real lines after it win, and nothing from the bullets becomes a fact", () => {
+      const real = [
+        'SPONSORSHIP: NO — "We are unable to sponsor visas for this role"',
+        'WORK_AUTHORIZATION: United States — "must be authorized to work in the United States without sponsorship"',
+        "MIN_YEARS: NONE — none",
+        "CLEARANCE: NO — none",
+        'REMOTE_SCOPE: US — "remote within the US only"',
+        "LANGUAGES: NONE — none",
+      ];
+      expect(parseEligibility(`${block}\n${real.join("\n")}${tail}`, jd)).toEqual({
+        sponsorship: { value: "no", quote: "We are unable to sponsor visas for this role" },
+        workAuthorization: {
+          value: ["United States"],
+          quote: "must be authorized to work in the United States without sponsorship",
+        },
+        minYears: { value: null, quote: null },
+        clearance: { value: false, quote: null },
+        remoteScope: { value: ["US"], quote: "remote within the US only" },
+        languages: { value: [], quote: null },
+      });
+    });
+  });
 });
 
 describe("parseScore", () => {

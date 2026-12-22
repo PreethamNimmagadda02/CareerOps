@@ -103,6 +103,76 @@ describe("parseEligibility", () => {
     expect(facts([YEARS_LINE, "LANGUAGES: <language> — none"]).languages.value).toEqual([]);
   });
 
+  // FR3-I4: a line whose value doesn't fit its key, such as a copied "How to choose" bullet, is skipped.
+  it.each<[string, string, Partial<EligibilityFacts>]>([
+    [
+      "- SPONSORSHIP: NO if the posting says it won't sponsor a visa, or requires",
+      SPONSOR_LINE,
+      { sponsorship: { value: "no", quote: "we are unable to sponsor visas for this role" } },
+    ],
+    [
+      "- WORK_AUTHORIZATION: the countries the candidate must already be allowed to",
+      "WORK_AUTHORIZATION: United States — none",
+      { workAuthorization: { value: ["United States"], quote: null } },
+    ],
+    [
+      '- MIN_YEARS: the fewest years of experience the posting requires ("5+ years"',
+      "MIN_YEARS: NONE — none",
+      { minYears: { value: null, quote: null } },
+    ],
+    [
+      "- CLEARANCE: YES only if a security clearance is required.",
+      "CLEARANCE: NO — none",
+      { clearance: { value: false, quote: null } },
+    ],
+    [
+      "- REMOTE_SCOPE: ANYWHERE if the role is remote with no country limit,",
+      "REMOTE_SCOPE: NOT_REMOTE — none",
+      { remoteScope: { value: "not_remote", quote: null } },
+    ],
+    [
+      "- LANGUAGES: languages other than English that the posting requires, or NONE.",
+      "LANGUAGES: NONE — none",
+      { languages: { value: [], quote: null } },
+    ],
+  ])("skips the copied bullet %j and reads the real line after it", (bullet, real, expected) => {
+    expect(parseEligibility(withSection([bullet]), JD)).toBeNull();
+    expect(facts([bullet, real])).toMatchObject(expected);
+  });
+
+  it.each([
+    "SPONSORSHIP: maybe",
+    "SPONSORSHIP: NO, it says so",
+    "CLEARANCE: required",
+    "MIN_YEARS: several",
+    "MIN_YEARS: 5 if senior",
+    "REMOTE_SCOPE: the countries remote work is limited to",
+    "REMOTE_SCOPE: US if the posting allows it",
+    "LANGUAGES: whatever the posting asks for",
+    "WORK_AUTHORIZATION: any country where the candidate is already allowed to work",
+  ])("skips %j, whose value doesn't fit its key", (line) => {
+    expect(parseEligibility(withSection([line]), JD)).toBeNull();
+  });
+
+  it.each<[string, Partial<EligibilityFacts>]>([
+    ["SPONSORSHIP: **Yes**", { sponsorship: { value: "yes", quote: null } }],
+    ["CLEARANCE: Yes", { clearance: { value: true, quote: null } }],
+    ["MIN_YEARS: 3 to 5 years", { minYears: { value: 3, quote: null } }],
+    ["MIN_YEARS: 5+", { minYears: { value: 5, quote: null } }],
+    ["MIN_YEARS: N/A", { minYears: { value: null, quote: null } }],
+    [
+      "REMOTE_SCOPE: Remote (US only)",
+      { remoteScope: { value: ["Remote (US only)"], quote: null } },
+    ],
+    ["REMOTE_SCOPE: Anywhere in the world", { remoteScope: { value: "anywhere", quote: null } }],
+    [
+      "WORK_AUTHORIZATION: United States of America",
+      { workAuthorization: { value: ["United States of America"], quote: null } },
+    ],
+  ])("still reads %j", (line, expected) => {
+    expect(facts([line])).toMatchObject(expected);
+  });
+
   it("lets a later real line win over an earlier template echo for the same key", () => {
     const out = facts([TEMPLATE_LINES[0] as string, SPONSOR_LINE, YEARS_LINE]);
     expect(out.sponsorship).toEqual({
@@ -336,6 +406,9 @@ describe("parseEligibility", () => {
         "French",
       ]);
       expect(facts(["LANGUAGES: English"]).languages.value).toEqual([]);
+      // FR3-M7: any English-only value is never a required language.
+      expect(facts(["LANGUAGES: Fluent English"]).languages.value).toEqual([]);
+      expect(facts(["LANGUAGES: Business English, German"]).languages.value).toEqual(["German"]);
       expect(facts(["LANGUAGES: NONE"]).languages.value).toEqual([]);
     });
 
@@ -380,7 +453,8 @@ describe("parseEligibility", () => {
     it("SPONSORSHIP", () => {
       expect(facts(["SPONSORSHIP: YES"]).sponsorship.value).toBe("yes");
       expect(facts(["SPONSORSHIP: Unknown."]).sponsorship.value).toBe("unknown");
-      expect(facts(["SPONSORSHIP: maybe"]).sponsorship.value).toBe("unknown");
+      // "maybe" isn't yes, no or unknown, so the line is skipped and the quiet default stands.
+      expect(facts([YEARS_LINE, "SPONSORSHIP: maybe"]).sponsorship.value).toBe("unknown");
     });
 
     it("a missing line gives that fact's quiet default", () => {

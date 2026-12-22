@@ -177,12 +177,62 @@ function factKeyOf(rawKey: string): FactKey {
   return (FACT_ORDER.find((fact) => fact.label === label) as { key: FactKey }).key;
 }
 
-/** A fact line's value and quote, or null for an empty line or a copied template line. */
-function readLine(rest: string): RawLine | null {
+/** A number or range of years: "5", "5+", "3-5", "3 to 5 years". */
+const YEARS_VALUE =
+  /^\d+(?:\.\d+)?\s*\+?(?:\s*(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*\+?)?(?:\s*(?:years?|yrs?))?$/i;
+
+/** Wording only an instruction has: "YES only if …", "languages … the posting requires". */
+const INSTRUCTION_WORDING = /\sif\s|the posting/i;
+
+/** Up to 10 entries of up to 6 words each: "US, Canada", "United States of America". */
+function isShortList(value: string, separator: RegExp): boolean {
+  const items = value
+    .split(separator)
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+  return (
+    items.length > 0 && items.length <= 10 && items.every((item) => item.split(/\s+/).length <= 6)
+  );
+}
+
+/**
+ * Whether a value has the shape its key allows. Anything else (a copied "How
+ * to choose each value" bullet, a sentence) isn't an answer, and the line is
+ * skipped so a later real line can win.
+ */
+function fitsKey(key: FactKey, value: string): boolean {
+  if (INSTRUCTION_WORDING.test(value)) return false;
+  switch (key) {
+    case "sponsorship":
+      return /^(?:yes|no|unknown)$/i.test(value);
+    case "clearance":
+      return /^(?:yes|no)$/i.test(value);
+    case "minYears":
+      return isNone(value) || YEARS_VALUE.test(value);
+    case "remoteScope":
+      return (
+        /^anywhere\b/i.test(value) ||
+        NOT_REMOTE_VALUE.test(value) ||
+        isNone(value) ||
+        isShortList(value, LIST_SEPARATOR)
+      );
+    case "languages":
+      return isNone(value) || isShortList(value, LANGUAGE_SEPARATOR);
+    case "workAuthorization":
+      return isNone(value) || isShortList(value, LIST_SEPARATOR);
+  }
+}
+
+/**
+ * A fact line's value and quote, or null for an empty line, a copied template
+ * line, or a value that doesn't fit its key.
+ */
+function readLine(key: FactKey, rest: string): RawLine | null {
   const split = VALUE_QUOTE_SPLIT.exec(rest) ?? SPACED_DASH_SPLIT.exec(rest);
   const value = trimValue(split ? rest.slice(0, split.index) : rest);
   // The prompt's template reads `YES | NO | UNKNOWN` and `<number or NONE>`; a copy may use slashes.
   if (value === "" || /[|<]/.test(value) || SLASHED_ECHO.test(value)) return null;
+  if (!fitsKey(key, value)) return null;
   return { value, quote: split ? trimQuote(rest.slice(split.index + split[0].length)) : null };
 }
 
@@ -216,8 +266,9 @@ function readRemoteScope(value: string): RemoteScope {
   return countries.length > 0 ? countries : "not_remote";
 }
 
+/** The required languages; any value naming English ("English", "Fluent English") is left out. */
 function readLanguages(value: string): string[] {
-  return readList(value, LANGUAGE_SEPARATOR).filter((language) => !/^english\b/i.test(language));
+  return readList(value, LANGUAGE_SEPARATOR).filter((language) => !/\benglish\b/i.test(language));
 }
 
 /**
@@ -233,14 +284,14 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
   const body = section(report, "ELIGIBILITY");
   if (body === null) return null;
 
-  // The first real line for each key wins; a copied template line doesn't count.
+  // The first real line for each key wins; a copied template line or instruction bullet doesn't count.
   const lines: Partial<Record<FactKey, RawLine>> = {};
   for (const line of body.split(/\r?\n/)) {
     const match = FACT_LINE.exec(line);
     if (!match) continue;
     const key = factKeyOf(match[1] as string);
     if (lines[key]) continue;
-    const parsed = readLine(match[2] as string);
+    const parsed = readLine(key, match[2] as string);
     if (parsed) lines[key] = parsed;
   }
   if (Object.keys(lines).length === 0) return null;
