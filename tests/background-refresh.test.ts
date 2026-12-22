@@ -4,12 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the shared corpus, then score what's left of the day's 20. Matching and
 // scoring are mocked here (their own tests cover them); these tests cover what
 // refreshUser decides: whether to run, how many to score, and what it says.
+// `enqueueBackgroundRefresh` is the queueing side the shared scan calls: who
+// gets a refresh, and that the worker is nudged once afterwards.
 //
-// Nothing here reaches Postgres, DynamoDB, a browser or an AI provider.
+// Nothing here reaches Postgres, DynamoDB, Redis, ECS, a browser or an AI provider.
 
 const m = vi.hoisted(() => ({
   findUnique: vi.fn(),
+  findMany: vi.fn(),
+  createMany: vi.fn(),
   count: vi.fn(),
+  notifyJobQueued: vi.fn(),
+  ensureWorkerRunning: vi.fn(),
   matchNewPostingsForUser: vi.fn(),
   evaluatePending: vi.fn(),
   resolveEvaluateProvider: vi.fn(),
@@ -17,8 +23,14 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/lib/db.js", () => ({
-  db: { user: { findUnique: m.findUnique }, application: { count: m.count } },
+  db: {
+    user: { findUnique: m.findUnique, findMany: m.findMany },
+    job: { createMany: m.createMany },
+    application: { count: m.count },
+  },
 }));
+vi.mock("../src/lib/job-signal.js", () => ({ notifyJobQueued: m.notifyJobQueued }));
+vi.mock("../src/lib/worker-scaling.js", () => ({ ensureWorkerRunning: m.ensureWorkerRunning }));
 vi.mock("../src/lib/jobs.js", () => ({ latestActiveJobForUser: m.latestActiveJobForUser }));
 vi.mock("../src/lib/user-match.js", () => ({ matchNewPostingsForUser: m.matchNewPostingsForUser }));
 vi.mock("../src/lib/evaluate-run.js", () => ({
@@ -27,10 +39,13 @@ vi.mock("../src/lib/evaluate-run.js", () => ({
 }));
 
 import {
+  ACTIVE_WINDOW_DAYS,
   BACKGROUND_SCORE_DAILY_CAP,
   backgroundScoreLimit,
   countEvaluatedSince,
   DAY_MS,
+  enqueueBackgroundRefresh,
+  refreshCandidateWhere,
   refreshUser,
 } from "../src/lib/background-refresh.js";
 
@@ -278,5 +293,110 @@ describe("refreshUser", () => {
   it("lets a failed scoring run surface, as the evaluate CLI does", async () => {
     m.evaluatePending.mockRejectedValue(new Error("All 3 evaluation attempts failed"));
     await expect(refreshUser("u1", NOW)).rejects.toThrow("All 3 evaluation attempts failed");
+  });
+});
+
+describe("refreshCandidateWhere: one test per rule", () => {
+  const where = refreshCandidateWhere(NOW);
+
+  it("picks only onboarded users", () => {
+    expect(where.onboardedAt).toEqual({ not: null });
+  });
+
+  it("picks only users with automatic matching on", () => {
+    expect(where.alertsEnabled).toBe(true);
+  });
+
+  it("picks only users active in the last 14 days", () => {
+    expect(ACTIVE_WINDOW_DAYS).toBe(14);
+    expect(where.lastActiveAt).toEqual({ gte: new Date("2026-12-08T12:00:00Z") });
+  });
+
+  it("skips users with a queued or running job", () => {
+    expect(where.jobs).toEqual({ none: { status: { in: ["Queued", "Running"] } } });
+  });
+
+  it("counts the 14 days back from the time it is given", () => {
+    const later = refreshCandidateWhere(new Date("2027-01-10T00:00:00Z"));
+    expect(later.lastActiveAt).toEqual({ gte: new Date("2026-12-27T00:00:00Z") });
+  });
+
+  it("says nothing else: no other rule narrows who is picked", () => {
+    expect(Object.keys(where).sort()).toEqual([
+      "alertsEnabled",
+      "jobs",
+      "lastActiveAt",
+      "onboardedAt",
+    ]);
+  });
+});
+
+describe("enqueueBackgroundRefresh", () => {
+  it("queues one refresh per picked user in a single insert, then starts the worker once", async () => {
+    m.findMany.mockResolvedValue([{ id: "u1" }, { id: "u2" }]);
+    m.createMany.mockResolvedValue({ count: 2 });
+
+    expect(await enqueueBackgroundRefresh(NOW)).toEqual({ queued: 2 });
+
+    expect(m.findMany).toHaveBeenCalledWith({
+      where: refreshCandidateWhere(NOW),
+      select: { id: true },
+    });
+    expect(m.createMany).toHaveBeenCalledTimes(1);
+    expect(m.createMany).toHaveBeenCalledWith({
+      data: [
+        { userId: "u1", command: "refresh" },
+        { userId: "u2", command: "refresh" },
+      ],
+    });
+    expect(m.notifyJobQueued).toHaveBeenCalledTimes(1);
+    expect(m.ensureWorkerRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it("queues the jobs before it nudges the worker", async () => {
+    m.findMany.mockResolvedValue([{ id: "u1" }]);
+    m.createMany.mockResolvedValue({ count: 1 });
+
+    await enqueueBackgroundRefresh(NOW);
+
+    const first = (fn: { mock: { invocationCallOrder: number[] } }) =>
+      fn.mock.invocationCallOrder[0] as number;
+    expect(first(m.createMany)).toBeLessThan(first(m.notifyJobQueued));
+    expect(first(m.notifyJobQueued)).toBeLessThan(first(m.ensureWorkerRunning));
+  });
+
+  it("reports what was inserted, not what was picked", async () => {
+    m.findMany.mockResolvedValue([{ id: "u1" }, { id: "u2" }, { id: "u3" }]);
+    m.createMany.mockResolvedValue({ count: 3 });
+    expect((await enqueueBackgroundRefresh(NOW)).queued).toBe(3);
+  });
+
+  it("queues nothing and starts no worker when nobody qualifies", async () => {
+    m.findMany.mockResolvedValue([]);
+
+    expect(await enqueueBackgroundRefresh(NOW)).toEqual({ queued: 0 });
+
+    expect(m.createMany).not.toHaveBeenCalled();
+    expect(m.notifyJobQueued).not.toHaveBeenCalled();
+    expect(m.ensureWorkerRunning).not.toHaveBeenCalled();
+  });
+
+  it("throws without starting a worker when the insert fails", async () => {
+    m.findMany.mockResolvedValue([{ id: "u1" }]);
+    m.createMany.mockRejectedValue(new Error("db down"));
+
+    await expect(enqueueBackgroundRefresh(NOW)).rejects.toThrow("db down");
+
+    expect(m.notifyJobQueued).not.toHaveBeenCalled();
+    expect(m.ensureWorkerRunning).not.toHaveBeenCalled();
+  });
+
+  it("throws when the lookup fails, and inserts nothing", async () => {
+    m.findMany.mockRejectedValue(new Error("db down"));
+
+    await expect(enqueueBackgroundRefresh(NOW)).rejects.toThrow("db down");
+
+    expect(m.createMany).not.toHaveBeenCalled();
+    expect(m.ensureWorkerRunning).not.toHaveBeenCalled();
   });
 });

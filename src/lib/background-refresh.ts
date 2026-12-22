@@ -7,19 +7,26 @@
  *
  * Scoring is capped at BACKGROUND_SCORE_DAILY_CAP a day per user, counted from
  * the rows scored in the last 24 hours (a user's own runs count too). A user
- * who has stopped visiting gets no refresh at all: the queueing side checks
- * that, not this module.
+ * who has stopped visiting gets no refresh at all: `enqueueBackgroundRefresh`,
+ * the queueing side, checks that, not `refreshUser`.
  */
+import type { Prisma } from "@prisma/client";
+
 import { db } from "./db.js";
 import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
 import { latestActiveJobForUser } from "./jobs.js";
+import { notifyJobQueued } from "./job-signal.js";
 import { log } from "./logger.js";
 import { matchNewPostingsForUser } from "./user-match.js";
+import { ensureWorkerRunning } from "./worker-scaling.js";
 
 /** The most jobs background runs score for one user in a rolling 24 hours. */
 export const BACKGROUND_SCORE_DAILY_CAP = 20;
 
 export const DAY_MS = 86_400_000;
+
+/** A user who hasn't opened the dashboard for this many days gets no background runs. */
+export const ACTIVE_WINDOW_DAYS = 14;
 
 /** How many more jobs a background run may score, given what was scored in the last 24 hours. */
 export function backgroundScoreLimit(evaluatedLast24h: number): number {
@@ -120,4 +127,36 @@ export async function refreshUser(
 /** A short reason for the log: the status, and the fields a profile is missing. Never profile data. */
 function describeStatus(result: { status: string; missing?: string[] }): string {
   return result.missing?.length ? `${result.status} (${result.missing.join(", ")})` : result.status;
+}
+
+/**
+ * Who gets a background refresh after the shared scan: onboarded users who have
+ * automatic matching on, opened the dashboard in the last ACTIVE_WINDOW_DAYS,
+ * and have no job queued or running (the refresh would only wait behind it).
+ */
+export function refreshCandidateWhere(now: Date): Prisma.UserWhereInput {
+  return {
+    onboardedAt: { not: null },
+    alertsEnabled: true,
+    lastActiveAt: { gte: new Date(now.getTime() - ACTIVE_WINDOW_DAYS * DAY_MS) },
+    jobs: { none: { status: { in: ["Queued", "Running"] } } },
+  };
+}
+
+/**
+ * Queue one `refresh` per candidate in a single INSERT, so every row is added or
+ * none is, then start the worker once. Throws if the lookup or insert fails;
+ * no worker is started then, because nothing was queued.
+ */
+export async function enqueueBackgroundRefresh(now: Date): Promise<{ queued: number }> {
+  const users = await db.user.findMany({ where: refreshCandidateWhere(now), select: { id: true } });
+  if (users.length === 0) return { queued: 0 };
+
+  const { count } = await db.job.createMany({
+    data: users.map((user) => ({ userId: user.id, command: "refresh" })),
+  });
+  // Neither throws: a job that isn't noticed now is found by the worker's next poll.
+  await notifyJobQueued();
+  await ensureWorkerRunning();
+  return { queued: count };
 }
