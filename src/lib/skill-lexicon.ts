@@ -7,7 +7,7 @@
 /** Tool and language names that count as a skill claim even in lower case. Words that are
  *  also ordinary English ("go", "rust", "swift", "spring", "express", "react", "rails", "chef",
  *  "puppet", "salt", "spark", "excel", "helm", "bootstrap", "r", "c") are deliberately absent:
- *  they are caught only when capitalised mid-sentence. */
+ *  most are in AMBIGUOUS_SKILLS, which counts them only when capitalised. */
 export const KNOWN_SKILLS: ReadonlySet<string> = new Set([
   "python",
   "java",
@@ -161,3 +161,44 @@ export const COMMON_TERMS: ReadonlySet<string> = new Set([
   "id",
   "ids",
 ]);
+
+/** Skill names that are also ordinary English words. Capitalised ("Go", "React"), in any position,
+ *  they claim the skill, and count as in the CV only where the CV has the same capitalised
+ *  spelling as a whole word: "go-to-market" or "react to" don't back "Go" or "React". In lower
+ *  case they are just words. The single letters "r" and "c" are left out: a capital single
+ *  letter is usually an initial or a grade ("Series C", "Plan B"). Words in KNOWN_SKILLS (such
+ *  as "ruby" and "dart") are left out too: those count in any case. */
+export const AMBIGUOUS_SKILLS: ReadonlySet<string> = new Set(
+  (
+    "go rust swift spring express react rails chef puppet salt spark excel helm bootstrap " +
+    "elm julia flutter ember hive next"
+  ).split(" "),
+);
+
+/** Résumé action verbs, lower case, in base and irregular past forms. A highlight may start a
+ *  sentence with one of these, or with any word ending in "ed", without it counting as a name.
+ *  Regular past forms ("Migrated") are covered by the "ed" rule. Never add a tool name here. */
+export const RESUME_VERBS: ReadonlySet<string> = new Set(
+  // Irregular past forms, with their base forms.
+  (
+    "lead led build built run ran make made grow grew drive drove write wrote win won cut set " +
+    "take took sell sold teach taught hold held keep kept find found bring brought oversee " +
+    "oversaw undertake undertook rebuild rebuilt rewrite rewrote begin began become became " +
+    "spin spun stand stood speed sped give gave meet met send sent spend spent choose chose " +
+    "draw drew beat hit put uphold upheld overcome overcame forecast " +
+    // Base forms of regular verbs.
+    "accelerate achieve advise align analyse analyze architect assess audit automate boost " +
+    "chair coach collaborate consolidate contribute convert coordinate create debug define " +
+    "deliver deploy design develop document earn enable establish evaluate expand facilitate " +
+    "guide handle head help hire identify implement improve increase influence initiate " +
+    "integrate introduce investigate launch lower maintain manage mentor migrate model " +
+    "modernise modernize monitor negotiate operate optimise optimize organise organize own " +
+    "partner pilot plan prioritise prioritize produce prototype provide publish raise recruit " +
+    "redesign reduce refactor remove replace research resolve review rework save scale secure " +
+    "serve ship shorten simplify solve spearhead standardise standardize start steer " +
+    "streamline support test train transform triage tune unify upgrade validate " +
+    // Hyphenated forms, which would otherwise be split at the hyphen.
+    "co-founded co-led co-built co-wrote co-authored co-created co-designed " +
+    "co-hosted co-managed co-organised co-organized co-ran co-taught"
+  ).split(" "),
+);

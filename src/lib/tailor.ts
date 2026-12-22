@@ -11,7 +11,7 @@
  * as types only.
  */
 import type { CV, ExperienceEntry } from "./cv-store.js";
-import { COMMON_TERMS, KNOWN_SKILLS } from "./skill-lexicon.js";
+import { AMBIGUOUS_SKILLS, COMMON_TERMS, KNOWN_SKILLS, RESUME_VERBS } from "./skill-lexicon.js";
 
 // ─── Types and constants ──────────────────────────────────────────────────────
 
@@ -90,8 +90,8 @@ export function resolveSource(cv: CV, path: string): string | null {
   return typeof text === "string" && text.trim() ? text : null;
 }
 
-/** Every string in the CV, lower-cased and joined with "\n": what a term must appear in. */
-export function cvSearchText(cv: CV): string {
+/** Every string in the CV, in its own case, joined with "\n". */
+function cvCasedText(cv: CV): string {
   const parts: string[] = [cv.summary];
   for (const group of cv.skills) parts.push(group.category, ...group.items);
   for (const job of cv.experience) {
@@ -105,17 +105,38 @@ export function cvSearchText(cv: CV): string {
   }
   for (const cert of cv.certifications ?? []) parts.push(cert.name, cert.issuer, cert.year);
   for (const language of cv.languages ?? []) parts.push(language.language, language.proficiency);
-  return parts
-    .filter((part) => typeof part === "string")
-    .join("\n")
-    .toLowerCase();
+  return parts.filter((part) => typeof part === "string").join("\n");
+}
+
+/** Every string in the CV, lower-cased and joined with "\n": what a term must appear in. */
+export function cvSearchText(cv: CV): string {
+  return cvCasedText(cv).toLowerCase();
 }
 
 // ─── Detectors ────────────────────────────────────────────────────────────────
 
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
+const NON_ASCII_DIGIT = /(?![0-9])\p{Nd}/gu;
+
+/** A decimal digit from any script as an ASCII digit ("٤" → "4"). Unicode keeps every script's
+ *  digits in runs of ten code points, from 0 to 9. */
+function asciiDigit(digit: string): string {
+  const code = digit.codePointAt(0) as number;
+  let zero = code;
+  while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+  return String((code - zero) % 10);
+}
+
+/**
+ * Text as the detectors read it: NFKC-normalised (full-width "４５" → "45", "½" → "1⁄2", "…" →
+ * "..."), without zero-width characters, and with every decimal digit in ASCII. For matching
+ * only: a line keeps its text as written.
+ */
+function fold(s: string): string {
+  return s.normalize("NFKC").replace(ZERO_WIDTH, "").replace(NON_ASCII_DIGIT, asciiDigit);
+}
+
 const NUMBER_RE = /(?<![A-Za-z])\d+(?:[.,]\d+)*/g; // "EC2", "Q3", "b2b" are not numbers
-const numbersIn = (s: string) =>
-  new Set((s.match(NUMBER_RE) ?? []).map((n) => n.replace(/,/g, "")));
 
 // Number words are numbers too: "a team of five" against "a team of 4" is an invented number.
 const UNITS = (
@@ -130,6 +151,10 @@ const NUMBER_WORDS = [
   // Plurals claim a number too ("thousands of users"); with no digit form, only the same word
   // in the source line backs them.
   ..."hundreds thousands millions billions dozens".split(" "),
+  // So do multipliers in any form ("Halved payment failures"), also with no digit form.
+  ..."halve halved halves halving doubled doubles doubling tripled triples tripling".split(" "),
+  ..."quadruple quadrupled quadruples quadrupling".split(" "),
+  ...[...UNITS.slice(2, 11), "hundred", "thousand"].map((n) => `${n}fold`), // twofold…tenfold
 ];
 /** The digit form of the number words that have one; "half", "third", "millions"… have none. */
 const NUMBER_WORD_DIGITS: ReadonlyMap<string, string> = new Map([
@@ -140,78 +165,206 @@ const NUMBER_WORD_DIGITS: ReadonlyMap<string, string> = new Map([
   ["dozen", "12"],
 ]);
 const NUMBER_WORD_RE = new RegExp(`\\b(?:${NUMBER_WORDS.join("|")})\\b`, "gi");
-const numberWordsIn = (s: string) =>
-  new Set((s.match(NUMBER_WORD_RE) ?? []).map((w) => w.toLowerCase()));
 
-/**
- * Numbers in `text` that `sourceText` doesn't have, in order of appearance: digits (without
- * thousands separators) and lower-cased number words. A digit number is known if the source has
- * it as digits or as a number word; a number word is known if the source has the same word or
- * its digits.
- */
-export function findNewNumbers(text: string, sourceText: string): string[] {
-  const sourceDigits = numbersIn(sourceText);
-  const sourceWords = numberWordsIn(sourceText);
-  const sourceNumbers = new Set(sourceDigits);
-  for (const word of sourceWords) {
-    const digits = NUMBER_WORD_DIGITS.get(word);
-    if (digits !== undefined) sourceNumbers.add(digits);
-  }
+/** A scale or unit right after a number: glued ("10k", "30x", "$1.2M", "5bn"), "%", or a word. */
+const NUMBER_UNIT_RE =
+  /^(?:\s?(%)|(bn|[kmbx])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}]))/iu;
+/** Scales and units that mean the same thing: "10k" and "10 thousand", "30%" and "30 percent". */
+const UNIT_OF: Readonly<Record<string, string>> = {
+  k: "k",
+  thousand: "k",
+  m: "m",
+  million: "m",
+  b: "b",
+  bn: "b",
+  billion: "b",
+  "%": "%",
+  percent: "%",
+  "per cent": "%",
+  x: "x",
+  times: "x",
+};
 
-  const found: { at: number; value: string }[] = [];
-  for (const match of text.matchAll(NUMBER_RE)) {
-    const value = match[0].replace(/,/g, "");
-    if (!sourceNumbers.has(value)) found.push({ at: match.index, value });
-  }
-  for (const match of text.matchAll(NUMBER_WORD_RE)) {
-    const value = match[0].toLowerCase();
-    const digits = NUMBER_WORD_DIGITS.get(value);
-    const known = sourceWords.has(value) || (digits !== undefined && sourceDigits.has(digits));
-    if (!known) found.push({ at: match.index, value });
-  }
-  return [...new Set(found.sort((a, b) => a.at - b.at).map((f) => f.value))];
+interface NumberToken {
+  at: number;
+  /** Digits without thousands separators ("10,000" → "10000"), or a number word's digit form,
+   *  or "" for a word that has none ("half"). */
+  digits: string;
+  /** The number word, lower-cased, or "" for digits. */
+  word: string;
+  /** The scale or unit it carries ("k", "m", "b", "%", "x"), or "" for none. */
+  unit: string;
+  /** As written, with its scale or unit, lower-cased: "10m", "30 percent". */
+  written: string;
 }
 
-const LEAD = /^[("'“‘[]+/;
-const TRAIL = /[)"'”’\],.;:!?]+$/;
-const SENTENCE_END = /[.!?:;]$/;
+/** Every number in `s`, in digits or words, with the scale or unit each carries. A scale word
+ *  that belongs to a number ("10 thousand") is part of that number, not a number of its own. */
+function numberTokens(s: string): NumberToken[] {
+  const tokens: NumberToken[] = [];
+  const unitWordsAt = new Set<number>();
+  const add = (at: number, text: string, digits: string, word: string) => {
+    const end = at + text.length;
+    const unit = digits === "" ? null : NUMBER_UNIT_RE.exec(s.slice(end));
+    const name = (unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? "").toLowerCase().replace(/\s+/g, " ");
+    if (unit?.[3] !== undefined) unitWordsAt.add(end + unit[0].length - unit[3].length);
+    const written = (text + (unit?.[0] ?? "")).toLowerCase();
+    tokens.push({ at, digits, word, unit: UNIT_OF[name] ?? "", written });
+  };
+  for (const match of s.matchAll(NUMBER_RE)) {
+    add(match.index, match[0], match[0].replace(/,/g, ""), "");
+  }
+  for (const match of s.matchAll(NUMBER_WORD_RE)) {
+    const word = match[0].toLowerCase();
+    add(match.index, match[0], NUMBER_WORD_DIGITS.get(word) ?? "", word);
+  }
+  return tokens.filter((t) => !(t.word && unitWordsAt.has(t.at))).sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Numbers in `text` that `sourceText` doesn't have, in order of appearance, de-duplicated.
+ * - Digits are new when the source has them neither as digits nor as a number word; the flag is
+ *   the digits ("45", "1.2").
+ * - A number word is new unless the source has the same word, or its digit form as digits; the
+ *   flag is the word, lower-cased ("five", "thousands", "halved").
+ * - A number the source has, but with a scale or unit that none of the source's copies of it
+ *   carries ("10M" against "10k", "30x" against "30%"), is new too; the flag is the number as
+ *   written, lower-cased ("10m"). A number with no scale or unit needs only the digits.
+ */
+export function findNewNumbers(text: string, sourceText: string): string[] {
+  const source = numberTokens(fold(sourceText));
+  const sourceDigits = new Set(source.filter((t) => !t.word).map((t) => t.digits));
+  const sourceWords = new Set(source.filter((t) => t.word).map((t) => t.word));
+  const sourceUnits = new Map<string, Set<string>>(); // digits, written either way → units
+  for (const t of source) {
+    if (t.digits) sourceUnits.set(t.digits, (sourceUnits.get(t.digits) ?? new Set()).add(t.unit));
+  }
+
+  const newValue = (t: NumberToken): string | null => {
+    if (t.word) {
+      if (!sourceWords.has(t.word) && !sourceDigits.has(t.digits)) return t.word;
+    } else if (!sourceUnits.has(t.digits)) {
+      return t.digits;
+    }
+    return t.unit && !sourceUnits.get(t.digits)?.has(t.unit) ? t.written : null;
+  };
+  const found = numberTokens(fold(text))
+    .map(newValue)
+    .filter((v): v is string => v !== null);
+  return [...new Set(found)];
+}
+
+const SENTENCE_END = /[.!?]$/;
+/** Abbreviations that end in "." without ending the sentence. */
+const NOT_SENTENCE_ENDS: ReadonlySet<string> = new Set(["e.g.", "i.e.", "etc.", "vs.", "cf."]);
+/** Where a word breaks inside a chunk, besides spaces. Lexicon entries stay whole ("r&d"). */
+const WORD_BREAK = /[/\u2013\u2014\-,&;|]/;
+const EDGES = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su;
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const isLexiconEntry = (word: string) => {
+  const lower = word.toLowerCase();
+  return KNOWN_SKILLS.has(lower) || COMMON_TERMS.has(lower) || RESUME_VERBS.has(lower);
+};
+
+/** A word without the punctuation around it or a trailing "'s". A lexicon entry keeps its own
+ *  symbols: "(.NET)," → ".NET", "C++," → "C++". */
+function trimWord(piece: string): string {
+  const [, lead, core, trail] = EDGES.exec(piece) as RegExpExecArray;
+  let word = core;
+  for (let i = 0; i < lead.length; i++) {
+    if (isLexiconEntry(lead.slice(i) + word)) {
+      word = lead.slice(i) + word;
+      break;
+    }
+  }
+  for (let j = trail.length; j > 0; j--) {
+    if (isLexiconEntry(word + trail.slice(0, j))) {
+      word += trail.slice(0, j);
+      break;
+    }
+  }
+  return word.replace(/['’]s$/, "");
+}
+
+/** Whether the chunk before a word ends a sentence: "dashboards." does; "team:", "e.g." don't. */
+function endsSentence(chunk: string): boolean {
+  if (!SENTENCE_END.test(chunk)) return false;
+  return !NOT_SENTENCE_ENDS.has(chunk.replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase());
+}
+
+/** "Go", "React": a skill that is also an English word, capitalised. */
+const isAmbiguousSkill = (word: string) =>
+  AMBIGUOUS_SKILLS.has(word.toLowerCase()) && /^\p{Lu}/u.test(word);
+
+/** Where a word stands: inside a sentence, or starting one in the summary or in a highlight. */
+type WordPosition = "inside" | "summary-start" | "highlight-start";
+
 /** Whether a word names something (a tool, a product, a company) rather than being plain English. */
-function isTerm(word: string, sentenceStart: boolean): boolean {
+function isTerm(word: string, position: WordPosition): boolean {
   if (word.length < 2 || /^[\d$€£]/.test(word)) return false;
   const lower = word.toLowerCase();
   if (COMMON_TERMS.has(lower)) return false;
   if (KNOWN_SKILLS.has(lower)) return true;
-  if (/[A-Z]/.test(word.slice(1))) return true; // PostgreSQL, AWS, iOS
+  if (isAmbiguousSkill(word)) return true; // "Go", "React", wherever it stands
+  if (/\p{Lu}/u.test(word.slice(1))) return true; // PostgreSQL, AWS, iOS
   if (/\d/.test(word) || /[+#]/.test(word) || /[a-z]\.[a-z]{2,}/i.test(word)) return true; // EC2, C++, Node.js
-  return !sentenceStart && /^[A-Z]/.test(word); // "Kafka" mid-sentence; not "Led" first
+  if (!/^\p{Lu}/u.test(word)) return false;
+  if (position === "inside") return true; // "Kafka" mid-sentence
+  if (position === "summary-start") return false; // the summary may start a sentence with any word
+  return !lower.endsWith("ed") && !RESUME_VERBS.has(lower); // "Stripe dashboards…"; not "Led", "Built"
 }
 
 /** Whole word, case-insensitive, give or take a plural "s". */
 function cvHas(cvText: string, word: string): boolean {
   const w = word.toLowerCase();
   const forms = [w, w + "s", ...(w.length > 3 && w.endsWith("s") ? [w.slice(0, -1)] : [])];
-  return forms.some((f) => new RegExp(`(^|[^a-z0-9])${escapeRegExp(f)}($|[^a-z0-9])`).test(cvText));
+  return forms.some((f) =>
+    new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(f)}($|[^\\p{L}\\p{N}])`, "u").test(cvText),
+  );
 }
 
-/** Names and known skills in `text` that appear nowhere in the CV, de-duplicated, in order. */
-export function findUnknownTerms(text: string, cvText: string): string[] {
+/** The same spelling, case-sensitive, as a whole word: "go-to-market" has no "Go". */
+function cvHasExactly(cvCasedText: string, word: string): boolean {
+  const pattern = `(^|[^\\p{L}\\p{N}-])${escapeRegExp(word)}($|[^\\p{L}\\p{N}-])`;
+  return new RegExp(pattern, "u").test(cvCasedText);
+}
+
+export interface TermOptions {
+  /** Every CV string in its own case, joined. A skill that is also an English word ("Go",
+   *  "React") is in the CV only if the CV has the same capitalised spelling. Defaults to
+   *  `cvText`, which is lower-cased, so then such a skill is never found. */
+  cvCasedText?: string;
+  /** Check the summary, which may start a sentence with any capitalised word. By default the text
+   *  is checked as a highlight: a capitalised word that starts a sentence is a name unless it is
+   *  in the CV, ends in "ed" or is a résumé verb ("Led", "Built"). */
+  summary?: boolean;
+}
+
+/** Names and known skills in `text` that appear nowhere in the CV, de-duplicated, in order.
+ *  `cvText` is `cvSearchText(cv)`. */
+export function findUnknownTerms(
+  text: string,
+  cvText: string,
+  options: TermOptions = {},
+): string[] {
+  const cvLower = fold(cvText).toLowerCase();
+  const cvCased = fold(options.cvCasedText ?? cvText);
+  const sentenceStart: WordPosition = options.summary ? "summary-start" : "highlight-start";
   const unknown: string[] = [];
-  const chunks = text.trim().split(/\s+/);
+  const chunks = fold(text).trim().split(/\s+/);
   chunks.forEach((chunk, c) => {
-    const bare = chunk
-      .replace(LEAD, "")
-      .replace(TRAIL, "")
-      .replace(/['’]s$/, "");
-    const words = KNOWN_SKILLS.has(bare.toLowerCase()) ? [bare] : bare.split(/[/\u2013\u2014-]/);
-    const startsSentence = c === 0 || SENTENCE_END.test(chunks[c - 1]);
+    const whole = trimWord(chunk);
+    const words = isLexiconEntry(whole) ? [whole] : chunk.split(WORD_BREAK).map(trimWord);
+    const startsSentence = c === 0 || endsSentence(chunks[c - 1]);
     words.forEach((word, i) => {
-      if (unknown.includes(word)) return;
-      if (isTerm(word, i === 0 && startsSentence) && !cvHas(cvText, word)) unknown.push(word);
+      if (word === "" || unknown.includes(word)) return;
+      if (!isTerm(word, i === 0 && startsSentence ? sentenceStart : "inside")) return;
+      const known = isAmbiguousSkill(word) ? cvHasExactly(cvCased, word) : cvHas(cvLower, word);
+      if (!known) unknown.push(word);
     });
   });
   return unknown;
@@ -291,14 +444,29 @@ export function readStoredDraft(value: unknown): TailoredCv | null {
 
 const normaliseSpace = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** What a line's terms are checked against: `cvSearchText(cv)`, and the CV in its own case. */
+interface CvTexts {
+  lower: string;
+  cased: string;
+}
+
 /** Rules 3–6 for a line whose source resolved to `sourceText`. */
-function checkText(text: string, source: string, sourceText: string, cvText: string): Line {
+function checkText(
+  text: string,
+  source: string,
+  sourceText: string,
+  cvTexts: CvTexts,
+  summary: boolean,
+): Line {
   if (text.trim() === "") return { text: sourceText, source, flags: [] };
   const newNumber = findNewNumbers(text, sourceText)[0];
   if (newNumber !== undefined) {
     return { text: sourceText, source, flags: [`reverted:number:${newNumber}`] };
   }
-  const unknownTerm = findUnknownTerms(text, cvText)[0];
+  const unknownTerm = findUnknownTerms(text, cvTexts.lower, {
+    cvCasedText: cvTexts.cased,
+    summary,
+  })[0];
   if (unknownTerm !== undefined) {
     return { text: sourceText, source, flags: [`reverted:term:${unknownTerm}`] };
   }
@@ -313,23 +481,23 @@ const copyLine = (line: Line): Line => ({
   flags: [...line.flags],
 });
 
-function verifySummary(summary: Line, cv: CV, cvText: string): Line {
+function verifySummary(summary: Line, cv: CV, cvTexts: CvTexts): Line {
   if (isYours(summary)) return copyLine(summary);
   const sourceText = resolveSource(cv, "summary");
   if (sourceText === null) return { text: "", source: "summary", flags: [] };
   if (summary.source !== "summary") {
     return { text: sourceText, source: "summary", flags: ["reverted:source"] };
   }
-  return checkText(summary.text, "summary", sourceText, cvText);
+  return checkText(summary.text, "summary", sourceText, cvTexts, true);
 }
 
 /** A highlight checked against its entry's CV job, or null to drop it. */
-function verifyHighlight(line: Line, entry: number, cv: CV, cvText: string): Line | null {
+function verifyHighlight(line: Line, entry: number, cv: CV, cvTexts: CvTexts): Line | null {
   if (isYours(line)) return copyLine(line);
   const at = parseHighlightPath(line.source);
   const sourceText = resolveSource(cv, line.source);
   if (!at || at.entry !== entry || sourceText === null) return null;
-  return checkText(line.text, line.source, sourceText, cvText);
+  return checkText(line.text, line.source, sourceText, cvTexts, false);
 }
 
 /** A CV job's own highlights, unchanged: for jobs the draft left out or left empty. */
@@ -362,7 +530,8 @@ function verifySkills(skills: string[], cv: CV): string[] {
  * `rewritten` if it differs from the CV text. The result has one entry per CV job, in CV order.
  */
 export function verifyTailoredCv(draft: TailoredCv, cv: CV): TailoredCv {
-  const cvText = cvSearchText(cv);
+  const cased = cvCasedText(cv);
+  const cvTexts: CvTexts = { lower: cased.toLowerCase(), cased }; // lower is cvSearchText(cv)
 
   const linesByJob = new Map<number, Line[]>();
   for (const entry of draft.experience) {
@@ -372,14 +541,14 @@ export function verifyTailoredCv(draft: TailoredCv, cv: CV): TailoredCv {
     for (const line of entry.highlights) {
       if (seen.has(line.source)) continue;
       seen.add(line.source);
-      const checked = verifyHighlight(line, entry.source, cv, cvText);
+      const checked = verifyHighlight(line, entry.source, cv, cvTexts);
       if (checked) lines.push(checked);
     }
     linesByJob.set(entry.source, lines);
   }
 
   return {
-    summary: verifySummary(draft.summary, cv, cvText),
+    summary: verifySummary(draft.summary, cv, cvTexts),
     experience: cv.experience.map((job, entry) => {
       const lines = linesByJob.get(entry);
       return {

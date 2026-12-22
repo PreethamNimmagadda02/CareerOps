@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { CV } from "../src/lib/cv-store.js";
 import {
   coerceTailoredCv,
+  cvSearchText,
   describeFlag,
   findNewNumbers,
+  findUnknownTerms,
   isDraftStale,
   mergeUserEdits,
   readStoredDraft,
@@ -14,6 +16,12 @@ import {
   type TailoredCv,
   type TailoredExperience,
 } from "../src/lib/tailor.js";
+import {
+  AMBIGUOUS_SKILLS,
+  COMMON_TERMS,
+  KNOWN_SKILLS,
+  RESUME_VERBS,
+} from "../src/lib/skill-lexicon.js";
 import { CV_FIXTURE, line, VERIFIED } from "./fixtures/tailor.js";
 
 const HIGHLIGHT_PATH = /^experience\[(\d+)\]\.highlights\[(\d+)\]$/;
@@ -24,14 +32,35 @@ function verify(overrides: Partial<TailoredCv>): TailoredCv {
 
 /** Verify a draft whose only highlight is this line, in the entry its path names; return that line. */
 function verifyLine(text: string, source: string, flags: string[] = []): Line {
+  return verifyLineIn(CV_FIXTURE, text, source, flags);
+}
+
+/** verifyLine against another CV. */
+function verifyLineIn(cv: CV, text: string, source: string, flags: string[] = []): Line {
   const match = HIGHLIGHT_PATH.exec(source);
   if (!match) throw new Error(`verifyLine needs a highlight path, got ${source}`);
   const entry = Number(match[1]);
-  const out = verify({ experience: [{ source: entry, highlights: [line(text, source, flags)] }] });
+  const draft = {
+    ...VERIFIED,
+    experience: [{ source: entry, highlights: [line(text, source, flags)] }],
+  };
+  const out = verifyTailoredCv(draft, cv);
   // A dropped line would leave the entry refilled from the CV: fail loudly instead.
   expect(out.experience[entry].highlights).toHaveLength(1);
   return out.experience[entry].highlights[0];
 }
+
+/** CV_FIXTURE with more words in its summary. */
+const withSummary = (extra: string): CV => ({ ...CV_FIXTURE, summary: CV_FIXTURE.summary + extra });
+
+/** CV_FIXTURE whose first job has this one highlight, cited as experience[0].highlights[0]. */
+const withFirstLine = (highlight: string): CV => ({
+  ...CV_FIXTURE,
+  experience: [{ ...CV_FIXTURE.experience[0], highlights: [highlight] }, CV_FIXTURE.experience[1]],
+});
+
+const verifySummary = (text: string, cv: CV = CV_FIXTURE): Line =>
+  verifyTailoredCv({ ...VERIFIED, summary: line(text, "summary") }, cv).summary;
 
 const highlightSources = (draft: TailoredCv, entry: number) =>
   draft.experience[entry].highlights.map((l) => l.source);
@@ -362,6 +391,291 @@ describe("verifyTailoredCv: company, role and dates", () => {
 it('leaves "your words" lines alone', () => {
   const l = line("Cut payment failures by 45%", "experience[0].highlights[1]", ["yours"]);
   expect(verifyLine(l.text, l.source, l.flags)).toEqual(l);
+});
+
+it('keeps a summary in "your words" even when the CV has no summary', () => {
+  const mine = line("My own summary", "summary", ["yours"]);
+  expect(
+    verifyTailoredCv({ ...VERIFIED, summary: mine }, { ...CV_FIXTURE, summary: "" }).summary,
+  ).toEqual(mine);
+});
+
+describe("verifyTailoredCv: tool names at the start of a sentence (I1)", () => {
+  const dashboards = "experience[0].highlights[2]";
+  const flagsOf = (text: string, cv: CV = CV_FIXTURE) => verifyLineIn(cv, text, dashboards).flags;
+
+  it("catches a tool name that starts a highlight", () => {
+    expect(flagsOf("React dashboards for the finance team")).toEqual(["reverted:term:React"]);
+    expect(flagsOf("Stripe dashboards for the finance team")).toEqual(["reverted:term:Stripe"]);
+  });
+  it("catches a tool name that starts a later sentence of a highlight", () => {
+    expect(flagsOf("Made internal dashboards. Heroku hosted them for the finance team")).toEqual([
+      "reverted:term:Heroku",
+    ]);
+  });
+  it('doesn\'t treat ":" or ";" as the end of a sentence', () => {
+    expect(flagsOf("Made internal dashboards for the finance team: Metabase and SQL")).toEqual([
+      "reverted:term:Metabase",
+    ]);
+    expect(flagsOf("Made internal dashboards for the finance team; Metabase fed them")).toEqual([
+      "reverted:term:Metabase",
+    ]);
+  });
+  it("doesn't treat e.g., i.e., etc., vs. or cf. as the end of a sentence", () => {
+    expect(flagsOf("Made internal dashboards for the finance team, e.g. Stripe payouts")).toEqual([
+      "reverted:term:Stripe",
+    ]);
+    for (const abbreviation of ["i.e.", "etc.", "vs.", "cf.", "(e.g."]) {
+      expect(
+        flagsOf(`Made internal dashboards for the finance team, ${abbreviation} Stripe payouts`),
+      ).toEqual(["reverted:term:Stripe"]);
+    }
+  });
+  it("needs a skill that is also an English word in the CV's own capitalised spelling", () => {
+    expect(
+      flagsOf(
+        "Made internal dashboards in Go for the finance team",
+        withSummary(" Owned go-to-market tooling."),
+      ),
+    ).toEqual(["reverted:term:Go"]);
+    expect(
+      flagsOf(
+        "Made internal dashboards in React for the finance team",
+        withSummary(" Quick to react to incidents."),
+      ),
+    ).toEqual(["reverted:term:React"]);
+  });
+  it("keeps such a skill when the CV spells it the same way", () => {
+    expect(
+      flagsOf(
+        "Made internal dashboards in Go for the finance team",
+        withSummary(" Wrote services in Go."),
+      ),
+    ).toEqual(["rewritten"]);
+    expect(
+      flagsOf("React dashboards for the finance team", withSummary(" Built UIs in React.js.")),
+    ).toEqual(["rewritten"]);
+  });
+  it("doesn't count the same word in lower case", () => {
+    expect(
+      flagsOf("Made internal dashboards to react to go-live issues for the finance team"),
+    ).toEqual(["rewritten"]);
+  });
+  it("keeps a highlight that starts with an action verb or a CV word", () => {
+    for (const verb of ["Led", "Built", "Shipped", "Ran", "Oversaw", "Rebuilt", "Co-founded"]) {
+      expect(flagsOf(`${verb} internal dashboards for the finance team`)).toEqual(["rewritten"]);
+    }
+    expect(flagsOf("Internal dashboards made for the finance team")).toEqual(["rewritten"]);
+  });
+  it("keeps the summary's exemption for an ordinary capitalised first word", () => {
+    expect(
+      verifySummary("Pragmatic backend engineer with 6 years building payment systems in Python."),
+    ).toEqual(
+      line(
+        "Pragmatic backend engineer with 6 years building payment systems in Python.",
+        "summary",
+        ["rewritten"],
+      ),
+    );
+    // The same word starting a highlight is a name the CV doesn't have.
+    expect(flagsOf("Pragmatic dashboards for the finance team")).toEqual([
+      "reverted:term:Pragmatic",
+    ]);
+  });
+  it("still checks the summary for tools after a colon and for skills that are English words", () => {
+    expect(
+      verifySummary("Backend engineer with 6 years building payment systems: Stripe and Python.")
+        .flags,
+    ).toEqual(["reverted:term:Stripe"]);
+    expect(
+      verifySummary("React engineer with 6 years building payment systems in Python.").flags,
+    ).toEqual(["reverted:term:React"]);
+  });
+  it("keeps the word lists apart: no verb or English-word skill is also a known skill", () => {
+    const overlap = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+      [...a].filter((word) => b.has(word));
+    expect(overlap(AMBIGUOUS_SKILLS, KNOWN_SKILLS)).toEqual([]);
+    expect(overlap(AMBIGUOUS_SKILLS, COMMON_TERMS)).toEqual([]);
+    expect(overlap(RESUME_VERBS, KNOWN_SKILLS)).toEqual([]);
+    expect(overlap(RESUME_VERBS, AMBIGUOUS_SKILLS)).toEqual([]);
+    expect([...AMBIGUOUS_SKILLS, ...RESUME_VERBS].filter((w) => w !== w.toLowerCase())).toEqual([]);
+  });
+  it("lets a caller choose the summary's rule", () => {
+    const cvText = cvSearchText(CV_FIXTURE);
+    expect(findUnknownTerms("Pragmatic engineer", cvText)).toEqual(["Pragmatic"]);
+    expect(findUnknownTerms("Pragmatic engineer", cvText, { summary: true })).toEqual([]);
+  });
+});
+
+describe("verifyTailoredCv: scales and units on a number (I2)", () => {
+  it("reverts a number whose scale or unit changed", () => {
+    expect(
+      verifyLineIn(
+        withFirstLine("Served 10k users with the billing service in Python"),
+        "Served 10M users with the billing service in Python",
+        "experience[0].highlights[0]",
+      ).flags,
+    ).toEqual(["reverted:number:10m"]);
+    expect(
+      verifyLineIn(
+        withFirstLine("Raised revenue to $1.2K with the billing service"),
+        "Raised revenue to $1.2M with the billing service",
+        "experience[0].highlights[0]",
+      ).flags,
+    ).toEqual(["reverted:number:1.2m"]);
+    expect(
+      verifyLine(
+        "Cut payment failures 30x by adding retries and idempotency keys",
+        "experience[0].highlights[1]",
+      ).flags,
+    ).toEqual(["reverted:number:30x"]);
+  });
+  it("keeps a number with the same scale or unit, written either way", () => {
+    expect(
+      verifyLineIn(
+        withFirstLine("Served 10k users with the billing service in Python"),
+        "Served 10k users of the billing service in Python",
+        "experience[0].highlights[0]",
+      ).flags,
+    ).toEqual(["rewritten"]);
+    expect(findNewNumbers("Served 10k users", "Served 10 thousand users")).toEqual([]);
+    expect(findNewNumbers("Served 10K users", "Served 10k users")).toEqual([]);
+    expect(findNewNumbers("Cut failures by 30%", "Cut failures by 30 percent")).toEqual([]);
+    expect(findNewNumbers("Cut failures by 30%", "Cut failures by 30 per cent")).toEqual([]);
+    expect(findNewNumbers("Cut failures by 30 %", "Cut failures by 30%")).toEqual([]);
+    expect(findNewNumbers("Sped it up 3x", "Sped it up 3 times")).toEqual([]);
+    expect(findNewNumbers("Raised $5bn", "Raised 5 billion dollars")).toEqual([]);
+    expect(findNewNumbers("Raised $5B", "Raised $5bn")).toEqual([]);
+    expect(findNewNumbers("Raised $1.2M", "Raised 1.2 million dollars")).toEqual([]);
+  });
+  it("needs only the digits for a number with no scale or unit", () => {
+    expect(findNewNumbers("Served 10 users", "Served 10k users")).toEqual([]);
+  });
+  it("flags new digits as the digits, and a new scale as the number as written", () => {
+    expect(findNewNumbers("Cut failures 30 percent", "Cut failures 30x")).toEqual(["30 percent"]);
+    expect(findNewNumbers("Served 10M users and 20k teams", "Served 10k users")).toEqual([
+      "10m",
+      "20",
+    ]);
+    expect(findNewNumbers("Served 10ms requests", "Served 10 requests")).toEqual([]);
+  });
+  it("describes a scale flag in plain words", () => {
+    expect(describeFlag("reverted:number:10m")).toBe(
+      'Put back: "10m" isn\'t in your original line',
+    );
+    expect(describeFlag("reverted:number:30x")).toBe(
+      'Put back: "30x" isn\'t in your original line',
+    );
+  });
+});
+
+describe("verifyTailoredCv: multipliers (I3)", () => {
+  it("reverts a multiplier the source line doesn't have", () => {
+    expect(
+      verifyLine(
+        "Halved payment failures by adding retries and idempotency keys",
+        "experience[0].highlights[1]",
+      ).flags,
+    ).toEqual(["reverted:number:halved"]);
+    const dashboards = "experience[0].highlights[2]";
+    expect(
+      verifyLine("Made internal dashboards that tripled finance team output", dashboards).flags,
+    ).toEqual(["reverted:number:tripled"]);
+    expect(
+      verifyLine("Made internal dashboards for the finance team, doubling their use", dashboards)
+        .flags,
+    ).toEqual(["reverted:number:doubling"]);
+    expect(
+      verifyLine("Made internal dashboards for the finance team, a tenfold speed-up", dashboards)
+        .flags,
+    ).toEqual(["reverted:number:tenfold"]);
+  });
+  it("counts every form, whole-word and case-insensitive", () => {
+    const forms = [
+      "halve", "halved", "halves", "halving", "doubled", "doubles", "doubling",
+      "tripled", "triples", "tripling", "quadruple", "quadrupled", "quadruples", "quadrupling",
+      "twofold", "threefold", "fourfold", "fivefold", "sixfold", "sevenfold", "eightfold",
+      "ninefold", "tenfold", "hundredfold", "thousandfold",
+    ]; // prettier-ignore
+    for (const form of forms) {
+      expect(findNewNumbers(`Made output ${form.toUpperCase()}`, "Made output")).toEqual([form]);
+    }
+  });
+  it("keeps a multiplier the source line has", () => {
+    expect(findNewNumbers("Doubled dashboard use", "doubled dashboard use")).toEqual([]);
+    expect(
+      verifyLineIn(
+        withFirstLine("Doubled dashboard use for the finance team"),
+        "Doubled the finance team's dashboard use",
+        "experience[0].highlights[0]",
+      ).flags,
+    ).toEqual(["rewritten"]);
+  });
+  it("doesn't count other words that end in -fold", () => {
+    expect(findNewNumbers("Built a scaffold, a manifold and a blindfold", "Built tools")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("verifyTailoredCv: other scripts and punctuation (M1, M2)", () => {
+  const failures = "experience[0].highlights[1]";
+  const dashboards = "experience[0].highlights[2]";
+
+  it("reads full-width and other digits as numbers", () => {
+    for (const digits of ["４５", "٤٥"]) {
+      expect(
+        verifyLine(
+          `Cut payment failures by ${digits}% by adding retries and idempotency keys`,
+          failures,
+        ).flags,
+      ).toEqual(["reverted:number:45"]);
+    }
+    expect(
+      verifyLine("Cut payment failures by ½ by adding retries and idempotency keys", failures)
+        .flags,
+    ).toEqual(["reverted:number:1"]);
+  });
+  it("keeps the line as written when its numbers match", () => {
+    const text = "Cut payment failures by ３０% with retries and idempotency keys";
+    expect(verifyLine(text, failures)).toEqual(line(text, failures, ["rewritten"]));
+  });
+  it("catches an accented capital in the middle of a sentence", () => {
+    expect(
+      verifyLine("Made internal dashboards for the Équipe finance team", dashboards).flags,
+    ).toEqual(["reverted:term:Équipe"]);
+  });
+  it("catches a known skill wrapped in other punctuation", () => {
+    for (const text of [
+      "Made internal dashboards fed by kafka… for the finance team",
+      "Made internal dashboards for the finance team {kafka}",
+      "Made internal dashboards for the finance team on kafka,redis",
+      "Made internal dashboards for the finance team on kafka&redis",
+      "Made internal dashboards for the finance team on kafka;redis",
+      "Made internal dashboards for the finance team on kafka|redis",
+    ]) {
+      expect(verifyLine(text, dashboards).flags).toEqual(["reverted:term:kafka"]);
+    }
+  });
+  it("ignores zero-width characters inside a word", () => {
+    for (const zeroWidth of ["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF"]) {
+      expect(
+        verifyLine(
+          `Made internal ku${zeroWidth}bernetes dashboards for the finance team`,
+          dashboards,
+        ).flags,
+      ).toEqual(["reverted:term:kubernetes"]);
+    }
+  });
+  it("keeps the symbols that are part of a skill's name", () => {
+    const text = "Built (.NET), C++, C# and R&D tools";
+    expect(findUnknownTerms(text, cvSearchText(CV_FIXTURE))).toEqual([".NET", "C++", "C#"]);
+    const cv: CV = {
+      ...CV_FIXTURE,
+      skills: [{ category: "Languages", items: [".NET", "C++", "C#"] }],
+    };
+    expect(findUnknownTerms(text, cvSearchText(cv))).toEqual([]);
+  });
 });
 
 it("passes the VERIFIED fixture through unchanged", () => {
