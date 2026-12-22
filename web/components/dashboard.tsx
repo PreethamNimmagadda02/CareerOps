@@ -44,7 +44,7 @@ import { TailoredResumeModal } from "@/components/tailored-resume-modal";
 import { useToast } from "@/components/ui/toast";
 import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
-import { retryAfterMs, tailorButtonLabel } from "@/lib/tailored-resume";
+import { retryAfterMs, rowPdfLabel, tailorButtonLabel } from "@/lib/tailored-resume";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
 import type { PipelineCommand } from "@/lib/pipeline";
@@ -883,9 +883,10 @@ const AppRow = React.memo(function AppRow({
           {app.tailoredPdf && (
             <a
               href={`/api/applications/${app.num}/tailored-resume/pdf`}
+              download
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="Download tailored résumé (PDF)"
-              aria-label="Download tailored résumé (PDF)"
+              title={rowPdfLabel(app.tailorStatus)}
+              aria-label={rowPdfLabel(app.tailorStatus)}
             >
               <Download className="h-4 w-4" />
             </a>

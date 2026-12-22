@@ -7,8 +7,10 @@ import {
   editMaxLength,
   isUnchangedText,
   lineBadges,
+  pdfDownloadLabel,
   retryAfterMs,
   reviewActions,
+  rowPdfLabel,
   setLineText,
   shouldConfirmClose,
   shouldPoll,
@@ -142,23 +144,20 @@ describe("buildTailoredView", () => {
     expect(v.cvChanged).toBe(false);
   });
 
-  // P5-T8pdfget: the PDF downloads only from a ready row, so only a ready row has one.
-  it("has a PDF once a key is stored on a ready résumé", () => {
-    expect(
-      buildTailoredView(row({ status: "ready", pdfKey: "cv/u/a.pdf" }), CV_FIXTURE).hasPdf,
-    ).toBe(true);
-  });
-
-  it("has no PDF to download after the user edits a ready résumé", () => {
-    // Editing sends the row back to draft; the old key stays, but its PDF no longer matches.
-    for (const status of ["draft", "rendering", "failed", "drafting"]) {
+  // P5-FW-I1: the stored PDF stays on offer once a key is stored, whatever the status. An edit or
+  // "Tailor again" keeps the key, and the review calls it the last PDF.
+  it("has a PDF once a key is stored, in every state", () => {
+    for (const status of ["ready", "draft", "rendering", "failed", "drafting"]) {
       expect(buildTailoredView(row({ status, pdfKey: "cv/u/a.pdf" }), CV_FIXTURE).hasPdf).toBe(
-        false,
+        true,
       );
     }
-    expect(buildTailoredView(row({ status: "ready", pdfKey: null }), CV_FIXTURE).hasPdf).toBe(
-      false,
-    );
+  });
+
+  it("has no PDF while no key is stored, even on a ready row", () => {
+    for (const status of ["ready", "draft", "rendering", "failed", "drafting"]) {
+      expect(buildTailoredView(row({ status, pdfKey: null }), CV_FIXTURE).hasPdf).toBe(false);
+    }
   });
 });
 
@@ -265,8 +264,8 @@ describe("review helpers", () => {
     );
   });
 
-  // P5-T9concerns (4): a no-op PUT on a ready row sends it back to draft and the PDF stops
-  // downloading, so a save that changes nothing isn't sent. The server trims what it gets.
+  // P5-T9concerns (4): a no-op PUT on a ready row sends it back to draft, to be approved again,
+  // so a save that changes nothing isn't sent. The server trims what it gets.
   it("treats text the server would save as the same line as unchanged", () => {
     const text = "Cut payment failures by 30%";
     expect(isUnchangedText(text, text)).toBe(true);
@@ -354,13 +353,15 @@ describe("review helpers", () => {
       expect(view("rendering")).toEqual(none);
     });
 
-    // P5-T9concerns: no "Download last PDF" in draft; the API never serves a PDF there.
-    it("lets a draft be edited, approved or tailored again, with no download", () => {
+    // P5-FW-I1: a draft made from a ready résumé still offers the last PDF it made.
+    it("lets a draft be edited, approved or tailored again, and offers its last PDF", () => {
+      expect(view("draft")).toEqual({ ...none, canEdit: true, approve: true, tailorAgain: true });
       expect(view("draft", { hasPdf: true })).toEqual({
         ...none,
         canEdit: true,
         approve: true,
         tailorAgain: true,
+        download: true,
       });
     });
 
@@ -377,6 +378,43 @@ describe("review helpers", () => {
     it("retries a failed PDF from its draft, and a failed draft from the start", () => {
       expect(view("failed")).toEqual({ ...none, canEdit: true, approve: true, tailorAgain: true });
       expect(view("failed", { draft: null })).toEqual({ ...none, tryAgain: true });
+    });
+
+    // A failed "Tailor again" clears the draft but keeps the key: the last PDF still downloads.
+    it("offers the last PDF from a failed résumé, with or without its draft", () => {
+      expect(view("failed", { hasPdf: true })).toEqual({
+        ...none,
+        canEdit: true,
+        approve: true,
+        tailorAgain: true,
+        download: true,
+      });
+      expect(view("failed", { draft: null, hasPdf: true })).toEqual({
+        ...none,
+        tryAgain: true,
+        download: true,
+      });
+    });
+
+    it("offers no download while a job is working, even with a stored PDF", () => {
+      expect(view("drafting", { draft: null, hasPdf: true })).toEqual(none);
+      expect(view("rendering", { hasPdf: true })).toEqual(none);
+    });
+  });
+
+  describe("download labels", () => {
+    it("calls only a ready résumé's PDF the PDF, and any other the last PDF", () => {
+      expect(pdfDownloadLabel("ready")).toBe("Download PDF");
+      for (const status of ["draft", "failed", "drafting", "rendering", "none", null]) {
+        expect(pdfDownloadLabel(status)).toBe("Download last PDF");
+      }
+    });
+
+    it("names the row's download icon the same way", () => {
+      expect(rowPdfLabel("ready")).toBe("Download tailored résumé (PDF)");
+      for (const status of ["draft", "failed", "drafting", "rendering", null]) {
+        expect(rowPdfLabel(status)).toBe("Download tailored résumé (last PDF)");
+      }
     });
   });
 });

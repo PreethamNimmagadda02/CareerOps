@@ -464,6 +464,37 @@ describe("PUT /api/applications/[id]/tailored-resume", () => {
     expect(saveUserDraft).toHaveBeenCalledWith(USER, ID, VERIFIED, false);
   });
 
+  // T9 M2 and P5-FW-I1: an edit sends a ready résumé back to draft, and the PDF the user already
+  // made still downloads, as the last PDF, until a new one replaces it.
+  it("lets the user edit a ready résumé, and its last PDF still downloads", async () => {
+    const key = cvPdfObjectKey(USER, ID);
+    vi.mocked(getTailoredResume)
+      .mockResolvedValueOnce(stored({ status: "ready", pdfKey: key }))
+      .mockResolvedValue(stored({ status: "draft", pdfKey: key }));
+    const bytes = new TextEncoder().encode("%PDF-1.7 last");
+    vi.mocked(openCvPdf).mockResolvedValue({
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+      size: bytes.length,
+    });
+
+    const res = await save({ draft: withText(0, 0, "Led a team of 4 engineers on billing") });
+
+    expect(res.status).toBe(200);
+    expect(saveUserDraft).toHaveBeenCalledWith(USER, ID, expect.anything(), false);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({ status: "draft", hasPdf: true });
+
+    const pdf = await download();
+    expect(pdf.status).toBe(200);
+    expect(openCvPdf).toHaveBeenCalledWith(key);
+    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(bytes);
+  });
+
   it("answers 422 when the user has no CV", async () => {
     vi.mocked(getCV).mockResolvedValue(null);
 
@@ -627,10 +658,10 @@ describe("GET /api/applications/[id]/tailored-resume/pdf", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PDF_BYTES);
   });
 
-  // P5-T8pdfget: after an edit (or "Tailor again") the row keeps its old key, but that PDF no
-  // longer matches the draft, so it isn't served.
+  // P5-FW-I1: an edit or "Tailor again" keeps the key, and the last PDF stays the user's to
+  // download (the review calls it "Download last PDF") until a new one replaces it.
   it.each(["draft", "drafting", "rendering", "failed"])(
-    "answers 409 and streams nothing while the row is %s, even with an old key",
+    "streams the last PDF while the row is %s",
     async (status) => {
       vi.mocked(getTailoredResume).mockResolvedValue(
         stored({ status, pdfKey: cvPdfObjectKey(USER, ID) }),
@@ -638,43 +669,49 @@ describe("GET /api/applications/[id]/tailored-resume/pdf", () => {
 
       const res = await download();
 
-      expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ error: TAILOR_ERRORS.noDraft });
-      expect(openCvPdf).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(openCvPdf).toHaveBeenCalledWith(`cv/${USER}/${ID}.pdf`);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(PDF_BYTES);
     },
   );
 
-  it("answers 409 when nothing has been tailored", async () => {
+  it("answers 404 when nothing has been tailored", async () => {
     vi.mocked(getTailoredResume).mockResolvedValue(null);
-
-    const res = await download();
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: TAILOR_ERRORS.noDraft });
-    expect(openCvPdf).not.toHaveBeenCalled();
-  });
-
-  it("answers 409 for a ready row with no key", async () => {
-    vi.mocked(getTailoredResume).mockResolvedValue(stored({ status: "ready", pdfKey: null }));
-
-    const res = await download();
-
-    expect(res.status).toBe(409);
-    expect(openCvPdf).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["another user's key", cvPdfObjectKey("user-2", ID)],
-    ["another job's key", cvPdfObjectKey(USER, "00000000-0000-4000-8000-000000000000")],
-    ["a key outside cv/", `Resumes/${USER}/resume.pdf`],
-  ])("answers 404 and streams nothing when the row holds %s", async (_what, pdfKey) => {
-    vi.mocked(getTailoredResume).mockResolvedValue(stored({ status: "ready", pdfKey }));
 
     const res = await download();
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "No PDF yet" });
     expect(openCvPdf).not.toHaveBeenCalled();
+  });
+
+  it.each(["ready", "draft", "rendering", "failed"])(
+    "answers 404 and streams nothing for a %s row with no key",
+    async (status) => {
+      vi.mocked(getTailoredResume).mockResolvedValue(stored({ status, pdfKey: null }));
+
+      const res = await download();
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "No PDF yet" });
+      expect(openCvPdf).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["another user's key", cvPdfObjectKey("user-2", ID)],
+    ["another job's key", cvPdfObjectKey(USER, "00000000-0000-4000-8000-000000000000")],
+    ["a key outside cv/", `Resumes/${USER}/resume.pdf`],
+  ])("answers 404 and streams nothing when the row holds %s", async (_what, pdfKey) => {
+    for (const status of ["ready", "draft"]) {
+      vi.mocked(getTailoredResume).mockResolvedValue(stored({ status, pdfKey }));
+
+      const res = await download();
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "No PDF yet" });
+      expect(openCvPdf).not.toHaveBeenCalled();
+    }
   });
 
   it("answers 404 when the stored PDF is missing", async () => {

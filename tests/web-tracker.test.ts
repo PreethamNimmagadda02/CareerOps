@@ -682,14 +682,17 @@ describe("readApplications: dates and the taken-down notice", () => {
     expect(applications.map((a) => a.postingClosedAt)).toEqual([null, null]);
   });
 
-  // P5-D8: the row's Tailor button and download icon. Only a ready résumé's PDF downloads
-  // (P5-T9concerns), and the page reads each résumé's status and key, never its draft.
+  // P5-D8: the row's Tailor button and download icon. The last PDF downloads whenever a key is
+  // stored, whatever the status (P5-FW-I1), and the page reads each résumé's status and key,
+  // never its draft.
   it("returns each job's tailored-résumé status and whether its PDF downloads", async () => {
     pageIs([
       row("a1", null, { tailoredResume: { status: "ready", pdfKey: "cv/u/a.pdf" } }),
       row("a2", null),
       row("a3", null, { tailoredResume: { status: "draft", pdfKey: "cv/u/a.pdf" } }),
       row("a4", null, { tailoredResume: { status: "drafting", pdfKey: null } }),
+      row("a5", null, { tailoredResume: { status: "failed", pdfKey: "cv/u/a.pdf" } }),
+      row("a6", null, { tailoredResume: { status: "ready", pdfKey: null } }),
     ]);
 
     const { applications } = await readApplications(USER);
@@ -699,8 +702,10 @@ describe("readApplications: dates and the taken-down notice", () => {
     ).toEqual([
       { tailorStatus: "ready", tailoredPdf: true },
       { tailorStatus: null, tailoredPdf: false },
-      { tailorStatus: "draft", tailoredPdf: false },
+      { tailorStatus: "draft", tailoredPdf: true },
       { tailorStatus: "drafting", tailoredPdf: false },
+      { tailorStatus: "failed", tailoredPdf: true },
+      { tailorStatus: "ready", tailoredPdf: false },
     ]);
     expect(db.application.findMany).toHaveBeenCalledWith(
       expect.objectContaining({

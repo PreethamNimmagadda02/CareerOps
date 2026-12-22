@@ -162,8 +162,8 @@ export async function readApplications(
       normStatus: normalizeStatus(status),
       hasPdf: (app.pdf ?? "").includes("✅"),
       tailorStatus: app.tailoredResume?.status ?? null,
-      // The review's `hasPdf` rule: the PDF route serves only a ready résumé's PDF.
-      tailoredPdf: app.tailoredResume?.status === "ready" && app.tailoredResume.pdfKey != null,
+      // The review's `hasPdf` rule: a stored PDF downloads whatever the status (P5-FW-I1).
+      tailoredPdf: app.tailoredResume?.pdfKey != null,
       reportNumber: numMatch ? (numMatch[1] as string) : null,
       // `report` now stores the MinIO object name directly.
       reportPath: reportCell || null,

@@ -30,6 +30,7 @@ export interface TailoredResumeView {
   originals: Record<string, string>;
   /** Header for each draft entry, copied from the CV. */
   jobs: Array<{ source: number; company: string; role: string; period: string }>;
+  /** A PDF is stored and downloads. Unless the status is `ready`, it's the last one made. */
   hasPdf: boolean;
   cvChanged: boolean;
 }
@@ -85,9 +86,9 @@ export function buildTailoredView(
     draft,
     originals,
     jobs,
-    // The PDF route serves only a ready row's PDF. After an edit the row is a draft again and
-    // keeps its old key, but that PDF no longer matches the draft.
-    hasPdf: status === "ready" && row.pdfKey !== null,
+    // P5-FW-I1: the key is never cleared, so an edit or "Tailor again" leaves the last PDF on
+    // offer (labelled as such), as `Application.pdf` and the PDF route do.
+    hasPdf: row.pdfKey !== null,
     cvChanged: isDraftStale(cv?.updatedAt, row.createdAt),
   };
 }
@@ -117,6 +118,21 @@ export function tailorPreconditions(
 export function cvPdfFilename(company: string): string {
   const slug = slugify(company);
   return slug ? `resume-${slug}.pdf` : "resume.pdf";
+}
+
+/**
+ * The review's download button. Only a ready résumé's PDF matches its draft; in any other state
+ * the stored PDF is the last one made, from before the draft changed.
+ */
+export function pdfDownloadLabel(status: string | null): string {
+  return status === "ready" ? "Download PDF" : "Download last PDF";
+}
+
+/** The job row's download icon: its name and tooltip, by the same rule. */
+export function rowPdfLabel(status: string | null): string {
+  return status === "ready"
+    ? "Download tailored résumé (PDF)"
+    : "Download tailored résumé (last PDF)";
 }
 
 // ─── Review screen ────────────────────────────────────────────────────────────
@@ -164,7 +180,7 @@ export function tailorButtonLabel(status: string | null): string {
 /**
  * Whether saving `next` over a line now reading `current` would change nothing. The server
  * drops NUL characters and trims what it's sent, so this does too. Such a save isn't sent: a
- * save of a ready résumé makes it a draft again, and its PDF stops downloading.
+ * save of a ready résumé makes it a draft again, to be approved again.
  */
 export function isUnchangedText(current: string, next: string): boolean {
   return next === current || next.replaceAll("\u0000", "").trim() === current;
@@ -223,14 +239,15 @@ export interface ReviewActions {
   tryAgain: boolean;
   /** "Tailor my résumé": nothing has been tailored for this job yet. */
   start: boolean;
-  /** "Download PDF". */
+  /** "Download PDF", or "Download last PDF" when the résumé isn't ready (`pdfDownloadLabel`). */
   download: boolean;
 }
 
 /**
  * The actions for a view. Nothing can be changed while a job works on it (`drafting`,
- * `rendering`). The PDF downloads only from a ready résumé: the API serves no other.
- * A failed résumé with a draft failed making its PDF, so it can be approved again.
+ * `rendering`). A stored PDF downloads from every other state: an edit or a failed "Tailor
+ * again" doesn't take away the PDF the user already made. A failed résumé with a draft failed
+ * making its PDF, so it can be approved again.
  */
 export function reviewActions(
   view: Pick<TailoredResumeView, "status" | "draft" | "hasPdf">,
@@ -244,17 +261,18 @@ export function reviewActions(
     download: false,
   };
   const hasDraft = view.draft !== null;
+  const download = view.hasPdf;
   switch (view.status) {
     case "none":
       return { ...actions, start: true };
     case "draft":
-      return { ...actions, canEdit: hasDraft, approve: hasDraft, tailorAgain: true };
+      return { ...actions, canEdit: hasDraft, approve: hasDraft, tailorAgain: true, download };
     case "ready":
-      return { ...actions, canEdit: hasDraft, download: view.hasPdf, tailorAgain: true };
+      return { ...actions, canEdit: hasDraft, download, tailorAgain: true };
     case "failed":
       return hasDraft
-        ? { ...actions, canEdit: true, approve: true, tailorAgain: true }
-        : { ...actions, tryAgain: true };
+        ? { ...actions, canEdit: true, approve: true, tailorAgain: true, download }
+        : { ...actions, tryAgain: true, download };
     default:
       return actions;
   }

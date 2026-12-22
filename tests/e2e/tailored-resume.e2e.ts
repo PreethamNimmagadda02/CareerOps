@@ -299,21 +299,35 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     }
   });
 
-  it("readApplications maps tailorStatus and tailoredPdf", async () => {
+  it("readApplications maps tailorStatus, and tailoredPdf follows the stored key", async () => {
     const user = await makeUser();
     const none = await makeApp(user.id);
     const draft = await makeApp(user.id);
     const ready = await makeApp(user.id);
     const again = await makeApp(user.id);
+    const edited = await makeApp(user.id);
+    const retried = await makeApp(user.id);
+    const keyless = await makeApp(user.id);
 
     expect(await startTailoring(user.id, draft.id)).toBe("started");
     expect(await saveTailorDraft(user.id, draft.id, VERIFIED)).toBe(true);
-    await approvedRow(user.id, ready.id);
-    expect(await markTailorReady(user.id, ready.id, cvPdfObjectKey(user.id, ready.id))).toBe(true);
-    // Approved again after a PDF: the old key stays on the row, but there's no PDF to offer.
-    await approvedRow(user.id, again.id);
-    expect(await markTailorReady(user.id, again.id, cvPdfObjectKey(user.id, again.id))).toBe(true);
+    for (const app of [ready, again, edited, retried]) {
+      await approvedRow(user.id, app.id);
+      expect(await markTailorReady(user.id, app.id, cvPdfObjectKey(user.id, app.id))).toBe(true);
+    }
+    // P5-FW-I1: once a PDF is stored, its key stays on the row whatever happens next, and the
+    // last PDF stays on offer: approved again, edited, or a "Tailor again" that failed.
     expect(await saveUserDraft(user.id, again.id, VERIFIED, true)).toBe("saved");
+    expect(await saveUserDraft(user.id, edited.id, VERIFIED, false)).toBe("saved");
+    expect(await startTailoring(user.id, retried.id)).toBe("started");
+    await markTailorFailed(user.id, retried.id, TAILOR_ERRORS.aiFailed, "drafting");
+    // The key decides, not the status: a ready row with no key (the store never writes one)
+    // offers nothing.
+    await approvedRow(user.id, keyless.id);
+    await db.tailoredResume.updateMany({
+      where: { userId: user.id, applicationId: keyless.id },
+      data: { status: "ready" },
+    });
 
     const { applications } = await readApplications(user.id);
     const view = (id: string) => {
@@ -323,7 +337,19 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     expect(view(none.id)).toEqual({ tailorStatus: null, tailoredPdf: false });
     expect(view(draft.id)).toEqual({ tailorStatus: "draft", tailoredPdf: false });
     expect(view(ready.id)).toEqual({ tailorStatus: "ready", tailoredPdf: true });
-    expect(view(again.id)).toEqual({ tailorStatus: "rendering", tailoredPdf: false });
+    expect(view(again.id)).toEqual({ tailorStatus: "rendering", tailoredPdf: true });
+    expect(view(edited.id)).toEqual({ tailorStatus: "draft", tailoredPdf: true });
+    expect(view(retried.id)).toEqual({ tailorStatus: "failed", tailoredPdf: true });
+    expect(view(keyless.id)).toEqual({ tailorStatus: "ready", tailoredPdf: false });
+
+    // The row's icon and "With PDF" agree: the jobs with ✅ are exactly the jobs with a PDF.
+    const ids = (pick: (a: (typeof applications)[number]) => boolean) =>
+      applications
+        .filter(pick)
+        .map((a) => a.num)
+        .sort();
+    expect(ids((a) => a.tailoredPdf)).toEqual(ids((a) => a.hasPdf));
+    expect(await withPdf(user.id)).toBe(4);
   });
 
   it("deleting the application deletes its tailored résumé", async () => {
@@ -336,7 +362,7 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     expect(await db.tailoredResume.count({ where: { applicationId: app.id } })).toBe(0);
   });
 
-  it("streams a ready PDF from storage, and answers 409 for a draft", async () => {
+  it("streams the stored PDF from storage, still after an edit, and 404 before there is one", async () => {
     const user = await makeUser();
     const app = await makeApp(user.id);
     vi.mocked(requireUserId).mockResolvedValue(user.id);
@@ -344,27 +370,46 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
       downloadPdf(new Request(`http://localhost/api/applications/${app.id}/tailored-resume/pdf`), {
         params: Promise.resolve({ id: app.id }),
       });
+    /** The response is the stored PDF, byte for byte. */
+    async function expectStoredPdf(res: Response) {
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/pdf");
+      expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename=".+\.pdf"$/);
+      const body = Buffer.from(await res.arrayBuffer());
+      expect(body.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      expect(Number(res.headers.get("content-length"))).toBe(body.length);
+      expect(body.equals(PDF_BYTES)).toBe(true);
+    }
 
     expect(await startTailoring(user.id, app.id)).toBe("started");
     expect(await saveTailorDraft(user.id, app.id, VERIFIED)).toBe(true);
     const early = await download();
-    expect(early.status).toBe(409);
-    expect(await early.json()).toEqual({ error: TAILOR_ERRORS.noDraft });
+    expect(early.status).toBe(404);
+    expect(await early.json()).toEqual({ error: "No PDF yet" });
 
     expect(await saveUserDraft(user.id, app.id, VERIFIED, true)).toBe("saved");
     const key = await uploadCvPdf(user.id, app.id, PDF_BYTES);
     storedKeys.push(key);
     expect(key).toBe(cvPdfObjectKey(user.id, app.id));
     expect(await markTailorReady(user.id, app.id, key)).toBe(true);
+    await expectStoredPdf(await download());
 
-    const res = await download();
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("application/pdf");
-    expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename=".+\.pdf"$/);
-    const body = Buffer.from(await res.arrayBuffer());
-    expect(body.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    expect(Number(res.headers.get("content-length"))).toBe(body.length);
-    expect(body.equals(PDF_BYTES)).toBe(true);
+    // P5-FW-I1: an edit sends the row back to draft and keeps the key; the last PDF still
+    // downloads. So does a "Tailor again" that failed.
+    expect(await saveUserDraft(user.id, app.id, VERIFIED, false)).toBe("saved");
+    expect(await getTailoredResume(user.id, app.id)).toMatchObject({
+      status: "draft",
+      pdfKey: key,
+    });
+    await expectStoredPdf(await download());
+
+    expect(await startTailoring(user.id, app.id)).toBe("started");
+    await markTailorFailed(user.id, app.id, TAILOR_ERRORS.aiFailed, "drafting");
+    expect(await getTailoredResume(user.id, app.id)).toMatchObject({
+      status: "failed",
+      pdfKey: key,
+    });
+    await expectStoredPdf(await download());
   });
 
   it("fails a tailor job that names no job, in both its error and its log", async () => {

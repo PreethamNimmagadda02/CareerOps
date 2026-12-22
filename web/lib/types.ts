@@ -22,7 +22,10 @@ export interface Application {
    * or null when none has been started for this job.
    */
   tailorStatus: string | null;
-  /** The tailored résumé is ready and its PDF downloads from this job's row. */
+  /**
+   * A tailored résumé PDF is stored and downloads from this job's row. Unless `tailorStatus` is
+   * "ready", it's the last one made, from before the draft changed.
+   */
   tailoredPdf: boolean;
   reportNumber: string | null;
   reportPath: string | null;

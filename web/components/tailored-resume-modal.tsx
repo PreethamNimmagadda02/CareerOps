@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import {
   isUnchangedText,
+  pdfDownloadLabel,
   retryAfterMs,
   reviewActions,
   setLineText,
@@ -507,9 +508,18 @@ function Review({
             </Button>
           )}
           {actions.download && (
-            <a href={`${url}/pdf`} className={buttonVariants({ size: "sm" })}>
+            // `download`: a failed download stays a failed download, not a page of JSON.
+            <a
+              href={`${url}/pdf`}
+              download
+              className={buttonVariants({
+                size: "sm",
+                // The last PDF of a changed draft sits beside "Approve", the main action.
+                variant: view.status === "ready" ? "default" : "outline",
+              })}
+            >
               <Download className="h-3.5 w-3.5" />
-              Download PDF
+              {pdfDownloadLabel(view.status)}
             </a>
           )}
           {actions.approve && (
