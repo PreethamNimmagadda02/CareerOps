@@ -19,6 +19,14 @@ const BADGE_TONES: Record<BadgeTone, string> = {
 // becomes disabled loses keyboard focus. Button's own disabled styles don't apply, so these do.
 const BUSY = "aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
+/** An open edit box, as the review sees it. */
+export interface OpenEdit {
+  /** The line's text when the box opened, and the box's text now. */
+  read: () => { original: string; text: string };
+  /** Puts focus back in the box. */
+  focus: () => void;
+}
+
 /**
  * One résumé line beside the CV line it came from, with its badges. "Revert" puts the CV line
  * back; "Edit" lets the user write their own. Saving is the review's job (`onSave`): it rejects
@@ -29,7 +37,7 @@ export function TailoredLine({
   line,
   disabled,
   onSave,
-  onEditingChange,
+  registerEdit,
 }: {
   /** The CV line this one came from; empty when the CV no longer has it. */
   original: string;
@@ -37,8 +45,8 @@ export function TailoredLine({
   /** No changes now: a job is working on the résumé, or another save is running. */
   disabled: boolean;
   onSave: (text: string) => Promise<void>;
-  /** Called with true when an edit box opens and false when it closes. */
-  onEditingChange?: (editing: boolean) => void;
+  /** Called when the edit box opens. The function it returns is called when the box closes. */
+  registerEdit?: (edit: OpenEdit) => () => void;
 }) {
   const [editing, setEditing] = React.useState(false);
   const [text, setText] = React.useState(line.text);
@@ -46,14 +54,23 @@ export function TailoredLine({
   const [focusNext, setFocusNext] = React.useState<"box" | "edit" | null>(null);
   const editRef = React.useRef<HTMLButtonElement>(null);
   const boxRef = React.useRef<HTMLTextAreaElement>(null);
+  /** The line's text when the edit box opened. */
+  const startRef = React.useRef(line.text);
   const id = React.useId();
   const busy = disabled || saving;
 
+  // The review sees the open box: it holds "Approve" until the box closes, and asks before
+  // closing while the box holds a change.
   React.useEffect(() => {
-    if (!editing) return;
-    onEditingChange?.(true);
-    return () => onEditingChange?.(false);
-  }, [editing, onEditingChange]);
+    if (!editing || !registerEdit) return;
+    return registerEdit({
+      read: () => ({
+        original: startRef.current,
+        text: boxRef.current?.value ?? startRef.current,
+      }),
+      focus: () => boxRef.current?.focus(),
+    });
+  }, [editing, registerEdit]);
 
   // Focus follows the change: into the box when it opens, back to "Edit" when it closes or the
   // "Revert" button that was pressed goes away.
@@ -70,6 +87,7 @@ export function TailoredLine({
 
   function startEditing() {
     if (busy) return;
+    startRef.current = line.text;
     setText(line.text);
     setEditing(true);
     setFocusNext("box");

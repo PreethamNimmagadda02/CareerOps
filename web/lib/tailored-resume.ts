@@ -171,6 +171,17 @@ export function isUnchangedText(current: string, next: string): boolean {
 }
 
 /**
+ * Whether closing the review must ask first: an edit box is open (`editing` is its line's text
+ * when it opened, and the box's text now) and holds a real change, which closing would lose.
+ * A difference only in whitespace is no change.
+ */
+export function shouldConfirmClose(editing: { original: string; text: string } | null): boolean {
+  if (editing === null) return false;
+  const words = (s: string) => s.replace(/\s+/g, " ").trim();
+  return words(editing.text) !== words(editing.original);
+}
+
+/**
  * The edit box's `maxLength`. Only the user's own words are capped (the server allows a longer
  * line from the CV), so a line that's already over the cap gets no `maxLength`: the box shows
  * the count, and the server's "keep each line under 500 characters" has the last word.

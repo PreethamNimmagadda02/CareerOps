@@ -3,7 +3,7 @@
 import * as React from "react";
 import { CircleCheck, Download, FileCheck, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 
-import { TailoredLine } from "@/components/tailored-line";
+import { TailoredLine, type OpenEdit } from "@/components/tailored-line";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Spinner } from "@/components/ui/spinner";
@@ -13,6 +13,7 @@ import {
   retryAfterMs,
   reviewActions,
   setLineText,
+  shouldConfirmClose,
   shouldPoll,
   TAILOR_POLL_MS,
   type LineAt,
@@ -79,8 +80,12 @@ export function TailoredResumeModal({
 }) {
   const session = React.useRef<Session>({ changed: false, pending: 0 });
   const bodyRef = React.useRef<HTMLDivElement>(null);
+  /** The open review's say on closing: false keeps it open. Null while none is open. */
+  const closeGuard = React.useRef<(() => boolean) | null>(null);
 
+  // The Close button, Escape and the backdrop all come here.
   const close = React.useCallback(() => {
+    if (closeGuard.current && !closeGuard.current()) return;
     const { changed, pending } = session.current;
     onClose(changed || pending > 0);
   }, [onClose]);
@@ -112,6 +117,7 @@ export function TailoredResumeModal({
           applicationId={applicationId}
           session={session}
           bodyRef={bodyRef}
+          closeGuard={closeGuard}
         />
       )}
     </Modal>
@@ -122,10 +128,12 @@ function Review({
   applicationId,
   session,
   bodyRef,
+  closeGuard,
 }: {
   applicationId: string;
   session: React.RefObject<Session>;
   bodyRef: React.RefObject<HTMLDivElement | null>;
+  closeGuard: React.RefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
   const url = `/api/applications/${applicationId}/tailored-resume`;
@@ -136,6 +144,7 @@ function Review({
   /** After a 429: starting and approving wait until the server's Retry-After has passed. */
   const [waiting, setWaiting] = React.useState(false);
   /** Lines with an edit box open. "Approve" waits for them, so no typed edit is left out. */
+  const editsRef = React.useRef(new Set<OpenEdit>());
   const [openEdits, setOpenEdits] = React.useState(0);
   const [announcement, setAnnouncement] = React.useState("");
   // Bumped by every request and on close. A response is used only if nothing was sent after
@@ -265,9 +274,28 @@ function Review({
     if (message) setAnnouncement(message);
   }, [view, session]);
 
-  const trackEditing = React.useCallback((editing: boolean) => {
-    setOpenEdits((n) => Math.max(0, n + (editing ? 1 : -1)));
+  const registerEdit = React.useCallback((edit: OpenEdit) => {
+    editsRef.current.add(edit);
+    setOpenEdits(editsRef.current.size);
+    return () => {
+      editsRef.current.delete(edit);
+      setOpenEdits(editsRef.current.size);
+    };
   }, []);
+
+  // P5-T10unsaved: closing while an edit box holds a change asks first. Cancel keeps the review
+  // and the edit open, with focus back in the box. (Escape inside a box only cancels the edit.)
+  React.useEffect(() => {
+    closeGuard.current = () => {
+      const unsaved = [...editsRef.current].find((edit) => shouldConfirmClose(edit.read()));
+      if (!unsaved || window.confirm("Discard the line you're editing?")) return true;
+      unsaved.focus();
+      return false;
+    };
+    return () => {
+      closeGuard.current = null;
+    };
+  }, [closeGuard]);
 
   if (!view) {
     return (
@@ -418,7 +446,7 @@ function Review({
           draft={view.draft}
           disabled={!actions.canEdit || locked}
           onSave={saveLine}
-          onEditingChange={trackEditing}
+          registerEdit={registerEdit}
         />
       )}
 
@@ -513,13 +541,13 @@ function DraftLines({
   draft,
   disabled,
   onSave,
-  onEditingChange,
+  registerEdit,
 }: {
   view: TailoredResumeView;
   draft: TailoredCv;
   disabled: boolean;
   onSave: (at: LineAt, line: Line, text: string) => Promise<void>;
-  onEditingChange: (editing: boolean) => void;
+  registerEdit: (edit: OpenEdit) => () => void;
 }) {
   const original = (line: Line) => view.originals[line.source] ?? "";
   return (
@@ -531,7 +559,7 @@ function DraftLines({
           line={draft.summary}
           disabled={disabled}
           onSave={(text) => onSave({ kind: "summary" }, draft.summary, text)}
-          onEditingChange={onEditingChange}
+          registerEdit={registerEdit}
         />
       </section>
 
@@ -554,7 +582,7 @@ function DraftLines({
                     line={line}
                     disabled={disabled}
                     onSave={(text) => onSave({ kind: "highlight", entry: e, index }, line, text)}
-                    onEditingChange={onEditingChange}
+                    registerEdit={registerEdit}
                   />
                 </li>
               ))}

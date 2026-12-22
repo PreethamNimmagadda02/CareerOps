@@ -10,6 +10,7 @@ import {
   retryAfterMs,
   reviewActions,
   setLineText,
+  shouldConfirmClose,
   shouldPoll,
   tailorButtonLabel,
   tailorPreconditions,
@@ -313,6 +314,21 @@ describe("review helpers", () => {
       { label: 'Put back: "Kafka" isn\'t in your CV', tone: "amber" },
     ]);
     expect(lineBadges([])).toEqual([]);
+  });
+
+  // P5-T10unsaved: closing the review with a changed edit box open would lose the typed text.
+  it("asks before closing only when an edit box holds changed text", () => {
+    const original = "Cut payment failures by 30%";
+    expect(shouldConfirmClose(null)).toBe(false);
+    expect(shouldConfirmClose({ original, text: original })).toBe(false);
+    // A difference only in whitespace is no change.
+    expect(shouldConfirmClose({ original, text: `  ${original}\n` })).toBe(false);
+    expect(shouldConfirmClose({ original, text: "Cut  payment failures\tby 30%" })).toBe(false);
+    expect(shouldConfirmClose({ original: "", text: "   " })).toBe(false);
+    expect(shouldConfirmClose({ original, text: `${original} with retries` })).toBe(true);
+    expect(shouldConfirmClose({ original, text: "Cut payment failures by 40%" })).toBe(true);
+    // Emptying the box is an edit too: saving it would put back the CV line.
+    expect(shouldConfirmClose({ original, text: "" })).toBe(true);
   });
 
   describe("reviewActions", () => {
