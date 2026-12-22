@@ -7,8 +7,10 @@
  * Run it only against an isolated database, with no worker pointed at it.
  * `enqueueBackgroundRefresh` reads every user and `claimNextJob` claims any
  * queued job, so on a shared database it would queue refreshes for real users,
- * and a worker would score them with real AI calls. `beforeAll` refuses to run
- * if any user outside this file could be queued.
+ * and a worker would score them with real AI calls. So the suite skips unless
+ * the database's name ends in `_test`; `beforeAll` removes the Redis and ECS
+ * settings before anything is queued, and refuses to run if any user outside
+ * this file could be queued.
  *
  * The tests share state and run in order: "clears everything once marked seen"
  * sets U's `alertsSeenAt`, which the test after it relies on, and the claim
@@ -138,73 +140,110 @@ let A3: Match;
 let A12: Match;
 let A13: Match;
 
-beforeAll(async () => {
-  const outsiders = await db.user.count({ where: refreshCandidateWhere(NOW) });
-  if (outsiders > 0) {
-    throw new Error(
-      `${outsiders} user(s) already in this database would get a background refresh. ` +
-        "Run this file only against an isolated test database.",
-    );
+/** The database name in a connection URL; null when there is none or it can't be read. */
+function databaseName(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return decodeURIComponent(new URL(url).pathname.slice(1)) || null;
+  } catch {
+    return null;
   }
+}
 
-  // Every user except `ok` breaks exactly one rule and meets the other three.
-  const onboarded = before(30 * DAY);
-  ok = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(14 * DAY) });
-  notOnboarded = await makeUser({ onboardedAt: null, lastActiveAt: before(HOUR) });
-  await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR), alertsEnabled: false });
-  await makeUser({ onboardedAt: onboarded, lastActiveAt: before(14 * DAY + 1) }); // idle
-  await makeUser({ onboardedAt: onboarded, lastActiveAt: null }); // never active
-  const queued = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR) });
-  await makeJob(queued.id, "scan", "Queued", before(5 * MINUTE));
-  const running = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR) });
-  await makeJob(running.id, "evaluate", "Running", before(5 * MINUTE));
+// Only a database whose name ends in `_test` counts as isolated. The other e2e
+// files run against the dev database in .env, so this file skips rather than
+// failing the whole `npm run test:e2e`.
+const DB_NAME = databaseName(process.env.DATABASE_URL);
+const ISOLATED = DB_NAME?.endsWith("_test") ?? false;
+if (!ISOLATED) {
+  console.warn(
+    "[alerts.e2e] skipped: it queues and claims jobs, so it runs only against a database " +
+      `whose name ends in "_test" (DATABASE_URL names ${DB_NAME === null ? "none" : `"${DB_NAME}"`}).`,
+  );
+}
 
-  // lastActiveAt null, so the enqueue leaves them out and the hourly bump writes at once.
-  U = await makeUser({ onboardedAt: before(10 * DAY), lastActiveAt: null });
-  V = await makeUser({ onboardedAt: before(10 * DAY), lastActiveAt: null });
+/**
+ * Set, these make the enqueue publish to Redis and ask ECS to start a worker.
+ * job-signal.ts and worker-scaling.ts read them when called, not at import, so
+ * removing them in `beforeAll` is early enough, even after dotenv loaded .env.
+ */
+const WORKER_ENV = ["REDIS_URL", "ECS_CLUSTER_NAME", "WORKER_SERVICE_NAME"] as const;
+const savedWorkerEnv = new Map<string, string>();
 
-  // A strong match that would count if the user had onboarded.
-  await makeMatch(notOnboarded.id, { createdAt: before(HOUR) });
+describe.skipIf(!ISOLATED)("in-app alerts (live Postgres)", () => {
+  beforeAll(async () => {
+    for (const name of WORKER_ENV) {
+      const value = process.env[name];
+      if (value !== undefined) savedWorkerEnv.set(name, value);
+      delete process.env[name];
+    }
 
-  // Counted, newest found first.
-  A1 = await makeMatch(U.id, {
-    createdAt: before(1 * HOUR),
-    trustLevel: "high",
-    eligibilityStatus: "ok",
+    const outsiders = await db.user.count({ where: refreshCandidateWhere(NOW) });
+    if (outsiders > 0) {
+      throw new Error(
+        `${outsiders} user(s) already in this database would get a background refresh. ` +
+          "Run this file only against an isolated test database.",
+      );
+    }
+
+    // Every user except `ok` breaks exactly one rule and meets the other three.
+    const onboarded = before(30 * DAY);
+    ok = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(14 * DAY) });
+    notOnboarded = await makeUser({ onboardedAt: null, lastActiveAt: before(HOUR) });
+    await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR), alertsEnabled: false });
+    await makeUser({ onboardedAt: onboarded, lastActiveAt: before(14 * DAY + 1) }); // idle
+    await makeUser({ onboardedAt: onboarded, lastActiveAt: null }); // never active
+    const queued = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR) });
+    await makeJob(queued.id, "scan", "Queued", before(5 * MINUTE));
+    const running = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR) });
+    await makeJob(running.id, "evaluate", "Running", before(5 * MINUTE));
+
+    // lastActiveAt null, so the enqueue leaves them out and the hourly bump writes at once.
+    U = await makeUser({ onboardedAt: before(10 * DAY), lastActiveAt: null });
+    V = await makeUser({ onboardedAt: before(10 * DAY), lastActiveAt: null });
+
+    // A strong match that would count if the user had onboarded.
+    await makeMatch(notOnboarded.id, { createdAt: before(HOUR) });
+
+    // Counted, newest found first.
+    A1 = await makeMatch(U.id, {
+      createdAt: before(1 * HOUR),
+      trustLevel: "high",
+      eligibilityStatus: "ok",
+    });
+    A2 = await makeMatch(U.id, {
+      createdAt: before(2 * HOUR),
+      recommendation: "APPLY_WITH_TWEAKS",
+      trustLevel: null,
+      eligibilityStatus: null,
+    });
+    A12 = await makeMatch(U.id, { createdAt: before(3 * HOUR), eligibilityStatus: "check" });
+    A13 = await makeMatch(U.id, { createdAt: before(4 * HOUR), trustLevel: "medium" });
+
+    // Ignored. Each was found after A1, so one counted by mistake would also come first.
+    const recent = before(30 * MINUTE);
+    A3 = await makeMatch(U.id, { createdAt: recent, trustLevel: "low" });
+    await makeMatch(U.id, { createdAt: recent, active: false }); // A4
+    await makeMatch(U.id, { createdAt: recent, recommendation: "MONITOR" }); // A5
+    await makeMatch(U.id, { createdAt: recent, eligibilityStatus: "blocked" }); // A6
+    await makeMatch(U.id, { createdAt: recent, status: AppStatus.Applied }); // A7
+    await makeMatch(U.id, { createdAt: before(10 * DAY + MINUTE) }); // A8: scored before onboarding
+    await makeMatch(U.id, { createdAt: recent, manual: true }); // A9
+    await makeMatch(U.id, { createdAt: recent, inCorpus: false }); // A10
+    await makeMatch(U.id, { createdAt: recent, evaluatedAt: null }); // A14: never scored
   });
-  A2 = await makeMatch(U.id, {
-    createdAt: before(2 * HOUR),
-    recommendation: "APPLY_WITH_TWEAKS",
-    trustLevel: null,
-    eligibilityStatus: null,
+
+  afterAll(async () => {
+    await db.job.deleteMany({
+      where: { OR: [{ userId: { in: testUserIds } }, { id: { in: strayJobIds } }] },
+    });
+    // Their applications cascade.
+    await db.user.deleteMany({ where: { id: { in: testUserIds } } });
+    await db.posting.deleteMany({ where: { url: { startsWith: URL_PREFIX } } });
+    await db.$disconnect();
+    for (const [name, value] of savedWorkerEnv) process.env[name] = value;
   });
-  A12 = await makeMatch(U.id, { createdAt: before(3 * HOUR), eligibilityStatus: "check" });
-  A13 = await makeMatch(U.id, { createdAt: before(4 * HOUR), trustLevel: "medium" });
 
-  // Ignored. Each was found after A1, so one counted by mistake would also come first.
-  const recent = before(30 * MINUTE);
-  A3 = await makeMatch(U.id, { createdAt: recent, trustLevel: "low" });
-  await makeMatch(U.id, { createdAt: recent, active: false }); // A4
-  await makeMatch(U.id, { createdAt: recent, recommendation: "MONITOR" }); // A5
-  await makeMatch(U.id, { createdAt: recent, eligibilityStatus: "blocked" }); // A6
-  await makeMatch(U.id, { createdAt: recent, status: AppStatus.Applied }); // A7
-  await makeMatch(U.id, { createdAt: before(10 * DAY + MINUTE) }); // A8: scored before onboarding
-  await makeMatch(U.id, { createdAt: recent, manual: true }); // A9
-  await makeMatch(U.id, { createdAt: recent, inCorpus: false }); // A10
-  await makeMatch(U.id, { createdAt: recent, evaluatedAt: null }); // A14: never scored
-});
-
-afterAll(async () => {
-  await db.job.deleteMany({
-    where: { OR: [{ userId: { in: testUserIds } }, { id: { in: strayJobIds } }] },
-  });
-  // Their applications cascade.
-  await db.user.deleteMany({ where: { id: { in: testUserIds } } });
-  await db.posting.deleteMany({ where: { url: { startsWith: URL_PREFIX } } });
-  await db.$disconnect();
-});
-
-describe("in-app alerts (live Postgres)", () => {
   it("queues a refresh only for the user who meets every rule", async () => {
     const earlier = await db.job.findMany({ where: { command: "refresh" }, select: { id: true } });
     await enqueueBackgroundRefresh(NOW);
