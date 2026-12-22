@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import OpenAI from "openai";
 
 import type { ProviderConfig } from "../types.js";
+import { log } from "./logger.js";
 import { paths } from "./paths.js";
 
 /** Built-in providers, always available without extra config. */
@@ -124,6 +125,7 @@ export async function callLLM(opts: {
   maxTokens?: number;
 }): Promise<string> {
   const maxRetries = Number(process.env.CAREER_OPS_LLM_MAX_RETRIES ?? 4);
+  const maxTokens = opts.maxTokens ?? 4096;
   // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
   // running (6-8k chars of output); 60s cut slower answers off under load.
   const timeout = Number(process.env.CAREER_OPS_LLM_TIMEOUT_MS ?? 120_000);
@@ -137,10 +139,18 @@ export async function callLLM(opts: {
         model: opts.model,
         messages: [{ role: "user", content: opts.prompt }],
         temperature: opts.temperature ?? 0.3,
-        max_tokens: opts.maxTokens ?? 4096,
+        max_tokens: maxTokens,
         ...MODEL_EXTRA_BODY[opts.model],
       });
-      return resp.choices[0]?.message?.content || "";
+      const choice = resp.choices[0];
+      // OpenAI-style APIs say "length"; some compatible providers say "max_tokens".
+      const finish: string | null | undefined = choice?.finish_reason;
+      if (finish === "length" || finish === "max_tokens") {
+        log.warn(
+          `⚠️  The model's answer was cut off at the ${maxTokens}-token limit; its last sections may be missing.`,
+        );
+      }
+      return choice?.message?.content || "";
     } catch (err) {
       lastErr = err;
       if (attempt === maxRetries || !isRetryable(err)) break;
