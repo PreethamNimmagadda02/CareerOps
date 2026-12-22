@@ -92,7 +92,7 @@ function clean(s: string): string {
  * heading. Level-3 headings (e.g. "### Gaps – …") are subsections and stay
  * inside their parent's scope.
  */
-function section(text: string, title: string): string | null {
+export function section(text: string, title: string): string | null {
   const re = new RegExp(`^#{2,3}\\s*(?:\\*\\*)?\\s*${title}[^\\n]*$`, "im");
   const m = re.exec(text);
   if (!m) return null;
