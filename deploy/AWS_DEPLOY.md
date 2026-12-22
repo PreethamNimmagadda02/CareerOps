@@ -258,6 +258,61 @@ aws ecs update-service --cluster careerops --service careerops-app --force-new-d
 aws ecs update-service --cluster careerops --service careerops-worker --desired-count 2
 ```
 
+### Load USCIS H-1B data
+
+The dashboard's "This company got {n} new H-1B approvals…" line reads the
+`EmployerSponsorship` table, which starts empty. Load it from your machine
+through the SSM bastion (`deploy/terraform/bastion.tf`). Don't run it as an
+ECS one-off task: the production image has no `data/` folder, and one-off
+tasks get 512 MB.
+
+1. **Export the data** from the
+   [H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub):
+   pick "Crosstab View", filter to one fiscal year, then "Download to Excel"
+   and choose CSV. Export one file per fiscal year: an all-years export peaks
+   at about 1.5 GB of memory during the import. FY2009–FY2023 are also on the
+   [archive page](https://www.uscis.gov/archive/h-1b-employer-data-hub-files),
+   one file per year.
+2. **Keep the files in `data/uscis/`**, e.g. `data/uscis/fy2025.csv`. The
+   folder is git-ignored. Never commit the files.
+3. **Open the tunnel** in one terminal and leave it running. Start the bastion
+   first if it is stopped. Local port 15432 keeps clear of a local Postgres on
+   5432.
+
+   ```bash
+   cd deploy/terraform
+   BASTION=$(terraform output -raw bastion_instance_id)
+   RDS_HOST=$(terraform output -raw rds_endpoint)
+   aws ec2 start-instances --instance-ids "$BASTION"   # only if it is stopped
+   aws ec2 wait instance-status-ok --instance-ids "$BASTION"
+   aws ssm start-session --region ap-southeast-2 --target "$BASTION" \
+     --document-name AWS-StartPortForwardingSessionToRemoteHost \
+     --parameters "{\"host\":[\"$RDS_HOST\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"15432\"]}"
+   ```
+
+4. **Import** from the project root in a second terminal. Take the production
+   `DATABASE_URL` from Secrets Manager and point it at the tunnel. A
+   `DATABASE_URL` given on the command line wins over `.env`. `AWS_REGION`
+   makes the database client use SSL, which RDS requires.
+
+   ```bash
+   PROD_DB_URL=$(aws secretsmanager get-secret-value --secret-id careerops/prod/env \
+     --query SecretString --output text | jq -r .DATABASE_URL \
+     | sed -E 's#@[^/@]+/#@localhost:15432/#')
+
+   # Reads every file and prints what it holds; writes nothing.
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run sponsors:import -- data/uscis/fy2024.csv data/uscis/fy2025.csv --dry-run
+
+   # Imports the files one at a time, with a line per file.
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run sponsors:import -- data/uscis/fy2024.csv data/uscis/fy2025.csv
+   ```
+
+   Importing a year again replaces that year's figures, so a re-run is safe.
+5. **Close the tunnel** with Ctrl-C in the first terminal. If you started the
+   bastion, stop it again: `aws ec2 stop-instances --instance-ids "$BASTION"`.
+
 ### Tear everything down
 
 ```bash
