@@ -30,5 +30,6 @@ export const paths = {
   profile: p("config", "profile.yml"),
   dataDir: p("data"),
   fontsDir: p("fonts"),
+  cvTemplate: p("templates", "cv-template.html"),
   opencodeConfig: path.join(os.homedir(), ".config", "opencode", "opencode.jsonc"),
 } as const;
