@@ -280,6 +280,41 @@ it("fails before asking the AI when the page can't be read, and still closes the
   expect(m.closeBrowser).toHaveBeenCalledTimes(1);
 });
 
+// Final review M7: a close that throws in `finally` used to replace the run's own outcome with
+// "Something went wrong".
+it("keeps the run's own outcome when the browser fails to close, and logs only its name", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.fetchJD.mockResolvedValue("(JD fetch failed: Timeout 30000ms exceeded)");
+  const closeError = new Error(`browser.close: Target closed at ${URL}`);
+  closeError.name = "TargetClosedError";
+  m.closeBrowser.mockRejectedValue(closeError);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(1);
+  expect(m.closeBrowser).toHaveBeenCalledTimes(1);
+  expect(m.markTailorFailed).toHaveBeenCalledWith(
+    USER,
+    APP_ID,
+    TAILOR_ERRORS.noJobDescription,
+    "drafting",
+  );
+  expect(result.lines).toContain(`❌ ${TAILOR_ERRORS.noJobDescription}`);
+  expect(result.lines).toContain("[tailor] Closing the browser failed: TargetClosedError");
+  expect(result.lines.join("\n")).not.toMatch(/Target closed|jobs\.example\.com/);
+});
+
+it("still tailors when the browser fails to close after a good fetch", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.closeBrowser.mockRejectedValue(new Error("close failed"));
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.saveTailorDraft).toHaveBeenCalledWith(USER, APP_ID, expect.anything());
+  expect(m.markTailorFailed).not.toHaveBeenCalled();
+});
+
 it("asks for the description to be pasted when the browser won't start", async () => {
   m.getOwnedApplication.mockResolvedValue(APP);
   m.launch.mockRejectedValue(

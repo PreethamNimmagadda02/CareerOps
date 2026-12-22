@@ -65,7 +65,14 @@ async function loadJobDescription(app: OwnedApplication): Promise<string | null>
     log.warn(`[tailor] JD fetch failed: ${err instanceof Error ? err.name : "unknown"}`);
     return null;
   } finally {
-    await browser?.close();
+    // A close that fails mustn't replace the outcome above with "Something went wrong".
+    await browser
+      ?.close()
+      .catch((err: unknown) =>
+        log.warn(
+          `[tailor] Closing the browser failed: ${err instanceof Error ? err.name : "unknown"}`,
+        ),
+      );
   }
 
   const readability = checkJdReadable(fetched);
