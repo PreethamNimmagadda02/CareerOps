@@ -318,8 +318,8 @@ tasks get 512 MB.
 The scheduled scan does more than fill the shared `Posting` table now. When it
 finishes, it queues a background `refresh` job for each onboarded user who has
 automatic matching on and opened the dashboard in the last 14 days, then
-starts the worker to run them. Each refresh scores at most 20 jobs per user a
-day. `scan-portals --no-refresh` skips the queueing.
+starts the worker to run them. Together, a user's refreshes score at most 20
+jobs in any 24 hours. `scan-portals --no-refresh` skips the queueing.
 
 To start the worker, the scanner's ECS task needs `ECS_CLUSTER_NAME` and
 `WORKER_SERVICE_NAME`, as the app and worker tasks already have.
