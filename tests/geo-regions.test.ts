@@ -73,7 +73,10 @@ describe("regionMembers", () => {
     expectSubset("APAC", codes("IN SG JP AU NZ CN KR ID PH VN HK TW"));
     expect(members("APAC")).not.toContain("AE");
 
-    expectSubset("North America", codes("US CA MX"));
+    // The UN geoscheme reading: Central America and the Caribbean are part of North America.
+    expect(members("North America")).toEqual(
+      union(codes("US CA MX BM GL PM"), members("Central America"), members("Caribbean")),
+    );
     expectSubset("Central America", codes("BZ CR GT HN NI PA SV"));
     expectSubset("Caribbean", codes("JM TT BB BS DO HT CU PR"));
     expectSubset("South America", codes("AR BO BR CL CO EC GY PE PY SR UY VE"));
@@ -211,6 +214,17 @@ describe("subdivisions", () => {
     for (const text of ["NT", "Distrito Federal", "ca", "tx", "Nowhere", ""]) {
       expect(subdivisionCountry(text), text).toBeNull();
     }
+  });
+
+  it("returns null for capitals that are neither a subdivision code nor a name", () => {
+    for (const text of ["HQ", "NYC", "SF", "EMEA", "APAC", "USA", "TBD", "ANY"]) {
+      expect(subdivisionCountry(text), text).toBeNull();
+    }
+  });
+
+  it("reads BC as British Columbia only", () => {
+    expect(subdivisionCountry("BC")).toBe("CA");
+    expect(subdivisionCountriesForCode("BC")).toEqual(["CA"]);
   });
 
   it("lists the countries that use a code", () => {

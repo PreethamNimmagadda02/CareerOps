@@ -1,7 +1,8 @@
 /**
  * World regions ("EMEA", "DACH", "Latin America") and the countries in each.
- * Pure and synchronous: web client components import this file. The lookup map is built on
- * first use.
+ * Pure and synchronous: web client components import this file. The region member lists and
+ * REGION_NAMES are computed at import, as the exported constants in the brief's interface
+ * require; the lookup map is built on first use.
  *
  * Membership is inclusive where it is debatable (Turkey in Europe, Egypt in the Middle East,
  * Russia in Asia): a wider region only adds matches, and never blocks someone who could get
@@ -72,13 +73,14 @@ const OCEANIA = [
   "NR", "NU", "NZ", "PF", "PG", "PN", "PW", "SB", "TK", "TO", "TV", "UM", "VU", "WF",
   "WS",
 ];
-const NORTH_AMERICA = ["BM", "CA", "GL", "MX", "PM", "US"];
 const CENTRAL_AMERICA = ["BZ", "CR", "GT", "HN", "NI", "PA", "SV"];
 // prettier-ignore
 const CARIBBEAN = [
   "AG", "AI", "AW", "BB", "BL", "BQ", "BS", "CU", "CW", "DM", "DO", "GD", "GP", "HT",
   "JM", "KN", "KY", "LC", "MF", "MQ", "MS", "PR", "SX", "TC", "TT", "VC", "VG", "VI",
 ];
+/** The UN geoscheme reading: the northern countries plus Central America and the Caribbean. */
+const NORTH_AMERICA = union(["BM", "CA", "GL", "MX", "PM", "US"], CENTRAL_AMERICA, CARIBBEAN);
 // prettier-ignore
 const SOUTH_AMERICA = [
   "AR", "BO", "BR", "CL", "CO", "EC", "FK", "GF", "GS", "GY", "PE", "PY", "SR", "UY",
@@ -98,6 +100,7 @@ export const REGIONS: readonly Region[] = [
   {
     names: ["APAC", "Asia Pacific", "Asia-Pacific", "APJ"],
     capitalsOnly: [],
+    // Overlaps EMEA on purpose (AM, AZ, GE, KZ, RU): being inclusive only ever adds matches.
     members: union(without(ASIA, MIDDLE_EAST), OCEANIA),
   },
   { names: ["Asia"], capitalsOnly: [], members: ASIA },
