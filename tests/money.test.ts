@@ -74,6 +74,14 @@ const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> =
   ["120000", undefined, { min: 120000 }],
   ["Q3 bonus 10,000", "USD", { min: 10000, currency: "USD" }],
   ["EC2 cost 5,000 USD", undefined, { min: 5000, currency: "USD" }],
+  // A mark written with its dot and no space after it.
+  ["Rs.30,000", "INR", { min: 30000, currency: "INR" }],
+  ["Rs.30,000 per month", "INR", { min: 30000, currency: "INR", period: "month" }],
+  ["Fr.120'000", undefined, { min: 120000, currency: "CHF" }],
+  // "Up to" counts only right before its amount, with at most marks or a code in between.
+  ["up to USD 200,000", undefined, { max: 200000, currency: "USD" }],
+  ["bis zu 80.000 €", undefined, { max: 80000, currency: "EUR" }],
+  ["up to 20% bonus + 100k base", undefined, { min: 100000 }],
 ];
 
 describe("money", () => {
@@ -92,6 +100,13 @@ describe("money", () => {
     expect(parseSalary(42 as never)).toBeNull();
     // An invalid default is ignored.
     expect(parseSalary("120000", "rupees")).toEqual({ min: 120000 });
+  });
+
+  it("reads no amount after a dot that isn't part of a mark", () => {
+    for (const text of ["v1.2.3", "version 2.4.1", "e.g.5", ".5", "doors.30"]) {
+      expect(parseSalary(text), text).toBeNull();
+      expect(mentionsMoney(text), text).toBe(false);
+    }
   });
 
   it("stays fast on a huge paste", () => {
@@ -156,6 +171,7 @@ describe("money", () => {
       "45 lakh to 60 lakh",
       "USD 120k",
       "R600k",
+      "Rs.30,000",
     ]) {
       expect(mentionsMoney(text), text).toBe(true);
     }

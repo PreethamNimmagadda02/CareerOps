@@ -50,8 +50,11 @@ const INDIAN_SCALE_WORDS: readonly string[] = [
   "crores",
 ];
 
-/** A written number: digits, with ".", ",", apostrophes or a three-digit space group between runs. */
-const AMOUNT = /(?<![\p{N}.,'’])\d+(?:(?:[.,'’]|[ \u00a0\u202f\u2009](?=\d{3}(?!\d)))\d+)*/gu;
+/**
+ * A written number: digits, with ".", ",", apostrophes or a three-digit space group between runs.
+ * A "." before it is let through here; readAmounts keeps only the one that ends a mark ("Rs.30,000").
+ */
+const AMOUNT = /(?<![\p{N},'’])\d+(?:(?:[.,'’]|[ \u00a0\u202f\u2009](?=\d{3}(?!\d)))\d+)*/gu;
 /** The word right after a number: "k", "lakh", "Mio.". */
 const SCALE_WORD = /^\s?(\p{L}+)(\.)?(?![\p{L}\p{N}])/u;
 const ISO_CODE = /(?<![\p{L}\p{N}])[A-Z]{3}(?![\p{L}\p{N}])/gu;
@@ -75,7 +78,8 @@ interface Tables {
   ranges: Set<string>;
   periodPattern: RegExp;
   periodOf: Map<string, PayPeriod>;
-  upTo: RegExp;
+  /** An up-to word that ends the text it is tested on. */
+  upToLast: RegExp;
 }
 
 let tables: Tables | undefined;
@@ -166,7 +170,7 @@ function getTables(): Tables {
     ranges,
     periodPattern: new RegExp(alternatives.join("|"), "u"),
     periodOf,
-    upTo: unicodeWordPattern(PAY_UP_TO_WORDS),
+    upToLast: new RegExp(`(?:${unicodeWordPattern(PAY_UP_TO_WORDS).source})$`, "u"),
   };
   return tables;
 }
@@ -251,13 +255,26 @@ function insideWord(t: string, start: number, marks: Map<string, Mark>): boolean
   return true;
 }
 
-function readAmounts(t: string, { marks, scales }: Tables): Amount[] {
+/** Whether the "." right before an amount ends a mark written with its dot: "Rs.30,000", "Fr.120'000". */
+function followsDottedMark(t: string, start: number, { marks, longestMark }: Tables): boolean {
+  const lower = lowerSameLength(t.slice(0, start));
+  for (let size = 2; size <= Math.min(longestMark, start); size++) {
+    const key = lower.slice(start - size, start);
+    if (!key.endsWith(".") || !marks.get(key)?.lettersOnly) continue;
+    if (!LETTER.test(t.charAt(start - size - 1))) return true;
+  }
+  return false;
+}
+
+function readAmounts(t: string, tab: Tables): Amount[] {
+  const { marks, scales } = tab;
   const amounts: Amount[] = [];
   for (const match of t.matchAll(AMOUNT)) {
     const start = match.index;
     const numberEnd = start + match[0].length;
     const after = t.slice(numberEnd);
     if (/^\s?%/.test(after)) continue;
+    if (t.charAt(start - 1) === "." && !followsDottedMark(t, start, tab)) continue;
     if (LETTER.test(t.charAt(start - 1)) && insideWord(t, start, marks)) continue;
 
     const written = numberValue(match[0]);
@@ -373,6 +390,26 @@ function pickCurrency(
   return first.primary;
 }
 
+/**
+ * Whether an up-to word ("up to", "bis zu") comes right before the amount: nothing but spaces,
+ * currency marks or a capital ISO code stands between them.
+ */
+function followsUpTo(
+  t: string,
+  amount: Amount,
+  occurrences: readonly Occurrence[],
+  upToLast: RegExp,
+): boolean {
+  let end = amount.start;
+  for (;;) {
+    while (end > 0 && /\s/.test(t.charAt(end - 1))) end--;
+    const mark = occurrences.find((occurrence) => occurrence.end === end);
+    if (!mark) break;
+    end = mark.start;
+  }
+  return upToLast.test(foldText(t.slice(0, end)));
+}
+
 /** Whether the text between two amounts, marks and ISO codes aside, is a word for "to". */
 function joinsAsRange(
   t: string,
@@ -413,7 +450,7 @@ export function parseSalary(text: string, defaultCurrency?: string | null): Sala
         : first.value;
     min = Math.min(low, second.value);
     max = Math.max(low, second.value);
-  } else if (tab.upTo.test(foldText(t.slice(0, first.start)))) {
+  } else if (followsUpTo(t, first, occurrences, tab.upToLast)) {
     max = first.value;
   } else {
     min = first.value;
