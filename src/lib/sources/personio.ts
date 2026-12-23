@@ -59,7 +59,7 @@ function maskCdata(xml: string): string {
 }
 
 /** One element found in a text. Indexes are into that text. */
-interface Element {
+interface XmlElement {
   /** After the opening tag. */
   start: number;
   /** At the closing tag; the end of the text when the element is never closed. */
@@ -82,7 +82,7 @@ function findOpenTag(text: string, tag: string, from: number): number {
 }
 
 /** The next element named `tag` at or after `from`; null when there is none. A `<tag/>` is empty. */
-function nextElement(text: string, tag: string, from: number): Element | null {
+function nextElement(text: string, tag: string, from: number): XmlElement | null {
   const open = findOpenTag(text, tag, from);
   if (open === -1) return null;
   const tagEnd = text.indexOf(">", open);
@@ -97,8 +97,8 @@ function nextElement(text: string, tag: string, from: number): Element | null {
 }
 
 /** Every element named `tag` in the text, in order. Elements of one name don't nest. */
-function allElements(text: string, tag: string): Element[] {
-  const found: Element[] = [];
+function allElements(text: string, tag: string): XmlElement[] {
+  const found: XmlElement[] = [];
   for (let from = 0; ; ) {
     const element = nextElement(text, tag, from);
     if (element === null) break;
@@ -109,7 +109,7 @@ function allElements(text: string, tag: string): Element[] {
 }
 
 /** The text with each of the ranges replaced by spaces, so nothing in them is found. */
-function blank(text: string, elements: readonly Element[]): string {
+function blank(text: string, elements: readonly XmlElement[]): string {
   if (elements.length === 0) return text;
   const parts: string[] = [];
   let from = 0;
@@ -141,7 +141,7 @@ function decodeEntities(text: string): string {
 }
 
 /** An element's text: CDATA unwrapped, character references decoded once, white space collapsed. */
-function textOf(xml: string, element: Element): string {
+function textOf(xml: string, element: XmlElement): string {
   return str(decodeEntities(replaceCdata(xml.slice(element.start, element.end), (c) => c)));
 }
 
@@ -151,12 +151,21 @@ function firstText(xml: string, mask: string, tag: string): string {
   return element !== null && element.closed ? textOf(xml, element) : "";
 }
 
+/** What a position that can't be read is: it has no id, so no link, and the adapter skips it. */
+function unreadablePosition(): PersonioPosition {
+  return { id: "", name: "", offices: [], createdAt: null };
+}
+
 /** One position, read from its inner text (`xml`) and the same text with CDATA blanked (`mask`). */
 function readPosition(xml: string, mask: string): PersonioPosition {
-  // The descriptions are HTML that may hold any tag, so they are cut out first.
-  let own = blank(mask, allElements(mask, "jobDescriptions"));
+  // The descriptions are HTML that may hold any tag, so they are cut out first. One that is
+  // never closed can't be cut out: nothing after it can be told from its HTML.
+  const descriptions = allElements(mask, "jobDescriptions");
+  if (descriptions.some((element) => !element.closed)) return unreadablePosition();
+  let own = blank(mask, descriptions);
   // Then the extra offices: they are read from where they are, and don't count as the office.
   const additional = allElements(own, "additionalOffices");
+  if (additional.some((element) => !element.closed)) return unreadablePosition();
   const offices: string[] = [];
   const main = firstText(xml, blank(own, additional), "office");
   if (main !== "") offices.push(main);
@@ -185,28 +194,41 @@ function readPosition(xml: string, mask: string): PersonioPosition {
  * - Text: CDATA unwrapped, then `&amp; &lt; &gt; &quot; &apos; &#N; &#xH;` decoded in one pass,
  *   white space collapsed.
  * - Every position is returned, with "" for an id or name it doesn't give: the adapter skips
- *   one with no id (it has no link) and keeps one with no name. A position that is never
- *   closed (a feed cut off) is returned empty and is the last one read, so it is skipped too and
- *   the read is partial.
+ *   one with no id (it has no link) and keeps one with no name.
+ * - Whatever can't be read as a whole is returned as one empty position (no id), so the adapter
+ *   skips it and the read is partial, or an error when it is all there is:
+ *   - a position that is never closed (a feed cut off), which is also the last one read;
+ *   - a position with a <jobDescriptions> or <additionalOffices> that is never closed;
+ *   - a root that is never closed, after the positions it has. Only `<workzag-jobs/>` and a
+ *     closed root are a full read, so a body cut off between two positions is not one.
+ * - Positions after the closing root are not read.
  * - Linear in the size of the text: tags are found with indexOf, never with a pattern run over
  *   the whole document.
  */
 export function parsePersonioXml(xml: string): PersonioPosition[] {
   const mask = maskCdata(xml);
-  if (findOpenTag(mask, "workzag-jobs", 0) === -1) throw new Error("unexpected Personio response");
+  const root = nextElement(mask, "workzag-jobs", 0);
+  if (root === null) throw new Error("unexpected Personio response");
+  const feed = mask.slice(root.start, root.end);
+  const feedXml = xml.slice(root.start, root.end);
   const positions: PersonioPosition[] = [];
+  let cutOff = !root.closed;
   for (let from = 0; ; ) {
-    const element = nextElement(mask, "position", from);
+    const element = nextElement(feed, "position", from);
     if (element === null) break;
     if (!element.closed) {
-      positions.push({ id: "", name: "", offices: [], createdAt: null });
+      cutOff = true;
       break;
     }
     positions.push(
-      readPosition(xml.slice(element.start, element.end), mask.slice(element.start, element.end)),
+      readPosition(
+        feedXml.slice(element.start, element.end),
+        feed.slice(element.start, element.end),
+      ),
     );
     from = element.stop;
   }
+  if (cutOff) positions.push(unreadablePosition());
   return positions;
 }
 

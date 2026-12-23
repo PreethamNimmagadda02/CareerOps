@@ -436,6 +436,70 @@ describe("reading a Personio board", () => {
     expect(companiesSafeToRetire([r], [])).toEqual([]);
   });
 
+  it("a feed with no closing root leaves the read partial, even when it ends between positions", async () => {
+    routeFetch({
+      [pxApi]: {
+        body: `<?xml version="1.0"?><workzag-jobs><position><id>1</id><name>Good</name></position>`,
+      },
+    });
+    const r = await scanCompany(pxCompany);
+    expect(r.error).toBe("");
+    expect(r.jobs.map((j) => j.title)).toEqual(["Good"]);
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it.each([
+    ["the root alone", "<workzag-jobs>"],
+    ["the prolog and the root", '<?xml version="1.0" encoding="UTF-8"?>\n<workzag-jobs>\n  '],
+    ["a root with an attribute", '<workzag-jobs xmlns="x">'],
+  ])("a feed cut off right after %s is an error, not an empty board", async (_what, body) => {
+    routeFetch({ [pxApi]: { body } });
+    const r = await scanCompany(pxCompany);
+    expect(r.error).toBe("1 posting unreadable");
+    expect(r.jobs).toEqual([]);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it.each([
+    ["an empty root", "<workzag-jobs></workzag-jobs>"],
+    ["a self-closed root", "<workzag-jobs/>"],
+    ["an empty root with its prolog", '<?xml version="1.0"?>\n<workzag-jobs>\n</workzag-jobs>\n'],
+  ])("%s is a board with no jobs, read in full", async (_what, body) => {
+    routeFetch({ [pxApi]: { body } });
+    const r = await scanCompany(pxCompany);
+    expect(r.error).toBe("");
+    expect(r.jobs).toEqual([]);
+    expect("complete" in r).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual(["Acme"]);
+  });
+
+  it.each([
+    ["jobDescriptions", "<jobDescriptions><jobDescription><name>Aufgaben</name>"],
+    ["additionalOffices", "<additionalOffices><office>Berlin</office>"],
+  ])(
+    "a position with an unclosed %s is unreadable: skipped, and the read is partial",
+    async (_tag, open) => {
+      routeFetch({
+        [pxApi]: {
+          body: feed(
+            "<position><id>1</id><name>Good</name></position>",
+            `<position><id>2</id><name>Broken</name>${open}<id>9</id></position>`,
+            "<position><id>3</id><name>Also good</name></position>",
+          ),
+        },
+      });
+      const r = await scanCompany(pxCompany);
+      expect(r.error).toBe("");
+      expect(r.jobs.map((j) => [j.url, j.title])).toEqual([
+        ["https://acme.jobs.personio.de/job/1", "Good"],
+        ["https://acme.jobs.personio.de/job/3", "Also good"],
+      ]);
+      expect(r.complete).toBe(false);
+      expect(companiesSafeToRetire([r], [])).toEqual([]);
+    },
+  );
+
   it("reports an HTTP error, with no jobs", async () => {
     routeFetch({ [pxApi]: { status: 500, body: "boom" } });
     const r = await scanCompany(pxCompany);
@@ -539,6 +603,50 @@ describe("parsePersonioXml", () => {
       { id: "1", name: "", offices: [], createdAt: null },
       { id: "", name: "", offices: [], createdAt: null },
     ]);
+  });
+
+  it("returns a position with an unclosed jobDescriptions or additionalOffices as an empty one", () => {
+    expect(
+      parsePersonioXml(
+        feed(
+          "<position><id>1</id><name>A</name><jobDescriptions><jobDescription></position>",
+          "<position><id>2</id><name>B</name><additionalOffices><office>Berlin</office></position>",
+          "<position><id>3</id><name>C</name></position>",
+        ),
+      ),
+    ).toEqual([
+      { id: "", name: "", offices: [], createdAt: null },
+      { id: "", name: "", offices: [], createdAt: null },
+      { id: "3", name: "C", offices: [], createdAt: null },
+    ]);
+  });
+
+  it("returns a marker for a feed with no closing root, after the positions it has", () => {
+    const marker = { id: "", name: "", offices: [], createdAt: null };
+    expect(parsePersonioXml("<workzag-jobs>")).toEqual([marker]);
+    expect(parsePersonioXml('<workzag-jobs xmlns="x">\n')).toEqual([marker]);
+    expect(parsePersonioXml("<workzag-jobs><position><id>1</id><name>A</name></position>")).toEqual(
+      [{ id: "1", name: "A", offices: [], createdAt: null }, marker],
+    );
+    // A position cut off in a feed with no closing root is one marker, not two.
+    expect(parsePersonioXml("<workzag-jobs><position><id>1</id><name>A")).toEqual([marker]);
+  });
+
+  it("reads no position past the closing root", () => {
+    expect(
+      parsePersonioXml(
+        "<workzag-jobs></workzag-jobs><position><id>9</id><name>Late</name></position>",
+      ),
+    ).toEqual([]);
+  });
+
+  it("decodes the text of a CDATA section too, once", () => {
+    const [position] = parsePersonioXml(
+      feed(
+        "<position><id>1</id><name><![CDATA[R&amp;D]]></name><office><![CDATA[A &amp;lt; B]]></office></position>",
+      ),
+    );
+    expect(position).toEqual({ id: "1", name: "R&D", offices: ["A &lt; B"], createdAt: null });
   });
 
   it("an empty feed has no positions", () => {
