@@ -144,6 +144,9 @@ describe("buildPrompt country, currency and pay", () => {
 
   it("asks for pay in the job's currency, with local sources", () => {
     expect(BLANK_PROMPT).toContain("in that country's currency, with its ISO 4217 code");
+    // A format, not figures a model could copy or anchor on.
+    expect(BLANK_PROMPT).toContain('(for example "<ISO code> <low>–<high> a year")');
+    expect(BLANK_PROMPT).not.toContain("SGD 96,000");
     expect(BLANK_PROMPT).toContain('in brackets, marked "about"');
     expect(BLANK_PROMPT).toContain("Glassdoor or Levels.fyi where they cover that country");
     expect(BLANK_PROMPT).toContain("If you have no data, say so instead of guessing.");

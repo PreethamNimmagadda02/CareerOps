@@ -31,6 +31,23 @@ describe("profileCountry", () => {
     expect(profileCountry(null)).toBeNull();
     expect(profileCountry(undefined)).toBeNull();
   });
+
+  it("reads a two-letter ISO code in any case, but never NA", () => {
+    for (const [field, code] of [
+      ["ca", "CA"],
+      ["Ca", "CA"],
+      ["in", "IN"],
+      ["IN", "IN"],
+      ["de", "DE"],
+      [" gb ", "GB"],
+    ]) {
+      expect(profileCountry(inCountry(field)), field).toBe(code);
+    }
+    for (const field of ["NA", "na", "Na", "ZZ", "xx"]) {
+      expect(profileCountry(inCountry(field)), field).toBeNull();
+    }
+    expect(profileCurrency({ location: { country: "in" } })).toBe("INR");
+  });
 });
 
 describe("profileCurrency", () => {

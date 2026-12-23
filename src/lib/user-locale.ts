@@ -9,6 +9,7 @@
  * Pure: no I/O. `Compensation` comes in with `import type`, so a client bundle that imports this
  * file never pulls in the DynamoDB store.
  */
+import { COUNTRY_CODES } from "./geo/countries.js";
 import { CURRENCY_CODE_WORDS, currencyForCountry, isCurrencyCode } from "./geo/locale-data.js";
 import { PAY_PERIODS, type PayPeriod, type Salary } from "./money.js";
 import { validTimeZone } from "./dates.js";
@@ -21,10 +22,19 @@ export interface ProfileLocaleFields {
   compensation?: Partial<Record<keyof Compensation, unknown>> | null;
 }
 
-/** ISO code of the one country `location.country` names; null for none, several or a placeholder. */
+let countryCodes: ReadonlySet<string> | undefined;
+
+/**
+ * ISO code of the one country `location.country` names; null for none, several or a placeholder.
+ * A field that is exactly a two-letter ISO code counts in any case ("ca", "In"), except "NA",
+ * which is "not applicable" here, as in homeCountries.
+ */
 export function profileCountry(profile: ProfileLocaleFields | null | undefined): string | null {
   const country = profile?.location?.country;
   if (typeof country !== "string") return null;
+  const code = country.trim().toUpperCase();
+  countryCodes ??= new Set(COUNTRY_CODES);
+  if (code !== "NA" && countryCodes.has(code)) return code;
   const named = homeCountries(country);
   return named.length === 1 ? (named[0] ?? null) : null;
 }

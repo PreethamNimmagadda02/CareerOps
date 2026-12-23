@@ -163,6 +163,12 @@ it("prints on the profile's paper when the job's location can't be read", async 
   expect(result.exitCode).toBe(0);
   expect(m.generatePdf).toHaveBeenCalledWith({ html: expect.any(String), format: "letter" });
   expect(result.lines.some((line) => line.includes("db down"))).toBe(false);
+  // The run says it went on without the location, naming only the error's type.
+  expect(
+    result.lines.some(
+      (line) => line.includes("Couldn't read the job's location") && line.includes("Error"),
+    ),
+  ).toBe(true);
 });
 
 it("exits 1 when the run fails, and fails the row that was rendering", async () => {

@@ -403,6 +403,20 @@ describe("runRenderCv", () => {
       expect(vi.mocked(mixed.makePdf).mock.calls[0]?.[1]).toBe("a4");
     });
 
+    it("reads a profile country written as a lower-case code", async () => {
+      for (const country of ["ca", "Ca"]) {
+        const deps = fakeRenderDeps({
+          loadProfile: async () => ({
+            ...PROFILE_FIXTURE,
+            location: { ...PROFILE_FIXTURE.location, country },
+          }),
+          loadJobLocation: async () => "Remote",
+        });
+        expect(await runRenderCv(USER_ID, APP_ID, deps)).toEqual({ ok: true });
+        expect(vi.mocked(deps.makePdf).mock.calls[0]?.[1], country).toBe("letter");
+      }
+    });
+
     it("keeps a US user on Letter for a US job and for a location it can't read", async () => {
       for (const location of ["New York, NY", "Qzxv Wplk"]) {
         const deps = fakeRenderDeps({ loadJobLocation: async () => location });

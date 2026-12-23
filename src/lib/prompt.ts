@@ -72,7 +72,7 @@ Map each key JD requirement to a specific line/project from the CV:
 - If likely downleveled: acceptable and why?
 
 ## D) COMPENSATION
-- Estimated pay range for this role in the job's country, in that country's currency, with its ISO 4217 code (for example "SGD 96,000–120,000 a year"). For a remote role, use the candidate's country unless the posting states pay for another country.
+- Estimated pay range for this role in the job's country, in that country's currency, with its ISO 4217 code (for example "<ISO code> <low>–<high> a year"). For a remote role, use the candidate's country unless the posting states pay for another country.
 - If the candidate's currency (see CANDIDATE COUNTRY AND CURRENCY) is different, add the range in the candidate's currency in brackets, marked "about".
 - Name the pay sources you used: ones people in the job's country rely on (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country). If you have no data, say so instead of guessing.
 - Does it meet the candidate's target based on their profile?
