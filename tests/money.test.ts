@@ -82,6 +82,30 @@ const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> =
   ["up to USD 200,000", undefined, { max: 200000, currency: "USD" }],
   ["bis zu 80.000 €", undefined, { max: 80000, currency: "EUR" }],
   ["up to 20% bonus + 100k base", undefined, { min: 100000 }],
+  // A currency code written straight against its amount.
+  ["USD120k–150k", undefined, { min: 120000, max: 150000, currency: "USD" }],
+  ["EUR50k-70k", "USD", { min: 50000, max: 70000, currency: "EUR" }],
+  ["SGD8k", undefined, { min: 8000, currency: "SGD" }],
+  ["GBP60k", undefined, { min: 60000, currency: "GBP" }],
+  ["CHF120000", undefined, { min: 120000, currency: "CHF" }],
+  ["NGN500k/month", undefined, { min: 500000, currency: "NGN", period: "month" }],
+  ["AWS3 5,000", "USD", { min: 5000, currency: "USD" }],
+  // A mark Intl writes in letters counts only as Intl writes it, or in capitals; units don't.
+  ["10 km run", "USD", { min: 10, currency: "USD" }],
+  ["6 ft", "EUR", { min: 6, currency: "EUR" }],
+  ["10 KM", undefined, { min: 10, currency: "BAM" }],
+  ["KR 600 000", "INR", { min: 600000 }],
+  ["Kr 600 000", "INR", { min: 600000, currency: "INR" }],
+  // The marks people write in any case stay case-insensitive.
+  ["rs 30 lakh", "USD", { min: 3000000 }],
+  ["RS 30 lakh", "USD", { min: 3000000 }],
+  // "İ" lower-cases to two characters; the mark after it must still be found where it stands.
+  ["İ kr 600 000", "INR", { min: 600000 }],
+  // Float noise from a scale is rounded away; an amount that fits is kept exactly.
+  ["1.15 lakh", undefined, { min: 115000 }],
+  ["0.07 crore", undefined, { min: 700000 }],
+  ["2.3-2.5 lakh", undefined, { min: 230000, max: 250000 }],
+  ["9007199254740991", undefined, { min: Number.MAX_SAFE_INTEGER }],
 ];
 
 describe("money", () => {
@@ -93,8 +117,19 @@ describe("money", () => {
   );
 
   it("has no salary to read", () => {
-    for (const text of ["", "unparseable text", "Competitive + 10% bonus", "Rs"]) {
-      expect(parseSalary(text), text).toBeNull();
+    for (const text of [
+      "",
+      "unparseable text",
+      "Competitive + 10% bonus",
+      "Rs",
+      // Not a currency code, so the digits are part of a word.
+      "ABC123",
+      // Above MAX_SAFE_INTEGER, or too large for a number at all: skipped.
+      "9007199254740992",
+      "9".repeat(20),
+      "1".repeat(400),
+    ]) {
+      expect(parseSalary(text), text.slice(0, 20)).toBeNull();
     }
     expect(parseSalary(undefined as never)).toBeNull();
     expect(parseSalary(42 as never)).toBeNull();
@@ -113,6 +148,27 @@ describe("money", () => {
     const started = performance.now();
     expect(() => parseSalary("€".repeat(2500) + "1".repeat(2500))).not.toThrow();
     expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it("stays fast on a paste that is all amounts and marks", () => {
+    // The first call builds the tables; that isn't what is timed here.
+    parseSalary("$1");
+    const pastes = [
+      "€1,000 ".repeat(800),
+      "USD1 ".repeat(200),
+      "Rs.1 ".repeat(200),
+      "1 000 ".repeat(200),
+      "R1 ".repeat(300),
+      // One long run of letters before many amounts.
+      "a".repeat(333) + "a1".repeat(83),
+    ];
+    for (const paste of pastes) {
+      const started = performance.now();
+      expect(() => parseSalary(paste)).not.toThrow();
+      expect(() => mentionsMoney(paste)).not.toThrow();
+      expect(performance.now() - started, paste.slice(0, 12)).toBeLessThan(200);
+    }
+    expect(parseSalary("€1,000 ".repeat(800))).toEqual({ min: 1000, currency: "EUR" });
   });
 
   it("writes money the way the user's country does", () => {
@@ -172,6 +228,9 @@ describe("money", () => {
       "USD 120k",
       "R600k",
       "Rs.30,000",
+      "EUR50k-70k",
+      "USD120k–150k",
+      "10 KM",
     ]) {
       expect(mentionsMoney(text), text).toBe(true);
     }
@@ -183,6 +242,9 @@ describe("money", () => {
       "Rs",
       "EUR",
       "10% bonus",
+      "ABC123",
+      "ran 10 km",
+      "6 ft",
     ]) {
       expect(mentionsMoney(text), text).toBe(false);
     }

@@ -3,7 +3,7 @@
  * Pure: client components import this file. The app never converts between currencies.
  * Nothing is built at import: the currency marks, scale words and patterns are built on first use.
  */
-import { foldText, unicodeWordPattern } from "./geo/fold.js";
+import { escapeRegExp, foldText, unicodeWordPattern } from "./geo/fold.js";
 import {
   CURRENCY_MARK_EXTRAS,
   currencyForCountry,
@@ -57,7 +57,10 @@ const INDIAN_SCALE_WORDS: readonly string[] = [
 const AMOUNT = /(?<![\p{N},'’])\d+(?:(?:[.,'’]|[ \u00a0\u202f\u2009](?=\d{3}(?!\d)))\d+)*/gu;
 /** The word right after a number: "k", "lakh", "Mio.". */
 const SCALE_WORD = /^\s?(\p{L}+)(\.)?(?![\p{L}\p{N}])/u;
-const ISO_CODE = /(?<![\p{L}\p{N}])[A-Z]{3}(?![\p{L}\p{N}])/gu;
+/** Three capitals; a digit may follow, so "USD120k" and "SGD8k" read. */
+const ISO_CODE = /(?<![\p{L}\p{N}])[A-Z]{3}(?!\p{L})/gu;
+/** The three capitals that end a text, with nothing letter-like before them. */
+const ISO_CODE_AT_END = /(?:^|[^\p{L}\p{N}])([A-Z]{3})$/u;
 const LETTER = /\p{L}/u;
 const LETTERS_AND_DOTS = /^[\p{L}.]+$/u;
 const SEPARATORS = /[ \u00a0\u202f\u2009'’]/g;
@@ -69,6 +72,12 @@ interface Mark {
   primary?: string;
   /** Made of letters (and dots) only, so it needs more evidence than a symbol does. */
   lettersOnly: boolean;
+  /**
+   * How Intl writes a letters-only mark ("Ft", "kr", "KM"). Such a mark matches only that way or
+   * in all capitals, so "6 ft" and "10 km" are not money. Left out for marks people write in any
+   * case (CURRENCY_MARK_EXTRAS: "rs", "rmb") and for marks with a symbol in them.
+   */
+  spellings?: string[];
 }
 
 interface Tables {
@@ -84,10 +93,6 @@ interface Tables {
 
 let tables: Tables | undefined;
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /** The currency marks Intl writes in English, merged with the extras people also write. */
 function buildMarks(): Map<string, Mark> {
   const marks = new Map<string, Mark>();
@@ -96,6 +101,10 @@ function buildMarks(): Map<string, Mark> {
     const entry = marks.get(key) ?? { codes: [], lettersOnly: LETTERS_AND_DOTS.test(key) };
     if (!entry.codes.includes(code)) entry.codes.push(code);
     if (primary) entry.primary ??= code;
+    if (entry.lettersOnly) {
+      entry.spellings ??= [];
+      if (!entry.spellings.includes(mark)) entry.spellings.push(mark);
+    }
     marks.set(key, entry);
   };
 
@@ -123,6 +132,7 @@ function buildMarks(): Map<string, Mark> {
   for (const [key, codes] of Object.entries(CURRENCY_MARK_EXTRAS)) {
     const entry = marks.get(key) ?? { codes: [], lettersOnly: LETTERS_AND_DOTS.test(key) };
     entry.codes = [...codes, ...entry.codes.filter((code) => !codes.includes(code))];
+    delete entry.spellings;
     marks.set(key, entry);
   }
   return marks;
@@ -240,17 +250,28 @@ interface Reading {
 }
 
 /**
+ * Whether the text as written is the mark: as Intl writes it, or in all capitals. Marks people
+ * write in any case (CURRENCY_MARK_EXTRAS) have no spellings and match in any case.
+ */
+function writtenAsMark(mark: Mark, written: string): boolean {
+  return !mark.spellings || mark.spellings.includes(written) || written === written.toUpperCase();
+}
+
+/**
  * Whether a number that follows a letter is part of a word ("EC2", "Q3") rather than an amount
- * after a mark: "R600", "Rs30" and "RM8000" are amounts.
+ * after a mark or a currency code: "R600", "Rs30", "RM8000" and "USD120k" are amounts.
  */
 function insideWord(t: string, start: number, marks: Map<string, Mark>): boolean {
+  const code = ISO_CODE_AT_END.exec(t.slice(Math.max(0, start - 4), start))?.[1];
+  if (code !== undefined && isCurrencyCode(code)) return false;
   const run = /\p{L}+$/u.exec(t.slice(0, start));
   if (!run) return false;
   const letters = Array.from(run[0]).slice(-4);
   if (letters[letters.length - 1] === "R") return false;
   for (let size = 2; size <= letters.length; size++) {
-    const mark = marks.get(letters.slice(-size).join("").toLowerCase());
-    if (mark?.lettersOnly) return false;
+    const written = letters.slice(-size).join("");
+    const mark = marks.get(written.toLowerCase());
+    if (mark?.lettersOnly && writtenAsMark(mark, written)) return false;
   }
   return true;
 }
@@ -259,8 +280,9 @@ function insideWord(t: string, start: number, marks: Map<string, Mark>): boolean
 function followsDottedMark(t: string, start: number, { marks, longestMark }: Tables): boolean {
   const lower = lowerSameLength(t.slice(0, start));
   for (let size = 2; size <= Math.min(longestMark, start); size++) {
-    const key = lower.slice(start - size, start);
-    if (!key.endsWith(".") || !marks.get(key)?.lettersOnly) continue;
+    const mark = marks.get(lower.slice(start - size, start));
+    if (!mark?.lettersOnly || !t.slice(start - size, start).endsWith(".")) continue;
+    if (!writtenAsMark(mark, t.slice(start - size, start))) continue;
     if (!LETTER.test(t.charAt(start - size - 1))) return true;
   }
   return false;
@@ -294,7 +316,9 @@ function readAmounts(t: string, tab: Tables): Amount[] {
       }
     }
 
-    const value = Number((written * multiplier).toPrecision(15));
+    // Rounding to 15 digits drops the float noise a scale adds (1.15 × 1e5). An unscaled amount is
+    // exact already, and rounding would change a 16-digit one.
+    const value = multiplier === 1 ? written : Number((written * multiplier).toPrecision(15));
     if (!Number.isFinite(value) || value > Number.MAX_SAFE_INTEGER) continue;
     amounts.push({ start, end, value, written, multiplier, ...(scale ? { scale } : {}) });
   }
@@ -324,6 +348,7 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
       if (!mark) continue;
       const end = index + size;
       if (mark.lettersOnly) {
+        if (!writtenAsMark(mark, t.slice(index, end))) continue;
         if (LETTER.test(t.charAt(index - 1)) || LETTER.test(t.charAt(end))) continue;
         if (amounts.some((amount) => index < amount.end && end > amount.start)) continue;
         if (size === 1) {
