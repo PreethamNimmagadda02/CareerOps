@@ -1098,6 +1098,31 @@ describe("judgeEligibility", () => {
       const out = judgeEligibility(remote(["US only"], R), { need: "needs", country: "India" });
       expect(out.reasons[0]?.text).toBe("Remote, US only");
     });
+
+    describe("regions and countries from the shared tables", () => {
+      it("a remote limit to a region the shared list knows is a check, never blocked", () => {
+        for (const entry of [
+          "SEA",
+          "European Union",
+          "Asia Pacific",
+          "Australia and New Zealand",
+          "International",
+          "Anywhere",
+        ]) {
+          expect(
+            judgeEligibility(remote([entry], R), { need: "needs", country: "India" }).status,
+            entry,
+          ).toBe("check");
+        }
+      });
+
+      it("an exceptionally reserved territory isn't a recognised country", () => {
+        expect(
+          judgeEligibility(remote(["Canada"], R), { need: "needs", country: "Canary Islands" })
+            .status,
+        ).toBe("check");
+      });
+    });
   });
 
   // FR3-M1: a remote limit rests on a quote about where the work happens, and time zones aren't countries.
