@@ -740,13 +740,23 @@ function readCountryName(name: string): CountryName {
  * True when a remote limit's quote is about where the work happens: it uses
  * remote, location or residence wording, or names one of the listed places.
  * The pronoun "us" never names the US; only "US" or "U.S." do.
+ *
+ * A region phrase reads as one token, so "Australia and New Zealand" holds
+ * neither "australia" nor "new zealand". A place is therefore also found by its
+ * own words anywhere in the quote, at word boundaries.
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
-  const named = readCountryName(quote.replace(/\bus\b/g, " ")).tokens;
-  return places.some((place) =>
-    readCountryName(place).tokens.some((token) => named.includes(token)),
-  );
+  const written = quote.replace(/\bus\b/g, " ");
+  const named = readCountryName(written).tokens;
+  const words = ` ${cleanCountryText(written)} `;
+  return places.some((place) => {
+    const placeWords = countryWords(place);
+    return (
+      readCountryName(place).tokens.some((token) => named.includes(token)) ||
+      (placeWords !== "" && words.includes(` ${placeWords} `))
+    );
+  });
 }
 
 /** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */

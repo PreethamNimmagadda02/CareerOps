@@ -1122,6 +1122,53 @@ describe("judgeEligibility", () => {
             .status,
         ).toBe("check");
       });
+
+      it("none of the seven exceptionally reserved territories is a recognised country", () => {
+        const display = new Intl.DisplayNames(["en"], { type: "region" });
+        for (const code of ["AC", "CP", "CQ", "DG", "EA", "IC", "TA"]) {
+          const country = display.of(code) ?? code;
+          expect(
+            judgeEligibility(remote(["Canada"], R), { need: "needs", country }).status,
+            `${code} ${country}`,
+          ).toBe("check");
+        }
+      });
+
+      it("'New England' is a region, so a limit to it isn't a limit to the UK", () => {
+        expect(
+          judgeEligibility(remote(["New England"], R), { need: "needs", country: "UK" }).status,
+        ).toBe("check");
+      });
+
+      // A region phrase reads as one token, but a quote that names the entries' places inside it
+      // is still about where the work happens.
+      it.each([
+        {
+          entries: "Australia, New Zealand",
+          quote: "Open to applicants in Australia and New Zealand",
+          status: "blocked",
+        },
+        {
+          entries: "Europe, Middle East, Africa",
+          quote: "Open to applicants across Europe, Middle East and Africa",
+          status: "check",
+        },
+        {
+          entries: "Latin America, Caribbean",
+          quote: "Open to applicants in Latin America and the Caribbean",
+          status: "check",
+        },
+      ])(
+        "keeps the limit '$entries' when its quote joins them in one region phrase",
+        ({ entries, quote, status }) => {
+          const parsed = facts(
+            ["SPONSORSHIP: YES — none", `REMOTE_SCOPE: ${entries} — "${quote}"`],
+            `${JD}\n${quote}`,
+          );
+          expect(parsed.remoteScope).toEqual({ value: entries.split(", "), quote });
+          expect(judgeEligibility(parsed, { need: "needs", country: "India" }).status).toBe(status);
+        },
+      );
     });
   });
 
