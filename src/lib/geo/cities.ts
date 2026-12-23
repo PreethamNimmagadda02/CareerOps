@@ -4,7 +4,8 @@
  * "Bangalore", "München" finds "Munich" and "東京" finds "Tokyo".
  * Written by hand from the implementer's own knowledge; nothing was downloaded or copied. A city
  * or a name the author wasn't sure of is left out. A name two hiring cities share keeps both
- * ("Cambridge", "San José"); a name shared with a much smaller place keeps only the hub.
+ * ("Cambridge", "San José", "Newcastle", "Alexandria"), so on its own it gives no country; a name
+ * shared with a much smaller place keeps only the hub.
  * Pure and synchronous: web client components import this file. Only literal data exists at
  * import; the lookup map is built on first use.
  */
@@ -634,6 +635,7 @@ export const CITIES: readonly City[] = [
   { key: "kirkland|US", country: "US", names: ["Kirkland"] },
   { key: "cambridge|US", country: "US", names: ["Cambridge"] },
   { key: "arlington|US", country: "US", names: ["Arlington"] },
+  { key: "alexandria|US", country: "US", names: ["Alexandria"] },
   { key: "reston|US", country: "US", names: ["Reston"] },
   { key: "herndon|US", country: "US", names: ["Herndon"] },
   { key: "mclean|US", country: "US", names: ["McLean"] },

@@ -138,6 +138,33 @@ describe("citiesNamed", () => {
   it("keeps a name shared by two hubs under both", () => {
     expect(keysNamed("Cambridge")).toEqual(["cambridge|GB", "cambridge|US"]);
     expect(keysNamed("San José")).toEqual(["san jose|CR", "san jose|US"]);
+    expect(keysNamed("Newcastle")).toEqual(["newcastle upon tyne|GB", "newcastle|AU"]);
+    expect(keysNamed("Alexandria")).toEqual(["alexandria|EG", "alexandria|US"]);
+  });
+
+  it("shares no other name across countries", () => {
+    const countriesByName = new Map<string, Set<string>>();
+    for (const city of CITIES) {
+      for (const name of city.names.map(nameKey)) {
+        countriesByName.set(name, (countriesByName.get(name) ?? new Set()).add(city.country));
+      }
+    }
+    const shared = [...countriesByName]
+      .filter(([, countries]) => countries.size > 1)
+      .map(([name]) => name)
+      .sort();
+    expect(shared).toEqual(["alexandria", "cambridge", "newcastle", "san jose"]);
+  });
+
+  // Kept on purpose: everyday English words, but real hiring hubs and rarely anything else in a location field.
+  it.each([
+    ["Cork", "cork|IE"],
+    ["Boulder", "boulder|US"],
+    ["Phoenix", "phoenix|US"],
+    ["Limerick", "limerick|IE"],
+    ["Gent", "ghent|BE"],
+  ])("keeps a hub whose name is also a word: %j is %s", (name, key) => {
+    expect(keysNamed(name)).toEqual([key]);
   });
 
   it.each(["Mexico", "Reading", "Nice", "Mobile", "Split", "Remote", "NYC", "SF", ""])(
