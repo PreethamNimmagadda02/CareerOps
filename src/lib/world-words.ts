@@ -125,6 +125,7 @@ export const PLACE_FILLER_WORDS: readonly string[] = [
   "site",
   "team",
   "opportunity",
+  "relocation",
   // Other languages
   "solo",
   "solamente",
@@ -366,4 +367,51 @@ export const TIME_ZONE_WORDS: readonly string[] = [
   "timezones",
   "gmt",
   "utc",
+];
+
+/**
+ * Words that, right after a country or region in the same part of a location ("US hours",
+ * "EU time zones", "UK preferred", "Germany working hours"), make it a note about working hours
+ * or a preference, not a place a remote role is limited to. A time-zone phrase or code right
+ * after the place does the same. Each entry is a word or a phrase, stored folded.
+ */
+export const PLACE_QUALIFIER_WORDS: readonly string[] = [
+  // English
+  "hour",
+  "hours",
+  "working hours",
+  "business hours",
+  "time",
+  "timezone",
+  "timezones",
+  "time zone",
+  "time zones",
+  "overlap",
+  "preferred",
+  "preference",
+  // German, French, Spanish and Portuguese for "time zone"
+  "zeitzone",
+  "zeitzonen",
+  "fuseau horaire",
+  "fuseaux horaires",
+  "zona horaria",
+  "zonas horarias",
+  "fuso horario",
+  "fusos horarios",
+];
+
+/**
+ * Words that, directly before a remote word ("no remote", "non-remote", "pas de télétravail"),
+ * say the role is not remote. Each entry is a word or a phrase, stored folded.
+ */
+export const NEGATION_WORDS: readonly string[] = [
+  "no",
+  "not",
+  "non",
+  "kein",
+  "keine",
+  "sin",
+  "sem",
+  "pas de",
+  "niet",
 ];

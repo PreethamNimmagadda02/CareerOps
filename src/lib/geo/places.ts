@@ -18,14 +18,19 @@
  *   than no country.
  * - A part with a remote word is a remote part. It is limited to the countries it names, else
  *   open to "anywhere" when nothing in it but filler is left over, else limited to nothing ([]).
- *   Time zones ("Eastern Time", "PT", "GMT+1") are never a place and never leave a part open.
+ *   Time zones ("Eastern Time", "PT", "GMT+1") are never a place and never leave a part open. A
+ *   country or region right before a time zone or an hours or preference word ("US hours", "EU
+ *   time zones", "UK preferred") is a note about working hours, not a place: it adds no country
+ *   and no limit. A remote word right after a negation ("no remote", "non-remote") isn't remote.
  *
  * Answers are remembered and frozen, so a caller must not change them.
  */
 import {
   LIST_JOINING_WORDS,
+  NEGATION_WORDS,
   NEW_PREFIX_WORDS,
   PLACE_FILLER_WORDS,
+  PLACE_QUALIFIER_WORDS,
   REMOTE_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
@@ -125,11 +130,22 @@ interface Mention {
   dropped: boolean;
 }
 
+/** Phrases as words, by their first word. */
+type PhraseIndex = ReadonlyMap<string, ReadonlyArray<readonly string[]>>;
+
 /** What one part says besides its places. */
 interface PartReading {
   readonly readings: readonly Reading[];
-  /** Some token outside the mentions that name a country is neither filler nor a single letter. */
+  /** Some token outside the mentions that name a country is neither filler nor a single letter. A country that only qualifies hours or a time zone counts as such a token. */
   readonly unrecognised: boolean;
+  /** As `unrecognised`, but the qualifying countries and the words after them don't count. */
+  readonly unrecognisedBesideQualifiers: boolean;
+}
+
+/** The tokens of a country or region that only qualifies hours or a time zone, and the words after it. */
+interface Qualifier {
+  readonly first: number;
+  readonly last: number;
 }
 
 /** What one mention of a part adds to the answer. */
@@ -157,13 +173,14 @@ const STREET_GAP = /^[\s.]*$/u;
 const MAX_LINKING_WORDS = 2;
 /** The country whose subdivision code is read first after an unknown place (R3, R4). */
 const FIRST_COUNTRY_FOR_CODE = "US";
-/** What may sit between "New" and the name after it: spaces or a hyphen. */
-const NEW_PREFIX_GAP = /^[\s-]+$/u;
+/** What may sit between two words of one name or phrase ("New Britain", "Eastern Time"): spaces or a hyphen. */
+const WORD_GAP = /^[\s-]+$/u;
 const STARTS_UPPERCASE = /^\p{Lu}/u;
 const TRAILING_SEPARATOR = /[\s,;]/u;
 const SINGLE_LETTER = /^\p{L}$/u;
-/** What may sit between the words of a time-zone phrase: spaces or a hyphen. */
-const PHRASE_GAP = /^[\s-]+$/u;
+const BRACKET = /[()[\]（）［］【】]/u;
+/** The last character of a text is a letter, mark or digit. */
+const ENDS_IN_WORD_CHARACTER = /[\p{L}\p{M}\p{N}]$/u;
 /** Longest input that placeInfo remembers, and most answers it holds before it forgets them all. */
 const MAX_REMEMBERED_LENGTH = 500;
 const MAX_REMEMBERED = 5000;
@@ -178,8 +195,10 @@ let citiesByKey: ReadonlyMap<string, City> | undefined;
 let newPrefixes: ReadonlySet<string> | undefined;
 let timeZones: ReadonlySet<string> | undefined;
 let countryStateCodes: ReadonlySet<string> | undefined;
-let timeZonePhrases: ReadonlyMap<string, ReadonlyArray<readonly string[]>> | undefined;
+let timeZonePhrases: PhraseIndex | undefined;
+let qualifierPhrases: PhraseIndex | undefined;
 let remotePattern: RegExp | undefined;
+let worldwidePattern: RegExp | undefined;
 
 // ——— Lazy data ———
 
@@ -309,23 +328,53 @@ function isCountryAndStateCode(code: string): boolean {
   return countryStateCodes.has(code);
 }
 
-/** The time-zone phrases as words, by their first word. */
-function timeZonePhraseWords(): ReadonlyMap<string, ReadonlyArray<readonly string[]>> {
-  if (timeZonePhrases === undefined) {
-    const byFirstWord = new Map<string, string[][]>();
-    for (const phrase of TIME_ZONE_WORDS) {
-      const words = phrase.split(" ");
-      const first = words[0] ?? "";
-      byFirstWord.set(first, [...(byFirstWord.get(first) ?? []), words]);
-    }
-    timeZonePhrases = byFirstWord;
+function phraseIndex(phrases: readonly string[]): PhraseIndex {
+  const byFirstWord = new Map<string, string[][]>();
+  for (const phrase of phrases) {
+    const words = phrase.split(" ");
+    const first = words[0] ?? "";
+    byFirstWord.set(first, [...(byFirstWord.get(first) ?? []), words]);
   }
+  return byFirstWord;
+}
+
+function timeZonePhraseWords(): PhraseIndex {
+  timeZonePhrases ??= phraseIndex(TIME_ZONE_WORDS);
   return timeZonePhrases;
 }
 
-function isRemotePart(part: string): boolean {
-  remotePattern ??= unicodeWordPattern(REMOTE_WORDS);
-  return remotePattern.test(foldText(part));
+function qualifierPhraseWords(): PhraseIndex {
+  qualifierPhrases ??= phraseIndex(PLACE_QUALIFIER_WORDS);
+  return qualifierPhrases;
+}
+
+/** The pattern is global, so a text is read for every remote word, not just the first. */
+function isRemotePart(folded: string): boolean {
+  remotePattern ??= new RegExp(unicodeWordPattern(REMOTE_WORDS).source, "gu");
+  for (const match of folded.matchAll(remotePattern)) {
+    if (!negatedBefore(folded, match.index)) return true;
+  }
+  return false;
+}
+
+function hasWorldwideWord(folded: string): boolean {
+  worldwidePattern ??= unicodeWordPattern(WORLDWIDE_WORDS);
+  return worldwidePattern.test(folded);
+}
+
+/** A negation word, as a whole word, sits right before `index` with only spaces or hyphens between. */
+function negatedBefore(folded: string, index: number): boolean {
+  let end = index;
+  while (end > 0 && WORD_GAP.test(folded.charAt(end - 1))) end -= 1;
+  if (end === index) return false;
+  return NEGATION_WORDS.some((word) => {
+    const start = end - word.length;
+    return (
+      start >= 0 &&
+      folded.startsWith(word, start) &&
+      (start === 0 || !ENDS_IN_WORD_CHARACTER.test(folded.slice(Math.max(0, start - 2), start)))
+    );
+  });
 }
 
 function cityWithKey(key: string): City | undefined {
@@ -357,22 +406,29 @@ function splitByScript(run: string): string[] {
   return pieces;
 }
 
+/** How many tokens the longest phrase that starts at token `at` takes; 0 when none does. */
+function phraseLengthAt(
+  tokens: ReadonlyArray<{ readonly fold: string; readonly gap: string }>,
+  at: number,
+  phrases: PhraseIndex,
+): number {
+  let longest = 0;
+  for (const words of phrases.get(tokens[at]?.fold ?? "") ?? []) {
+    const matches = words.every((word, step) => {
+      const next = tokens[at + step];
+      return next?.fold === word && (step === 0 || WORD_GAP.test(next.gap));
+    });
+    if (matches) longest = Math.max(longest, words.length);
+  }
+  return longest;
+}
+
 /** For each token, whether it is a time-zone code or sits inside a time-zone phrase. */
 function timeZoneCoverage(tokens: ReadonlyArray<Omit<Token, "timeZone">>): boolean[] {
   const covered = tokens.map((token) => isTimeZone(token.raw));
-  const phrases = timeZonePhraseWords();
-  tokens.forEach((token, at) => {
-    for (const words of phrases.get(token.fold) ?? []) {
-      const matches = words.every((word, step) => {
-        const next = tokens[at + step];
-        return next?.fold === word && (step === 0 || PHRASE_GAP.test(next.gap));
-      });
-      if (matches) {
-        words.forEach((_word, step) => {
-          covered[at + step] = true;
-        });
-      }
-    }
+  tokens.forEach((_token, at) => {
+    const length = phraseLengthAt(tokens, at, timeZonePhraseWords());
+    covered.fill(true, at, at + length);
   });
   return covered;
 }
@@ -617,7 +673,7 @@ function afterNewPrefix(tokens: readonly Token[], at: number): boolean {
     previous !== undefined &&
     newPrefixWords().has(previous.fold) &&
     STARTS_UPPERCASE.test(previous.raw) &&
-    NEW_PREFIX_GAP.test(tokens[at]?.gap ?? "")
+    WORD_GAP.test(tokens[at]?.gap ?? "")
   );
 }
 
@@ -767,13 +823,17 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
   const codes: Mention[] = [];
   for (const range of segmentRanges(tokens)) {
     const [first, last] = range;
-    // Tokens that aren't only digits, and tokens that are neither filler nor free of a name.
+    // Tokens that aren't only digits, and tokens that are neither filler nor free of a name. A
+    // time zone beside a code doesn't block it ("US PT", "FR Eastern Time"); it is its own count.
     let words = 0;
     let blocking = 0;
     for (let at = first; at <= last; at += 1) {
       const token = tokens[at];
       if (token !== undefined && !DIGITS.test(token.raw)) words += 1;
-      if (token !== undefined && (!token.filler || holder[at] !== undefined)) blocking += 1;
+      if (token !== undefined && (!token.filler || holder[at] !== undefined)) {
+        if (token.timeZone && holder[at] === undefined) continue;
+        blocking += 1;
+      }
     }
     // Read on first need: undefined until then, null when the segment isn't a list.
     let listItems: Set<number> | null | undefined;
@@ -782,8 +842,8 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
       if (token === undefined || holder[at] !== undefined || !CAPITALS_CODE.test(token.raw)) {
         continue;
       }
-      // The token counts itself: in `words` always, in `blocking` when it isn't filler.
-      const alone = token.filler ? words === 1 : blocking === 1;
+      // The token counts itself: in `words` always, in `blocking` when it isn't filler or a time zone.
+      const alone = token.filler ? words === 1 : blocking + (token.timeZone ? 1 : 0) === 1;
       const previous = holder[at - 1];
       const afterCity =
         at === last &&
@@ -990,6 +1050,88 @@ function namesCountry(mention: Mention): boolean {
   return own !== undefined && mention.countries.includes(own);
 }
 
+/** A country or region name, or a code that is a country's: what "US hours" can qualify. */
+function isCountryOrRegion(mention: Mention): boolean {
+  const { code } = mention;
+  if (code === null) {
+    return mention.entries.some((entry) => entry.kind === "country" || entry.kind === "region");
+  }
+  return code.length === 3 ? Object.hasOwn(ALPHA3_CODES, code) : isCountryCode(code);
+}
+
+/**
+ * The last token of the hours or time-zone words directly after the mention, in its segment
+ * ("US hours", "EU time zones", "Germany working hours", "US Eastern Time", "FR PT"); -1 when
+ * none follow. Han, kana and Thai words have no spaces to tell where a name ends.
+ */
+function qualifierEnd(tokens: readonly Token[], mention: Mention): number {
+  const previous = tokens[mention.last];
+  const at = mention.last + 1;
+  const next = tokens[at];
+  if (previous === undefined || next === undefined || previous.unspaced) return -1;
+  if (next.segment !== previous.segment) return -1;
+  let end = at - 1;
+  if (next.timeZone) {
+    end = at;
+    while (tokens[end + 1]?.timeZone && tokens[end + 1]?.segment === previous.segment) end += 1;
+  }
+  return Math.max(end, at + phraseLengthAt(tokens, at, qualifierPhraseWords()) - 1);
+}
+
+/**
+ * Only list-joining words ("and", "or") and punctuation other than brackets lie between token
+ * `from` and token `to`: "US, Canada" and "UK/Ireland" are a list, "US (UK hours)" is not.
+ */
+function onlyJoinersBetween(tokens: readonly Token[], from: number, to: number): boolean {
+  for (let at = from + 1; at <= to; at += 1) {
+    const token = tokens[at];
+    if (token === undefined || BRACKET.test(token.gap)) return false;
+    if (at < to && !listJoiningWords().has(token.fold)) return false;
+  }
+  return true;
+}
+
+/**
+ * A country or region right before hours, a time zone or a preference word ("US hours", "EU
+ * time zones", "UK preferred") is a note, not a place; so is every country or region before it
+ * in the same list ("US, Canada time zones", "UK/Ireland time zone"), joined by nothing but
+ * punctuation and words such as "and". Their mentions are taken out before any rule reads them,
+ * so "Berlin (US hours)" isn't a contradiction. Their tokens, and the words after them, become
+ * time-zone words: never a place, and unrecognised for "anywhere" unless the part also says
+ * "worldwide" (`qualifiers` tells where they are).
+ */
+function withoutQualifiers(
+  tokens: readonly Token[],
+  mentions: readonly Mention[],
+): { tokens: readonly Token[]; mentions: Mention[]; qualifiers: Qualifier[] } {
+  const qualifiers: Qualifier[] = [];
+  const isQualifier = new Array<boolean>(mentions.length).fill(false);
+  mentions.forEach((mention, at) => {
+    const end = isCountryOrRegion(mention) ? qualifierEnd(tokens, mention) : -1;
+    if (end <= mention.last) return;
+    isQualifier[at] = true;
+    qualifiers.push({ first: mention.first, last: end });
+    // Each earlier mention walks back only over mentions not yet taken, so the walks don't overlap.
+    for (let before = at - 1; before >= 0 && isQualifier[before] === false; before -= 1) {
+      const earlier = mentions[before];
+      const later = mentions[before + 1];
+      if (earlier === undefined || later === undefined || !isCountryOrRegion(earlier)) break;
+      if (!onlyJoinersBetween(tokens, earlier.last, later.first)) break;
+      isQualifier[before] = true;
+      qualifiers.push({ first: earlier.first, last: later.first - 1 });
+    }
+  });
+  const kept = mentions.filter((_mention, at) => !isQualifier[at]);
+  if (qualifiers.length === 0) return { tokens, mentions: kept, qualifiers };
+  const inside = new Array<boolean>(tokens.length).fill(false);
+  for (const { first, last } of qualifiers) inside.fill(true, first, last + 1);
+  return {
+    tokens: tokens.map((token, at) => (inside[at] === true ? { ...token, timeZone: true } : token)),
+    mentions: kept,
+    qualifiers,
+  };
+}
+
 /** R5: a name with several candidates takes the ones other mentions resolved to. */
 function settleAmbiguousNames(mentions: readonly Mention[]): void {
   const standing = mentions.filter((mention) => !mention.dropped);
@@ -1045,6 +1187,8 @@ function cityKeys(mention: Mention): string[] {
 
 /**
  * One part, read with the rules applied in this order:
+ * - Before any rule: a country or region right before hours, a time zone or a preference word
+ *   ("US hours", "EU time zones") is a note, not a place, and is taken out.
  * - R1: a country name, alias or alpha-3 code gives its country; a region gives its members.
  * - R2–R4, for codes left to right: after a city or a state name, the code reads against that
  *   place's countries, and a place it contradicts is dropped (R2); right after a country name,
@@ -1060,13 +1204,18 @@ function cityKeys(mention: Mention): string[] {
  *   dropped.
  */
 function readPart(part: string): PartReading {
-  const tokens = tokenize(part);
-  if (tokens.length === 0) return { readings: [], unrecognised: false };
-  const names = keepWholeSegmentSubdivisions(tokens, findNames(tokens));
-  const mentions = withLeadingCityCode(
-    tokens,
-    [...names, ...findCodes(tokens, names)].sort(
-      (a, b) => a.first - b.first || a.offset - b.offset,
+  const written = tokenize(part);
+  if (written.length === 0) {
+    return { readings: [], unrecognised: false, unrecognisedBesideQualifiers: false };
+  }
+  const names = keepWholeSegmentSubdivisions(written, findNames(written));
+  const { tokens, mentions, qualifiers } = withoutQualifiers(
+    written,
+    withLeadingCityCode(
+      written,
+      [...names, ...findCodes(written, names)].sort(
+        (a, b) => a.first - b.first || a.offset - b.offset,
+      ),
     ),
   );
   readCodes(tokens, mentions);
@@ -1080,7 +1229,8 @@ function readPart(part: string): PartReading {
         regionCountries: mention.regionMembers,
         cities: cityKeys(mention),
       })),
-    unrecognised: hasUnrecognisedToken(tokens, mentions),
+    unrecognised: hasUnrecognisedToken(tokens, mentions, []),
+    unrecognisedBesideQualifiers: hasUnrecognisedToken(tokens, mentions, qualifiers),
   };
 }
 
@@ -1089,18 +1239,24 @@ function readPart(part: string): PartReading {
  * letter. A name that settled on no country ("Cambridge", "Georgia") and a code that named
  * nothing ("EST", "DE") hold theirs even when the word is also filler: they are something the
  * reader didn't understand. So is a time zone. A remote word that reads as a code ("WFH") is
- * not.
+ * not. The `excused` tokens are left out of the count.
  */
-function hasUnrecognisedToken(tokens: readonly Token[], mentions: readonly Mention[]): boolean {
+function hasUnrecognisedToken(
+  tokens: readonly Token[],
+  mentions: readonly Mention[],
+  excused: readonly Qualifier[],
+): boolean {
   const isNamed = (mention: Mention): boolean =>
     !mention.dropped && (mention.countries.length > 0 || mention.regionMembers.length > 0);
   const named = holders(tokens.length, mentions.filter(isNamed));
+  const excusedAt = new Array<boolean>(tokens.length).fill(false);
+  for (const { first, last } of excused) excusedAt.fill(true, first, last + 1);
   const unsettled = holders(
     tokens.length,
     mentions.filter((mention) => !isNamed(mention)),
   );
   return tokens.some((token, at) => {
-    if (named[at] !== undefined) return false;
+    if (named[at] !== undefined || excusedAt[at]) return false;
     if (token.timeZone) return true;
     const filler =
       token.filler && (unsettled[at] === undefined || remoteAndWorldwideWords().has(token.fold));
@@ -1157,7 +1313,7 @@ function readText(text: string): PlaceInfo {
   let remote = false;
   let anywhere = false;
   for (const part of splitParts(text)) {
-    const { readings, unrecognised } = readPart(part);
+    const { readings, unrecognised, unrecognisedBesideQualifiers } = readPart(part);
     const named = new Set<string>();
     for (const reading of readings) {
       for (const country of [...reading.regionCountries, ...reading.countries]) {
@@ -1166,11 +1322,14 @@ function readText(text: string): PlaceInfo {
       for (const city of reading.cities) cities.add(city);
     }
     for (const country of named) countries.add(country);
-    if (!isRemotePart(part)) continue;
+    const folded = foldText(part);
+    if (!isRemotePart(folded)) continue;
     remote = true;
     // Limited to the countries it names; else open to anywhere only when nothing else is left.
+    // "Worldwide (US hours)" is open: the only countries it names are notes about hours.
     if (named.size > 0) for (const country of named) limit.add(country);
     else if (!unrecognised) anywhere = true;
+    else if (!unrecognisedBesideQualifiers && hasWorldwideWord(folded)) anywhere = true;
   }
   const remoteCountries = !remote ? null : anywhere ? "anywhere" : [...limit];
   return frozenInfo([...countries], [...cities], remote, remoteCountries);

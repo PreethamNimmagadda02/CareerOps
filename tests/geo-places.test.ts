@@ -7,7 +7,10 @@ import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
   LIST_JOINING_WORDS,
+  NEGATION_WORDS,
   NEW_PREFIX_WORDS,
+  PLACE_QUALIFIER_WORDS,
+  PLACE_FILLER_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
   STREET_WORDS,
@@ -141,7 +144,6 @@ describe("placeInfo", () => {
   it.each<Row>([
     ["LA", ["US"], ["los angeles|US"]],
     ["LA, CA", ["US"], ["los angeles|US"]],
-    ["Remote - LA", ["US"], ["los angeles|US"]],
     ["Los Angeles, CA", ["US"], ["los angeles|US"]],
     // After a place, LA is Louisiana.
     ["New Orleans, LA", ["US"], ["new orleans|US"]],
@@ -150,7 +152,16 @@ describe("placeInfo", () => {
     // Not alone in its segment, so not a code at all.
     ["LA Fitness, Austin, TX", ["US"], ["austin|US"]],
   ])("reads LA as Los Angeles only when it leads its part: %j", (text, countries, cities) => {
-    expect(placeInfo(text)).toMatchObject({ countries, cities });
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it("reads LA as Los Angeles after a remote word, and the part is remote", () => {
+    expect(placeInfo("Remote - LA")).toEqual({
+      countries: ["US"],
+      cities: ["los angeles|US"],
+      remote: true,
+      remoteCountries: ["US"],
+    });
   });
 
   it("doesn't read English words as foreign country names", () => {
@@ -566,6 +577,9 @@ describe("street and list words", () => {
     ["LIST_JOINING_WORDS", LIST_JOINING_WORDS],
     ["NEW_PREFIX_WORDS", NEW_PREFIX_WORDS],
     ["TIME_ZONE_WORDS", TIME_ZONE_WORDS],
+    ["PLACE_QUALIFIER_WORDS", PLACE_QUALIFIER_WORDS],
+    ["NEGATION_WORDS", NEGATION_WORDS],
+    ["PLACE_FILLER_WORDS", PLACE_FILLER_WORDS],
   ])("stores every word folded, once: %s", (_name, words) => {
     for (const word of words) {
       expect(word).not.toBe("");
@@ -692,6 +706,120 @@ describe("remote", () => {
     expect(placeInfo(text)).toEqual(remotePlace(limit, countries, cities));
   });
 
+  it.each<readonly [string]>([
+    ["Remote - Worldwide (US hours)"],
+    ["Remote - Global (US preferred)"],
+    ["Remote, anywhere (EU time zones)"],
+    ["Remote - Worldwide (Europe overlap)"],
+    ["Remote - Worldwide (US working hours)"],
+    ["Remote - International (UK business hours)"],
+    ["Remote - Worldwide (US Eastern Time)"],
+    ["Remote - Worldwide (US PT)"],
+  ])(
+    "a country that only qualifies hours or a time zone leaves a worldwide role open: %j",
+    (text) => {
+      expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+    },
+  );
+
+  it.each<readonly [string]>([
+    ["Remote (EU timezone)"],
+    ["Remote - US Eastern Time"],
+    ["Remote (UK hours)"],
+    ["Remote - US preferred"],
+    ["Remote - Germany working hours"],
+    ["Remote - US PT"],
+    ["Remote - Canada time zones"],
+    ["Remote (Deutschland Zeitzone)"],
+    // Something else the reader doesn't know keeps a worldwide role closed.
+    ["Remote - Worldwide (Bay Area, US hours)"],
+    // The qualifier names no limit, and a name that settles on nothing can't stand in for one.
+    ["Remote - Georgia (US hours)"],
+  ])("a country that only qualifies hours or a time zone is no limit: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace([]));
+  });
+
+  it("keeps the places beside a qualifying country, and a country that doesn't qualify", () => {
+    expect(placeInfo("Remote - Berlin (US hours)")).toEqual(
+      remotePlace(["DE"], ["DE"], ["berlin|DE"]),
+    );
+    expect(placeInfo("Remote - Worldwide (US hours), Germany")).toEqual(
+      remotePlace(["DE"], ["DE"]),
+    );
+    expect(placeInfo("Remote - US, Eastern Time")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - US (EST)")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - US (Pacific Time)")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - US only")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Anywhere in the US")).toEqual(remotePlace(["US"], ["US"]));
+    // "Full-time", "part time" and the like are not directly after the country.
+    expect(placeInfo("Remote US Full-time")).toEqual(remotePlace(["US"], ["US"]));
+  });
+
+  it.each<readonly [string, "anywhere" | readonly string[]]>([
+    // A list followed by hours or time zones qualifies every country in it.
+    ["Remote (Canada, US time zones)", []],
+    ["Remote - UK/Ireland time zone", []],
+    ["Remote - Germany or France hours", []],
+    ["Remote - US, Canada and Mexico working hours", []],
+    ["Remote - Worldwide (UK and Ireland hours)", "anywhere"],
+    // A country with other words or a bracket between it and the hours is a place of its own.
+    ["Remote - US, Eastern Time", ["US"]],
+    ["Remote - US (UK hours)", ["US"]],
+    ["Remote - US, hours flexible", ["US"]],
+    ["Remote - US only, UK hours", ["US"]],
+  ])("reads the countries of a list as one qualifier: %j", (text, limit) => {
+    expect(placeInfo(text).remoteCountries).toEqual(limit);
+    expect(placeInfo(text).countries).toEqual(limit === "anywhere" ? [] : limit);
+  });
+
+  it("reads a qualifier in a part of its own", () => {
+    expect(placeInfo("Remote - Worldwide (US hours); Remote (Canada)")).toEqual(
+      remotePlace("anywhere", ["CA"]),
+    );
+    expect(placeInfo("Remote (US hours); Remote (Canada)")).toEqual(remotePlace(["CA"], ["CA"]));
+  });
+
+  it("adds the board's country when the only mention of it is a qualifier", () => {
+    expect(locationWithCountry("Remote (US hours)", "US")).toBe("Remote (US hours), United States");
+    expect(locationWithCountry("Remote (US)", "US")).toBe("Remote (US)");
+  });
+
+  it.each<readonly [string]>([
+    ["On-site, no remote"],
+    ["Not remote"],
+    ["Non-remote"],
+    ["non remote"],
+    ["Sin teletrabajo"],
+    ["Kein Homeoffice"],
+    ["Keine Remote-Arbeit"],
+    ["Pas de télétravail"],
+    ["Sem home office"],
+    ["Niet remote"],
+    ["NO REMOTE"],
+  ])("a negated remote word is not remote: %j", (text) => {
+    expect(placeInfo(text)).toEqual(place([], []));
+  });
+
+  it("keeps the places of a part that is not remote", () => {
+    expect(placeInfo("Berlin (No Remote)")).toEqual(place(["DE"], ["berlin|DE"]));
+    expect(placeInfo("Non-remote - Austin, TX")).toEqual(place(["US"], ["austin|US"]));
+    expect(placeInfo("Austin, TX - Not Remote")).toEqual(place(["US"], ["austin|US"]));
+  });
+
+  it("is remote when a remote word is not negated", () => {
+    expect(placeInfo("Remote, no relocation")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote; no remote for interns")).toEqual(
+      expect.objectContaining({ remote: true, remoteCountries: "anywhere" }),
+    );
+    expect(placeInfo("No office, remote")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote, no remote for interns")).toMatchObject({ remote: true });
+    // Only a negation word directly before the remote word turns it off.
+    expect(placeInfo("No, remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Not hybrid, remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Remote (unknown)")).toMatchObject({ remote: true });
+    expect(placeInfo("Nonremote")).toMatchObject({ remote: false });
+  });
+
   it("is not remote without a remote word", () => {
     expect(placeInfo("Hybrid - Berlin")).toMatchObject({ remote: false, remoteCountries: null });
     expect(placeInfo("Berlin")).toMatchObject({ remote: false, remoteCountries: null });
@@ -748,6 +876,17 @@ describe("remote", () => {
       `remote time${" ".repeat(50_000)},zone`,
       `${"remot".repeat(20_000)}e`,
       "远程".repeat(30_000),
+      "no remote ".repeat(10_000),
+      `no${" ".repeat(100_000)}remote`,
+      `${"non-".repeat(25_000)}remote`,
+      `Remote ${"US hours, ".repeat(10_000)}`,
+      `Remote ${"US ".repeat(30_000)}hours`,
+      `Remote ${"Eastern Time ".repeat(8_000)}`,
+      `Remote ${"US, ".repeat(25_000)}hours`,
+      `Worldwide remote ${"UK or ".repeat(16_000)}time zones`,
+      `Remote ${"Germany hours ".repeat(8_000)}`,
+      `Remote ${"or ".repeat(30_000)}hours`,
+      `remote ${"-".repeat(50_000)} non${"-".repeat(50_000)}remote`,
     ];
     for (const text of hostile) {
       const start = performance.now();
