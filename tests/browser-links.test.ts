@@ -577,4 +577,19 @@ describe("other languages: fix round 2", () => {
     });
     expect(Math.min(...times)).toBeLessThan(50);
   });
+
+  it("skips the role-word check for a same-page line over the 180-character cap, and changes nothing at the cap", () => {
+    const line = (length: number) =>
+      "Platform Engineer for the Acme platform team".padEnd(length, "e");
+    const samePage = (length: number) =>
+      a({
+        href: "https://acme.com/careers#roles",
+        lines: [line(length)],
+        parentText: line(length),
+        samePage: true,
+      });
+    expect(pickJobLinks([samePage(180)], ctx).map((j) => j.title)).toEqual([line(180)]);
+    expect(pickJobLinks([samePage(181)], ctx)).toEqual([]);
+    expect(pickJobLinks([samePage(20_000)], ctx)).toEqual([]);
+  });
 });

@@ -201,8 +201,10 @@ export function pickJobLinks(
       .slice(0, 120);
 
     // Same-page CTA anchors (nav links, "#section" jumps) are never job
-    // postings unless their own text is a strong job-title signal.
-    if (samePage && !words.test(rawText) && !roleWord(foldText(rawText))) continue;
+    // postings unless their own text is a strong job-title signal. A line over the 180-character title
+    // cap below is dropped either way, so it never needs the role-word pattern (slow on long text).
+    if (samePage && !words.test(rawText) && (rawText.length > 180 || !roleWord(foldText(rawText))))
+      continue;
 
     const rawStripped = rawText.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
     const anchorIsGeneric = isGenericLabel(rawStripped);
