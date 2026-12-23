@@ -38,6 +38,7 @@ export const WORLDWIDE_WORDS: readonly string[] = [
   "worldwide",
   "world wide",
   "anywhere",
+  "everywhere",
   "global",
   "globally",
   "international",
@@ -491,6 +492,31 @@ export const EXCLUSION_WORDS: readonly string[] = [
   "kecuali",
   "selain",
   "di luar",
+];
+
+/**
+ * Words that may sit between an exclusion word and a remote word that still belongs to its clause
+ * ("except for remote work from Russia", "excluding remote hires in Belarus"): such a remote word
+ * names who is excluded, so it doesn't end the clause. Each is stored folded.
+ */
+export const EXCLUSION_LEAD_WORDS: readonly string[] = [
+  "for",
+  "of",
+  "the",
+  "a",
+  "an",
+  "work",
+  "hire",
+  "hires",
+  "worker",
+  "workers",
+  "employee",
+  "employees",
+  "candidate",
+  "candidates",
+  "applicant",
+  "applicants",
+  "staff",
 ];
 
 /** The words "but" must directly follow to exclude ("Anywhere but India"). Each is stored folded. */

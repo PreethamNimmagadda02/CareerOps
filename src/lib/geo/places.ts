@@ -31,6 +31,7 @@
  */
 import {
   EXCLUSION_BUT_AFTER_WORDS,
+  EXCLUSION_LEAD_WORDS,
   EXCLUSION_WORDS,
   LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
@@ -218,6 +219,7 @@ let qualifierPhrases: PhraseIndex | undefined;
 let exclusionPhrases: PhraseIndex | undefined;
 let sideWords: ReadonlySet<string> | undefined;
 let exclusionButAfter: ReadonlySet<string> | undefined;
+let exclusionLead: ReadonlySet<string> | undefined;
 let worldwideTokens: ReadonlySet<string> | undefined;
 let remotePhrases: PhraseIndex | undefined;
 let remotePattern: RegExp | undefined;
@@ -417,6 +419,11 @@ function worldwideTokenWords(): ReadonlySet<string> {
 function exclusionButAfterWords(): ReadonlySet<string> {
   exclusionButAfter ??= new Set(EXCLUSION_BUT_AFTER_WORDS);
   return exclusionButAfter;
+}
+
+function exclusionLeadWords(): ReadonlySet<string> {
+  exclusionLead ??= new Set(EXCLUSION_LEAD_WORDS);
+  return exclusionLead;
 }
 
 /**
@@ -1378,12 +1385,38 @@ function nextRemoteStarts(tokens: readonly Token[]): number[] {
 }
 
 /**
+ * Where an unbracketed exclusion's clause, whose first token is `from`, ends: at the next remote
+ * word or phrase. A one-word remote word that only lead words ("for", "of", "workers", "hires",
+ * …) separate from the exclusion word names who is excluded, so it doesn't end the clause
+ * ("except for remote work from Russia", "excluding remote hires in Belarus"); a remote phrase of
+ * several words ("work from home") still does. The walk stops at the first other word, so walks
+ * for different exclusion words never cover the same tokens.
+ */
+function clauseEnd(
+  tokens: readonly Token[],
+  from: number,
+  remoteStarts: readonly number[],
+): number {
+  let at = from;
+  while (at < tokens.length) {
+    const phrase = phraseLengthAt(tokens, at, remotePhraseWords());
+    if (phrase === 1 || (phrase === 0 && exclusionLeadWords().has(tokens[at]?.fold ?? ""))) {
+      at += 1;
+    } else {
+      break;
+    }
+  }
+  return remoteStarts[at] ?? tokens.length;
+}
+
+/**
  * The tokens an exclusion word takes out of a part: the word itself ("except", "outside", "not
  * in", or "but" right after "anywhere") and its clause.
  * - Inside brackets, the clause runs to the end of the bracket group.
- * - Outside brackets, it runs to the next remote word or phrase, or the end of the part, and the
- *   exclusion counts only when a place starts somewhere in it ("excluding sanctioned countries
- *   (Cuba, Iran)" does; "Outside IR35" and "Outside Sales" don't, and stay ordinary words).
+ * - Outside brackets, it runs to the next remote word or phrase (`clauseEnd`), or the end of the
+ *   part, and the exclusion counts only when a place starts somewhere in it ("excluding
+ *   sanctioned countries (Cuba, Iran)" does; "Outside IR35" and "Outside Sales" don't, and stay
+ *   ordinary words).
  * Null when no exclusion counts. Linear in the part's length: an exclusion inside the previous
  * one's clause is skipped, and "does a place start in this range" is a subtraction.
  */
@@ -1440,7 +1473,7 @@ function exclusionRanges(
     let end = from;
     if ((depth[at] ?? 0) === 0) {
       remoteStarts ??= nextRemoteStarts(tokens);
-      end = remoteStarts[from] ?? tokens.length;
+      end = clauseEnd(tokens, from, remoteStarts);
       placeCounts ??= placeStartCounts(tokens);
       if ((placeCounts[end] ?? 0) - (placeCounts[from] ?? 0) === 0) continue;
     } else {

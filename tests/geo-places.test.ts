@@ -7,6 +7,7 @@ import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
   EXCLUSION_BUT_AFTER_WORDS,
+  EXCLUSION_LEAD_WORDS,
   EXCLUSION_WORDS,
   LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
@@ -592,6 +593,7 @@ describe("street and list words", () => {
     ["PLACE_QUALIFIER_WORDS", PLACE_QUALIFIER_WORDS],
     ["NEGATION_WORDS", NEGATION_WORDS],
     ["PLACE_FILLER_WORDS", PLACE_FILLER_WORDS],
+    ["EXCLUSION_LEAD_WORDS", EXCLUSION_LEAD_WORDS],
   ])("stores every word folded, once: %s", (_name, words) => {
     for (const word of words) {
       expect(word).not.toBe("");
@@ -973,6 +975,9 @@ describe("remote", () => {
       `Remote - Worldwide ${"excluding applicants from Russia, ".repeat(6_000)}`,
       `Remote ${"US East ".repeat(16_000)}`,
       `REMOTE ${"IN THE US OR ".repeat(8_000)}`,
+      // Exclusion lead words (the final fix wave).
+      `Remote - Worldwide ${"except for remote ".repeat(6_000)}Russia`,
+      `Remote - Worldwide except ${"the ".repeat(25_000)}remote Russia`,
     ];
     // Every slow input is listed, not just the first.
     const slow = hostile.flatMap((text) => {
@@ -1117,8 +1122,8 @@ describe("exclusion words", () => {
   it("takes 'but' as an exclusion only right after anywhere, everywhere, worldwide or all", () => {
     expect(placeInfo("Remote - worldwide but Canada")).toEqual(remotePlace("anywhere"));
     expect(placeInfo("Remote - all but Canada")).toEqual(remotePlace("anywhere"));
-    // "everywhere" isn't a worldwide word, so the role isn't open, but Canada isn't its limit.
-    expect(placeInfo("Remote - everywhere but Canada").remoteCountries).toEqual([]);
+    // Ruling final minors: "everywhere" is a worldwide word, so the role is open.
+    expect(placeInfo("Remote - everywhere but Canada").remoteCountries).toEqual("anywhere");
     expect(placeInfo("Remote - everywhere but Canada").countries).toEqual([]);
     // Anywhere else, "but" is only a filler word.
     expect(placeInfo("Remote, but US only").remoteCountries).toEqual(["US"]);
@@ -1217,5 +1222,27 @@ describe("an unbracketed exclusion's clause", () => {
     expect(placeInfo("Remote - Worldwide, excluding sanctioned countries")).toEqual(
       remotePlace([]),
     );
+  });
+});
+
+describe("an exclusion's clause and remote words (Ruling final I5)", () => {
+  it.each<readonly [string]>([
+    ["Remote - Worldwide except for remote work from Russia or Belarus"],
+    ["Remote - Worldwide excluding remote hires in Russia and Belarus"],
+    ["Remote - Worldwide except remote workers in sanctioned countries such as Cuba and Iran"],
+    ["Remote - Worldwide except remote employees in Russia"],
+  ])("isn't ended by a remote word that only filler words part from it: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+  });
+
+  it("still ends at the part boundary", () => {
+    expect(placeInfo("Worldwide except Russia; Remote - US")).toEqual(remotePlace(["US"], ["US"]));
+  });
+});
+
+describe("everywhere (Ruling final minors)", () => {
+  it("is a worldwide word", () => {
+    expect(placeInfo("Remote - Everywhere")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote (Everywhere)")).toEqual(remotePlace("anywhere"));
   });
 });

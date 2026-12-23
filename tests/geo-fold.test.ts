@@ -274,7 +274,7 @@ describe("world word lists", () => {
 
   it("reads worldwide words", () => {
     const re = unicodeWordPattern(WORLDWIDE_WORDS);
-    for (const text of ["Remote, Worldwide", "Weltweit", "Global", "International"]) {
+    for (const text of ["Remote, Worldwide", "Weltweit", "Global", "International", "Everywhere"]) {
       expect(re.test(foldText(text)), text).toBe(true);
     }
   });
