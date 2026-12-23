@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -546,6 +547,7 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
           <p className="text-xs text-muted-foreground">PDF · DOC · DOCX · Max 8 MB · auto-fills your profile</p>
         </div>
       </div>
+      <AiNote />
       {resumeKey && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-background px-3 py-2">
           <div className="flex items-center gap-2 min-w-0">

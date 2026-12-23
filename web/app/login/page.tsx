@@ -4,6 +4,7 @@ import { enabledProviders } from "@/auth.config";
 import { LoginForm } from "@/components/login-form";
 import { BRAND, Logo, Wordmark } from "@/components/brand";
 import { LandingPreview } from "@/components/landing-preview";
+import { SiteFooter } from "@/components/site-footer";
 
 export const metadata = {
   title: "Sign in",
@@ -29,6 +30,7 @@ export default async function LoginPage({
   const { callbackUrl } = await searchParams;
 
   return (
+    <>
     <main className="relative min-h-screen overflow-hidden">
       {/* Ambient backdrop: dot grid + brand light wash */}
       <div className="bg-grid pointer-events-none absolute inset-0" />
@@ -92,6 +94,8 @@ export default async function LoginPage({
         </section>
       </div>
     </main>
+    <SiteFooter />
+    </>
   );
 }
 

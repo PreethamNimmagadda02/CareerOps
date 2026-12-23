@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 
+import { AiNote } from "@/components/ai-note";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Confetti } from "@/components/ui/confetti";
@@ -703,6 +704,7 @@ export function OnboardingFlow({
                   {resumeState === "error" && "That didn't work"}
                 </p>
                 <p className="text-sm text-muted-foreground">PDF or DOCX · we never make you type it again</p>
+                <AiNote className="mt-1" />
               </div>
               <input
                 ref={fileInput}
