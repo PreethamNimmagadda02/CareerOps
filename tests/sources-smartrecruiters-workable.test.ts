@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { companiesSafeToRetire, scanCompany } from "../src/lib/scanner.js";
 import { SOURCES, boardFor } from "../src/lib/sources/index.js";
+import { isSafeBoardKey } from "../src/lib/sources/shared.js";
 import {
   SMARTRECRUITERS_MAX_PAGES,
   SMARTRECRUITERS_PAGE_SIZE,
@@ -58,6 +59,8 @@ describe("SmartRecruiters and Workable boards", () => {
     "https://www.smartrecruiters.com/",
     "https://jobs.smartrecruiters.com/",
     "https://jobs.smartrecruiters.com/api/v1/companies/x/postings",
+    "https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/744000012345678",
+    "https://jobs.smartrecruiters.com/ONECLICK-UI/company/Acme",
     "https://jobs.smartrecruiters.com/-bad",
     "https://notjobs.smartrecruiters.com/Acme",
     "https://www.workable.com/pricing",
@@ -86,6 +89,21 @@ describe("SmartRecruiters and Workable boards", () => {
     expect(workable.apiUrl("qdrant")).toBe(wkApi);
     expect(SMARTRECRUITERS_PAGE_SIZE).toBe(100);
     expect(SMARTRECRUITERS_MAX_PAGES).toBe(10);
+  });
+
+  it.each([
+    ["BoschGroup", true],
+    ["Acme-Corp_1", true],
+    ["7eleven", true],
+    ["", false],
+    ["-bad", false],
+    ["_bad", false],
+    ["a.b", false],
+    ["a/b", false],
+    ["a b", false],
+    ["caf\u00e9", false],
+  ])("a board key that is safe in a URL path: %j is %s", (key, safe) => {
+    expect(isSafeBoardKey(key)).toBe(safe);
   });
 });
 
@@ -253,6 +271,89 @@ describe("reading a SmartRecruiters board", () => {
     expect(mock).toHaveBeenCalledTimes(3);
     expect(r.jobs).toHaveLength(120);
     expect("complete" in r).toBe(false);
+  });
+
+  it("an empty page before the board's own total leaves the read partial", async () => {
+    const mock = routeFetch({
+      [`${srApi}?limit=100&offset=0`]: { body: srPage(0, 100, 500) },
+      [`${srApi}?limit=100&offset=100`]: {
+        body: { offset: 100, limit: 100, totalFound: 500, content: [] },
+      },
+    });
+    const r = await scanCompany(srCompany);
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(r.error).toBe("");
+    expect(r.jobs).toHaveLength(100);
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("an empty first page of a board that counts postings is partial too", async () => {
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: {
+        body: { offset: 0, limit: 100, totalFound: 40, content: [] },
+      },
+    });
+    const r = await scanCompany(srCompany);
+    expect(r.error).toBe("");
+    expect(r.jobs).toEqual([]);
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("an empty page at or past the board's own total is the end of a full read", async () => {
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: { body: srPage(0, 100, 100) },
+    });
+    const full = await scanCompany(srCompany);
+    expect("complete" in full).toBe(false);
+
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: { body: srPage(0, 60, 150) },
+      [`${srApi}?limit=100&offset=100`]: {
+        body: { offset: 100, limit: 100, totalFound: 60, content: [] },
+      },
+    });
+    const shrunk = await scanCompany(srCompany);
+    expect(shrunk.jobs).toHaveLength(60);
+    expect("complete" in shrunk).toBe(false);
+  });
+
+  it("stops at the page cap with the total unknown, and says the read is partial", async () => {
+    const routes: Record<string, { body: unknown }> = {};
+    for (let page = 0; page < 12; page += 1) {
+      routes[`${srApi}?limit=100&offset=${page * 100}`] = {
+        body: { ...srPage(page * 100, 100, 0), totalFound: "many" },
+      };
+    }
+    const mock = routeFetch(routes);
+    const r = await scanCompany(srCompany);
+    expect(mock).toHaveBeenCalledTimes(10);
+    expect(r.error).toBe("");
+    expect(r.jobs).toHaveLength(1000);
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("puts a posting's id in its link as one path segment", async () => {
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: {
+        body: {
+          offset: 0,
+          limit: 100,
+          totalFound: 2,
+          content: [
+            { id: "744000/12 3", name: "Odd id" },
+            { id: "744000012345678", name: "Plain id" },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany(srCompany);
+    expect(r.jobs.map((j) => j.url)).toEqual([
+      "https://jobs.smartrecruiters.com/DeliveryHero/744000%2F12%203",
+      "https://jobs.smartrecruiters.com/DeliveryHero/744000012345678",
+    ]);
   });
 
   it("an empty board is read in full", async () => {

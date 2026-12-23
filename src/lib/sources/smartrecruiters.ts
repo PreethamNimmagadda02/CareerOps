@@ -3,6 +3,7 @@ import { fetchJson } from "./http.js";
 import {
   arr,
   boardLocation,
+  isSafeBoardKey,
   joinDistinct,
   parsePublishDate,
   postingReader,
@@ -17,8 +18,8 @@ export const SMARTRECRUITERS_PAGE_SIZE = 100;
 /** Most pages one scan reads. A board with more left is read only in part. */
 export const SMARTRECRUITERS_MAX_PAGES = 10;
 
-/** A company key that is safe to put in a URL path: no dots, slashes or leading dash. */
-const KEY = /^[A-Za-z0-9][\w-]*$/;
+/** First path segments of jobs.smartrecruiters.com that are not a company: the API and the apply app. */
+const NOT_A_COMPANY: ReadonlySet<string> = new Set(["api", "oneclick-ui"]);
 
 /** One page of SmartRecruiters postings, read as it comes: nothing about it is trusted. */
 function readPage(body: unknown): { items: unknown[]; totalFound: number | null } {
@@ -35,13 +36,16 @@ export const smartrecruiters: JobSource = {
   id: "smartrecruiters",
   slugFrom(url) {
     const key = slugMatch(url, /(?:^|\/\/)(?:careers|jobs)\.smartrecruiters\.com\/([^/?#"\s]+)/i);
-    return key !== null && KEY.test(key) && key.toLowerCase() !== "api" ? key : null;
+    return key !== null && isSafeBoardKey(key) && !NOT_A_COMPANY.has(key.toLowerCase())
+      ? key
+      : null;
   },
   apiUrl: (id) => `https://api.smartrecruiters.com/v1/companies/${id}/postings`,
   /**
-   * Pages are read one at a time. A posting that can't be read is skipped (see postingReader),
-   * and so is a read cut off at SMARTRECRUITERS_MAX_PAGES with postings left: both leave the
-   * read not complete. A page of the wrong shape is an error, never an empty board.
+   * Pages are read one at a time. A posting that can't be read is skipped (see postingReader).
+   * That, a read that stops at SMARTRECRUITERS_MAX_PAGES with postings left, and an empty page
+   * before the board's own total all leave the read not complete. A page of the wrong shape is
+   * an error, never an empty board.
    */
   async fetchJobs(id, company) {
     const source = smartrecruiters.apiUrl(id);
@@ -53,7 +57,11 @@ export const smartrecruiters: JobSource = {
         await fetchJson(`${source}?limit=${SMARTRECRUITERS_PAGE_SIZE}&offset=${offset}`),
       );
       for (const item of items) read.add(() => toJob(item, id, company.name, source));
-      if (items.length === 0) break;
+      if (items.length === 0) {
+        // An empty page before the board's own total means postings are missing from this read.
+        cutOff = totalFound !== null && offset < totalFound;
+        break;
+      }
       // An unknown total is read on to an empty page, so it never ends a read early.
       if (totalFound !== null && offset + SMARTRECRUITERS_PAGE_SIZE >= totalFound) break;
       if (page === SMARTRECRUITERS_MAX_PAGES - 1) cutOff = true;
@@ -71,7 +79,10 @@ function toJob(item: unknown, id: string, company: string, source: string): Job 
   return {
     company,
     title: str(posting.name),
-    url: postingId === "" ? "" : `https://jobs.smartrecruiters.com/${id}/${postingId}`,
+    url:
+      postingId === ""
+        ? ""
+        : `https://jobs.smartrecruiters.com/${id}/${encodeURIComponent(postingId)}`,
     location: boardLocation(
       [
         {

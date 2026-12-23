@@ -71,6 +71,13 @@ export function slugMatch(url: string | undefined, pattern: RegExp): string | nu
   return captured ? safeDecode(captured) : null;
 }
 
+const SAFE_BOARD_KEY = /^[A-Za-z0-9][\w-]*$/;
+
+/** A board key that is safe to put in an API URL path: letters, digits, "_" and "-", and no leading dash. */
+export function isSafeBoardKey(key: string): boolean {
+  return SAFE_BOARD_KEY.test(key);
+}
+
 const COUNTRY_CODE_SET: ReadonlySet<string> = new Set(COUNTRY_CODES);
 const TWO_LETTERS = /^[A-Za-z]{2}$/;
 const REMOTE_PATTERN = unicodeWordPattern(REMOTE_WORDS);

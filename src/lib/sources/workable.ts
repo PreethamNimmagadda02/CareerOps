@@ -3,6 +3,7 @@ import { fetchJson } from "./http.js";
 import {
   boardLocation,
   countryCodeOf,
+  isSafeBoardKey,
   joinDistinct,
   arr,
   parsePublishDate,
@@ -14,8 +15,6 @@ import {
 } from "./shared.js";
 import type { JobSource } from "./types.js";
 
-/** An account that is safe to put in a URL path: no dots, slashes or leading dash. */
-const ACCOUNT = /^[A-Za-z0-9][\w-]*$/;
 /** Hosts on workable.com that are never an employer's own board. */
 const NOT_AN_ACCOUNT: ReadonlySet<string> = new Set([
   "www",
@@ -47,14 +46,14 @@ export const workable: JobSource = {
     const path = slugMatch(url, /(?:^|\/\/)apply\.workable\.com\/([^/?#"\s]+)/i);
     if (path !== null) {
       const lower = path.toLowerCase();
-      return ACCOUNT.test(path) && lower !== "api" && lower !== "j" ? path : null;
+      return isSafeBoardKey(path) && lower !== "api" && lower !== "j" ? path : null;
     }
     // <account>.workable.com: a host is not case-sensitive, so its account is read in lower case.
     const host = slugMatch(
       url,
       /(?:^|\/\/)([^/.?#"\s]+)\.workable\.com(?:[/?#:]|$)/i,
     )?.toLowerCase();
-    return host !== undefined && ACCOUNT.test(host) && !NOT_AN_ACCOUNT.has(host) ? host : null;
+    return host !== undefined && isSafeBoardKey(host) && !NOT_AN_ACCOUNT.has(host) ? host : null;
   },
   apiUrl: (account) => `https://apply.workable.com/api/v1/widget/accounts/${account}`,
   /**
