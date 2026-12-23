@@ -67,10 +67,11 @@ const AFTER_WORD = String.raw`(?![\p{L}\p{N}])`;
 /**
  * An empty or negated answer, for the text right after a permit name: ": N/A", "- none", "not
  * applicable", "No", and "visa", "permit", "status" or "holder" may come first ("Skilled Worker visa:
- * N/A"). "~" stands for a spaced dash in the text a clause is read from. The answer must end the text
+ * N/A"). After a colon, question mark or dash, "not yet", "never", "pending", "in process", "applied",
+ * "applying" and "waiting" are answers too: the permit isn't held yet. "~" stands for a spaced dash in the text a clause is read from. The answer must end the text
  * or sit before ";", ",", a bracket or "|", so "no longer" and "no green card" aren't one.
  */
-const ANSWER = String.raw`\s*(?:(?:visa|permit|status|holder)\s*)?(?:[:?~]\s*)?(?:no|none|n\/a|na|not applicable|false|n)(?:\s+(?:needed|required|necessary))?(?=\s*(?:$|[;,()[\]|]))`;
+const ANSWER = String.raw`\s*(?:(?:visa|permit|status|holder)\s*)?(?:(?:[:?~]\s*)?(?:no|none|n\/a|na|not applicable|false|n)|[:?~]\s*(?:not yet|never|pending|in process|applied|applying|waiting))(?:\s+(?:needed|required|necessary))?(?=\s*(?:$|[;,()[\]|]))`;
 
 // --- the shared permit table -------------------------------------------------
 
@@ -155,6 +156,9 @@ interface VisaPatterns {
   namedVisaWord: RegExp;
 }
 
+/** The visa types sponsorshipNeed has always read a "no" answer about ("H-1B: no" needs none). */
+const ANSWERED_VISA_TYPES: readonly string[] = ["h1b", "opt", "cpt", "f1", "j1", "l1"];
+
 let visaPatternSet: VisaPatterns | null = null;
 
 /** The patterns built from the table's visa names, on the text after `normaliseVisaStatus`. */
@@ -172,6 +176,9 @@ function visaPatterns(): VisaPatterns {
   ];
   // What a "no" can be about: sponsorship, a visa, or a visa type.
   const visaTopic = String.raw`(?:sponsor\w*|visas?|${keys(false).join("|")})`;
+  // What an answer ("visa: no", "H-1B: no") can be about. A permit the table adds ("Work permit:
+  // No") is answered by the permit reader instead, which reads nothing.
+  const answeredTopic = String.raw`(?:sponsor\w*|visas?|${ANSWERED_VISA_TYPES.join("|")})`;
   const visaWordNames = keys(true).join("|");
   const noVisaNeeded = [
     // "no sponsorship", "not on a visa", "without H-1B", "don't need sponsorship"
@@ -185,7 +192,7 @@ function visaPatterns(): VisaPatterns {
       "g",
     ),
     // "requires sponsorship? no", "visa: no"
-    new RegExp(String.raw`\b${visaTopic}\b[^,;?:]{0,20}[?:]\s*no\b(?!\s+longer)`, "g"),
+    new RegExp(String.raw`\b${answeredTopic}\b[^,;?:]{0,20}[?:]\s*no\b(?!\s+longer)`, "g"),
   ];
   visaPatternSet = {
     noVisaNeeded,
@@ -523,6 +530,22 @@ function countriesBefore(
   return null;
 }
 
+/**
+ * A bare two-letter capital code ("ID", "IT", "CA") read straight after a word counts only when it
+ * ends the clause or is followed by a separator, a citizenship or residence word or an authorized
+ * phrase: "Citizen ID holder" isn't Indonesia. Anything else stands alone.
+ */
+function codeStandsAlone(read: string, rest: string): boolean {
+  if (!/^[A-Z]{2}$/.test(read.trim())) return true;
+  const next = rest.trimStart();
+  if (next === "" || !/^[\p{L}\p{N}]/u.test(next)) return true;
+  const low = next.toLowerCase();
+  const words = statusWords();
+  return [words.citizenship, words.residence, words.authorized].some(
+    (pattern) => pattern.exec(low)?.index === 0,
+  );
+}
+
 /** The countries the first words of `text` name (the longest reading wins), and where those words end. */
 function countriesAfter(
   text: string,
@@ -535,6 +558,7 @@ function countriesAfter(
     const end = last.index + last[0].length;
     const slice = text.slice(0, end);
     if (options.strict && hasNoiseWord(slice)) continue;
+    if (options.strict && !codeStandsAlone(slice, text.slice(end))) continue;
     const named = readCountryList(slice, options.caps);
     if (named !== null) return { named, end };
   }
@@ -635,6 +659,9 @@ function statusWords(): StatusWords {
   return statusWordSet;
 }
 
+/** More ways to say a status isn't held yet ("PR in progress", "green card not yet"), beside the table's own words. */
+const NOT_HELD_PHRASE = /\b(?:in progress|in review|under review|in limbo|in the works|not yet)\b/;
+
 /** "not authorized", "unauthorized" and "not eligible to work": the user needs sponsorship. */
 const NOT_AUTHORIZED_PHRASE =
   /\b(?:not\s+(?:currently\s+)?(?:authori[sz]ed|eligible\s+to\s+work)|unauthori[sz]ed)\b/;
@@ -657,8 +684,6 @@ const AUTHORIZED_INTRO =
 const IN_INTRO = /(?<![\p{L}\p{N}])in(?![\p{L}\p{N}])\s*/gu;
 /** The most later "in" a phrase tries, and the most phrases read in a clause. */
 const MAX_LATER_INTROS = 4;
-/** A form answer where a country was asked for: "Authorized to work: Yes". */
-const YES_ANSWER = /^\s*(?:yes|y|true|ok|okay)\b/i;
 
 /**
  * One clause of a visa status as two strings of the same length: the folded text with its capitals
@@ -718,9 +743,9 @@ function blankWord(clause: Clause, pattern: RegExp): boolean {
 /** A clause with no lower-case letters. */
 const isCapitals = (clause: Clause): boolean => !/\p{Ll}/u.test(clause.cased);
 
-/** What a clause ends with when it answers a question "No": ": no", "? N/A", "- none", ": false". */
+/** What a clause ends with when it answers a question "No": ": no", "? N/A", "- none", ": false", ": not yet". */
 const TRAILING_NO =
-  /[:?~]\s*(?:no|none|n\/a|na|not applicable|false|n)(?:\s+(?:needed|required|necessary))?[\s!]*$/;
+  /[:?~]\s*(?:no|none|n\/a|na|not applicable|false|n|not yet|never|pending|in process|applied|applying|waiting)(?:\s+(?:needed|required|necessary))?[\s!]*$/;
 
 interface Reading {
   /** Countries where the user can work, in the order they were found. */
@@ -770,17 +795,103 @@ interface StatusContext {
 }
 
 /**
+ * What follows an introducing word ("of", ":", a dash, "in", "for") in a status:
+ * - "named": a country, an area or (for authorization and residence) a city or state that names one;
+ * - "unread": a place that can't be read as one country (a region, "Other", "of Narnia"), so the user's
+ *   own country doesn't stand in for it;
+ * - "none": no place at all ("this country", "the future", "needed", "Yes"), so it does.
+ */
+type Tail =
+  | { kind: "named"; named: NamedCountries; end: number }
+  | { kind: "unread" }
+  | { kind: "none" };
+
+interface TailOptions {
+  caps: boolean;
+  /** After "of" or "from", a name that isn't a country is unreadable, not nothing ("Citizen of Narnia"). */
+  ofIntro?: boolean;
+  /** A citizenship: a city or a state names no country to be a citizen of. */
+  citizenship?: boolean;
+}
+
+/** "other", "another", "dual", "unknown": a country that isn't named, so it can't be home. */
+const UNPLACED_TAIL =
+  /^(?:(?:an?|the|any|some|one)\s+)?(?:other|another|different|foreign|various|multiple|several|both|dual|unknown|tbd|unsure|not sure|stateless|refugee|asylum)\b/i;
+/** "this country", "my country", "the country": the user's own country. */
+const SELF_PLACE = /^(?:the|this|my|our|that)\s+(?:(?:home|current|own)\s+)*(?:country|nation)\b/i;
+/** The most words of a city, state or region name read after an introducing word. */
+const MAX_PLACE_WORDS = 4;
+
+/**
+ * The city, state or region at the start of `text` (the longest reading wins), per the shared place
+ * table. `region` is true when it names only a region, which is no one country.
+ */
+function placeAfter(text: string): { countries: string[]; end: number; region: boolean } | null {
+  const words = [...text.matchAll(/\S+/g)];
+  for (let count = Math.min(words.length, MAX_PLACE_WORDS); count >= 1; count -= 1) {
+    const last = words[count - 1];
+    if (last?.index === undefined) continue;
+    const end = last.index + last[0].length;
+    const info = placeInfo(text.slice(0, end));
+    if (info.remote) continue;
+    if (info.countries.length === 0 && info.namedCountries.length === 0) continue;
+    // A named country needs the place to start at its first word: "employer in the UK" is no city, as
+    // it reads the same without "employer". A region stays unread either way.
+    const second = words[1];
+    if (
+      info.namedCountries.length > 0 &&
+      count >= 2 &&
+      second?.index !== undefined &&
+      /^\p{Ll}/u.test(text)
+    ) {
+      const rest = placeInfo(text.slice(second.index, end));
+      if (
+        rest.namedCountries.length === info.namedCountries.length &&
+        rest.countries.length === info.countries.length
+      ) {
+        continue;
+      }
+    }
+    if (info.namedCountries.length > 0) {
+      return { countries: [...info.namedCountries], end, region: false };
+    }
+    return { countries: [], end, region: true };
+  }
+  return null;
+}
+
+function readTail(tail: string, options: TailOptions): Tail {
+  const after = countriesAfter(tail, { caps: options.caps });
+  if (after !== null) return { kind: "named", named: after.named, end: after.end };
+  if (!/\p{L}/u.test(tail)) return { kind: "none" };
+  if (UNPLACED_TAIL.test(tail)) return { kind: "unread" };
+  const place = placeAfter(tail);
+  if (place !== null) {
+    if (place.region || options.citizenship) return { kind: "unread" };
+    return {
+      kind: "named",
+      named: { countries: place.countries, areas: [] },
+      end: place.end,
+    };
+  }
+  if (options.ofIntro && !SELF_PLACE.test(tail)) return { kind: "unread" };
+  return { kind: "none" };
+}
+
+/**
  * Read each occurrence of a status word ("citizen", "permanent resident") and the country it
  * belongs to: the one named right before it, else the one after "of", "from", "is", ":" or a dash
  * (and "in" for residence), else one written straight after it ("Citizen India"). A word with no
- * country beside it is "at home". A word with a name beside it that isn't a country the tables know
- * ("Klingon citizen", "Citizen of Narnia") says nothing, so it is never read as home.
+ * country beside it is "at home". A word with a place beside it that can't be read as a country
+ * ("Klingon citizen", "Citizen of Narnia", "Citizen: Berlin") says nothing, so it is never read as
+ * home. Text that isn't a place ("Citizen - no sponsorship needed", "Citizen: Yes") leaves it at home.
  */
 function readStatusWords(
   clause: Clause,
   pattern: RegExp,
   intro: RegExp,
   context: StatusContext,
+  citizenship: boolean,
 ): { named: NamedCountries; atHome: boolean } {
   const named = emptyNamed();
   let atHome = false;
@@ -802,14 +913,17 @@ function readStatusWords(
     const introduced = intro.exec(clause.low.slice(end));
     if (introduced !== null) {
       stop = end + introduced[0].length;
-      const tail = clause.cased.slice(stop);
-      const after = countriesAfter(tail, { caps: context.caps });
-      if (after !== null) {
-        addNamed(named, after.named);
-        blankOut(clause, start, stop + after.end);
+      const tail = readTail(clause.cased.slice(stop), {
+        caps: context.caps,
+        ofIntro: /^\s*(?:of|from)\b/.test(introduced[0]),
+        citizenship,
+      });
+      if (tail.kind === "named") {
+        addNamed(named, tail.named);
+        blankOut(clause, start, stop + tail.end);
         continue;
       }
-      unread = /\p{L}/u.test(tail);
+      unread = tail.kind === "unread";
     } else {
       const straight = countriesAfter(clause.cased.slice(end), {
         caps: context.caps,
@@ -829,12 +943,21 @@ function readStatusWords(
   return { named, atHome };
 }
 
+/** What comes after "for <country>" when the country is an employer's: "for US companies", "for any US employer". */
+const EMPLOYER_AFTER =
+  /^\s*(?:based\s+)?(?:compan(?:y|ies)|employers?|firms?|organi[sz]ations?|business(?:es)?|corporations?|entit(?:y|ies))\b/;
+
 /**
  * The countries an authorized phrase or a "no sponsorship" phrase names: after "in", "for",
  * "within", ":" or a dash, straight after it, or (for an authorized phrase) straight before it:
  * "Right to work: UK", "UK right to work", "authorized to work for any US employer". `unread` is
- * true when it names a place that couldn't be read ("in Narnia"), so the user's own country doesn't
- * stand in for it.
+ * true when it names a place that can't be read as a country ("in Europe", "in another country"),
+ * so the user's own country doesn't stand in for it. Text that isn't a place at all ("in this
+ * country", "in the future", ": Yes") isn't a reason to keep home out.
+ *
+ * "for <country> companies" names where an employer is from, not where the user can work, so a
+ * country after a later "in" wins ("for US companies in India" is India); without one, the employer's
+ * country is read ("for any US employer" is the US).
  */
 function readAuthorizedCountries(
   clause: Clause,
@@ -850,16 +973,21 @@ function readAuthorizedCountries(
   ];
   for (const { start, end, phrase } of ranges.slice(0, MAX_WORDS_PER_CLAUSE)) {
     let found = false;
+    let employer: { named: NamedCountries; from: number; to: number } | null = null;
     const introduced = AUTHORIZED_INTRO.exec(clause.low.slice(end));
     if (introduced !== null) {
       const stop = end + introduced[0].length;
-      const tail = clause.cased.slice(stop);
-      const after = countriesAfter(tail, { caps });
-      if (after !== null) {
-        addNamed(named, after.named);
-        blankOut(clause, stop, stop + after.end);
-        found = true;
-      } else if (/\p{L}/u.test(tail) && introduced[1] !== "for" && !YES_ANSWER.test(tail)) {
+      const tail = readTail(clause.cased.slice(stop), { caps });
+      const isFor = introduced[1] === "for";
+      if (tail.kind === "named") {
+        if (isFor && EMPLOYER_AFTER.test(clause.low.slice(stop + tail.end))) {
+          employer = { named: tail.named, from: stop, to: stop + tail.end };
+        } else {
+          addNamed(named, tail.named);
+          blankOut(clause, stop, stop + tail.end);
+          found = true;
+        }
+      } else if (tail.kind === "unread" && !isFor) {
         unread = true;
       }
     } else if (phrase) {
@@ -878,13 +1006,18 @@ function readAuthorizedCountries(
         if (tried >= MAX_LATER_INTROS) break;
         tried += 1;
         const stop = end + (match.index ?? 0) + match[0].length;
-        const after = countriesAfter(clause.cased.slice(stop), { caps });
-        if (after === null) continue;
-        addNamed(named, after.named);
-        blankOut(clause, stop, stop + after.end);
+        const tail = readTail(clause.cased.slice(stop), { caps });
+        if (tail.kind !== "named") continue;
+        addNamed(named, tail.named);
+        blankOut(clause, stop, stop + tail.end);
         found = true;
         break;
       }
+    }
+    if (!found && employer !== null) {
+      addNamed(named, employer.named);
+      blankOut(clause, employer.from, employer.to);
+      found = true;
     }
     if (found || !phrase) continue;
     const before = countriesBefore(clause.cased.slice(0, start), { caps, strict: true });
@@ -897,13 +1030,13 @@ function readAuthorizedCountries(
 }
 
 /** What `readClause` is given: the text of a clause, and whether a bracket beside it names an unreadable place. */
-interface ClauseInput {
+interface ClauseText {
   text: string;
   noHome: boolean;
 }
 
 /** Read one clause into `reading`. A clause that says a status isn't held, or isn't the user's, adds nothing. */
-function readClause(input: ClauseInput, reading: Reading): void {
+function readClause(input: ClauseText, reading: Reading): void {
   const clause = prepareClause(input.text);
   if (clause.low === "") return;
   const caps = isCapitals(clause);
@@ -945,6 +1078,7 @@ function readClause(input: ClauseInput, reading: Reading): void {
   // 6. A status not held yet, or no longer, or a negated one: the clause says nothing.
   if (
     words.notHeld.test(clause.low) ||
+    NOT_HELD_PHRASE.test(clause.low) ||
     without(clause.low, NOT_A_CITIZEN).found ||
     without(clause.low, NOT_A_STATUS).found
   ) {
@@ -965,12 +1099,12 @@ function readClause(input: ClauseInput, reading: Reading): void {
 
   // 8. Citizenship, expanded by free movement.
   const context: StatusContext = { caps, noHome: input.noHome };
-  const citizen = readStatusWords(clause, words.citizenship, CITIZENSHIP_INTRO, context);
+  const citizen = readStatusWords(clause, words.citizenship, CITIZENSHIP_INTRO, context, true);
   local.countries.push(...citizenReach(citizen.named));
   if (citizen.atHome) local.citizenAtHome = true;
 
   // 9. Permanent residence, as it is.
-  const resident = readStatusWords(clause, words.residence, RESIDENCE_INTRO, context);
+  const resident = readStatusWords(clause, words.residence, RESIDENCE_INTRO, context, false);
   local.countries.push(...residenceReach(resident.named));
   if (resident.atHome) local.residentAtHome = true;
 
@@ -1062,10 +1196,29 @@ function describePiece(text: string): PieceInfo {
   return { bare, hasWord, interpreted, statusWithoutCountry, endsInList };
 }
 
-interface Piece extends ClauseInput {
+/** What `statusClauses` gives `inferWorkRights`: a clause, and the same without the list items joined to it. */
+interface ClauseInput extends ClauseText {
+  /** The clause without the countries that were joined to it as list items; `text` itself when none was. */
+  plain: string;
+}
+
+interface Piece {
   /** The splitter that came before this piece: "" for the first. */
   delimiter: string;
   info: PieceInfo;
+  noHome: boolean;
+  /** The piece's own text, with a bracketed country or answer joined on. */
+  core: string;
+  /** Bare country pieces written before and after it, joined as list items. */
+  before: string[];
+  after: string[];
+}
+
+/** "yes", "no", "n/a", "none": an answer written where a place could be. */
+const ANSWER_WORD = /^(?:yes|y|true|no|n|false|n\/a|na|none|not applicable)$/;
+
+function pieceText(piece: Piece): string {
+  return [...piece.before, piece.core, ...piece.after].join(" and ");
 }
 
 /**
@@ -1074,7 +1227,9 @@ interface Piece extends ClauseInput {
  * - a list of countries beside a citizenship or residence word: "US, UK citizen", "Italian, US
  *   citizen", "Citizen: US, Canada";
  * - a bracket with a country right after a status or authorized word: "Citizen (India)", "Authorised
- *   to work (UK)" read as "Citizen: India".
+ *   to work (UK)" read as "Citizen: India";
+ * - a bracket with an answer ("Yes", "No") right after a status, permit or authorized word, read as
+ *   "Authorized to work: Yes".
  * A bracket that names something unreadable after such a word is noted, so home doesn't stand in
  * for it. Dotted abbreviations ("U.S.", "u.k.") are closed up first, and a title's dot ("St.
  * Lucia") doesn't end a clause.
@@ -1093,21 +1248,37 @@ function statusClauses(visaStatus: string): ClauseInput[] {
     const info = describePiece(segment);
     const previous = pieces[pieces.length - 1];
     const joins = previous !== undefined && LIST_DELIMITERS.includes(delimiter);
+    const bracket = delimiter === "(" || delimiter === "[";
 
     if (joins && info.bare && previous.info.endsInList) {
       // "Citizen: US, Canada": more of the list.
-      previous.text += ` and ${segment}`;
+      previous.after.push(segment);
       continue;
     }
-    if (joins && info.bare && previous.info.hasWord && (delimiter === "(" || delimiter === "[")) {
+    if (joins && info.bare && previous.info.hasWord && bracket) {
       // "Citizen (India)": the bracket holds the country.
-      previous.text += `: ${segment}`;
+      previous.core += `: ${segment}`;
       previous.info.endsInList = true;
       continue;
     }
     if (
       joins &&
-      (delimiter === "(" || delimiter === "[") &&
+      bracket &&
+      previous.info.interpreted &&
+      ANSWER_WORD.test(
+        segment
+          .trim()
+          .toLowerCase()
+          .replace(/[.!]+$/, ""),
+      )
+    ) {
+      // "Authorized to work (Yes)", "Green card (No)": the bracket answers, as ": Yes" would.
+      previous.core += `: ${segment.trim()}`;
+      continue;
+    }
+    if (
+      joins &&
+      bracket &&
       !info.bare &&
       !info.interpreted &&
       previous.info.hasWord &&
@@ -1118,26 +1289,39 @@ function statusClauses(visaStatus: string): ClauseInput[] {
       previous.noHome = true;
     }
 
-    let joined = segment;
+    const before: string[] = [];
     if (info.statusWithoutCountry) {
       // "US, UK citizen": the list before the word belongs to it.
-      let before = pieces[pieces.length - 1];
+      let earlier = pieces[pieces.length - 1];
       while (
-        before !== undefined &&
-        before.info.bare &&
+        earlier !== undefined &&
+        earlier.info.bare &&
         LIST_DELIMITERS.includes(delimiter) &&
-        before.delimiter !== "(" &&
-        before.delimiter !== "["
+        earlier.delimiter !== "(" &&
+        earlier.delimiter !== "["
       ) {
-        joined = `${before.text} and ${joined}`;
-        delimiter = before.delimiter;
+        before.unshift(earlier.core);
+        delimiter = earlier.delimiter;
         pieces.pop();
-        before = pieces[pieces.length - 1];
+        earlier = pieces[pieces.length - 1];
       }
     }
-    pieces.push({ text: joined, noHome: false, delimiter, info });
+    pieces.push({ delimiter, info, noHome: false, core: segment, before, after: [] });
   }
-  return pieces.map(({ text: piece, noHome }) => ({ text: piece, noHome }));
+  return pieces.map((piece) => {
+    const full = pieceText(piece);
+    const plain = piece.core;
+    return { text: full, plain, noHome: piece.noHome };
+  });
+}
+
+/** Read every clause of a visa status; with `plain`, without the countries that were joined to a clause as list items. */
+function readClauses(inputs: readonly ClauseInput[], plain: boolean): Reading {
+  const reading = emptyReading();
+  for (const input of inputs) {
+    readClause({ text: plain ? input.plain : input.text, noHome: input.noHome }, reading);
+  }
+  return reading;
 }
 
 /**
@@ -1151,12 +1335,13 @@ function statusClauses(visaStatus: string): ClauseInput[] {
  * or an authorized user is read at home only.
  *
  * Text that says nothing usable, or contradicts itself (a visa for a country the user is also a
- * citizen of), is `{ countries: [], known: false }`.
+ * citizen of), is `{ countries: [], known: false }`. When the clash is a country that only a list
+ * item brought ("Citizen of India, USA (H-1B)"), that country is dropped and the rest is kept.
  */
 export function inferWorkRights(visaStatus: string, country: string): WorkRights {
   if (typeof visaStatus !== "string") return unknownRights();
-  const reading = emptyReading();
-  for (const clause of statusClauses(visaStatus)) readClause(clause, reading);
+  const inputs = statusClauses(visaStatus);
+  const reading = readClauses(inputs, false);
 
   const countries = new Set(reading.countries);
   const heldAtHome =
@@ -1171,6 +1356,14 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
     if (heldAtHome) for (const code of home) countries.add(code);
   }
 
+  if (reading.sawVisa) {
+    const clash = reading.visaCountries.filter((code) => countries.has(code));
+    if (clash.length > 0 && inputs.some((input) => input.plain !== input.text)) {
+      // A country that only a list item brought isn't a reason to give up: drop it.
+      const plainCountries = new Set(readClauses(inputs, true).countries);
+      for (const code of clash) if (!plainCountries.has(code)) countries.delete(code);
+    }
+  }
   if (reading.sawVisa && reading.visaCountries.some((code) => countries.has(code))) {
     return unknownRights();
   }
