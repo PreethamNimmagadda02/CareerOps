@@ -268,4 +268,22 @@ describe("listing trust (live Postgres)", () => {
     expect(stored.postedAt).toEqual(postedAt);
     expect(await trustOf(seen.url)).toEqual({ level: "medium", reasons: ["Listed for 3 months"] });
   });
+
+  it("a talent-pool title in another language is open-ended", async () => {
+    const now = new Date();
+    const company = companyFor("other-languages");
+    const french = job(company, "Candidature spontanée", "Paris", daysBefore(now, 2));
+    const german = job(company, "Initiativbewerbung (m/w/d)", "Berlin", daysBefore(now, 2));
+    const engineer = job(company, "Développeur Backend (H/F)", "Paris", daysBefore(now, 2));
+    const portuguese = job(company, "Analista de Dados", "São Paulo", daysBefore(now, 2));
+    await upsertPostings([french, german, engineer, portuguese], now);
+    await setPostingJD(portuguese.url, "Esta vaga é para cadastro reserva.");
+
+    await refreshPostingTrust(now);
+
+    for (const open of [french, german, portuguese]) {
+      expect(await trustOf(open.url)).toEqual({ level: "medium", reasons: [FUTURE_OPENINGS] });
+    }
+    expect(await trustOf(engineer.url)).toEqual({ level: "high", reasons: [] });
+  });
 });

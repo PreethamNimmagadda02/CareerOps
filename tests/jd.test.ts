@@ -91,3 +91,110 @@ describe("checkJdReadable", () => {
     });
   });
 });
+
+describe("checkJdReadable in other languages", () => {
+  it("accepts a real description with a sign-in link in the header", () => {
+    const real = [
+      // German
+      "Anmelden\nWir suchen eine Data Engineerin oder einen Data Engineer in Hamburg für unser Analytics-Team. " +
+        "Deine Aufgaben: Du baust und betreibst Datenpipelines und arbeitest eng mit den Fachbereichen zusammen. " +
+        "Dein Profil: mehrere Jahre Erfahrung mit Python und SQL sowie Kenntnisse in Cloud-Plattformen. " +
+        "Wir bieten: flexible Arbeitszeiten, 30 Urlaubstage und ein Weiterbildungsbudget.",
+      // French
+      "Se connecter\nNous recherchons une développeuse ou un développeur backend pour notre équipe paiements à Paris. " +
+        "Vos missions : concevoir et exploiter des services scalables en Go, en lien étroit avec l'équipe produit. " +
+        "Profil recherché : plusieurs années d'expérience sur des systèmes distribués, avec de bonnes compétences en bases de données.",
+      // Spanish
+      "Iniciar sesión\nBuscamos una ingeniera o un ingeniero de datos para nuestro equipo de plataforma en Madrid. " +
+        "Funciones: diseñar y mantener pipelines de datos fiables y colaborar con el equipo de producto. " +
+        "Requisitos: varios años de experiencia con Python y SQL y conocimientos de computación en la nube. " +
+        "Ofrecemos: horario flexible, teletrabajo parcial y presupuesto de formación.",
+      // Portuguese
+      "Fazer login\nProcuramos uma pessoa desenvolvedora backend para o nosso time de pagamentos em São Paulo. " +
+        "Responsabilidades: projetar e operar serviços escaláveis, em contato próximo com o time de produto. " +
+        "Requisitos: vários anos de experiência com sistemas distribuídos e bancos de dados. " +
+        "Benefícios: plano de saúde, vale-refeição e orçamento para estudos.",
+    ];
+    for (const text of real) {
+      expect(text.length, text).toBeGreaterThan(200);
+      expect(checkJdReadable(text), text).toEqual({ ok: true });
+    }
+  });
+
+  it("refuses a sign-in wall in other languages", () => {
+    const walls = [
+      // German
+      "Anmelden\nE-Mail-Adresse\nPasswort\nPasswort vergessen?\nKonto erstellen\n" +
+        "Mit der Anmeldung stimmen Sie unseren Nutzungsbedingungen und der Datenschutzerklärung zu. " +
+        "Noch kein Konto? Jetzt registrieren und Stellenangebote speichern.",
+      // French
+      "Se connecter\nAdresse e-mail\nMot de passe\nMot de passe oublié ?\nCréer un compte\n" +
+        "En vous connectant, vous acceptez nos conditions d'utilisation et notre politique de confidentialité. " +
+        "Pas encore de compte ? Inscrivez-vous gratuitement.",
+      // Spanish
+      "Iniciar sesión\nCorreo electrónico\nContraseña\n¿Olvidaste tu contraseña?\nCrear cuenta\n" +
+        "Al continuar, aceptas las condiciones de uso y la política de privacidad del sitio. " +
+        "¿Todavía no tienes cuenta? Regístrate gratis hoy mismo.",
+      // Portuguese
+      "Fazer login\nE-mail\nSenha\nEsqueceu a senha?\nCriar conta\n" +
+        "Ao continuar, você concorda com os termos de uso e a política de privacidade do site. " +
+        "Ainda não tem conta? Cadastre-se gratuitamente agora e salve suas vagas favoritas.",
+    ];
+    for (const text of walls) {
+      expect(text.length, text).toBeGreaterThan(200);
+      expect(checkJdReadable(text), text).toEqual({
+        ok: false,
+        reason: "the site asked for a sign-in or a robot check",
+      });
+    }
+  });
+
+  it("counts a concept once in any language", () => {
+    const text =
+      "Sign in\n" + "Responsibilities / Verantwortlichkeiten / Responsabilidades\n".repeat(4);
+    expect(text.length).toBeGreaterThan(200);
+    expect(checkJdReadable(text)).toEqual({
+      ok: false,
+      reason: "the site asked for a sign-in or a robot check",
+    });
+  });
+
+  it("keeps English walls refused when a French word that is also English turns up", () => {
+    // One English signal ("skills") plus "experiences", which is not the English signal "experience".
+    const experiences =
+      "Sign in\nEmail\nPassword\nForgot password?\nJoin our talent network to get jobs that match your skills " +
+      "and share your past experiences with recruiters. By continuing you agree to the Terms of Use and the Privacy Policy of this site.";
+    // No English signal at all, then "exigences" and "competences", which are also English words in a list.
+    const exigences =
+      "Log in\nEmail address\nPassword\nForgot your password?\nCreate an account to save jobs. We list the exigences and competences " +
+      "employers ask for. By continuing you agree to the Terms of Use and the Privacy Policy of this site, today.";
+    for (const text of [experiences, exigences]) {
+      expect(text.length, text).toBeGreaterThan(200);
+      expect(checkJdReadable(text), text).toEqual({
+        ok: false,
+        reason: "the site asked for a sign-in or a robot check",
+      });
+    }
+  });
+
+  it("does not refuse a real description that has an everyday word for signing up in it", () => {
+    const real = [
+      // Portuguese: "Cadastre-se em nosso banco de talentos" is boilerplate at the end of a posting.
+      "Vaga: Auxiliar Administrativo em Campinas. Atividades: lançamento de notas fiscais, arquivo de documentos e " +
+        "atendimento telefônico. Horário comercial, segunda a sexta. Salário compatível com o mercado. " +
+        "Não encontrou a vaga ideal? Cadastre-se em nosso banco de talentos.",
+      // Italian: "registrati" is "registered" here.
+      "Cerchiamo un magazziniere per il nostro deposito di Bologna. Si occuperà di controllare la merce in entrata e " +
+        "di verificare i dati registrati nel gestionale. Orario full time dal lunedì al venerdì. Contratto a tempo " +
+        "indeterminato. Inviare il CV tramite il modulo.",
+      // Russian: the courier has to register as self-employed.
+      "Курьер в службу доставки, Москва. Свободный график, выплаты каждую неделю, доставка пешком или на велосипеде. " +
+        "Для начала работы нужно зарегистрироваться как самозанятый, мы поможем. Возраст от 18 лет. " +
+        "Оставьте отклик, и менеджер перезвонит вам в течение дня.",
+    ];
+    for (const text of real) {
+      expect(text.trim().length, text).toBeGreaterThan(200);
+      expect(checkJdReadable(text), text).toEqual({ ok: true });
+    }
+  });
+});

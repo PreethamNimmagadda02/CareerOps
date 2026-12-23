@@ -745,3 +745,1537 @@ export const US_UK_SPELLINGS: readonly (readonly [string, string])[] = [
   ["fulfill", "fulfil"],
   ["fulfillment", "fulfilment"],
 ];
+
+// ——— Job page words (Part 4) ———
+
+/**
+ * Job-title nouns in other languages, as whole words: entwickler, developpeur, ingeniero, desenvolvedor,
+ * sviluppatore, ontwikkelaar, programista, разработчик, エンジニア, 工程师, 개발자, ky su, insinyur, …
+ * Gender markers (m/w/d and the like) are in `JOB_GENDER_MARKERS`.
+ * Words that are also everyday English (chef, commercial, stage, contact, charge) are left out, and so
+ * are the English titles the page reader already knows. So are words that are also everyday in their
+ * own language: adjectives (tecnico, responsable), plurals that read like the singular (medarbetare,
+ * mitarbeiter), and words that mostly head non-job links (nhan vien, quan ly).
+ */
+export const JOB_TITLE_WORDS: readonly string[] = [
+  // German
+  "entwickler",
+  "entwicklerin",
+  "ingenieur",
+  "ingenieurin",
+  "werkstudent",
+  "werkstudentin",
+  "praktikant",
+  "praktikantin",
+  "azubi",
+  "auszubildende",
+  "auszubildender",
+  "berater",
+  "beraterin",
+  "leiter",
+  "leiterin",
+  "teamleiter",
+  "teamleiterin",
+  "projektleiter",
+  "projektleiterin",
+  "abteilungsleiter",
+  "abteilungsleiterin",
+  "bereichsleiter",
+  "bereichsleiterin",
+  "gruppenleiter",
+  "gruppenleiterin",
+  "filialleiter",
+  "filialleiterin",
+  "standortleiter",
+  "standortleiterin",
+  "vertriebsleiter",
+  "vertriebsleiterin",
+  "betriebsleiter",
+  "betriebsleiterin",
+  "produktionsleiter",
+  "produktionsleiterin",
+  "bauleiter",
+  "bauleiterin",
+  "schichtleiter",
+  "schichtleiterin",
+  "lagerleiter",
+  "lagerleiterin",
+  "marktleiter",
+  "marktleiterin",
+  "niederlassungsleiter",
+  "niederlassungsleiterin",
+  "werkstattleiter",
+  "werkstattleiterin",
+  "kitaleiter",
+  "kitaleiterin",
+  "einrichtungsleiter",
+  "einrichtungsleiterin",
+  "objektleiter",
+  "objektleiterin",
+  "sachbearbeiter",
+  "sachbearbeiterin",
+  "mitarbeiterin",
+  "techniker",
+  "technikerin",
+  "referent",
+  "referentin",
+  "spezialist",
+  "spezialistin",
+  "fachkraft",
+  "programmierer",
+  "programmiererin",
+  "wissenschaftler",
+  "wissenschaftlerin",
+  "architekt",
+  "architektin",
+  "buchhalter",
+  "buchhalterin",
+  "verkaufer",
+  "verkauferin",
+  "fahrer",
+  "fahrerin",
+  // French
+  "developpeur",
+  "developpeuse",
+  "stagiaire",
+  "alternant",
+  "alternante",
+  "apprenti",
+  "apprentie",
+  "conseiller",
+  "conseillere",
+  "directeur",
+  "directrice",
+  "technicien",
+  "technicienne",
+  "infirmier",
+  "infirmiere",
+  "vendeur",
+  "vendeuse",
+  "redacteur",
+  "redactrice",
+  "analyste",
+  "architecte",
+  "gestionnaire",
+  "chercheur",
+  "chercheuse",
+  // Spanish
+  "ingeniero",
+  "ingeniera",
+  "desarrollador",
+  "desarrolladora",
+  "becario",
+  "becaria",
+  "pasante",
+  "practicante",
+  "analista",
+  "gerente",
+  "directora",
+  "coordinador",
+  "coordinadora",
+  "especialista",
+  "vendedor",
+  "vendedora",
+  "asistente",
+  "programador",
+  "programadora",
+  "consultor",
+  "consultora",
+  "arquitecto",
+  "arquitecta",
+  "abogado",
+  "abogada",
+  "contador",
+  "contadora",
+  "enfermero",
+  "enfermera",
+  "jefe",
+  "jefa",
+  // Portuguese
+  "desenvolvedor",
+  "desenvolvedora",
+  "estagiario",
+  "estagiaria",
+  "engenheiro",
+  "engenheira",
+  "coordenador",
+  "coordenadora",
+  "arquiteto",
+  "arquiteta",
+  "aprendiz",
+  "assistente",
+  "diretor",
+  "diretora",
+  // Italian
+  "sviluppatore",
+  "sviluppatrice",
+  "ingegnere",
+  "programmatore",
+  "programmatrice",
+  "tirocinante",
+  "stagista",
+  "consulente",
+  "addetto",
+  "addetta",
+  "impiegato",
+  "impiegata",
+  "commesso",
+  "commessa",
+  "coordinatore",
+  "coordinatrice",
+  "direttore",
+  "direttrice",
+  "venditore",
+  "venditrice",
+  "progettista",
+  "apprendista",
+  "specialista",
+  "architetto",
+  "architetta",
+  // Dutch
+  "ontwikkelaar",
+  "medewerker",
+  "medewerkster",
+  "stagiair",
+  "adviseur",
+  "beheerder",
+  "teamleider",
+  "projectleider",
+  "verkoper",
+  "technicus",
+  "analist",
+  "programmeur",
+  // Polish
+  "programista",
+  "programistka",
+  "inzynier",
+  "specjalista",
+  "specjalistka",
+  "kierownik",
+  "kierowniczka",
+  "stazysta",
+  "stazystka",
+  "praktykant",
+  "praktykantka",
+  "asystent",
+  "asystentka",
+  "analityk",
+  "konsultant",
+  "doradca",
+  "ksiegowy",
+  "ksiegowa",
+  "sprzedawca",
+  "kierowca",
+  "projektant",
+  "projektantka",
+  "pracownik",
+  // Swedish, Danish and Norwegian
+  "utvecklare",
+  "udvikler",
+  "utvikler",
+  "ingenjor",
+  "ingenior",
+  "konsulent",
+  "konsult",
+  "medarbejder",
+  "medarbeider",
+  "radgivare",
+  "radgiver",
+  "saljare",
+  "selger",
+  "saelger",
+  "projektledare",
+  "prosjektleder",
+  "tekniker",
+  "koordinator",
+  // Finnish
+  "kehittaja",
+  "ohjelmistokehittaja",
+  "insinoori",
+  "asiantuntija",
+  "harjoittelija",
+  "suunnittelija",
+  "johtaja",
+  "myyja",
+  "esimies",
+  "ohjelmoija",
+  "koordinaattori",
+  // Turkish
+  "gelistirici",
+  "gelistiricisi",
+  "muhendis",
+  "muhendisi",
+  "uzmani",
+  "yonetici",
+  "yoneticisi",
+  "stajyer",
+  "danisman",
+  "danismani",
+  "mudur",
+  "muduru",
+  "programci",
+  "teknisyen",
+  "asistan",
+  // Czech, Hungarian and Romanian
+  "vyvojar",
+  "inzenyr",
+  "programator",
+  "fejleszto",
+  "mernok",
+  "programozo",
+  "dezvoltator",
+  "inginer",
+  // Greek
+  "μηχανικος",
+  "προγραμματιστης",
+  "αναλυτης",
+  "διευθυντης",
+  // Russian and Ukrainian
+  "разработчик",
+  "программист",
+  "инженер",
+  "стажер",
+  "менеджер",
+  "аналитик",
+  "специалист",
+  "руководитель",
+  "директор",
+  "дизаинер",
+  "тестировщик",
+  "администратор",
+  "консультант",
+  "бухгалтер",
+  "архитектор",
+  "розробник",
+  "інженер",
+  "програміст",
+  // Arabic and Hebrew
+  "مهندس",
+  "مطور",
+  "مبرمج",
+  "مدير",
+  "محلل",
+  "مصمم",
+  "מהנדס",
+  "מתכנת",
+  "מפתח/ת",
+  "מנהל/ת",
+  "מתכנת/ת",
+  // Japanese
+  "エンジニア",
+  "プログラマー",
+  "デザイナー",
+  "マネージャー",
+  "アナリスト",
+  "コンサルタント",
+  "アーキテクト",
+  "ディレクター",
+  "スペシャリスト",
+  "アシスタント",
+  "インターン",
+  "開発者",
+  "技術者",
+  "研究員",
+  // Chinese
+  "工程师",
+  "工程師",
+  "程序员",
+  "程式設計師",
+  "开发者",
+  "设计师",
+  "設計師",
+  "经理",
+  "經理",
+  "分析师",
+  "分析師",
+  "顾问",
+  "顧問",
+  "专员",
+  "專員",
+  "实习生",
+  "實習生",
+  "主管",
+  "总监",
+  "總監",
+  "架构师",
+  "架構師",
+  "研究员",
+  "助理",
+  // Korean
+  "개발자",
+  "엔지니어",
+  "인턴",
+  "디자이너",
+  "매니저",
+  "연구원",
+  "컨설턴트",
+  "담당자",
+  "프로그래머",
+  "분석가",
+  "기획자",
+  // Thai
+  "วิศวกร",
+  "นักพัฒนา",
+  "โปรแกรมเมอร์",
+  "ผู้จัดการ",
+  "นักวิเคราะห์",
+  // Vietnamese
+  "ky su",
+  "lap trinh vien",
+  "chuyen vien",
+  "thuc tap sinh",
+  "giam doc",
+  "truong phong",
+  // Indonesian
+  "insinyur",
+  "pengembang",
+  "magang",
+  "analis",
+  "manajer",
+  "konsultan",
+  "spesialis",
+  "teknisi",
+  "asisten",
+  "perancang",
+];
+
+/**
+ * Gender markers that close a job title in other languages: m/w/d, w/m/d, m/f/d, f/m/d, m/w/x, h/f, f/h,
+ * m/v, m/k, m/w/div, d/m/w, (gn), (all genders). A marker counts as a role word only after some text
+ * and only inside brackets, as the title's last token, or before a separator (a dash, "|" or a comma),
+ * so "Chargé de recrutement (F/H)", "Développeur Backend H/F" and "Chargé d'affaires H/F - Nantes" are
+ * titles, and "M/V Ever Given fleet" (a ship) is not. An entry that starts with a bracket, such as
+ * "(gn)", brings its own brackets and counts wherever it stands after some text.
+ */
+export const JOB_GENDER_MARKERS: readonly string[] = [
+  "m/w/d",
+  "w/m/d",
+  "m/f/d",
+  "f/m/d",
+  "m/w/x",
+  "h/f",
+  "f/h",
+  "m/v",
+  "m/k",
+  "m/w/div",
+  "d/m/w",
+  "(gn)",
+  "(all genders)",
+];
+
+/**
+ * Endings of compound job titles (German, Dutch, Nordic, Finnish): entwickler, entwicklerin, ingenieur,
+ * teamleiter, projektleiter, abteilungsleiter, berater, architekt, techniker, spezialist, referent,
+ * mitarbeiter, ontwikkelaar, medewerker, utvecklare, udvikler, utvikler, kehittaja, asiantuntija,
+ * insinoori, 개발자, 엔지니어, … Matched at the end of a longer word, with at least one letter before it, so
+ * "Softwareentwickler", "Systemutvecklare" and "백엔드개발자" count, but "Unsere Mitarbeiter" and
+ * "Halbleiter" don't. Whole words belong in `JOB_TITLE_WORDS`. The bare "leiter" is not an ending
+ * ("Halbleiter" is a semiconductor), so only compounds that name a post are listed.
+ */
+export const JOB_TITLE_ENDINGS: readonly string[] = [
+  // German
+  "entwickler",
+  "entwicklerin",
+  "ingenieur",
+  "ingenieurin",
+  "teamleiter",
+  "teamleiterin",
+  "projektleiter",
+  "projektleiterin",
+  "abteilungsleiter",
+  "abteilungsleiterin",
+  "bereichsleiter",
+  "bereichsleiterin",
+  "gruppenleiter",
+  "gruppenleiterin",
+  "filialleiter",
+  "filialleiterin",
+  "standortleiter",
+  "standortleiterin",
+  "vertriebsleiter",
+  "vertriebsleiterin",
+  "betriebsleiter",
+  "betriebsleiterin",
+  "produktionsleiter",
+  "produktionsleiterin",
+  "bauleiter",
+  "bauleiterin",
+  "schichtleiter",
+  "schichtleiterin",
+  "lagerleiter",
+  "lagerleiterin",
+  "marktleiter",
+  "marktleiterin",
+  "niederlassungsleiter",
+  "niederlassungsleiterin",
+  "werkstattleiter",
+  "werkstattleiterin",
+  "kitaleiter",
+  "kitaleiterin",
+  "einrichtungsleiter",
+  "einrichtungsleiterin",
+  "objektleiter",
+  "objektleiterin",
+  "berater",
+  "beraterin",
+  "architekt",
+  "architektin",
+  "techniker",
+  "technikerin",
+  "spezialist",
+  "spezialistin",
+  "referent",
+  "referentin",
+  "mitarbeiter",
+  "mitarbeiterin",
+  "sachbearbeiter",
+  "sachbearbeiterin",
+  "programmierer",
+  "programmiererin",
+  "wissenschaftler",
+  "wissenschaftlerin",
+  // Dutch
+  "ontwikkelaar",
+  "medewerker",
+  "adviseur",
+  "beheerder",
+  "analist",
+  "programmeur",
+  // Swedish, Danish and Norwegian
+  "utvecklare",
+  "udvikler",
+  "utvikler",
+  "ingenjor",
+  "ingenior",
+  "konsulent",
+  "medarbetare",
+  "medarbejder",
+  "medarbeider",
+  "radgivare",
+  "radgiver",
+  "tekniker",
+  // Finnish
+  "kehittaja",
+  "asiantuntija",
+  "insinoori",
+  "suunnittelija",
+  "johtaja",
+  "ohjelmoija",
+  "harjoittelija",
+  // Korean
+  "개발자",
+  "엔지니어",
+  "디자이너",
+  "매니저",
+  "컨설턴트",
+  "프로그래머",
+  "분석가",
+];
+
+/**
+ * URL path words for job pages in other languages: karriere, stellenangebote, jobboerse,
+ * vacatures, vacature, werken-bij, offres-emploi, recrutement, empleo, empleos, vacantes,
+ * trabaja-con-nosotros, vagas, vaga, carreiras, trabalhe-conosco, lavora-con-noi, offerte-di-lavoro,
+ * kariera, oferty-pracy, rekrutacja, jobb, lediga-jobb, ledige-stillinger, tyopaikat, kariyer,
+ * is-ilanlari, vakansii. Matched as whole words in the folded path. The bare "stellen" and "emploi"
+ * are left out: "antrag-stellen" (to file a request) and "mode-d-emploi" (instructions) aren't job pages.
+ */
+export const JOB_PATH_WORDS: readonly string[] = [
+  // German
+  "karriere",
+  "stellenangebote",
+  "stellenangebot",
+  "stellenanzeigen",
+  "offene-stellen",
+  "jobboerse",
+  // Dutch
+  "vacatures",
+  "vacature",
+  "werken-bij",
+  "solliciteren",
+  // French
+  "emplois",
+  "offres-emploi",
+  "offres-d-emploi",
+  "offre-emploi",
+  "recrutement",
+  "carrieres",
+  "rejoignez-nous",
+  "nous-rejoindre",
+  // Spanish
+  "empleo",
+  "empleos",
+  "vacantes",
+  "trabaja-con-nosotros",
+  "ofertas-de-empleo",
+  "ofertas-de-trabajo",
+  "bolsa-de-trabajo",
+  // Portuguese
+  "vagas",
+  "vaga",
+  "carreiras",
+  "empregos",
+  "trabalhe-conosco",
+  // Italian
+  "lavora-con-noi",
+  "offerte-di-lavoro",
+  "posizioni-aperte",
+  "carriere",
+  // Polish
+  "kariera",
+  "oferty-pracy",
+  "rekrutacja",
+  // Swedish, Danish, Norwegian and Finnish
+  "jobb",
+  "lediga-jobb",
+  "ledige-stillinger",
+  "stillinger",
+  "karriar",
+  "rekrytering",
+  "rekruttering",
+  "tyopaikat",
+  // Turkish
+  "kariyer",
+  "is-ilanlari",
+  "acik-pozisyonlar",
+  // Russian
+  "vakansii",
+  "вакансии",
+  "карьера",
+  // Asia
+  "招聘",
+  "採用",
+  "求人",
+  "채용",
+  "zhaopin",
+  "saiyo",
+  "tuyen-dung",
+  "lowongan",
+  "karir",
+];
+
+/**
+ * Legal and sign-in links in other languages, as whole words: datenschutz, datenschutzerklarung,
+ * impressum, anmelden, politique de confidentialite, mentions legales, privacidad,
+ * politica de privacidad, aviso legal, iniciar sesion, privacidade, politica de privacidade,
+ * fazer login, informativa sulla privacy, accedi, privacybeleid, inloggen, polityka prywatnosci,
+ * zaloguj sie. A title or a path with one of these is not a job, even on a job path in another language,
+ * unless the title names a role ("Referent Datenschutz (m/w/d)" is a job). Matched against the title,
+ * folded, and against the path with its hyphens read as spaces ("/mentions-legales"). A path that
+ * already holds an English job word (job, career, apply, …) is not checked: it was a job link before.
+ */
+export const NOT_A_JOB_WORDS: readonly string[] = [
+  // German
+  "datenschutz",
+  "datenschutzerklarung",
+  "impressum",
+  "anmelden",
+  "abmelden",
+  "registrieren",
+  "nutzungsbedingungen",
+  // French
+  "politique de confidentialite",
+  "mentions legales",
+  "se connecter",
+  "se deconnecter",
+  "conditions generales",
+  // Spanish
+  "privacidad",
+  "politica de privacidad",
+  "aviso legal",
+  "iniciar sesion",
+  "cerrar sesion",
+  "condiciones de uso",
+  "terminos y condiciones",
+  // Portuguese
+  "privacidade",
+  "politica de privacidade",
+  "fazer login",
+  "termos de uso",
+  "termos e condicoes",
+  // Italian
+  "informativa sulla privacy",
+  "accedi",
+  "termini e condizioni",
+  "condizioni generali",
+  // Dutch
+  "privacybeleid",
+  "inloggen",
+  "uitloggen",
+  "algemene voorwaarden",
+  // Polish
+  "polityka prywatnosci",
+  "zaloguj sie",
+  "wyloguj sie",
+  "regulamin",
+];
+
+/**
+ * Words that only count in a URL path: agb, cgu, cgv, connexion. In a title they are too often something
+ * else: CGV is a cinema chain and CGU a university, and "connexion" is an English word too ("Connexion
+ * Point Cashier" is a job), so none of them is matched against a title.
+ */
+export const NOT_A_JOB_PATH_WORDS: readonly string[] = [
+  // German
+  "agb",
+  // French
+  "cgu",
+  "cgv",
+  "connexion",
+];
+
+/**
+ * Whole link labels that are buttons, not titles: bewerben, jetzt bewerben, mehr erfahren, postuler,
+ * en savoir plus, voir l'offre, aplicar, postular, postulate, ver mas, candidatar-se, saiba mais,
+ * ver vaga, candidati, scopri di piu, solliciteer, lees meer, aplikuj, zobacz wiecej, ansok, las mer,
+ * basvur, … A link with only one of these says nothing about the job, so the text around it is read
+ * instead.
+ */
+export const CTA_LABELS: readonly string[] = [
+  // German
+  "bewerben",
+  "jetzt bewerben",
+  "online bewerben",
+  "mehr erfahren",
+  "mehr lesen",
+  "weiterlesen",
+  // French
+  "postuler",
+  "postuler maintenant",
+  "postulez",
+  "en savoir plus",
+  "voir l'offre",
+  "voir les offres",
+  "voir plus",
+  "lire la suite",
+  // Spanish
+  "aplicar",
+  "aplicar ahora",
+  "postular",
+  "postularse",
+  "postularme",
+  "postulate",
+  "ver mas",
+  "leer mas",
+  "mas informacion",
+  "inscribirse",
+  // Portuguese
+  "candidatar-se",
+  "candidate-se",
+  "saiba mais",
+  "ver vaga",
+  "ver mais",
+  "leia mais",
+  // Italian
+  "candidati",
+  "candidati ora",
+  "scopri di piu",
+  "leggi di piu",
+  "maggiori informazioni",
+  "invia candidatura",
+  // Dutch
+  "solliciteer",
+  "solliciteer nu",
+  "lees meer",
+  "meer info",
+  "meer informatie",
+  "bekijk vacature",
+  // Polish
+  "aplikuj",
+  "aplikuj teraz",
+  "zobacz wiecej",
+  "dowiedz sie wiecej",
+  "czytaj wiecej",
+  "zobacz oferte",
+  // Swedish, Danish, Norwegian and Finnish
+  "ansok",
+  "ansok nu",
+  "las mer",
+  "visa mer",
+  "ansog",
+  "laes mere",
+  "les mer",
+  "hae nyt",
+  "lue lisaa",
+  // Turkish
+  "basvur",
+  "basvuru yap",
+  "daha fazla bilgi",
+  "devamini oku",
+  // Russian
+  "откликнуться",
+  "подробнее",
+  "подать заявку",
+  "узнать больше",
+  // Japanese
+  "応募する",
+  "詳細を見る",
+  "詳しく見る",
+  "もっと見る",
+  "エントリー",
+  // Chinese
+  "立即申请",
+  "申请职位",
+  "了解更多",
+  "查看详情",
+  "查看更多",
+  "投递简历",
+  // Korean
+  "지원하기",
+  "자세히 보기",
+  "더 보기",
+  // Vietnamese
+  "ung tuyen",
+  "ung tuyen ngay",
+  "xem them",
+  // Indonesian
+  "lamar sekarang",
+  "selengkapnya",
+  "lihat detail",
+];
+
+/**
+ * Sign-in walls and bot checks in other languages: anmelden, einloggen, passwort vergessen, konto erstellen,
+ * se connecter, mot de passe oublie, creer un compte, iniciar sesion, olvidaste tu contrasena, crear cuenta,
+ * fazer login, esqueceu a senha, criar conta, accedi, password dimenticata, inloggen, wachtwoord vergeten,
+ * zaloguj sie, logga in, no soy un robot, nao sou um robo, … The English wording is in `jd.ts`.
+ * Words that also turn up in real job text are left out, so a real description is not taken for a wall:
+ * a bare "entrar", "registreren" and "cadastre-se" (the end of many Brazilian postings), "registrati" (also
+ * "registered"), a Chinese "注册" (also "注册会计师"), and a Russian "войти в команду" or "зарегистрироваться
+ * как самозанятый". "anmelden" and "accedi" stay: they are the usual sign-in links.
+ */
+export const SIGN_IN_WALL_WORDS: readonly string[] = [
+  // German
+  "anmelden",
+  "einloggen",
+  "passwort vergessen",
+  "kennwort vergessen",
+  "passwort zurucksetzen",
+  "konto erstellen",
+  "konto anlegen",
+  "jetzt registrieren",
+  "ich bin kein roboter",
+  "zugriff verweigert",
+  // French
+  "se connecter",
+  "connectez-vous",
+  "mot de passe oublie",
+  "creer un compte",
+  "creer votre compte",
+  "inscrivez-vous",
+  "je ne suis pas un robot",
+  "acces refuse",
+  // Spanish
+  "iniciar sesion",
+  "inicia sesion",
+  "olvidaste tu contrasena",
+  "olvide mi contrasena",
+  "has olvidado tu contrasena",
+  "crear cuenta",
+  "crear una cuenta",
+  "registrate",
+  "no soy un robot",
+  "acceso denegado",
+  // Portuguese
+  "fazer login",
+  "esqueceu a senha",
+  "esqueci minha senha",
+  "criar conta",
+  "criar uma conta",
+  "nao sou um robo",
+  "acesso negado",
+  // Italian
+  "accedi",
+  "password dimenticata",
+  "hai dimenticato la password",
+  "crea un account",
+  "crea account",
+  "non sono un robot",
+  "accesso negato",
+  // Dutch
+  "inloggen",
+  "wachtwoord vergeten",
+  "account aanmaken",
+  "ik ben geen robot",
+  "toegang geweigerd",
+  // Polish
+  "zaloguj sie",
+  "zapomniales hasla",
+  "zapomnialas hasla",
+  "zaloz konto",
+  "utworz konto",
+  "zarejestruj sie",
+  "nie jestem robotem",
+  // Swedish
+  "logga in",
+  "glomt losenord",
+  "glomt ditt losenord",
+  "skapa konto",
+  "skapa ett konto",
+  "registrera dig",
+  "jag ar inte en robot",
+  // Danish and Norwegian
+  "log ind",
+  "glemt adgangskode",
+  "opret konto",
+  "opret en konto",
+  "jeg er ikke en robot",
+  "logg inn",
+  "glemt passord",
+  "glemt passordet",
+  "opprett konto",
+  "opprett en konto",
+  // Finnish
+  "kirjaudu sisaan",
+  "unohdin salasanan",
+  "unohtuiko salasana",
+  "luo tili",
+  "rekisteroidy",
+  "en ole robotti",
+  // Turkish
+  "giris yap",
+  "oturum ac",
+  "sifremi unuttum",
+  "hesap olustur",
+  "uye ol",
+  "kayit ol",
+  "ben robot degilim",
+  // Russian
+  "забыли пароль",
+  "создать аккаунт",
+  "авторизоваться",
+  "я не робот",
+  "доступ запрещен",
+  // Japanese
+  "ログイン",
+  "パスワードを忘れた",
+  "パスワードをお忘れ",
+  "新規登録",
+  "会員登録",
+  "アカウント作成",
+  "ロボットではありません",
+  // Chinese
+  "登录",
+  "登錄",
+  "登入",
+  "忘记密码",
+  "忘記密碼",
+  "立即注册",
+  "免费注册",
+  "立即註冊",
+  "我不是机器人",
+  "我不是機器人",
+  "验证码",
+  "驗證碼",
+  // Korean
+  "로그인",
+  "비밀번호 찾기",
+  "비밀번호를 잊으셨나요",
+  "회원가입",
+  "계정 만들기",
+  "로봇이 아닙니다",
+];
+
+/** The nine things a job description usually says. `jd.ts` counts how many of them a page has. */
+export type JobTextSignal =
+  | "responsibilities"
+  | "requirements"
+  | "qualifications"
+  | "experience"
+  | "skills"
+  | "whatYouWillDo"
+  | "aboutTheRole"
+  | "youWill"
+  | "benefits";
+
+/**
+ * Each of those in other languages (de, fr, es, pt, it, nl, pl, sv, da, no, fi, tr, ru, ja, zh, ko), as whole
+ * words in folded text. For example, responsibilities: aufgaben, vos missions, responsabilidades, funciones,
+ * mansioni, obowiazki, arbetsuppgifter; requirements: anforderungen, dein profil, profil recherche, requisitos,
+ * requisiti, vereisten, wymagania; experience: erfahrung, experience, experiencia, esperienza, ervaring,
+ * doswiadczenie; skills: kenntnisse, competences requises, habilidades, competenze, vaardigheden, umiejetnosci;
+ * benefits: wir bieten, avantages, ofrecemos, beneficios, offriamo, wij bieden, oferujemy.
+ * Words that are also English ("taken", "benefit", "missions", and the French plurals "experiences",
+ * "exigences" and "competences") are left out or only kept in a longer phrase ("jouw taken", "vos missions",
+ * "exigences du poste"), so an English page doesn't pass as a job description. Korean words end at a
+ * space or mark, because a particle stuck to them would hide them.
+ */
+export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> = {
+  responsibilities: [
+    // German
+    "aufgaben",
+    "aufgabengebiet",
+    "aufgabenbereich",
+    "verantwortlichkeiten",
+    "tatigkeiten",
+    "tatigkeitsbereich",
+    // French
+    "vos missions",
+    "votre mission",
+    "missions principales",
+    "principales missions",
+    "responsabilites",
+    // Spanish and Portuguese
+    "responsabilidades",
+    "funciones",
+    "tareas",
+    "atribuicoes",
+    "atividades",
+    // Italian
+    "mansioni",
+    "responsabilita",
+    "compiti",
+    // Dutch
+    "jouw taken",
+    "je taken",
+    "uw taken",
+    "verantwoordelijkheden",
+    "takenpakket",
+    // Polish
+    "obowiazki",
+    "zakres obowiazkow",
+    "zadania",
+    // Swedish
+    "arbetsuppgifter",
+    "ansvarsomraden",
+    "ansvarsomrade",
+    // Danish and Norwegian
+    "arbejdsopgaver",
+    "ansvarsomrader",
+    "opgaver",
+    "arbeidsoppgaver",
+    "oppgaver",
+    // Finnish
+    "tehtavat",
+    "tyotehtavat",
+    "tehtavasi",
+    // Turkish
+    "sorumluluklar",
+    "gorevler",
+    // Russian
+    "обязанности",
+    "задачи",
+    // Japanese
+    "業務内容",
+    "仕事内容",
+    "職務内容",
+    "担当業務",
+    // Chinese
+    "岗位职责",
+    "工作职责",
+    "工作内容",
+    "崗位職責",
+    "工作職責",
+    "工作內容",
+    // Korean
+    "담당업무",
+    "주요업무",
+    "주요 업무",
+  ],
+  requirements: [
+    // German
+    "anforderungen",
+    "anforderungsprofil",
+    "voraussetzungen",
+    "dein profil",
+    "ihr profil",
+    "was du mitbringst",
+    "was sie mitbringen",
+    "wir erwarten",
+    // French
+    "profil recherche",
+    "votre profil",
+    "prerequis",
+    "exigences du poste",
+    "ce que nous recherchons",
+    // Spanish and Portuguese
+    "requisitos",
+    "requerimientos",
+    "perfil requerido",
+    "perfil buscado",
+    "tu perfil",
+    "lo que buscamos",
+    "pre-requisitos",
+    // Italian
+    "requisiti",
+    "profilo richiesto",
+    "profilo ricercato",
+    "il tuo profilo",
+    // Dutch
+    "vereisten",
+    "functie-eisen",
+    "jouw profiel",
+    "uw profiel",
+    "wij vragen",
+    // Polish
+    "wymagania",
+    "oczekiwania",
+    "twoj profil",
+    "czego oczekujemy",
+    // Swedish, Danish and Norwegian
+    "krav",
+    "kravprofil",
+    "din profil",
+    // Finnish
+    "vaatimukset",
+    "odotamme sinulta",
+    // Turkish
+    "gereksinimler",
+    // "aranan nitelikler" is left out: its "nitelikler" already counts as qualifications.
+    "is gereksinimleri",
+    // Russian
+    "требования",
+    // Japanese
+    "必須要件",
+    "必須条件",
+    "応募要件",
+    // Chinese
+    "任职要求",
+    "任職要求",
+    "岗位要求",
+    "崗位要求",
+    "职位要求",
+    "職位要求",
+    // Korean
+    "자격요건",
+    "자격 요건",
+  ],
+  qualifications: [
+    // German
+    "qualifikationen",
+    "qualifikation",
+    // French
+    "diplome",
+    "diplomes",
+    // Spanish
+    "formacion academica",
+    "titulacion",
+    // Portuguese
+    "qualificacoes",
+    "formacao academica",
+    "escolaridade",
+    // Italian
+    "qualifiche",
+    "titolo di studio",
+    "formazione",
+    // Dutch
+    "kwalificaties",
+    "opleiding",
+    "opleidingsniveau",
+    // Polish
+    "kwalifikacje",
+    "wyksztalcenie",
+    // Swedish, Danish and Norwegian
+    "kvalifikationer",
+    "utbildning",
+    "uddannelse",
+    "kvalifikasjoner",
+    "utdanning",
+    // Finnish
+    "koulutus",
+    "patevyys",
+    "kelpoisuusvaatimukset",
+    // Turkish
+    "nitelikler",
+    "egitim",
+    // Russian
+    "квалификация",
+    "образование",
+    // Japanese
+    "応募資格",
+    "応募条件",
+    "歓迎要件",
+    "歓迎条件",
+    // Chinese
+    "任职资格",
+    "任職資格",
+    "学历要求",
+    "學歷要求",
+    // Korean
+    "지원자격",
+    "우대사항",
+    "우대 사항",
+  ],
+  experience: [
+    // German
+    "erfahrung",
+    "erfahrungen",
+    "berufserfahrung",
+    // French
+    "experience",
+    // Spanish and Portuguese
+    "experiencia",
+    // Italian
+    "esperienza",
+    // Dutch
+    "ervaring",
+    "werkervaring",
+    // Polish
+    "doswiadczenie",
+    "doswiadczenia",
+    // Swedish
+    "erfarenhet",
+    "erfarenheter",
+    // Danish and Norwegian
+    "erfaring",
+    // Finnish
+    "kokemus",
+    "kokemusta",
+    "tyokokemus",
+    // Turkish
+    "deneyim",
+    "deneyimi",
+    "tecrube",
+    // Russian
+    "опыт",
+    // Japanese
+    "経験",
+    // Chinese
+    "工作经验",
+    "工作經驗",
+    "相关经验",
+    "相關經驗",
+    // Korean
+    "경력",
+    "경험",
+  ],
+  skills: [
+    // German
+    "kenntnisse",
+    "fahigkeiten",
+    "fertigkeiten",
+    "kompetenzen",
+    // French
+    "competences requises",
+    "competences recherchees",
+    "competences techniques",
+    "competences cles",
+    "vos competences",
+    // Spanish and Portuguese
+    "habilidades",
+    "competencias",
+    "conocimientos",
+    "conhecimentos",
+    // Italian
+    "competenze",
+    "conoscenze",
+    "abilita",
+    // Dutch
+    "vaardigheden",
+    "competenties",
+    "kennis",
+    // Polish
+    "umiejetnosci",
+    "kompetencje",
+    "znajomosc",
+    // Swedish
+    "kompetens",
+    "kompetenser",
+    "fardigheter",
+    "kunskaper",
+    // Danish
+    "kompetencer",
+    "faerdigheder",
+    // Norwegian
+    "kompetanse",
+    "ferdigheter",
+    "kunnskaper",
+    // Finnish
+    "taidot",
+    "osaaminen",
+    // Turkish
+    "beceriler",
+    "yetkinlikler",
+    // Russian
+    "навыки",
+    "компетенции",
+    "знания",
+    "знание",
+    // Japanese
+    "スキル",
+    "知識",
+    // Chinese
+    "技能",
+    // Korean
+    "역량",
+    "스킬",
+  ],
+  whatYouWillDo: [
+    // German
+    "was dich erwartet",
+    "was sie erwartet",
+    "das erwartet dich",
+    "das erwartet sie",
+    "was du bei uns machst",
+    // French
+    "ce que vous ferez",
+    "ce que tu feras",
+    // Spanish
+    "que haras",
+    "tu dia a dia",
+    // Portuguese
+    "o que voce fara",
+    "seu dia a dia",
+    // Italian
+    "cosa farai",
+    "di cosa ti occuperai",
+    // Dutch
+    "wat ga je doen",
+    "wat ga jij doen",
+    // Polish
+    "czym sie zajmiesz",
+    // Danish and Norwegian
+    "det skal du lave",
+    "dette skal du gjore",
+    // Finnish
+    "mita teet",
+    // Russian
+    "что предстоит делать",
+    "чем предстоит заниматься",
+    "что нужно делать",
+  ],
+  aboutTheRole: [
+    // German
+    "stellenbeschreibung",
+    "deine rolle",
+    "ihre rolle",
+    "uber die stelle",
+    "uber die position",
+    // French
+    "description du poste",
+    "descriptif du poste",
+    "a propos du poste",
+    "presentation du poste",
+    // Spanish
+    "descripcion del puesto",
+    "descripcion del cargo",
+    "descripcion de la vacante",
+    "sobre el puesto",
+    "acerca del puesto",
+    "sobre el rol",
+    "sobre la vacante",
+    "acerca de la vacante",
+    // Portuguese
+    "descricao da vaga",
+    "descricao do cargo",
+    "sobre a vaga",
+    "sobre o cargo",
+    "sobre a oportunidade",
+    // Italian
+    "descrizione del ruolo",
+    "descrizione della posizione",
+    "informazioni sul ruolo",
+    // Dutch
+    "functieomschrijving",
+    "functiebeschrijving",
+    "over de functie",
+    "over de rol",
+    // Polish
+    "opis stanowiska",
+    "opis oferty",
+    "o stanowisku",
+    // Swedish, Danish and Norwegian
+    "om rollen",
+    "om tjansten",
+    "om jobbet",
+    "om stillingen",
+    "stillingsbeskrivelse",
+    // Finnish
+    "tehtavan kuvaus",
+    // Turkish
+    "is tanimi",
+    "pozisyon hakkinda",
+    "pozisyon tanimi",
+    // Russian
+    "о вакансии",
+    "описание вакансии",
+    // Japanese
+    "募集要項",
+    "求人概要",
+    "職務概要",
+    // Chinese
+    "职位描述",
+    "職位描述",
+    "岗位描述",
+    "崗位描述",
+    "职位介绍",
+    "職位介紹",
+    // Korean
+    "포지션 소개",
+    "직무 소개",
+    "모집요강",
+  ],
+  youWill: [
+    // German
+    "du wirst",
+    "sie werden",
+    // French
+    "vous serez",
+    "vous allez",
+    "tu seras",
+    "vous aurez",
+    "tu auras",
+    // Spanish
+    "tendras",
+    "seras",
+    "trabajaras",
+    "formaras parte",
+    "te encargaras",
+    // Portuguese
+    "voce vai",
+    "voce ira",
+    "voce sera",
+    "voce atuara",
+    // Italian
+    "sarai",
+    "lavorerai",
+    "avrai",
+    // Dutch
+    "je gaat",
+    "je zult",
+    "u zult",
+    // Polish
+    "bedziesz",
+    "zajmiesz sie",
+    // Swedish
+    "du kommer att",
+    // Danish
+    "du kommer til at",
+    // Norwegian
+    "du kommer til a",
+    // Finnish
+    "tulet tekemaan",
+    "tulet olemaan",
+    // Turkish
+    "yapacaksiniz",
+    "calisacaksiniz",
+    "sorumlu olacaksiniz",
+    // Russian
+    "вы будете",
+    "ты будешь",
+    "вам предстоит",
+    // Japanese
+    "お任せします",
+    "担当していただきます",
+    // Chinese
+    "你将",
+    "您将",
+    "你將",
+    "您將",
+    // Korean
+    "담당하게 됩니다",
+  ],
+  benefits: [
+    // German
+    "wir bieten",
+    "unser angebot",
+    "das bieten wir",
+    "deine vorteile",
+    "ihre vorteile",
+    "sozialleistungen",
+    "zusatzleistungen",
+    // French
+    "avantages",
+    "nous offrons",
+    "nous vous offrons",
+    "nous proposons",
+    "nous vous proposons",
+    // Spanish and Portuguese
+    "ofrecemos",
+    "beneficios",
+    "prestaciones",
+    "oferecemos",
+    // Italian
+    "offriamo",
+    "vantaggi",
+    // Dutch
+    "wij bieden",
+    "ons aanbod",
+    "arbeidsvoorwaarden",
+    "wat bieden wij",
+    // Polish
+    "oferujemy",
+    "benefity",
+    "nasza oferta",
+    "warunki zatrudnienia",
+    "zapewniamy",
+    // Swedish
+    "vi erbjuder",
+    "formaner",
+    // Danish and Norwegian
+    "vi tilbyder",
+    "fordele",
+    "goder",
+    "vi tilbyr",
+    "fordeler",
+    // Finnish
+    "tarjoamme",
+    "edut",
+    // Turkish
+    "yan haklar",
+    // Russian
+    "мы предлагаем",
+    "условия работы",
+    "преимущества",
+    // Japanese
+    "福利厚生",
+    "待遇",
+    // Chinese
+    "福利",
+    "我们提供",
+    "我們提供",
+    // Korean
+    "복리후생",
+  ],
+};
+
+/**
+ * Titles that ask for applicants for future openings, in other languages. Folded and plain ASCII,
+ * because Postgres matches them after `translate()` has removed the accents: initiativbewerbung,
+ * spontanbewerbung, blindbewerbung, talentpool, candidature spontanee, candidatures spontanees,
+ * vivier de talents, candidatura espontanea, candidaturas espontaneas, bolsa de talento, banco de talentos,
+ * cadastro reserva, cadastro de reserva, candidatura spontanea, autocandidatura, open sollicitatie,
+ * spontanansokan, uopfordret ansogning, apen soknad. They are matched anywhere in a title, as the English
+ * ones are, so a recruiter's title such as "Talentpool Manager" matches too.
+ */
+export const OPEN_ENDED_TITLE_PHRASES: readonly string[] = [
+  // German
+  "initiativbewerbung",
+  "spontanbewerbung",
+  "blindbewerbung",
+  "talentpool",
+  // French
+  "candidature spontanee",
+  "candidatures spontanees",
+  "vivier de talents",
+  // Spanish
+  "candidatura espontanea",
+  "candidaturas espontaneas",
+  "bolsa de talento",
+  // Portuguese
+  "banco de talentos",
+  "cadastro reserva",
+  "cadastro de reserva",
+  // Italian
+  "candidatura spontanea",
+  "autocandidatura",
+  // Dutch
+  "open sollicitatie",
+  // Swedish, Danish and Norwegian
+  "spontanansokan",
+  "uopfordret ansogning",
+  "apen soknad",
+];
+
+/**
+ * Job-description wording that says the posting itself is open-ended, in other languages. Folded and
+ * plain ASCII, like the title phrases, but each is a small regular expression, because the words alone
+ * are not enough: "constituer un vivier" is also a recruiter's or a salesperson's duty, and "cadastro
+ * reserva" also sits in real postings ("Vagas: 2 + cadastro reserva") and in boilerplate about candidates
+ * who were not hired. So each phrase names the posting as the subject: "cette offre vise a constituer un
+ * vivier", "esta vaga e para cadastro reserva". Only groups, `|` and `?` are used, which Postgres reads too.
+ */
+export const OPEN_ENDED_JD_PHRASES: readonly string[] = [
+  "(offre|annonce) (vise|visant) a constituer un vivier",
+  "vaga (e )?(exclusivamente |somente |apenas )?(para|de) cadastro (de )?reserva",
+];

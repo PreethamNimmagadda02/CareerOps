@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { foldText, foldTextKeepingCase, nameKey, unicodeWordPattern } from "../src/lib/geo/fold.js";
-import { PLACE_FILLER_WORDS, REMOTE_WORDS, WORLDWIDE_WORDS } from "../src/lib/world-words.js";
+import {
+  JOB_TITLE_WORDS,
+  PLACE_FILLER_WORDS,
+  REMOTE_WORDS,
+  SIGN_IN_WALL_WORDS,
+  WORLDWIDE_WORDS,
+} from "../src/lib/world-words.js";
 
 const FOLD_CASES: ReadonlyArray<readonly [string, string]> = [
   ["München", "munchen"],
@@ -318,5 +324,42 @@ describe("unicodeWordPattern with punctuation at an edge", () => {
     [["ai"], "Kai Engineer", false],
   ])("fences only a letter or digit edge: %j in %j", (words, text, expected) => {
     expect(unicodeWordPattern(words).test(foldText(text))).toBe(expected);
+  });
+});
+
+describe("unicodeWordPattern compile time on a long word list", () => {
+  // A fence on every word made V8 take about 15 s to compile the job-title pattern for a
+  // two-byte subject (any folded text that kept an accent). V8 interprets a regex on its first
+  // run and compiles it natively on its second, per string width, so the stall is on the second
+  // test() and the first one alone looks fine. Timing a build and two test() calls on a fresh
+  // two-byte string catches it; the test is synchronous, so only a number can.
+  // The Han words at the end keep the string two-byte whatever foldText does to the accents before them.
+  const TWO_BYTE_TEXT = foldText(
+    "Ohjelmistokehittäjä Helsingissä – Senior Développeur Backend (H/F) à Zürich, München et São Paulo 東京",
+  );
+  const LIMIT_MS = 1000;
+
+  function buildAndTestTwice(words: readonly string[]): number {
+    const start = performance.now();
+    const pattern = unicodeWordPattern(words);
+    pattern.test(TWO_BYTE_TEXT);
+    pattern.test(TWO_BYTE_TEXT);
+    return performance.now() - start;
+  }
+
+  it("builds the job-title pattern (browser-links titleWord) in under a second", () => {
+    expect(buildAndTestTwice(JOB_TITLE_WORDS)).toBeLessThan(LIMIT_MS);
+  });
+
+  it("builds the sign-in wall pattern (jd wall), the next longest word list, in under a second", () => {
+    expect(buildAndTestTwice(SIGN_IN_WALL_WORDS)).toBeLessThan(LIMIT_MS);
+  });
+
+  it("builds a user keyword list at its 200-entry cap (matching.ts) in under a second", () => {
+    const keywords = Array.from(
+      { length: 200 },
+      (_, index) => `keyword${index} développeur ${index}`,
+    );
+    expect(buildAndTestTwice(keywords)).toBeLessThan(LIMIT_MS);
   });
 });

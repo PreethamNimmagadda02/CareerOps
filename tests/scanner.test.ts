@@ -233,7 +233,7 @@ describe("publish dates", () => {
       company: "Linear",
       title: "Senior / Staff Fullstack Engineer",
       url: "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
-      location: "Europe",
+      location: "Europe (Remote)",
       source: "https://api.ashbyhq.com/posting-api/job-board/linear",
       postedAt: new Date("2021-04-27T20:13:45.158Z"),
     });

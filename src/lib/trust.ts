@@ -1,6 +1,8 @@
-// Pure listing-trust helpers. Imports only the pure `./dates.js`: the web client imports this module too.
+// Pure listing-trust helpers. Imports only the pure `./dates.js` and pure data from `./world-words.js`,
+// because the web client imports this module too.
 
 import { calendarDaysAgo, formatDay } from "./dates.js";
+import { OPEN_ENDED_JD_PHRASES, OPEN_ENDED_TITLE_PHRASES } from "./world-words.js";
 
 const TECH_NAMES: Array<[RegExp, string]> = [
   [/\bc\+\+/g, " cplusplus "],
@@ -73,7 +75,7 @@ export const COMPANY_STALE_SHARE = 0.5;
  * groups, alternation, "?" and escaped parentheses only, so the result is valid in JS and
  * Postgres ARE. Used case-insensitively in both.
  */
-const wordingPattern = (sources: string[]): string =>
+const wordingPattern = (sources: readonly string[]): string =>
   sources.map((p) => p.replace(/ /g, "\\s+")).join("|");
 
 /** A posting title that asks for applicants for future openings. */
@@ -95,6 +97,27 @@ export const OPEN_ENDED_JD_PATTERN = wordingPattern([
   "evergreen (role|position|requisition|req|posting|opening)",
   "(not|rather than) (for )?(an? )?(immediate|current|specific) (hire|opening|vacancy|role|position)",
 ]);
+
+/**
+ * Accented Latin letters, upper and lower case, that `foldText` maps to one plain letter: À…ÿ, Ą ą Ć ć Č č
+ * Ę ę Ě ě Ł ł Ń ń Ň ň Ś ś Š š Ş ş Ź ź Ż ż Ž ž Ğ ğ İ ı Ř ř Ů ů Ő ő Ű ű, Ø ø. Not ß, æ or œ, which fold to two
+ * letters. Postgres `translate(text, SQL_FOLD_FROM, SQL_FOLD_TO)` then folds text the way the open-ended
+ * wording in other languages is written.
+ */
+export const SQL_FOLD_FROM =
+  "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝàáâãäåçèéêëìíîïðñòóôõöøùúûüýÿ" +
+  "ĄąĆćČčĘęĚěŁłŃńŇňŚśŠšŞşŹźŻżŽžĞğİıŘřŮůŐőŰű";
+
+/** Same length as `SQL_FOLD_FROM`: `SQL_FOLD_TO[i]` is `foldText(SQL_FOLD_FROM[i])`. */
+export const SQL_FOLD_TO =
+  "aaaaaaceeeeiiiidnoooooouuuuyaaaaaaceeeeiiiidnoooooouuuuyy" +
+  "aacccceeeellnnnnsssssszzzzzzggiirruuoouu";
+
+/** Title wording in other languages, run on text that `translate()` has folded. Case-insensitive. */
+export const OPEN_ENDED_TITLE_WORLD_PATTERN = wordingPattern(OPEN_ENDED_TITLE_PHRASES);
+
+/** Job-description wording in other languages, run on text that `translate()` has folded. Case-insensitive. */
+export const OPEN_ENDED_JD_WORLD_PATTERN = wordingPattern(OPEN_ENDED_JD_PHRASES);
 
 const DAY_MS = 86_400_000;
 
