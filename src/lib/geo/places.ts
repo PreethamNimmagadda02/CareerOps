@@ -1375,21 +1375,15 @@ function frozenInfo(
   remote: boolean,
   remoteCountries: "anywhere" | string[] | null,
 ): PlaceInfo {
-  const info = {
+  return Object.freeze({
     countries: Object.freeze(countries),
+    namedCountries: Object.freeze(namedCountries),
     cities: Object.freeze(cities),
     remote,
     remoteCountries: Array.isArray(remoteCountries)
       ? Object.freeze(remoteCountries)
       : remoteCountries,
-  };
-  // Not enumerable, so a whole-answer toEqual still sees the four fields it always had. Read it
-  // by name: a spread or JSON copy of an answer doesn't carry it.
-  Object.defineProperty(info, "namedCountries", {
-    value: Object.freeze(namedCountries),
-    enumerable: false,
   });
-  return Object.freeze(info) as PlaceInfo;
 }
 
 const NOTHING = frozenInfo([], [], [], false, null);

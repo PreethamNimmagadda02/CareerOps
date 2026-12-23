@@ -23,7 +23,13 @@ type Row = readonly [text: string, countries: readonly string[], cities: readonl
 type CountriesRow = readonly [text: string, countries: readonly string[]];
 
 function place(countries: readonly string[], cities: readonly string[]) {
-  return { countries, cities, remote: false, remoteCountries: null };
+  return {
+    countries,
+    namedCountries: expect.any(Array),
+    cities,
+    remote: false,
+    remoteCountries: null,
+  };
 }
 
 const EMPTY = place([], []);
@@ -35,7 +41,7 @@ function remotePlace(
   countries: readonly string[] = [],
   cities: readonly string[] = [],
 ) {
-  return { countries, cities, remote: true, remoteCountries };
+  return { countries, namedCountries: expect.any(Array), cities, remote: true, remoteCountries };
 }
 
 describe("placeInfo", () => {
@@ -159,6 +165,7 @@ describe("placeInfo", () => {
   it("reads LA as Los Angeles after a remote word, and the part is remote", () => {
     expect(placeInfo("Remote - LA")).toEqual({
       countries: ["US"],
+      namedCountries: ["US"],
       cities: ["los angeles|US"],
       remote: true,
       remoteCountries: ["US"],
