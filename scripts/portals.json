@@ -3665,11 +3665,6 @@
     "api": null
   },
   {
-    "name": "InvGate",
-    "careersUrl": "https://job-boards.greenhouse.io/invgate",
-    "api": null
-  },
-  {
     "name": "CI&T",
     "careersUrl": "https://jobs.lever.co/ciandt",
     "api": null
@@ -3697,11 +3692,6 @@
   {
     "name": "Proximity Works",
     "careersUrl": "https://apply.workable.com/prox-works",
-    "api": null
-  },
-  {
-    "name": "Weekday",
-    "careersUrl": "https://jobs.lever.co/weekdayworks",
     "api": null
   },
   {
@@ -3787,11 +3777,6 @@
   {
     "name": "Baringa",
     "careersUrl": "https://job-boards.greenhouse.io/baringa",
-    "api": null
-  },
-  {
-    "name": "Mimica",
-    "careersUrl": "https://jobs.ashbyhq.com/mimica",
     "api": null
   },
   {
