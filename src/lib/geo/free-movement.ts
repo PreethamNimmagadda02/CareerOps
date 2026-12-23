@@ -40,3 +40,23 @@ export function freeMovementCountries(code: string): string[] {
   }
   return [...countries].sort();
 }
+
+/**
+ * Territories with their own ISO code whose sovereign's citizens may work there: territory →
+ * sovereign. Left out on purpose: Jersey, Guernsey and the Isle of Man (their own work rules),
+ * American Samoa (its own entry rules), Aruba, Curaçao and Sint Maarten (their own rules), and the
+ * French overseas collectivities.
+ */
+// prettier-ignore
+export const TERRITORY_SOVEREIGN: Readonly<Record<string, string>> = Object.freeze({
+  PR: "US", GU: "US", VI: "US", MP: "US",
+  FO: "DK", GL: "DK",
+  RE: "FR", GP: "FR", MQ: "FR", GF: "FR", YT: "FR", MF: "FR",
+  AX: "FI",
+});
+
+/** The sovereign country of a territory with its own code, or null. Case-insensitive. */
+export function sovereignOf(code: string): string | null {
+  const upper = code.toUpperCase();
+  return Object.hasOwn(TERRITORY_SOVEREIGN, upper) ? (TERRITORY_SOVEREIGN[upper] ?? null) : null;
+}

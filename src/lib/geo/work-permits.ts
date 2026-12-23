@@ -4,6 +4,11 @@
  *
  * Written from memory, one entry only when the permit is certain. Anything unsure is left out:
  * a permit this table doesn't know reads as "unknown", which never blocks anyone.
+ *
+ * Some names hold another: "Open work permit" holds "work permit", "Personalised Employment Pass"
+ * holds "Employment Pass", "Federal Skilled Worker" holds "Skilled Worker", and they differ in kind
+ * or country. A reader must match the longest name first and take it out of the text before it
+ * tries the shorter ones.
  */
 
 export interface WorkPermit {
@@ -32,11 +37,22 @@ export const WORK_PERMITS: readonly WorkPermit[] = [
   { names: ["CPT", "Curricular Practical Training"], country: "US", kind: "visa" },
   { names: ["TN"], country: "US", kind: "visa", needsVisaWord: true },
   { names: ["Green card", "Lawful Permanent Resident"], country: "US", kind: "residence" },
+  // Open: the holder may work for any employer.
+  { names: ["EAD", "Employment Authorization Document"], country: "US", kind: "residence" },
+  // Canada. The open permits let the holder work for any employer; the two skilled worker names
+  // are programmes that lead to permanent residence.
+  {
+    names: ["Open work permit", "Post-Graduation Work Permit", "PGWP"],
+    country: "CA",
+    kind: "residence",
+  },
+  { names: ["Federal Skilled Worker", "Quebec Skilled Worker"], country: "CA", kind: "residence" },
   // India
   { names: ["OCI", "Overseas Citizen of India"], country: "IN", kind: "residence" },
   // United Kingdom
   { names: ["Skilled Worker"], country: "GB", kind: "visa" },
   { names: ["Tier 2"], country: "GB", kind: "visa" },
+  { names: ["Graduate visa"], country: "GB", kind: "residence" },
   { names: ["Health and Care Worker"], country: "GB", kind: "visa" },
   {
     names: ["Indefinite Leave to Remain", "ILR", "Settled status"],
@@ -52,16 +68,21 @@ export const WORK_PERMITS: readonly WorkPermit[] = [
   // Australia
   { names: ["TSS", "Temporary Skill Shortage", "482"], country: "AU", kind: "visa" },
   { names: ["Skills in Demand"], country: "AU", kind: "visa", needsVisaWord: true },
+  { names: ["Temporary Graduate"], country: "AU", kind: "residence" },
+  { names: ["485"], country: "AU", kind: "residence", needsVisaWord: true },
   // New Zealand
   { names: ["AEWV", "Accredited Employer Work Visa"], country: "NZ", kind: "visa" },
+  { names: ["Post-study work visa", "Partner work visa"], country: "NZ", kind: "residence" },
   // Singapore
   { names: ["Employment Pass"], country: "SG", kind: "visa" },
+  { names: ["Personalised Employment Pass"], country: "SG", kind: "residence" },
   { names: ["S Pass"], country: "SG", kind: "visa" },
   // Saudi Arabia
   { names: ["iqama"], country: "SA", kind: "visa" },
   // Named by no country
   { names: ["Blue Card", "EU Blue Card"], country: null, kind: "visa" },
-  { names: ["ICT", "Intra-Company Transfer"], country: null, kind: "visa" },
+  { names: ["ICT"], country: null, kind: "visa", needsVisaWord: true },
+  { names: ["Intra-Company Transfer"], country: null, kind: "visa" },
   { names: ["work permit"], country: null, kind: "visa" },
   { names: ["work visa"], country: null, kind: "visa" },
 ];

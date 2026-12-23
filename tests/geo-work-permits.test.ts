@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { foldText } from "../src/lib/geo/fold.js";
-import { FREE_MOVEMENT_AREAS, freeMovementCountries } from "../src/lib/geo/free-movement.js";
+import {
+  FREE_MOVEMENT_AREAS,
+  TERRITORY_SOVEREIGN,
+  freeMovementCountries,
+  sovereignOf,
+} from "../src/lib/geo/free-movement.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { WORK_PERMITS, WORK_RIGHTS_WORDS, type WorkPermit } from "../src/lib/geo/work-permits.js";
 
@@ -71,10 +76,79 @@ describe("WORK_PERMITS", () => {
     expect(found.kind).toBe(kind);
   });
 
+  it.each([
+    ["Open work permit", "CA"],
+    ["Post-Graduation Work Permit", "CA"],
+    ["PGWP", "CA"],
+    ["Federal Skilled Worker", "CA"],
+    ["Quebec Skilled Worker", "CA"],
+    ["EAD", "US"],
+    ["Employment Authorization Document", "US"],
+    ["Personalised Employment Pass", "SG"],
+    ["Post-study work visa", "NZ"],
+    ["Partner work visa", "NZ"],
+    ["Graduate visa", "GB"],
+    ["Temporary Graduate", "AU"],
+    ["485", "AU"],
+  ] as const)("holds the open permits as the right to work: %s", (name, country) => {
+    const found = permit(name);
+    expect(found.country).toBe(country);
+    expect(found.kind).toBe("residence");
+  });
+
+  it.each([
+    ["Open work permit", "work permit"],
+    ["Post-study work visa", "work visa"],
+    ["Partner work visa", "work visa"],
+    ["Accredited Employer Work Visa", "work visa"],
+    ["Personalised Employment Pass", "Employment Pass"],
+    ["Federal Skilled Worker", "Skilled Worker"],
+    ["Quebec Skilled Worker", "Skilled Worker"],
+  ])("lists both a longer name and the shorter one inside it: %s, %s", (longer, shorter) => {
+    const long = permit(longer);
+    const short = permit(shorter);
+    expect(long).not.toBe(short);
+    // Different in kind or in country: reading the shorter name out of the longer one would be wrong.
+    expect([long.kind, long.country]).not.toEqual([short.kind, short.country]);
+  });
+
+  it("tells every name that holds another name apart from it", () => {
+    const words = (name: string): string[] => name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const holds = (outer: string[], inner: string[]): boolean =>
+      inner.length < outer.length &&
+      outer.some((_, start) => inner.every((word, offset) => outer[start + offset] === word));
+    let pairs = 0;
+    for (const outer of WORK_PERMITS) {
+      for (const inner of WORK_PERMITS) {
+        if (outer === inner) continue;
+        for (const outerName of outer.names) {
+          for (const innerName of inner.names) {
+            if (!holds(words(outerName), words(innerName))) continue;
+            pairs += 1;
+            expect([outer.kind, outer.country], `${outerName} holds ${innerName}`).not.toEqual([
+              inner.kind,
+              inner.country,
+            ]);
+          }
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThanOrEqual(7);
+  });
+
   it("makes TN count only next to a visa word, since TN is also a US state", () => {
     expect(permit("TN").needsVisaWord).toBe(true);
     // Today's readers match these bare, so they must stay bare.
     for (const name of ["H-1B", "OPT", "CPT", "F-1", "J-1", "L-1"]) {
+      expect(permit(name).needsVisaWord, name).toBeFalsy();
+    }
+  });
+
+  it("makes ICT, 485 and Skills in Demand count only next to a visa word, and leaves the rest bare", () => {
+    for (const name of ["ICT", "485", "Skills in Demand"]) {
+      expect(permit(name).needsVisaWord, name).toBe(true);
+    }
+    for (const name of ["Intra-Company Transfer", "Tier 2", "Blue Card", "482", "work permit"]) {
       expect(permit(name).needsVisaWord, name).toBeFalsy();
     }
   });
@@ -150,5 +224,50 @@ describe("freeMovementCountries", () => {
       for (const code of area.members)
         expect(COUNTRY_CODES, `${area.name}: ${code}`).toContain(code);
     }
+  });
+});
+
+describe("sovereignOf", () => {
+  it("names the sovereign of a territory with its own code, in any case", () => {
+    expect(sovereignOf("PR")).toBe("US");
+    expect(sovereignOf("re")).toBe("FR");
+    expect(sovereignOf("Gl")).toBe("DK");
+    expect(sovereignOf("AX")).toBe("FI");
+  });
+
+  it("reads a country, a left-out territory, an unknown code and nothing as no sovereign", () => {
+    for (const code of [
+      "US",
+      "JE",
+      "GG",
+      "IM",
+      "AS",
+      "AW",
+      "CW",
+      "SX",
+      "PF",
+      "NC",
+      "XX",
+      "",
+      "constructor",
+    ]) {
+      expect(sovereignOf(code), code).toBeNull();
+    }
+  });
+
+  it("maps real codes to real codes, with a territory never its own sovereign", () => {
+    expect(Object.keys(TERRITORY_SOVEREIGN)).toHaveLength(13);
+    for (const [territory, sovereign] of Object.entries(TERRITORY_SOVEREIGN)) {
+      expect(COUNTRY_CODES, territory).toContain(territory);
+      expect(COUNTRY_CODES, sovereign).toContain(sovereign);
+      expect(territory).not.toBe(sovereign);
+      expect(sovereignOf(territory)).toBe(sovereign);
+    }
+  });
+
+  it("leaves the free-movement areas as they were", () => {
+    expect(FREE_MOVEMENT_AREAS.map((area) => area.members.length)).toEqual([31, 2, 2]);
+    expect(freeMovementCountries("US")).toEqual(["US"]);
+    expect(freeMovementCountries("PR")).toEqual(["PR"]);
   });
 });

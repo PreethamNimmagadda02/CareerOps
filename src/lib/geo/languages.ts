@@ -8,9 +8,10 @@ import { NAME_LOCALES } from "./countries.js";
 import { nameKey } from "./fold.js";
 
 /**
- * Other English names people use, keyed by nameKey → ISO 639-1 code. Each is a name Intl doesn't
- * give, or gives to another code: "Mandarin" and "Cantonese" are read as Chinese, "Tagalog" and
- * "Filipino" as "tl" (Intl files Filipino under "fil", a three-letter code).
+ * Other names people use, keyed by nameKey → ISO 639-1 code. Each is a name Intl doesn't give, or
+ * gives to another code: "Mandarin" and "Cantonese" are read as Chinese (so are their names in
+ * Chinese), "Tagalog" and "Filipino" as "tl" (Intl files Filipino under "fil", a three-letter code),
+ * "Twi" as "ak" (the one code the options list keeps for Akan).
  */
 export const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
   mandarin: "zh",
@@ -41,7 +42,18 @@ export const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
   kirghiz: "ky",
   ossetian: "os",
   luganda: "lg",
-  twi: "tw",
+  valenciano: "ca",
+  frisian: "fy",
+  greenlandic: "kl",
+  dari: "fa",
+  普通话: "zh",
+  国语: "zh",
+  國語: "zh",
+  华语: "zh",
+  粤语: "zh",
+  廣東話: "zh",
+  ภาษาไทย: "th",
+  twi: "ak",
 };
 
 /**
@@ -198,34 +210,59 @@ function languageNameIndex(): ReadonlyMap<string, string> {
   return nameIndex;
 }
 
+/** A "(…)" part, in plain or full-width brackets, with the space before it. */
+const PARENTHETICAL = /\s*[(（][^)）]*[)）]/g;
+/** A dash with a space on each side: "Spanish – Latin America". "Serbo-Croatian" has none. */
+const SPACED_DASH = /\s[-–—]\s/;
+
+function joined(words: readonly string[]): string {
+  return words.join(" ");
+}
+
+/** The words of a text that name a language: nameKey's words, level words dropped. */
+function languageWords(text: string): string[] {
+  levelWords ??= new Set(LANGUAGE_LEVEL_WORDS);
+  const levels = levelWords;
+  return nameKey(text)
+    .split(" ")
+    .filter((word) => word !== "" && !levels.has(word));
+}
+
 /**
  * The ISO 639-1 code a language name or code means, in English or any NAME_LOCALES language, or the
  * language's own name; null when unknown.
  *
  * 1. A trimmed two-letter text that is a known code is that code, in any case.
  * 2. Otherwise the name is folded, its level words dropped, and the rest looked up whole.
- * 3. Otherwise every run of its words is looked up, longest first, the run at the end before the
+ *    Then the same with any "(…)" part removed, and then with only the part before a spaced dash.
+ *    So "Spanish (Latin America)" and "Spanish – Latin America" read as Spanish, not as Latin.
+ * 3. Otherwise every run of the words is looked up, longest first, the run at the end before the
  *    run at the start: "brazilian portuguese" finds "portuguese", "serbo croatian" finds "croatian".
+ *    The shortest reading goes first, so a trailing region in brackets is never taken for a language.
  * 4. Otherwise null.
  */
 export function languageCode(name: string): string | null {
   const trimmed = name.trim().toLowerCase();
   if (TWO_LETTERS.test(trimmed) && knownCodeSet().has(trimmed)) return trimmed;
 
-  levelWords ??= new Set(LANGUAGE_LEVEL_WORDS);
-  const levels = levelWords;
-  const words = nameKey(name)
-    .split(" ")
-    .filter((word) => word !== "" && !levels.has(word));
-  if (words.length === 0) return null;
+  const withoutBrackets = name.replace(PARENTHETICAL, "");
+  const beforeDash = withoutBrackets.split(SPACED_DASH)[0] ?? "";
+  const readings = [...new Set([name, withoutBrackets, beforeDash].map(languageWords).map(joined))]
+    .filter((key) => key !== "")
+    .map((key) => key.split(" "));
+  if (readings.length === 0) return null;
 
   const index = languageNameIndex();
-  const whole = index.get(words.join(" "));
-  if (whole !== undefined) return whole;
-  for (let length = words.length - 1; length >= 1; length -= 1) {
-    for (let start = words.length - length; start >= 0; start -= 1) {
-      const code = index.get(words.slice(start, start + length).join(" "));
-      if (code !== undefined) return code;
+  for (const words of readings) {
+    const whole = index.get(joined(words));
+    if (whole !== undefined) return whole;
+  }
+  for (const words of readings.reverse()) {
+    for (let length = words.length - 1; length >= 1; length -= 1) {
+      for (let start = words.length - length; start >= 0; start -= 1) {
+        const code = index.get(joined(words.slice(start, start + length)));
+        if (code !== undefined) return code;
+      }
     }
   }
   return null;

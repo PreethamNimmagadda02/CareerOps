@@ -59,9 +59,50 @@ describe("languageCode", () => {
     ["Bahasa Indonesia", "id"],
     ["Bahasa Malaysia", "ms"],
     ["Kiswahili", "sw"],
+    ["Twi", "ak"],
+    ["普通话", "zh"],
+    ["国语", "zh"],
+    ["國語", "zh"],
+    ["华语", "zh"],
+    ["粤语", "zh"],
+    ["廣東話", "zh"],
+    ["ภาษาไทย", "th"],
+    ["Valenciano", "ca"],
+    ["Frisian", "fy"],
+    ["Greenlandic", "kl"],
+    ["Dari", "fa"],
   ])("reads other names people use: %j", (text, code) => {
     expect(languageCode(text)).toBe(code);
   });
+
+  it.each([
+    ["Spanish (Latin America)", "es"],
+    ["Spanish – Latin America", "es"],
+    ["Serbian (Latin)", "sr"],
+    ["English (Ireland)", "en"],
+    ["English (Malta)", "en"],
+    ["Swedish (Finland)", "sv"],
+    ["Russian (Ukraine)", "ru"],
+    ["French (Luxembourg)", "fr"],
+    ["Croatian (Bosnia & Herzegovina)", "hr"],
+    ["Spanish - Latin America", "es"],
+    ["Spanish — Latin America", "es"],
+    ["Brazilian Portuguese (Brazil)", "pt"],
+    ["Swiss German (Switzerland)", "de"],
+    ["Spanish (Latin America) - fluent", "es"],
+    ["中文（普通话）", "zh"],
+    ["Fluent (English)", "en"],
+    ["(Spanish)", "es"],
+  ])("reads the language, not a region after it: %j", (text, code) => {
+    expect(languageCode(text)).toBe(code);
+  });
+
+  it.each(["( )", " - ", "Fluent (Native)"])(
+    "reads nothing from only a bracket or a dash: %j",
+    (text) => {
+      expect(languageCode(text)).toBeNull();
+    },
+  );
 
   it("reads a Serbo-Croatian name as its last word: Croatian", () => {
     // Suffix runs come first, so "serbo croatian" finds "croatian" before it looks at "serbo".
@@ -116,10 +157,11 @@ describe("languageOptions", () => {
     expect(languageOptions()).not.toBe(options);
   });
 
-  it("names every option the way languageName does, and reads it back", () => {
+  it("names every option the way languageName does, and reads the code and the name back", () => {
     for (const { code, name } of languageOptions()) {
       expect(languageName(code)).toBe(name);
       expect(languageCode(code)).toBe(code);
+      expect(languageCode(name), name).toBe(code);
     }
   });
 
