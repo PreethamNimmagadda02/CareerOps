@@ -94,10 +94,12 @@ describe("GET /api/account/export", () => {
     expect(exportAccount).toHaveBeenCalledWith(USER, new Date("2026-12-23T10:00:00Z"));
   });
 
-  it("indents the file so a person can read it", async () => {
+  it("writes the file without indentation, to stay under the gateway's 10 MB response limit", async () => {
     const res = await GET();
 
-    expect(await res.text()).toBe(JSON.stringify(EXPORT, null, 2));
+    const text = await res.text();
+    expect(text).toBe(JSON.stringify(EXPORT));
+    expect(text).not.toContain("\n");
   });
 
   it("allows one download every 10 seconds", async () => {

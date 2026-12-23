@@ -31,7 +31,8 @@ export async function GET() {
     const data = await exportAccount(userId, now);
     if (!data) return errorResponse(ACCOUNT_ERRORS.notFound, 404);
 
-    return new Response(JSON.stringify(data, null, 2), {
+    // No indentation: a heavy user's file must stay under API Gateway's 10 MB response limit.
+    return new Response(JSON.stringify(data), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="${exportFilename(now)}"`,
