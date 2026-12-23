@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foldText, nameKey, unicodeWordPattern } from "../src/lib/geo/fold.js";
+import { foldText, foldTextKeepingCase, nameKey, unicodeWordPattern } from "../src/lib/geo/fold.js";
 import { PLACE_FILLER_WORDS, REMOTE_WORDS, WORLDWIDE_WORDS } from "../src/lib/world-words.js";
 
 const FOLD_CASES: ReadonlyArray<readonly [string, string]> = [
@@ -89,6 +89,18 @@ describe("foldText", () => {
   it("folding twice changes nothing", () => {
     for (const [input] of FOLD_CASES) {
       expect(foldText(foldText(input))).toBe(foldText(input));
+    }
+  });
+});
+
+describe("foldTextKeepingCase", () => {
+  it("folds like foldText but leaves capitals, character for character", () => {
+    expect(foldTextKeepingCase("  NO\u00a0 Remote – Zürich ")).toBe("NO Remote - Zurich");
+    expect(foldTextKeepingCase("No remote")).toBe("No remote");
+    for (const [input] of FOLD_CASES) {
+      const kept = foldTextKeepingCase(input);
+      expect(kept.toLowerCase(), input).toBe(foldText(input));
+      expect(kept.length, input).toBe(foldText(input).length);
     }
   });
 });

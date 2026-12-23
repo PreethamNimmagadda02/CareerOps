@@ -26,6 +26,7 @@
  * Answers are remembered and frozen, so a caller must not change them.
  */
 import {
+  LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
   NEGATION_WORDS,
   NEW_PREFIX_WORDS,
@@ -41,7 +42,7 @@ import {
 } from "../world-words.js";
 import { CITIES, CITY_CODES, type City } from "./cities.js";
 import { ALPHA3_CODES, COUNTRY_CODES, countryName, countryNameIndex } from "./countries.js";
-import { foldText, nameKey, unicodeWordPattern } from "./fold.js";
+import { foldText, foldTextKeepingCase, nameKey, unicodeWordPattern } from "./fold.js";
 import { REGIONS, type Region } from "./regions.js";
 import {
   SHARED_SUBDIVISION_NAMES,
@@ -191,6 +192,8 @@ let remoteWords: ReadonlySet<string> | undefined;
 let countryCodes: ReadonlySet<string> | undefined;
 let streets: StreetWords | undefined;
 let listJoiners: ReadonlySet<string> | undefined;
+let listArticles: ReadonlySet<string> | undefined;
+let negationCodeWords: ReadonlySet<string> | undefined;
 let citiesByKey: ReadonlyMap<string, City> | undefined;
 let newPrefixes: ReadonlySet<string> | undefined;
 let timeZones: ReadonlySet<string> | undefined;
@@ -308,6 +311,27 @@ function listJoiningWords(): ReadonlySet<string> {
   return listJoiners;
 }
 
+function listArticleWords(): ReadonlySet<string> {
+  listArticles ??= new Set(LIST_ARTICLE_WORDS);
+  return listArticles;
+}
+
+/** Negation words that are also a country or subdivision code when written in capitals ("NO", "SIN"). */
+function negationCodes(): ReadonlySet<string> {
+  negationCodeWords ??= new Set(
+    NEGATION_WORDS.filter((word) => {
+      const code = word.toUpperCase();
+      return (
+        !word.includes(" ") &&
+        (isCountryCode(code) ||
+          Object.hasOwn(ALPHA3_CODES, code) ||
+          subdivisionCountriesForCode(code).length > 0)
+      );
+    }),
+  );
+  return negationCodeWords;
+}
+
 function newPrefixWords(): ReadonlySet<string> {
   newPrefixes ??= new Set(NEW_PREFIX_WORDS);
   return newPrefixes;
@@ -349,10 +373,11 @@ function qualifierPhraseWords(): PhraseIndex {
 }
 
 /** The pattern is global, so a text is read for every remote word, not just the first. */
-function isRemotePart(folded: string): boolean {
+function isRemotePart(folded: string, written: string): boolean {
   remotePattern ??= new RegExp(unicodeWordPattern(REMOTE_WORDS).source, "gu");
   for (const match of folded.matchAll(remotePattern)) {
-    if (!negatedBefore(folded, match.index)) return true;
+    const negation = negationBefore(folded, match.index);
+    if (negation === null || writtenAsCode(negation, folded, written)) return true;
   }
   return false;
 }
@@ -362,19 +387,44 @@ function hasWorldwideWord(folded: string): boolean {
   return worldwidePattern.test(folded);
 }
 
-/** A negation word, as a whole word, sits right before `index` with only spaces or hyphens between. */
-function negatedBefore(folded: string, index: number): boolean {
-  let end = index;
-  while (end > 0 && WORD_GAP.test(folded.charAt(end - 1))) end -= 1;
-  if (end === index) return false;
-  return NEGATION_WORDS.some((word) => {
+/**
+ * The negation word, as a whole word, that sits directly before `index`: separated from it by a
+ * space or by a hyphen with no spaces ("no remote", "non-remote"), not by "no - remote".
+ */
+function negationBefore(folded: string, index: number): { start: number; word: string } | null {
+  const separator = folded.charAt(index - 1);
+  if (separator !== " " && separator !== "-") return null;
+  const end = index - 1;
+  for (const word of NEGATION_WORDS) {
     const start = end - word.length;
-    return (
+    if (
       start >= 0 &&
       folded.startsWith(word, start) &&
       (start === 0 || !ENDS_IN_WORD_CHARACTER.test(folded.slice(Math.max(0, start - 2), start)))
-    );
-  });
+    ) {
+      return { start, word };
+    }
+  }
+  return null;
+}
+
+/**
+ * "NO" and "SIN" in capitals are Norway and Singapore ("NO Remote"), not negations, unless that
+ * is all the part says ("NO REMOTE"). `written` is the folded text with its capitals, which
+ * lines up with `folded` character by character.
+ */
+function writtenAsCode(
+  negation: { start: number; word: string },
+  folded: string,
+  written: string,
+): boolean {
+  const { start, word } = negation;
+  return (
+    negationCodes().has(word) &&
+    written.length === folded.length &&
+    written.slice(start, start + word.length) === word.toUpperCase() &&
+    written !== "NO REMOTE"
+  );
 }
 
 function cityWithKey(key: string): City | undefined {
@@ -824,15 +874,16 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
   for (const range of segmentRanges(tokens)) {
     const [first, last] = range;
     // Tokens that aren't only digits, and tokens that are neither filler nor free of a name. A
-    // time zone beside a code doesn't block it ("US PT", "FR Eastern Time"); it is its own count.
+    // time zone beside a code doesn't block it ("US PT", "FR Eastern Time"); it is counted apart.
     let words = 0;
     let blocking = 0;
+    let zones = 0;
     for (let at = first; at <= last; at += 1) {
       const token = tokens[at];
       if (token !== undefined && !DIGITS.test(token.raw)) words += 1;
       if (token !== undefined && (!token.filler || holder[at] !== undefined)) {
-        if (token.timeZone && holder[at] === undefined) continue;
-        blocking += 1;
+        if (token.timeZone && holder[at] === undefined) zones += 1;
+        else blocking += 1;
       }
     }
     // Read on first need: undefined until then, null when the segment isn't a list.
@@ -842,8 +893,13 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
       if (token === undefined || holder[at] !== undefined || !CAPITALS_CODE.test(token.raw)) {
         continue;
       }
-      // The token counts itself: in `words` always, in `blocking` when it isn't filler or a time zone.
-      const alone = token.filler ? words === 1 : blocking + (token.timeZone ? 1 : 0) === 1;
+      // The token counts itself: in `words` always, in `blocking` when it isn't filler or a time
+      // zone, in `zones` when it is one. A time zone is alone only beside no other place or zone.
+      const alone = token.filler
+        ? words === 1
+        : token.timeZone
+          ? blocking === 0 && zones === 1
+          : blocking === 1;
       const previous = holder[at - 1];
       const afterCity =
         at === last &&
@@ -1059,23 +1115,38 @@ function isCountryOrRegion(mention: Mention): boolean {
   return code.length === 3 ? Object.hasOwn(ALPHA3_CODES, code) : isCountryCode(code);
 }
 
+/** For each token, the last token of the run of time-zone tokens in its segment that starts there (itself minus one when it isn't one). */
+function timeZoneRunEnds(tokens: readonly Token[]): number[] {
+  const ends = new Array<number>(tokens.length).fill(-1);
+  for (let at = tokens.length - 1; at >= 0; at -= 1) {
+    const token = tokens[at];
+    const next = tokens[at + 1];
+    if (token?.timeZone !== true) ends[at] = at - 1;
+    else if (next?.timeZone === true && next.segment === token.segment)
+      ends[at] = ends[at + 1] ?? at;
+    else ends[at] = at;
+  }
+  return ends;
+}
+
 /**
  * The last token of the hours or time-zone words directly after the mention, in its segment
  * ("US hours", "EU time zones", "Germany working hours", "US Eastern Time", "FR PT"); -1 when
- * none follow. Han, kana and Thai words have no spaces to tell where a name ends.
+ * none follow. Han, kana and Thai words have no spaces to tell where a name ends. `runEnds`
+ * says where each run of time-zone tokens ends, so it is read once, not once per mention.
  */
-function qualifierEnd(tokens: readonly Token[], mention: Mention): number {
+function qualifierEnd(
+  tokens: readonly Token[],
+  mention: Mention,
+  runEnds: readonly number[],
+): number {
   const previous = tokens[mention.last];
   const at = mention.last + 1;
   const next = tokens[at];
   if (previous === undefined || next === undefined || previous.unspaced) return -1;
   if (next.segment !== previous.segment) return -1;
-  let end = at - 1;
-  if (next.timeZone) {
-    end = at;
-    while (tokens[end + 1]?.timeZone && tokens[end + 1]?.segment === previous.segment) end += 1;
-  }
-  return Math.max(end, at + phraseLengthAt(tokens, at, qualifierPhraseWords()) - 1);
+  const zoneEnd = next.timeZone ? (runEnds[at] ?? at) : at - 1;
+  return Math.max(zoneEnd, at + phraseLengthAt(tokens, at, qualifierPhraseWords()) - 1);
 }
 
 /**
@@ -1086,7 +1157,9 @@ function onlyJoinersBetween(tokens: readonly Token[], from: number, to: number):
   for (let at = from + 1; at <= to; at += 1) {
     const token = tokens[at];
     if (token === undefined || BRACKET.test(token.gap)) return false;
-    if (at < to && !listJoiningWords().has(token.fold)) return false;
+    if (at < to && !listJoiningWords().has(token.fold) && !listArticleWords().has(token.fold)) {
+      return false;
+    }
   }
   return true;
 }
@@ -1106,8 +1179,9 @@ function withoutQualifiers(
 ): { tokens: readonly Token[]; mentions: Mention[]; qualifiers: Qualifier[] } {
   const qualifiers: Qualifier[] = [];
   const isQualifier = new Array<boolean>(mentions.length).fill(false);
+  const runEnds = timeZoneRunEnds(tokens);
   mentions.forEach((mention, at) => {
-    const end = isCountryOrRegion(mention) ? qualifierEnd(tokens, mention) : -1;
+    const end = isCountryOrRegion(mention) ? qualifierEnd(tokens, mention, runEnds) : -1;
     if (end <= mention.last) return;
     isQualifier[at] = true;
     qualifiers.push({ first: mention.first, last: end });
@@ -1323,7 +1397,7 @@ function readText(text: string): PlaceInfo {
     }
     for (const country of named) countries.add(country);
     const folded = foldText(part);
-    if (!isRemotePart(folded)) continue;
+    if (!isRemotePart(folded, foldTextKeepingCase(part))) continue;
     remote = true;
     // Limited to the countries it names; else open to anywhere only when nothing else is left.
     // "Worldwide (US hours)" is open: the only countries it names are notes about hours.

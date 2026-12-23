@@ -267,6 +267,9 @@ export const LIST_JOINING_WORDS: readonly string[] = [
   "veya",
 ];
 
+/** Articles that can sit in a list of places without ending it ("Germany and the US"). */
+export const LIST_ARTICLE_WORDS: readonly string[] = ["the", "a", "an"];
+
 /**
  * "New" in the languages job posts use. A country name right after one of these, capitalised
  * ("New Britain", "New Holland"), names another place, unless the whole phrase is a known name

@@ -47,23 +47,36 @@ const DOUBLE_QUOTES = /[“”„‟«»]/g;
 /** Scripts that put no spaces between words, so a word needs no boundary there. */
 const UNSPACED_SCRIPT = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u;
 
-/**
- * Fold text for matching: NFKD, extra letters and accent or optional vowel marks removed,
- * lower case, dashes and quotes made plain, spaces collapsed, then NFC so Hangul and kana
- * recompose. Folding twice changes nothing.
- */
-export function foldText(text: string): string {
-  return text
+function fold(text: string, lowerCase: boolean): string {
+  const plain = text
     .normalize("NFKD")
     .replace(UNMAPPED_LETTERS, (letter) => LETTER_MAP[letter] ?? letter)
-    .replace(ACCENT_MARKS_AND_INVISIBLES, "")
-    .toLowerCase()
+    .replace(ACCENT_MARKS_AND_INVISIBLES, "");
+  return (lowerCase ? plain.toLowerCase() : plain)
     .replace(DASHES, "-")
     .replace(SINGLE_QUOTES, "'")
     .replace(DOUBLE_QUOTES, '"')
     .replace(/\s+/g, " ")
     .trim()
     .normalize("NFC");
+}
+
+/**
+ * Fold text for matching: NFKD, extra letters and accent or optional vowel marks removed,
+ * lower case, dashes and quotes made plain, spaces collapsed, then NFC so Hangul and kana
+ * recompose. Folding twice changes nothing.
+ */
+export function foldText(text: string): string {
+  return fold(text, true);
+}
+
+/**
+ * foldText without the lower-casing, so the capitals the text was written in are still there.
+ * Lower-casing doesn't change a folded text's length, so this and foldText line up character
+ * by character.
+ */
+export function foldTextKeepingCase(text: string): string {
+  return fold(text, false);
 }
 
 /**

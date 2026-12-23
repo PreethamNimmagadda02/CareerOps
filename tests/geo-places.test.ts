@@ -6,6 +6,7 @@ import { clearPlaceCache, locationWithCountry, placeInfo } from "../src/lib/geo/
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
+  LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
   NEGATION_WORDS,
   NEW_PREFIX_WORDS,
@@ -575,6 +576,7 @@ describe("street and list words", () => {
     ["STREET_PREFIX_WORDS", STREET_PREFIX_WORDS],
     ["STREET_DIRECTION_WORDS", STREET_DIRECTION_WORDS],
     ["LIST_JOINING_WORDS", LIST_JOINING_WORDS],
+    ["LIST_ARTICLE_WORDS", LIST_ARTICLE_WORDS],
     ["NEW_PREFIX_WORDS", NEW_PREFIX_WORDS],
     ["TIME_ZONE_WORDS", TIME_ZONE_WORDS],
     ["PLACE_QUALIFIER_WORDS", PLACE_QUALIFIER_WORDS],
@@ -762,6 +764,11 @@ describe("remote", () => {
     ["Remote - Germany or France hours", []],
     ["Remote - US, Canada and Mexico working hours", []],
     ["Remote - Worldwide (UK and Ireland hours)", "anywhere"],
+    // An article between the items doesn't break the list.
+    ["Remote - Germany and the US time zones", []],
+    ["Remote - Canada, the US time zones", []],
+    ["Remote - Worldwide (the UK and the US hours)", "anywhere"],
+    ["Remote - France or an EU time zone", []],
     // A country with other words or a bracket between it and the hours is a place of its own.
     ["Remote - US, Eastern Time", ["US"]],
     ["Remote - US (UK hours)", ["US"]],
@@ -798,6 +805,45 @@ describe("remote", () => {
     ["NO REMOTE"],
   ])("a negated remote word is not remote: %j", (text) => {
     expect(placeInfo(text)).toEqual(place([], []));
+  });
+
+  it("reads NO and SIN written in capitals as codes, not as negations", () => {
+    expect(placeInfo("NO - Remote")).toEqual(remotePlace(["NO"], ["NO"]));
+    expect(placeInfo("Oslo, NO - Remote")).toEqual(remotePlace(["NO"], ["NO"], ["oslo|NO"]));
+    expect(placeInfo("SIN - Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Remote - NO")).toMatchObject({ remote: true, remoteCountries: ["NO"] });
+    // Written in capitals, a word that is also a code is the code before a remote word too.
+    expect(placeInfo("NO Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("SIN Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Oslo, NO Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("NO-REMOTE")).toMatchObject({ remote: true });
+    // Except when that is all there is.
+    expect(placeInfo("NO REMOTE")).toEqual(place([], []));
+    expect(placeInfo("  NO   REMOTE ")).toEqual(place([], []));
+    // Only a capitals word is a code.
+    expect(placeInfo("No Remote")).toEqual(place([], []));
+    expect(placeInfo("no remote")).toEqual(place([], []));
+    expect(placeInfo("Sin teletrabajo")).toEqual(place([], []));
+    expect(placeInfo("SEM TELETRABALHO")).toEqual(place([], []));
+    expect(placeInfo("NOT REMOTE")).toEqual(place([], []));
+    expect(placeInfo("NON-REMOTE")).toEqual(place([], []));
+  });
+
+  it("only a negation word directly before the remote word negates it", () => {
+    // Spaces around the hyphen: the hyphen is a separator, not a joiner.
+    expect(placeInfo("no - remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Not - Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("non – remote")).toMatchObject({ remote: true });
+    expect(placeInfo("no -- remote")).toMatchObject({ remote: true });
+    expect(placeInfo("no, remote")).toMatchObject({ remote: true });
+    expect(placeInfo("no/remote")).toMatchObject({ remote: true });
+    // A hyphen with no spaces joins them, as does any run of spaces.
+    expect(placeInfo("non-remote")).toMatchObject({ remote: false });
+    expect(placeInfo("not-remote")).toMatchObject({ remote: false });
+    expect(placeInfo("no   remote")).toMatchObject({ remote: false });
+    expect(placeInfo("no\u00a0remote")).toMatchObject({ remote: false });
+    expect(placeInfo("Berlin (No Remote)")).toEqual(place(["DE"], ["berlin|DE"]));
+    expect(placeInfo("On-site, no remote")).toEqual(place([], []));
   });
 
   it("keeps the places of a part that is not remote", () => {
@@ -885,13 +931,26 @@ describe("remote", () => {
       `Remote ${"US, ".repeat(25_000)}hours`,
       `Worldwide remote ${"UK or ".repeat(16_000)}time zones`,
       `Remote ${"Germany hours ".repeat(8_000)}`,
+      // Time-zone codes that are also country codes, in one long run.
+      `Remote ${"PT ".repeat(33_000)}`,
+      `Remote ${"MT ".repeat(33_000)}`,
+      `Remote ${"ET ".repeat(33_000)}`,
+      `Remote ${"PT PT ".repeat(16_000)}`,
+      `Remote ${"US hours ".repeat(12_000)}`,
+      `Remote ${"NO - Remote ".repeat(8_000)}`,
+      `${"NO REMOTE ".repeat(10_000)}`,
+      `${"SIN remote ".repeat(9_000)}`,
+      `Remote US${", the".repeat(20_000)} UK hours`,
       `Remote ${"or ".repeat(30_000)}hours`,
       `remote ${"-".repeat(50_000)} non${"-".repeat(50_000)}remote`,
     ];
-    for (const text of hostile) {
+    // Every slow input is listed, not just the first.
+    const slow = hostile.flatMap((text) => {
       const start = performance.now();
       placeInfo(text);
-      expect(performance.now() - start, text.slice(0, 30)).toBeLessThan(750);
-    }
+      const took = performance.now() - start;
+      return took < 750 ? [] : [`${text.slice(0, 30)}… (${Math.round(took)} ms)`];
+    });
+    expect(slow).toEqual([]);
   });
 });
