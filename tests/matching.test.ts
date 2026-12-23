@@ -502,10 +502,9 @@ describe("a limit the tables read isn't widened by a name inside a longer name",
         "Remote - Northeast US / New England",
         "Remote - New South Wales",
       ]) {
-        expect(
-          locationMatch(text, eligibleIn([country === "uk" ? "united kingdom" : country])).eligible,
-          `${text} / ${country}`,
-        ).toBe(false);
+        expect(locationMatch(text, eligibleIn([country])).eligible, `${text} / ${country}`).toBe(
+          false,
+        );
       }
     }
   });
@@ -541,5 +540,56 @@ describe("a limit the tables read isn't widened by a name inside a longer name",
     const start = performance.now();
     locationMatch(text, user);
     expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe("an exclusion's clause", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const eligibleIn = (eligible: string[]) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: [],
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  const WORLDWIDE_EXCEPT = [
+    "Remote - Worldwide, excluding sanctioned countries (Cuba, Iran, North Korea, Syria)",
+    "Remote - anywhere except the following countries: Russia, Belarus",
+    "Remote - Worldwide, excluding applicants from Russia",
+    "Remote - Worldwide, except candidates in Russia and Belarus",
+    "Remote - Global, excluding OFAC-sanctioned countries such as Cuba and Iran",
+    "Remote - Anywhere except embargoed countries (Cuba, Iran, Syria)",
+    "Remote (Worldwide) - except sanctioned countries: Cuba, Iran",
+    "Remote - excluding sanctioned regions (Cuba, Iran)",
+  ];
+
+  it.each([["united states"], ["usa"], ["united states of america"]])(
+    "a worldwide role that excludes countries is open to a user in the US (%j)",
+    (country) => {
+      for (const text of WORLDWIDE_EXCEPT) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, text).toBe(true);
+      }
+    },
+  );
+
+  it("and to a user outside the countries it excludes", () => {
+    expect(locationMatch(WORLDWIDE_EXCEPT[2] ?? "", eligibleIn(["india"])).eligible).toBe(true);
+  });
+
+  it("keeps a role limited to the places it names when the exclusion names nothing", () => {
+    expect(locationMatch("Outside IR35 - Remote UK", eligibleIn(["united kingdom"])).eligible).toBe(
+      true,
+    );
+    expect(locationMatch("Outside IR35 - Remote UK", eligibleIn(["united states"])).eligible).toBe(
+      false,
+    );
+    expect(
+      locationMatch("Outside Sales Representative - Remote US", eligibleIn(["united states"]))
+        .eligible,
+    ).toBe(true);
+    expect(
+      locationMatch("Outside Sales Representative - Remote US", eligibleIn(["india"])).eligible,
+    ).toBe(false);
   });
 });

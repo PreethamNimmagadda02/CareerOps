@@ -22,9 +22,10 @@
  *   country or region right before a time zone or an hours or preference word ("US hours", "EU
  *   time zones", "UK preferred") is a note about working hours, not a place: it adds no country
  *   and no limit. A remote word right after a negation ("no remote", "non-remote") isn't remote.
- * - Places after an exclusion word ("Worldwide except Russia", "Remote (outside the EU)"), up to
- *   the end of its bracket group or part, are left out of the answer, and the rest of the part
- *   decides.
+ * - Places in the clause of an exclusion word ("Worldwide except Russia", "Remote (outside the
+ *   EU)") are left out of the answer, and the rest of the part decides. In brackets the clause
+ *   runs to the end of the group; outside, to the next remote word or the end of the part, and
+ *   the word counts only when a place starts in it ("Outside IR35" doesn't).
  *
  * Answers are remembered and frozen, so a caller must not change them.
  */
@@ -218,6 +219,7 @@ let exclusionPhrases: PhraseIndex | undefined;
 let sideWords: ReadonlySet<string> | undefined;
 let exclusionButAfter: ReadonlySet<string> | undefined;
 let worldwideTokens: ReadonlySet<string> | undefined;
+let remotePhrases: PhraseIndex | undefined;
 let remotePattern: RegExp | undefined;
 let worldwidePattern: RegExp | undefined;
 
@@ -388,6 +390,12 @@ function timeZonePhraseWords(): PhraseIndex {
 function qualifierPhraseWords(): PhraseIndex {
   qualifierPhrases ??= phraseIndex(PLACE_QUALIFIER_WORDS);
   return qualifierPhrases;
+}
+
+/** The remote words and phrases, by first word: where an exclusion's clause ends. */
+function remotePhraseWords(): PhraseIndex {
+  remotePhrases ??= phraseIndex(REMOTE_WORDS);
+  return remotePhrases;
 }
 
 function exclusionPhraseWords(): PhraseIndex {
@@ -1317,51 +1325,63 @@ function cityKeys(mention: Mention): string[] {
   return cities.filter((city) => mention.countries.includes(city.country)).map((city) => city.key);
 }
 
-/** Where the last `placeFollows` scan started and stopped, and what it found. */
-interface PlaceScan {
-  from: number;
-  stop: number;
-  found: boolean;
+/**
+ * Whether a place the reader knows starts at token `at`: a worldwide word, a capitals country
+ * code (alpha-2 or alpha-3) that isn't also a filler word, or the start of a country, region,
+ * subdivision or city name, including a name inside a run of Han, kana or Thai. A time-zone
+ * word is no place.
+ */
+function startsPlace(tokens: readonly Token[], at: number): boolean {
+  const token = tokens[at];
+  if (token === undefined) return false;
+  if (worldwideTokenWords().has(token.fold)) return true;
+  if (token.timeZone) return false;
+  if (
+    !token.filler &&
+    CAPITALS_CODE.test(token.raw) &&
+    (isCountryCode(token.raw) || Object.hasOwn(ALPHA3_CODES, token.raw))
+  ) {
+    return true;
+  }
+  return (
+    longestName(tokens, at) !== null || (token.unspaced && namesInsideRun(tokens, at).length > 0)
+  );
 }
 
 /**
- * Whether the first word that isn't filler after token `from` starts a place the reader knows: a
- * country, region, subdivision or city name, a capitals country code, or a worldwide word. Only
- * the filler words in between are passed over. `last` remembers the previous scan: one that
- * starts inside it ends in the same place, so a run of exclusion words in filler ("all but all
- * but …") is scanned once, not once per word.
+ * For each token position, how many places start before it, so that "does a place start in this
+ * range" is a subtraction. One pass over the part.
  */
-function placeFollows(tokens: readonly Token[], from: number, last: PlaceScan): boolean {
-  if (from > last.from && from <= last.stop) return last.found;
-  const finish = (stop: number, found: boolean): boolean => {
-    last.from = from;
-    last.stop = stop;
-    last.found = found;
-    return found;
-  };
-  for (let at = from; at < tokens.length; at += 1) {
-    const token = tokens[at];
-    if (token === undefined) break;
-    if (worldwideTokenWords().has(token.fold)) return finish(at, true);
-    if (token.filler) continue;
-    if (token.timeZone) return finish(at, false);
-    const isCode =
-      CAPITALS_CODE.test(token.raw) &&
-      (isCountryCode(token.raw) || Object.hasOwn(ALPHA3_CODES, token.raw));
-    const isName =
-      longestName(tokens, at) !== null || (token.unspaced && namesInsideRun(tokens, at).length > 0);
-    return finish(at, isCode || isName);
+function placeStartCounts(tokens: readonly Token[]): number[] {
+  const counts = new Array<number>(tokens.length + 1).fill(0);
+  tokens.forEach((_token, at) => {
+    counts[at + 1] = (counts[at] ?? 0) + (startsPlace(tokens, at) ? 1 : 0);
+  });
+  return counts;
+}
+
+/**
+ * For each token position, where the next remote word or phrase starts at or after it
+ * (`tokens.length` when none does). A whole word or phrase only: "from" is not a break, "remote"
+ * and "work from home" are.
+ */
+function nextRemoteStarts(tokens: readonly Token[]): number[] {
+  const next = new Array<number>(tokens.length + 1).fill(tokens.length);
+  for (let at = tokens.length - 1; at >= 0; at -= 1) {
+    next[at] = phraseLengthAt(tokens, at, remotePhraseWords()) > 0 ? at : (next[at + 1] ?? at);
   }
-  return finish(tokens.length, false);
+  return next;
 }
 
 /**
  * The tokens an exclusion word takes out of a part: the word itself ("except", "outside", "not
- * in", or "but" right after "anywhere") and everything after it up to the end of its bracket
- * group, or of the part when it sits in no brackets. An exclusion word outside brackets counts
- * only when a place follows it ("outside Russia", not "Outside IR35" or "Outside Sales"); inside
- * brackets it always counts. Null when the part has none. Linear in the part's length: a found
- * exclusion inside the previous one's range is skipped, so each token is scanned once.
+ * in", or "but" right after "anywhere") and its clause.
+ * - Inside brackets, the clause runs to the end of the bracket group.
+ * - Outside brackets, it runs to the next remote word or phrase, or the end of the part, and the
+ *   exclusion counts only when a place starts somewhere in it ("excluding sanctioned countries
+ *   (Cuba, Iran)" does; "Outside IR35" and "Outside Sales" don't, and stay ordinary words).
+ * Null when no exclusion counts. Linear in the part's length: an exclusion inside the previous
+ * one's clause is skipped, and "does a place start in this range" is a subtraction.
  */
 function exclusionRanges(
   tokens: readonly Token[],
@@ -1407,16 +1427,24 @@ function exclusionRanges(
   const region = new Array<boolean>(tokens.length).fill(false);
   let regionEnd = -1;
   let any = false;
-  const scan: PlaceScan = { from: -1, stop: -1, found: false };
+  // Read on first need, once per part.
+  let remoteStarts: number[] | undefined;
+  let placeCounts: number[] | undefined;
   for (const { at, length } of found) {
     if (at <= regionEnd) continue;
-    const inside = depth[at] ?? 0;
-    if (inside === 0 && !placeFollows(tokens, at + length, scan)) continue;
+    const from = at + length;
+    let end = from;
+    if ((depth[at] ?? 0) === 0) {
+      remoteStarts ??= nextRemoteStarts(tokens);
+      end = remoteStarts[from] ?? tokens.length;
+      placeCounts ??= placeStartCounts(tokens);
+      if ((placeCounts[end] ?? 0) - (placeCounts[from] ?? 0) === 0) continue;
+    } else {
+      while (end < tokens.length && (lowest[end] ?? 0) >= (depth[at] ?? 0)) end += 1;
+    }
     any = true;
-    words.fill(true, at, at + length);
-    let end = at + length;
-    while (end < tokens.length && (lowest[end] ?? 0) >= inside) end += 1;
-    region.fill(true, at + length, end);
+    words.fill(true, at, from);
+    region.fill(true, from, end);
     regionEnd = end - 1;
   }
   return any ? { words, region } : null;

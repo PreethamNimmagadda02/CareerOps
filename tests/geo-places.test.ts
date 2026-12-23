@@ -967,6 +967,10 @@ describe("remote", () => {
       `Remote ${"(except Russia) ".repeat(8_000)}`,
       `Remote ${"all but ".repeat(20_000)}`,
       `Remote ${"outside Sales ".repeat(10_000)}`,
+      `${"excluding sanctioned countries (Cuba) | ".repeat(6_000)}`,
+      `Remote ${"except the ".repeat(10_000)}Russia`,
+      `Remote ${"except Sales remote ".repeat(8_000)}`,
+      `Remote - Worldwide ${"excluding applicants from Russia, ".repeat(6_000)}`,
       `Remote ${"US East ".repeat(16_000)}`,
       `REMOTE ${"IN THE US OR ".repeat(8_000)}`,
     ];
@@ -1162,5 +1166,56 @@ describe("exclusion words that are also places or other words", () => {
     expect(placeInfo("Remote - except FR")).toEqual(remotePlace("anywhere"));
     expect(placeInfo("Remote - except Berlin")).toMatchObject({ remote: true });
     expect(placeInfo("Remote - 日本以外")).toMatchObject({ remote: true });
+  });
+});
+
+describe("an unbracketed exclusion's clause", () => {
+  it.each<readonly [string]>([
+    ["Remote - Worldwide, excluding sanctioned countries (Cuba, Iran, North Korea, Syria)"],
+    ["Remote - anywhere except the following countries: Russia, Belarus"],
+    ["Remote - Worldwide, excluding applicants from Russia"],
+    ["Remote - Worldwide, except candidates in Russia and Belarus"],
+    ["Remote - Global, excluding OFAC-sanctioned countries such as Cuba and Iran"],
+    ["Remote - Anywhere except embargoed countries (Cuba, Iran, Syria)"],
+    ["Remote (Worldwide) - except sanctioned countries: Cuba, Iran"],
+    ["Remote - excluding sanctioned regions (Cuba, Iran)"],
+  ])("takes the places named anywhere after it out of the limit: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+  });
+
+  it("opens before a name that starts with a filler word, and before a script run", () => {
+    expect(placeInfo("Remote - Worldwide except Los Angeles")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except El Salvador")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except 日本")).toEqual(remotePlace("anywhere"));
+  });
+
+  it("ends at the next remote word or phrase, so the rest of the part is kept", () => {
+    expect(placeInfo("Outside IT - Remote UK")).toEqual(remotePlace(["GB"], ["GB"]));
+    expect(placeInfo("Worldwide except Russia, Remote - US")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - Worldwide except Russia - Remote US")).toEqual(
+      remotePlace(["US"], ["US"]),
+    );
+  });
+
+  it("is not ended by 'from', but is by 'work from home'", () => {
+    expect(placeInfo("Remote - Worldwide, excluding applicants from Russia")).toEqual(
+      remotePlace("anywhere"),
+    );
+    expect(placeInfo("Remote - Worldwide, excluding work from home Russia")).toEqual(
+      remotePlace(["RU"], ["RU"]),
+    );
+  });
+
+  it("stays ordinary words when no place starts in its clause", () => {
+    expect(placeInfo("Outside IR35 - Remote UK")).toEqual(remotePlace(["GB"], ["GB"]));
+    expect(placeInfo("Outside Sales Representative - Remote US")).toEqual(
+      remotePlace(["US"], ["US"]),
+    );
+    expect(placeInfo("Outside Sales - Remote")).toEqual(remotePlace([]));
+    expect(placeInfo("Remote UK - Outside IR35")).toEqual(remotePlace(["GB"], ["GB"]));
+    // Nothing is named after it, so the role is not read as open either.
+    expect(placeInfo("Remote - Worldwide, excluding sanctioned countries")).toEqual(
+      remotePlace([]),
+    );
   });
 });
