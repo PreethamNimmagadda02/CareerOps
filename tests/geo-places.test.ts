@@ -297,7 +297,7 @@ describe("placeInfo", () => {
     ["Remote - MA", []],
     ["Remote - CO", []],
     ["CA", []],
-    // Ruling final I3: "XX, K" with XX a subdivision of K reads K alone (CA is California here).
+    // Ruling final I3: "XX, K" with XX a subdivision of K reads K alone, as in an address.
     ["CA, US", ["US"]],
     ["DE OR NL", ["DE", "NL"]],
     // A state code or a city next to it doesn't make it a country.
@@ -305,9 +305,8 @@ describe("placeInfo", () => {
     ["GA, Atlanta", ["US"]],
     ["CA, Toronto", ["CA"]],
     ["CA, Canada", ["CA"]],
-    // Ruling final I3: "K, XX" with XX a subdivision of K reads K alone.
-    ["US, CA", ["US"]],
-    ["Remote - US, CA", ["US"]],
+    ["US, CA", ["US", "CA"]],
+    ["Remote - US, CA", ["US", "CA"]],
     ["Berlin, DE", ["DE"]],
     ["FR", ["FR"]],
     ["GB", ["GB"]],
@@ -376,11 +375,8 @@ describe("placeInfo", () => {
     // R4: a code after a country is another country, so lists of countries read whole.
     ["Canada, US", ["CA", "US"]],
     ["Germany, AT, CH", ["DE", "AT", "CH"]],
-    // Ruling final I3: after a comma, a subdivision code of the country before it ("US, CA") is
-    // that country's state, not another country. Joined by "/" or "&" it is still a list.
-    ["US, CA", ["US"]],
-    ["Remote - US, CA", ["US"]],
-    ["US / CA", ["US", "CA"]],
+    ["US, CA", ["US", "CA"]],
+    ["Remote - US, CA", ["US", "CA"]],
     // A country written as a capitals code reads like one ("UK, CA" is two countries).
     ["UK, CA", ["GB", "CA"]],
   ])("reads a code after a country as another country: %j", (text, countries) => {
@@ -1292,6 +1288,16 @@ describe("a capital code listed with a country named in words (Ruling final I2)"
   it("needs a sibling named in words, so two codes in prose stay unread", () => {
     expect(placeInfo("IT or HR department")).toEqual(EMPTY);
   });
+
+  it("reads a code after 'the' only when English writes that code with 'the'", () => {
+    expect(placeInfo("the US and Canada Offices").countries).toEqual(["US", "CA"]);
+    expect(placeInfo("Offices in the UK").countries).toEqual(["GB"]);
+    expect(placeInfo("Based in the UAE").countries).toEqual(["AE"]);
+    expect(placeInfo("Join the IT team - Remote")).toEqual(remotePlace([]));
+    expect(placeInfo("the HR team")).toEqual(EMPTY);
+    expect(placeInfo("the PR agency")).toEqual(EMPTY);
+    expect(placeInfo("the QA lead")).toEqual(EMPTY);
+  });
 });
 
 describe("a run of capital codes reads as one list (Ruling final I3)", () => {
@@ -1304,11 +1310,19 @@ describe("a run of capital codes reads as one list (Ruling final I3)", () => {
     ["Remote - DC, VA, MD", ["US"]],
     // Every code is both a country's and a US state's: unknown, so it never blocks.
     ["Remote - GA/PA", []],
-    // A country and a code of one of its own subdivisions, after a comma: the country alone.
-    ["US, LA", ["US"]],
-    ["USA, LA", ["US"]],
+    ["Remote - IN, IL", []],
+    // "XX, K" with XX one of K's subdivision codes, after a comma: K alone, as in an address.
     ["Remote, CA, US", ["US"]],
     ["Lebanon, PA, US", ["US"]],
+    ["PE, CA", ["CA"]],
+    // "K, XX": K alone when XX is no country's own code; both when it is one, erring open.
+    ["US, TX", ["US"]],
+    ["US, LA", ["US", "LA"]],
+    ["USA, LA", ["US", "LA"]],
+    ["USA, CA", ["US", "CA"]],
+    ["IN, BR", ["IN", "BR"]],
+    ["CA, NL", ["CA", "NL"]],
+    ["AU, SA", ["AU", "SA"]],
     // No code is a US state's: every code is a country, a time-zone look-alike too.
     ["Remote - ES, PT", ["ES", "PT"]],
     ["DE, NL", ["DE", "NL"]],

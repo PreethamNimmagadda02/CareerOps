@@ -214,6 +214,16 @@ const SPACES = /^\s+$/u;
  * ("US or the UK").
  */
 const MAX_LIST_LINKS = 3;
+/**
+ * The capitals codes English writes after "the", and the country each is ("the US", "the UK",
+ * "the UAE"). Any other code after "the" is more often an acronym ("the IT team", "the PR agency").
+ */
+const CODES_AFTER_THE: Readonly<Record<string, string>> = {
+  US: "US",
+  USA: "US",
+  UK: "GB",
+  UAE: "AE",
+};
 /** Longest input that placeInfo remembers, and most answers it holds before it forgets them all. */
 const MAX_REMEMBERED_LENGTH = 500;
 const MAX_REMEMBERED = 5000;
@@ -1026,14 +1036,19 @@ function joinedName(
   return undefined;
 }
 
+/** Token `at` follows "the", with only spaces between. */
+function afterThe(tokens: readonly Token[], at: number): boolean {
+  return tokens[at - 1]?.fold === "the" && SPACES.test(tokens[at]?.gap ?? "");
+}
+
 /**
  * A capitals country code that the segment rules leave unread but that prose makes a country:
  * - one joined by "and", "or", ",", "&" or "/" to a country written as a name or an alias,
  *   whatever other words share its segment ("US and Canada Offices", "anywhere in the US or
  *   Canada", "REMOTE IN THE US OR THE UK"). The other item must be a name, so "IT or HR
  *   department" stays unread;
- * - in a part with lowercase letters, a 2-letter code right after "the" ("must reside in the
- *   US"). An acronym of three letters after "the" is more often a word ("the GTM team").
+ * - in a part with lowercase letters, a code English writes after "the" (CODES_AFTER_THE), right
+ *   after it ("must reside in the US"). Other codes after "the" are acronyms ("the IT team").
  * In a part written wholly in capitals, a code that is also a filler word ("IN", "DE") isn't
  * read this way.
  */
@@ -1046,11 +1061,9 @@ function readsAsCountryInProse(
   const token = tokens[at];
   if (token === undefined || (token.filler && !mixedCase)) return false;
   const code = token.raw;
+  if (mixedCase && Object.hasOwn(CODES_AFTER_THE, code) && afterThe(tokens, at)) return true;
   const twoLetters = code.length === 2;
   if (twoLetters ? !isCountryCode(code) : !Object.hasOwn(ALPHA3_CODES, code)) return false;
-  if (mixedCase && twoLetters && tokens[at - 1]?.fold === "the" && SPACES.test(token.gap)) {
-    return true;
-  }
   return ([1, -1] as const).some((step) =>
     joinedName(tokens, holder, at, step)?.entries.some((entry) => entry.kind === "country"),
   );
@@ -1062,7 +1075,8 @@ function readsAsCountryInProse(
  * in its segment, postal codes aside. Codes in a list ("DE OR NL") count too, as does a
  * 2-letter token that ends its segment right after a city ("Dublin OH", "Berlin DE"). A code
  * these rules leave unread is still a country when it reads as one in prose
- * (`readsAsCountryInProse`: "US and Canada Offices", "must reside in the US").
+ * (`readsAsCountryInProse`: "US and Canada Offices", "must reside in the US"). Right after "the",
+ * only a code in CODES_AFTER_THE is read at all ("the HR team", "the IT team" name no country).
  */
 function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention[] {
   const holder = holders(tokens.length, names);
@@ -1095,6 +1109,8 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
       if (token === undefined || holder[at] !== undefined || !CAPITALS_CODE.test(token.raw)) {
         continue;
       }
+      // After "the", only a code English writes there is a country: "the HR team" names none.
+      if (afterThe(tokens, at) && !Object.hasOwn(CODES_AFTER_THE, token.raw)) continue;
       // The token counts itself: in `words` always, in `blocking` when it isn't filler or a time
       // zone, in `zones` when it is one. A time zone is alone only beside no other place or zone.
       const alone = token.filler
@@ -1272,7 +1288,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
     const before = standing.at(-1);
     const nothingBefore = before === undefined && !(firstUnknownSegment < segment);
     mention.countries = mention.asCountry
-      ? ownCountry(mention.code)
+      ? proseCountry(mention.code)
       : readCode(mention, {
           tokens,
           before,
@@ -1306,6 +1322,12 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
 function ownCountry(code: string): string[] {
   const country = code.length === 3 ? ALPHA3_CODES[code] : isCountryCode(code) ? code : undefined;
   return country === undefined ? [] : [country];
+}
+
+/** The country a code read in prose is: the one English writes after "the" ("UK"), or its own. */
+function proseCountry(code: string): string[] {
+  const country = CODES_AFTER_THE[code];
+  return country === undefined ? ownCountry(code) : [country];
 }
 
 /**
@@ -1378,9 +1400,10 @@ function listedWithCountryName(
 /**
  * Runs of capitals codes listed together ("GA/PA", "IN, IL, OH", "Remote, CA, US"), read as one,
  * after every code was read on its own. Returns the codes whose reading a run settled.
- * - "XX, K" or "K, XX", joined by commas alone and not part of a longer list of country names,
- *   where every code but K is one of K's subdivision codes: K alone ("Remote, CA, US" is the US,
- *   "US, LA" is not Laos). The US is tried first.
+ * - "XX, K", joined by commas alone and not part of a longer list of country names, where every
+ *   code but K is one of K's subdivision codes: K alone, as in an address ("Remote, CA, US" is
+ *   the US). "K, XX" reads K alone too, unless XX is also a country's own code: then both are
+ *   read, erring open ("US, TX" is the US; "US, LA" is the US and Laos). The US is tried first.
  * - Every member a subdivision code of FIRST_COUNTRY_FOR_CODE, or a city code of a city there:
  *   that country when one member is no country code ("IN, IL, OH", "TX, CA", "LA, SF"); none of
  *   them when every member is also a country code ("GA/PA" is Georgia and Pennsylvania or Gabon
@@ -1463,9 +1486,10 @@ function settleRun(run: readonly RunMember[], commaPair: boolean, settled: Set<M
 
 /**
  * K in "XX, K" or "K, XX": a member that is a country's own code, or its name written as a code
- * ("USA"), such that every other member is a code that is one of K's subdivision codes, as a
- * country name followed by its own subdivision code reads ("United States, LA").
- * FIRST_COUNTRY_FOR_CODE first, then the last such member; null when there is none.
+ * ("USA"), such that every other member is a code that is one of K's subdivision codes, and no
+ * member after K is also a country's own code ("CA, NL" is Canada and the Netherlands, though NL
+ * is a Canadian province). FIRST_COUNTRY_FOR_CODE first, then the last such member; null when
+ * there is none.
  */
 function runCountry(run: readonly RunMember[]): string | null {
   // For each country, how many codes in the run are its subdivision codes.
@@ -1478,10 +1502,18 @@ function runCountry(run: readonly RunMember[]): string | null {
       subdivisionCodes.set(country, (subdivisionCodes.get(country) ?? 0) + 1);
     }
   }
+  // Whether a member after each one is a country's own code, read from the end.
+  const countryCodeAfter: boolean[] = [];
+  let seen = false;
+  for (let at = run.length - 1; at >= 0; at -= 1) {
+    countryCodeAfter[at] = seen;
+    const member = run[at];
+    if (member?.kind === "code" && ownCountry(member.mention.code ?? "").length > 0) seen = true;
+  }
   const others = run.length - 1;
   const found: string[] = [];
-  for (const member of run) {
-    if (member.kind === "city") continue;
+  for (const [at, member] of run.entries()) {
+    if (member.kind === "city" || countryCodeAfter[at] === true) continue;
     const code = member.mention.code ?? "";
     const isCode = member.kind === "code";
     const [country] = isCode ? ownCountry(code) : [member.country];
