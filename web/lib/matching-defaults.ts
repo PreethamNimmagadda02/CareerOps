@@ -36,9 +36,21 @@ import type { MatchingPrefs } from "../../src/lib/profile-store";
 
 /** Common trailing "role noun" words used to split a title into domain + noun. */
 const ROLE_NOUN_WORDS = new Set([
-  "engineer", "engineering", "developer", "architect", "scientist",
-  "analyst", "manager", "designer", "specialist", "consultant",
-  "administrator", "technician", "strategist", "lead", "director",
+  "engineer",
+  "engineering",
+  "developer",
+  "architect",
+  "scientist",
+  "analyst",
+  "manager",
+  "designer",
+  "specialist",
+  "consultant",
+  "administrator",
+  "technician",
+  "strategist",
+  "lead",
+  "director",
 ]);
 
 /**
@@ -52,8 +64,20 @@ const ROLE_NOUN_WORDS = new Set([
  * where the marker is itself the noun (e.g. "Tech Lead") keeps working.
  */
 const SENIORITY_WORDS = new Set([
-  "junior", "jr", "entry", "entry-level", "associate", "mid", "mid-level",
-  "senior", "sr", "staff", "principal", "distinguished", "fellow", "lead",
+  "junior",
+  "jr",
+  "entry",
+  "entry-level",
+  "associate",
+  "mid",
+  "mid-level",
+  "senior",
+  "sr",
+  "staff",
+  "principal",
+  "distinguished",
+  "fellow",
+  "lead",
 ]);
 
 /**
