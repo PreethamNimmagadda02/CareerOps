@@ -1022,13 +1022,14 @@ describe("fix round 4", () => {
     ["Citizen: Yes - no restrictions", "India", ["IN"]],
     ["Citizen: Yes - no sponsorship needed", "India", ["IN"]],
     ["Citizen: needs sponsorship for jobs in Canada", "India", ["IN"]],
+    // Fix round 5 (Q3): a detail after the yes that names no country and doesn't withhold leaves home.
+    ["Citizen: Yes - Narnia", "India", ["IN"]],
   ])("N1: %j living in %j, with only more yes after it, is home", (status, country, countries) => {
     expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
   });
 
   it.each<[string, string]>([
     ["Citizen: Yes - see resume", "India"],
-    ["Citizen: Yes - Narnia", "India"],
     ["PR: Yes - other", "Canada"],
     ["Citizen: Yes - dual", "India"],
     ["Citizen: Yes / No", "India"],
@@ -1129,4 +1130,154 @@ describe("fix round 4", () => {
     inferWorkRights(`Citizen: ${"1".repeat(1990)} years`, "India");
     expect(performance.now() - started).toBeLessThan(2000);
   });
+});
+
+describe("fix round 5", () => {
+  const US_USER = "United States";
+
+  // Q1: a conjunction after the yes, with no country after it, ends the answer; need words there are
+  // about sponsorship. Each row reads as at 49dee84.
+  it.each<[string, string, string[]]>([
+    ["Citizen: Yes and no sponsorship needed", "France", EEA_AND_CH],
+    ["Citizen: Yes and no sponsorship needed", "United Kingdom", ["GB", "IE"]],
+    ["Citizen: Yes and no visa needed", "Germany", EEA_AND_CH],
+    ["Citizen: Yes so no sponsorship needed", "Germany", EEA_AND_CH],
+    ["Citizen: Yes plus no visa needed", "Germany", EEA_AND_CH],
+    ["Citizen: Yes but need sponsorship abroad", "Germany", EEA_AND_CH],
+    ["Citizen: Yes though need sponsorship elsewhere", "Germany", EEA_AND_CH],
+    ["Citizen: Yes however need sponsorship abroad", "Germany", EEA_AND_CH],
+    ["Citizen: Yes but require sponsorship outside the EU", "Germany", EEA_AND_CH],
+    ["Citizen: Yes but I need sponsorship abroad", "Australia", ["AU", "NZ"]],
+    ["Citizen: Yes and need visa sponsorship overseas", "United Kingdom", ["GB", "IE"]],
+    ["Citizen: Yes but need sponsorship in the US", "India", ["IN"]],
+    ["Citizen: Yes but need sponsorship in Canada", "United Kingdom", ["GB", "IE"]],
+    [
+      "Citizenship: Yes but would need sponsorship in the US",
+      "Ireland",
+      freeMovementCountries("IE"),
+    ],
+    ["Permanent resident: Yes but need sponsorship in the US", "Canada", ["CA"]],
+    ["Permanent resident: Yes but need sponsorship abroad", "Canada", ["CA"]],
+    ["Citizen: Yes and need sponsorship for US roles", "Germany", EEA_AND_CH],
+    ["Citizen: Yes and not an issue", "Germany", EEA_AND_CH],
+    ["Citizen: Yes but", "Germany", EEA_AND_CH],
+  ])("Q1: %j living in %j stays home", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  // Q2: the answer's own status word after the yes is filler; a two-letter code counts only as the
+  // whole rest; a state code of the user's own country is home.
+  it.each<[string, string, string[]]>([
+    ["Permanent resident: Yes - PR since 2019", US_USER, ["US"]],
+    ["PR: Yes - PR card", US_USER, ["US"]],
+    ["PR: Yes - PR holder", US_USER, ["US"]],
+    ["PR: Yes - PR", US_USER, ["US"]],
+    ["Permanent resident: Yes - PR card holder", "Canada", ["CA"]],
+    ["Permanent resident: approved - PR card", "Canada", ["CA"]],
+    ["PR: approved PR", "Canada", ["CA"]],
+    ["Permanent resident: Yes - CA resident", US_USER, ["US"]],
+    ["Permanent resident: Yes - MA resident", US_USER, ["US"]],
+    ["Permanent resident: Yes - CO", US_USER, ["US"]],
+    ["Permanent resident: Yes - GA", US_USER, ["US"]],
+    ["Permanent resident: Yes - DE", US_USER, ["US"]],
+    ["PR: granted in CA", US_USER, ["US"]],
+    ["Permanent resident: Yes - MA resident since 2019", US_USER, ["US"]],
+    ["Permanent resident: Yes - CA resident since 2019", US_USER, ["US"]],
+  ])("Q2: %j living in %j is home", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, string, string[]]>([
+    // A code that is the whole rest is still a country when it is no state of the user's own.
+    ["PR: Yes - CA", "India", ["CA"]],
+    ["Citizen: Yes - US citizen", "India", ["US"]],
+    ["Citizen: Yes - US passport", "India", ["US"]],
+    // A code right before the status word names it too, with no home added.
+    ["Citizen: Yes - US citizen since 2010", "India", ["US"]],
+    ["Citizen: Yes - US citizen since 2010", "Australia", ["US"]],
+    ["Permanent resident: Yes - CA resident since 2019", "India", ["CA"]],
+    // Only US state codes are home: elsewhere a code that is the whole rest is a country.
+    ["PR: Yes - BE", "Germany", ["BE"]],
+  ])("Q2: %j living in %j names its country", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  // Q3: after the yes, only text that withholds or doubts is unread; any other detail leaves home.
+  it.each([
+    "Permanent resident: Yes - card holder",
+    "Permanent resident: Yes - 10 year card",
+    "Permanent resident: Yes - card expires 2030",
+    "Permanent resident: Yes - expires 2030",
+    "Permanent resident: Yes - LPR",
+    "Permanent resident: Yes - I-551",
+    "Permanent resident: Yes - EB-1",
+    "Permanent resident: approved - EB2",
+    "Permanent resident: approved via marriage",
+    "Permanent resident: Yes - through marriage",
+    "Permanent resident: Yes - employment based",
+    "Permanent resident: granted 2019 via family",
+    "Permanent resident: valid until Dec 2030",
+    "Permanent resident: Yes - valid until Dec 2030",
+    "Permanent resident: valid - renewing",
+    "Permanent resident: Yes - renewed 2024",
+    "Permanent resident: approved in March 2019",
+    "Permanent resident: granted in Jan 2020",
+    "Permanent resident: Yes - since March 2019",
+  ])("Q3: %j for a user in the US is the US", (status) => {
+    expect(inferWorkRights(status, US_USER)).toEqual({ countries: ["US"], known: true });
+  });
+
+  it.each<[string, string, string[]]>([
+    ["PR: Yes - landed immigrant", "Canada", ["CA"]],
+    ["PR: Yes - Express Entry", "Canada", ["CA"]],
+    ["PR: Yes - landed 2019", "Canada", ["CA"]],
+    ["Permanent resident: Yes - indefinite leave", "United Kingdom", ["GB"]],
+    ["Permanent resident: Yes - 189 visa", "Australia", ["AU"]],
+    ["Citizen: Yes - by descent", "United Kingdom", ["GB", "IE"]],
+    ["Citizen: Yes - by marriage", US_USER, ["US"]],
+    ["Citizen: Yes - via naturalization", US_USER, ["US"]],
+    ["Citizen: Yes - passport holder", US_USER, ["US"]],
+    ["Citizen: Yes - certificate", US_USER, ["US"]],
+  ])("Q3: %j living in %j is home", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, string]>([
+    ["Citizen: Yes - ask me", "India"],
+    ["Citizen: Yes - available on request", "India"],
+    ["Citizen: Yes - n/a", "India"],
+    ["Citizen: Yes - not sure?", "India"],
+    ["Citizen: Yes?", "India"],
+    ["Permanent resident: Yes - Canada?", US_USER],
+  ])("Q3: %j living in %j withholds, so it says nothing", (status, country) => {
+    expect(inferWorkRights(status, country)).toEqual(UNKNOWN);
+  });
+
+  // Q4: "native" is a yes only alone or before the home country's demonym.
+  it("Q4: a native speaker of a language is no citizen of anywhere", () => {
+    expect(inferWorkRights("Citizen: Native English speaker", US_USER)).toEqual(UNKNOWN);
+    expect(inferWorkRights("Citizen: Native American", US_USER)).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+    expect(inferWorkRights("Citizen: Native American", "India")).toEqual(UNKNOWN);
+  });
+
+  // Q5: "<demonym>-born" counts for the home country, or for the US.
+  it.each<[string, string, string[]]>([
+    ["Citizen: Indian-born", "India", ["IN"]],
+    ["Citizen: American-born", "India", ["US"]],
+    ["Citizen: US-born", "India", ["US"]],
+    ["Citizen: Yes - US-born", "India", ["US"]],
+    ["Citizen: Yes - Indian-born", "India", ["IN"]],
+  ])("Q5: %j living in %j", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each(["Citizen: Indian-born", "Citizen: Canadian-born", "Citizen: Yes - Indian-born"])(
+    "Q5: %j for a user in the US says nothing",
+    (status) => {
+      expect(inferWorkRights(status, US_USER)).toEqual(UNKNOWN);
+    },
+  );
 });

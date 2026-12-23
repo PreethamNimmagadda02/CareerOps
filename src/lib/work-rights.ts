@@ -13,7 +13,13 @@ import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js"
 import { FREE_MOVEMENT_AREAS, freeMovementCountries } from "./geo/free-movement.js";
 import { placeInfo } from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
-import { WORK_PERMITS, WORK_RIGHTS_WORDS, type WorkPermit } from "./geo/work-permits.js";
+import { subdivisionCountriesForCode } from "./geo/subdivisions.js";
+import {
+  BIRTHRIGHT_CITIZENSHIP,
+  WORK_PERMITS,
+  WORK_RIGHTS_WORDS,
+  type WorkPermit,
+} from "./geo/work-permits.js";
 import type { Profile } from "./profile-store.js";
 
 export type SponsorshipNeed = "needs" | "no_need" | "unknown";
@@ -808,6 +814,8 @@ function lastWord(text: string): string {
 
 interface StatusContext {
   caps: boolean;
+  /** The countries the profile says the user lives in. */
+  home: readonly string[];
   /** A bracket beside the clause names something that couldn't be read: home doesn't stand in for it. */
   noHome: boolean;
 }
@@ -839,12 +847,16 @@ interface TailOptions {
   /** A citizenship: a city or a state names no country to be a citizen of. */
   citizenship?: boolean;
   /**
-   * An answer to a citizenship or residence question, after ":", "?", a dash or "is": only a plain
-   * yes-type answer leaves it at home, and any other text that names no country is unreadable.
+   * An answer to a citizenship or residence question, after ":", "?", a dash or "is": a plain
+   * yes-type answer leaves it at home, with what may follow it (`readAfterYes`); other text that
+   * names no country is unreadable.
    */
   answer?: boolean;
-  /** The rest of an answer after its yes-type words: they aren't read again. */
-  afterYes?: boolean;
+  /**
+   * The countries the profile says the user lives in. In an answer, a US state code is home for a
+   * user in the US, and "native" or "<demonym>-born" count only for the user's own country.
+   */
+  home?: readonly string[];
 }
 
 /**
@@ -857,11 +869,11 @@ const UNPLACED_TAIL =
 /**
  * The plain yes-type answers to "Citizen?" or "PR:", the only words after ":", "?", a dash or "is"
  * that leave a citizenship or residence at home: yes, holder, valid, approved, full, unrestricted,
- * fine, naturalized, (by) birth, native, active, lawful, conditional, "since 2019", a year, "10
- * years". The need words ("no sponsorship needed", "needs sponsorship", "not an issue") are what a
- * sponsorship phrase leaves behind.
+ * fine, naturalized, (by) birth, active, lawful, conditional, "since 2019", a year, "10 years".
+ * "native" is read on its own (`NATIVE_LEAD`). The need words ("no sponsorship needed", "needs
+ * sponsorship", "not an issue") are what a sponsorship phrase leaves behind.
  */
-const YES_WORDS = String.raw`yes|y|true|holder|approved|valid|granted|confirmed|here|full|unrestricted|no\s+restrictions?|ok|okay|fine|naturali[sz]ed|natural\s*born|born|(?:by\s+|since\s+)?birth|birthright|native|active|lawful|legal|current|currently|permanent|conditional|need(?:ed|s|ing)?|require(?:d|s)?|requiring|necessary|not\s+(?:needed|required|necessary)|(?:not\s+)?an?\s+(?:issue|problem)|since\s+\d{4}|\d{4}|\d{1,3}\s*\+?\s*years?`;
+const YES_WORDS = String.raw`yes|y|true|holder|approved|valid|granted|confirmed|here|full|unrestricted|no\s+restrictions?|ok|okay|fine|naturali[sz]ed|natural\s*born|born|(?:by\s+|since\s+)?birth|birthright|active|lawful|legal|current|currently|permanent|conditional|need(?:ed|s|ing)?|require(?:d|s)?|requiring|necessary|not\s+(?:needed|required|necessary)|(?:not\s+)?an?\s+(?:issue|problem)|since\s+\d{4}|\d{4}|\d{1,3}\s*\+?\s*years?`;
 /**
  * The need words among them. What follows one is about the sponsorship, not the status ("Citizen:
  * needs sponsorship for jobs in Canada"), so it isn't read.
@@ -875,9 +887,8 @@ let yesAnswerPattern: RegExp | null = null;
 
 /**
  * A plain yes-type answer at the start of the text, with any more of them and their filler words
- * after it: "Yes", "Yes I am", "Full work rights", "Since 2019". What follows is read on its own: a
- * country there is the answer ("Yes - Canada"), and anything else that isn't a country leaves it
- * unread. Built on first use; no g flag, so it holds no state.
+ * after it: "Yes", "Yes I am", "Full work rights", "Since 2019". What follows is read on its own
+ * (`readAfterYes`). Built on first use; no g flag, so it holds no state.
  */
 function yesAnswer(): RegExp {
   yesAnswerPattern ??= new RegExp(
@@ -888,12 +899,26 @@ function yesAnswer(): RegExp {
 }
 
 /**
- * What comes between a yes-type answer and the country after it: punctuation ("Yes - Canada", "Yes
- * (Australia)"), an "and" that adds the country to the user's own (group 1), and "in", "of" or
- * "from" (group 2: "granted in Canada").
+ * What comes between a yes-type answer and the rest of it: punctuation ("Yes - Canada", "Yes
+ * (Australia)"), a conjunction (group 1: "Yes and Canada", "Yes but need sponsorship"), and "in",
+ * "of" or "from" (group 2: "granted in Canada").
  */
 const AFTER_YES =
-  /^[^\p{L}\p{N}&]*(?:(and|plus|&)(?![\p{L}\p{N}]))?[^\p{L}\p{N}]*(?:(in|of|from)(?![\p{L}\p{N}])\s*)?/iu;
+  /^[^\p{L}\p{N}&]*(?:(and|plus|but|so|though|however|&)(?![\p{L}\p{N}]))?[^\p{L}\p{N}]*(?:(in|of|from)(?![\p{L}\p{N}])\s*)?/iu;
+/**
+ * The rest of an answer that withholds it: "no", "not", "n/a", "see resume", "ask me", "on request",
+ * "born in". A "?" doubts it wherever it stands (`readAfterYes`).
+ */
+const WITHHOLDING =
+  /(?<![\p{L}\p{N}])(?:no|not|n\/a|na|see|ask|(?:on|upon)\s+request|born\s+in)(?![\p{L}\p{N}])/iu;
+/** "resident", which an answer says again beside its status words ("Yes - CA resident"). Global: `matchAll` only. */
+const RESIDENT_WORD = /(?<![\p{L}\p{N}])residents?(?![\p{L}\p{N}])/gu;
+/** A two-letter word at the start of the text, punctuation aside: "CA", "(MA)". */
+const CODE_LEAD = /^[^\p{L}\p{N}]*(\p{L}{2})(?![\p{L}\p{N}])/u;
+/** "resident" at the start of the text. */
+const RESIDENT_LEAD = /^residents?(?![\p{L}\p{N}])/iu;
+/** "native" at the start of an answer: a yes alone, or before the user's own demonym ("Native American"). */
+const NATIVE_LEAD = /^native(?![\p{L}\p{N}])/iu;
 /** A yes-type answer that ends in "born" or "birth": a place after "in" is where, not the citizenship. */
 const BORN_END = /(?:born|birth)\s*$/i;
 /** A country written against "born" in an answer, its hyphen gone: "US-born" is "USborn". */
@@ -990,22 +1015,160 @@ function readPlaceStart(
   return { country: null, place };
 }
 
+/** `text` with the status words an answer says again ("PR", "citizen", "resident") blanked out, so indices hold. */
+function withoutStatusWords(text: string): string {
+  const low = text.toLowerCase();
+  if (low.length !== text.length) return text;
+  const words = statusWords();
+  const blanked = new Uint8Array(text.length);
+  for (const pattern of [words.citizenshipAll, words.residenceAll, RESIDENT_WORD]) {
+    for (const match of low.matchAll(pattern)) {
+      blanked.fill(1, match.index, match.index + match[0].length);
+    }
+  }
+  let rest = "";
+  for (let i = 0; i < text.length; i++) rest += blanked[i] === 1 ? " " : text.charAt(i);
+  return rest;
+}
+
+/** True when `text` holds a two-letter word that is a country code: "US", "uk". */
+function hasCodeWord(text: string): boolean {
+  countryCodeSet ??= new Set(COUNTRY_CODES);
+  const codes = countryCodeSet;
+  return lettersOf(text).some((word) => word.length === 2 && codes.has(word.toUpperCase()));
+}
+
+/** A two-letter word that starts the rest of an answer, and how it stands there. */
+interface LeadingCode {
+  code: string;
+  end: number;
+  /** Nothing but punctuation follows it as written: "Yes - CA". */
+  alone: boolean;
+  /** The answer's own status word follows it: "Yes - US citizen since 2010", "Yes - CA resident". */
+  beforeStatus: boolean;
+  /** That status word is "resident": "Yes - CA resident". */
+  beforeResident: boolean;
+}
+
 /**
- * The rest of an answer after its yes-type words (`end`): a country there is the answer ("Yes -
- * Canada", "granted in Canada"), and after "and" it is named beside the user's own ("Yes and
- * Canada"); nothing more ("Yes."), or the user's own country, leaves it at home; anything else
- * ("Yes - see resume") is unread. So is a birthplace ("born in India"): being born there is no
- * claim to its citizenship.
+ * The two-letter word that starts the rest of an answer, when it is all the rest holds or stands
+ * right before the answer's own status word; otherwise null. `raw` is the rest as written, `rest`
+ * the same text with its status words blanked (`withoutStatusWords`).
+ */
+function leadingCode(raw: string, rest: string): LeadingCode | null {
+  const lead = CODE_LEAD.exec(rest);
+  if (lead?.[1] === undefined) return null;
+  const end = lead[0].length;
+  const code = lead[1].toUpperCase();
+  if (!/[\p{L}\p{N}]/u.test(raw.slice(end))) {
+    return { code, end, alone: true, beforeStatus: false, beforeResident: false };
+  }
+  const next = end + (/^\s*/u.exec(raw.slice(end))?.[0].length ?? 0);
+  if (!/\p{L}/u.test(raw.charAt(next)) || rest.charAt(next) !== " ") return null;
+  const beforeResident = RESIDENT_LEAD.test(raw.slice(next));
+  return { code, end, alone: false, beforeStatus: true, beforeResident };
+}
+
+/** True when `code` is a US state and the user lives in the US: "CA" is California there. */
+function isUsStateAtHome(code: string, home: readonly string[]): boolean {
+  return home.includes("US") && subdivisionCountriesForCode(code).includes("US");
+}
+
+/**
+ * The rest of an answer after its yes-type words (`end`):
+ * - a country there is the answer ("Yes - Canada", "granted in Canada"); after a conjunction it is
+ *   named beside the user's own ("Yes and Canada"). A two-letter code counts only when it is all the
+ *   rest holds ("Yes - CA") or stands before the status word ("Yes - US citizen since 2010"); for a
+ *   user in the US, a state code there is home ("Yes - CA", "Yes - MA resident");
+ * - "<country>-born" reads as it does on its own (`readBornIn`): "Yes - US-born";
+ * - the answer's own status word said again is filler ("Yes - PR card", "Yes - CA resident");
+ * - a conjunction with no country after it ends the answer ("Yes but need sponsorship in the US"),
+ *   and need words are about the sponsorship, so home stands;
+ * - a "?" anywhere doubts the answer ("Yes?"), and text that withholds is unread: "other", "dual",
+ *   "prefer not to say", "no", "not", "n/a", "see resume", "ask me", "on request", "born in", or a
+ *   place that isn't a country;
+ * - any other detail ("Yes - card holder", "approved via marriage", "valid until Dec 2030") leaves
+ *   the answer at home.
  */
 function readAfterYes(body: string, end: number, options: TailOptions): Tail {
   const between = AFTER_YES.exec(body.slice(end));
   if (between?.[2]?.toLowerCase() === "in" && BORN_END.test(body.slice(0, end))) {
     return { kind: "unread" };
   }
+  // "Yes?", "Yes - Canada?": the user doubts the answer.
+  if (body.includes("?")) return { kind: "unread" };
+  const conjunction = between?.[1] !== undefined;
   const from = end + (between?.[0].length ?? 0);
-  const rest = readTail(body.slice(from), { ...options, afterYes: true });
-  if (rest.kind !== "named") return rest;
-  return { ...rest, end: from + rest.end, home: rest.home === true || between?.[1] !== undefined };
+  const raw = body.slice(from);
+  const rest = withoutStatusWords(raw);
+  if (!/[\p{L}\p{N}]/u.test(rest)) return { kind: "none" };
+  const space = /^\s*/u.exec(rest)?.[0].length ?? 0;
+  const born = readBornIn(rest.slice(space), options);
+  if (born !== null) return shiftTail(born, from + space);
+  const code = leadingCode(raw, rest);
+  if (code !== null) {
+    const home = options.home ?? [];
+    if ((code.alone || code.beforeResident) && isUsStateAtHome(code.code, home)) {
+      return { kind: "none" };
+    }
+    countryCodeSet ??= new Set(COUNTRY_CODES);
+    if (code.beforeStatus && countryCodeSet.has(code.code)) {
+      const named = { countries: [code.code], areas: [] };
+      return { kind: "named", named, end: from + code.end, home: conjunction };
+    }
+  }
+  const read = readTail(rest, {
+    caps: options.caps,
+    citizenship: options.citizenship,
+    home: options.home,
+  });
+  if (read.kind === "named") {
+    const whole = !/[\p{L}\p{N}]/u.test(rest.slice(read.end));
+    if (whole || !hasCodeWord(rest.slice(0, read.end))) {
+      return { ...read, end: from + read.end, home: read.home === true || conjunction };
+    }
+  }
+  if (conjunction || NEED_WORD.test(rest)) return { kind: "none" };
+  if (WITHHOLDING.test(rest) || read.kind === "unread") return { kind: "unread" };
+  return { kind: "none" };
+}
+
+/**
+ * "<country>-born" at the start of an answer ("Citizen: US-born"), or null when it isn't there. It
+ * counts when the country is the user's own or birth there makes a citizen: "Indian-born" from a
+ * user in the US is no claim to Indian citizenship, so it is unread.
+ */
+function readBornIn(body: string, options: TailOptions): Tail | null {
+  const born = BORN_IN.exec(body);
+  const bornIn = born?.[1] === undefined ? null : readCountryPiece(born[1], options.caps);
+  if (born === null || bornIn === null) return null;
+  const home = options.home ?? [];
+  const counts =
+    bornIn.areas.length === 0 &&
+    bornIn.countries.every(
+      (country) => home.includes(country) || BIRTHRIGHT_CITIZENSHIP.includes(country),
+    );
+  return counts ? { kind: "named", named: bornIn, end: born[0].length } : { kind: "unread" };
+}
+
+/**
+ * The rest of an answer after "native" (`end`): nothing more ("Citizen: native") leaves it at home,
+ * and so does the user's own demonym ("Native American" in the US); anything else ("Native English
+ * speaker") is unread.
+ */
+function readAfterNative(body: string, end: number, options: TailOptions): Tail {
+  const rest = body.slice(end);
+  if (!/[\p{L}\p{N}]/u.test(rest)) return { kind: "none" };
+  const home = options.home ?? [];
+  const read = countriesAfter(rest, { caps: options.caps });
+  const ownDemonym =
+    read !== null &&
+    read.named.areas.length === 0 &&
+    read.named.countries.length > 0 &&
+    read.named.countries.every((country) => home.includes(country));
+  return read !== null && ownDemonym
+    ? { kind: "named", named: read.named, end: end + read.end }
+    : { kind: "unread" };
 }
 
 function readTail(tail: string, options: TailOptions): Tail {
@@ -1030,13 +1193,11 @@ function readTail(tail: string, options: TailOptions): Tail {
   if (!/\p{L}/u.test(body)) return { kind: "none" };
   if (UNPLACED_TAIL.test(body)) return { kind: "unread" };
   if (options.answer) {
-    // "Citizen: US-born": the country written against "born".
-    const born = BORN_IN.exec(body);
-    const bornIn = born?.[1] === undefined ? null : readCountryPiece(born[1], options.caps);
-    if (born !== null && bornIn !== null) {
-      return { kind: "named", named: bornIn, end: lead + born[0].length };
-    }
-    const yes = options.afterYes ? null : yesAnswer().exec(body);
+    const born = readBornIn(body, options);
+    if (born !== null) return shiftTail(born, lead);
+    const native = NATIVE_LEAD.exec(body);
+    if (native !== null) return shiftTail(readAfterNative(body, native[0].length, options), lead);
+    const yes = yesAnswer().exec(body);
     if (yes !== null && NEED_WORD.test(yes[0])) return { kind: "none" };
     if (yes !== null) return shiftTail(readAfterYes(body, yes[0].length, options), lead);
   }
@@ -1095,6 +1256,7 @@ function readStatusWords(
         ofIntro: /^\s*(?:of|from)\b/.test(introduced[0]),
         answer: !/^\s*(?:of|from|in)\b/.test(introduced[0]),
         citizenship,
+        home: context.home,
       });
       if (tail.kind === "named") {
         addNamed(named, tail.named);
@@ -1302,7 +1464,7 @@ interface ClauseText {
 }
 
 /** Read one clause into `reading`. A clause that says a status isn't held, or isn't the user's, adds nothing. */
-function readClause(input: ClauseText, reading: Reading): void {
+function readClause(input: ClauseText, reading: Reading, home: readonly string[]): void {
   const clause = prepareClause(input.text);
   if (clause.low === "") return;
   const caps = isCapitals(clause);
@@ -1373,7 +1535,7 @@ function readClause(input: ClauseText, reading: Reading): void {
   const abroadWord = blankWord(clause, words.abroad);
 
   // 8. Citizenship, expanded by free movement.
-  const context: StatusContext = { caps, noHome: input.noHome };
+  const context: StatusContext = { caps, home, noHome: input.noHome };
   const citizen = readStatusWords(clause, words.citizenship, CITIZENSHIP_INTRO, context, true);
   local.countries.push(...citizenReach(citizen.named));
   if (citizen.atHome) local.citizenAtHome = true;
@@ -1663,11 +1825,15 @@ function statusClauses(visaStatus: string): ClauseInput[] {
   }));
 }
 
-/** Read every clause of a visa status, without the list items `drop` picks. */
-function readClauses(inputs: readonly ClauseInput[], drop: (item: ListItem) => boolean): Reading {
+/** Read every clause of a visa status, without the list items `drop` picks; `home` is where the user lives. */
+function readClauses(
+  inputs: readonly ClauseInput[],
+  drop: (item: ListItem) => boolean,
+  home: readonly string[],
+): Reading {
   const reading = emptyReading();
   for (const input of inputs) {
-    readClause({ text: input.text(drop), noHome: input.noHome }, reading);
+    readClause({ text: input.text(drop), noHome: input.noHome }, reading, home);
   }
   return reading;
 }
@@ -1691,8 +1857,9 @@ function readClauses(inputs: readonly ClauseInput[], drop: (item: ListItem) => b
 export function inferWorkRights(visaStatus: string, country: string): WorkRights {
   if (typeof visaStatus !== "string") return unknownRights();
   const inputs = statusClauses(visaStatus);
-  let reading = readClauses(inputs, keepEveryItem);
-  let countries = reachOf(reading, country);
+  const home = homeCountries(country);
+  let reading = readClauses(inputs, keepEveryItem, home);
+  let countries = reachOf(reading, home);
   if (clashesWithVisa(reading, countries)) {
     // A country that only a list item brought isn't a reason to give up: read the text again without
     // the items that reach a visa's country, or else without every item.
@@ -1703,8 +1870,8 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
     ];
     for (const drop of drops) {
       if (!inputs.some((input) => input.items.some(drop))) continue;
-      const again = readClauses(inputs, drop);
-      const againCountries = reachOf(again, country);
+      const again = readClauses(inputs, drop, home);
+      const againCountries = reachOf(again, home);
       if (!clashesWithVisa(again, againCountries)) {
         reading = again;
         countries = againCountries;
@@ -1720,16 +1887,15 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
 }
 
 /** Where a reading puts the user: what it names, and the home country when the text says they are at home. */
-function reachOf(reading: Reading, country: string): Set<string> {
+function reachOf(reading: Reading, home: readonly string[]): Set<string> {
   const countries = new Set(reading.countries);
   const heldAtHome =
     reading.residentAtHome || reading.authorizedAtHome || (reading.needsSponsor && reading.abroad);
   if ((reading.citizenAtHome || heldAtHome) && !reading.sawVisa) {
-    const home = homeCountries(country);
     // A citizen with no country named is a citizen of the home country, so they reach its
     // free-movement area, as a named citizenship does. Residence and authorization stay at home.
     if (reading.citizenAtHome) {
-      for (const code of citizenReach({ countries: home, areas: [] })) countries.add(code);
+      for (const code of citizenReach({ countries: [...home], areas: [] })) countries.add(code);
     }
     if (heldAtHome) for (const code of home) countries.add(code);
   }

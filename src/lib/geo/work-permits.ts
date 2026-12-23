@@ -154,3 +154,10 @@ export const WORK_RIGHTS_WORDS: {
     "expired",
   ],
 };
+
+/**
+ * Countries where birth makes a citizen, so "US-born" or "American-born" in a citizenship answer reads
+ * as that citizenship wherever the user lives. Any other "<demonym>-born" counts only for the user's
+ * own country: being born somewhere is no claim to its citizenship.
+ */
+export const BIRTHRIGHT_CITIZENSHIP: readonly string[] = ["US"];
