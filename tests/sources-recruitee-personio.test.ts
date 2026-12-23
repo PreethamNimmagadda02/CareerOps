@@ -632,12 +632,12 @@ describe("parsePersonioXml", () => {
     expect(parsePersonioXml("<workzag-jobs><position><id>1</id><name>A")).toEqual([marker]);
   });
 
-  it("reads no position past the closing root", () => {
+  it("reads no position past the closing root, and marks the read as cut off", () => {
     expect(
       parsePersonioXml(
         "<workzag-jobs></workzag-jobs><position><id>9</id><name>Late</name></position>",
       ),
-    ).toEqual([]);
+    ).toEqual([{ id: "", name: "", offices: [], createdAt: null }]);
   });
 
   it("decodes the text of a CDATA section too, once", () => {
@@ -747,5 +747,57 @@ describe("parsePersonioXml on large input", () => {
   ])("reads %s in linear time", (_what, body) => {
     const { ms } = timed(feed(body));
     expect(ms).toBeLessThan(1500);
+  });
+});
+
+describe("a closing root that came early", () => {
+  const marker = { id: "", name: "", offices: [], createdAt: null };
+  const first = "<position><id>1</id><name>A</name></position>";
+  const late = "<position><id>2</id><name>B</name></position>";
+
+  it("returns a marker after the positions read, so the read is partial", () => {
+    expect(parsePersonioXml(`<workzag-jobs>${first}</workzag-jobs>${late}</workzag-jobs>`)).toEqual(
+      [{ id: "1", name: "A", offices: [], createdAt: null }, marker],
+    );
+    expect(parsePersonioXml(`<workzag-jobs/>${late}`)).toEqual([marker]);
+  });
+
+  it.each([
+    ["white space", "\n  \n"],
+    ["a position-like tag name", "<positions><id>2</id></positions>"],
+    ["an unrelated element", "<footer>bye</footer>"],
+  ])("does not mark a feed that ends in %s after the closing root", (_what, tail) => {
+    expect(parsePersonioXml(`<workzag-jobs>${first}</workzag-jobs>${tail}`)).toEqual([
+      { id: "1", name: "A", offices: [], createdAt: null },
+    ]);
+  });
+
+  it("does not mark a feed whose descriptions hold a closing root and a position inside CDATA", () => {
+    const description = `<jobDescriptions><jobDescription><value><![CDATA[</workzag-jobs>${late}]]></value></jobDescription></jobDescriptions>`;
+    expect(
+      parsePersonioXml(
+        `<workzag-jobs><position><id>1</id><name>A</name>${description}</position></workzag-jobs>`,
+      ),
+    ).toEqual([{ id: "1", name: "A", offices: [], createdAt: null }]);
+  });
+
+  it("leaves the board's read partial, so no posting is retired on it", async () => {
+    routeFetch({
+      [pxApi]: { body: `<workzag-jobs>${first}</workzag-jobs>${late}</workzag-jobs>` },
+    });
+    const r = await scanCompany(pxCompany);
+    expect(r.error).toBe("");
+    expect(r.jobs.map((j) => j.title)).toEqual(["A"]);
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("still reads a whole feed with a closing root as complete", async () => {
+    routeFetch({ [pxApi]: { body: `${feed(first, late)}\n` } });
+    const r = await scanCompany(pxCompany);
+    expect(r.error).toBe("");
+    expect(r.jobs.map((j) => j.title)).toEqual(["A", "B"]);
+    expect(r.complete).toBeUndefined();
+    expect(companiesSafeToRetire([r], [])).toEqual(["Acme"]);
   });
 });

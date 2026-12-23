@@ -201,7 +201,8 @@ function readPosition(xml: string, mask: string): PersonioPosition {
  *   - a position with a <jobDescriptions> or <additionalOffices> that is never closed;
  *   - a root that is never closed, after the positions it has. Only `<workzag-jobs/>` and a
  *     closed root are a full read, so a body cut off between two positions is not one.
- * - Positions after the closing root are not read.
+ * - Positions after the closing root are not read, and a <position> after it makes the read partial
+ *   too: a closing root that came early (stray, outside CDATA) hides the positions that follow it.
  * - Linear in the size of the text: tags are found with indexOf, never with a pattern run over
  *   the whole document.
  */
@@ -212,7 +213,8 @@ export function parsePersonioXml(xml: string): PersonioPosition[] {
   const feed = mask.slice(root.start, root.end);
   const feedXml = xml.slice(root.start, root.end);
   const positions: PersonioPosition[] = [];
-  let cutOff = !root.closed;
+  // A <position> after the closing root means that root closed early: the rest is unread.
+  let cutOff = !root.closed || findOpenTag(mask, "position", root.stop) !== -1;
   for (let from = 0; ; ) {
     const element = nextElement(feed, "position", from);
     if (element === null) break;
