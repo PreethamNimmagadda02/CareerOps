@@ -258,3 +258,44 @@ describe("world word lists", () => {
     }
   });
 });
+
+describe("trade-mark signs", () => {
+  it.each([
+    ["Senior Engineer™", "senior engineer"],
+    ["Engineer℠ II", "engineer ii"],
+    ["Acme® Cloud©", "acme cloud"],
+    ["Engineer™Lead", "engineer lead"],
+  ])("separates %j like a space: %j", (input, folded) => {
+    expect(foldText(input)).toBe(folded);
+  });
+
+  it("keeps foldTextKeepingCase lined up with foldText", () => {
+    for (const input of ["Senior Engineer™", "ACME® Cloud©", "Engineer℠"]) {
+      expect(foldTextKeepingCase(input).toLowerCase()).toBe(foldText(input));
+      expect(foldTextKeepingCase(input).length).toBe(foldText(input).length);
+    }
+  });
+
+  it("leaves text without them as it was", () => {
+    // "tm" written out is still "tm"; only the sign itself is a separator.
+    expect(foldText("Tm Engineer")).toBe("tm engineer");
+    expect(foldText("ＴＭ")).toBe("tm");
+  });
+});
+
+describe("unicodeWordPattern with punctuation at an edge", () => {
+  it.each([
+    [[".net"], "ASP.NET Developer", true],
+    [[".net"], ".NET Developer", true],
+    [[".net"], "C#/.NET Developer", true],
+    [[".net"], "Senior Net Developer", false],
+    [["c++"], "C++ Engineer", true],
+    [["c#"], "C# Developer", true],
+    [["c#"], "Abc# Developer", false],
+    [["c++"], "ObjC++ Developer", false],
+    [["node.js"], "Node.js Engineer", true],
+    [["ai"], "Kai Engineer", false],
+  ])("fences only a letter or digit edge: %j in %j", (words, text, expected) => {
+    expect(unicodeWordPattern(words).test(foldText(text))).toBe(expected);
+  });
+});
