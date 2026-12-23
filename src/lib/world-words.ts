@@ -265,3 +265,67 @@ export const LIST_JOINING_WORDS: readonly string[] = [
   "ve",
   "veya",
 ];
+
+/**
+ * "New" in the languages job posts use. A country name right after one of these, capitalised
+ * ("New Britain", "New Holland"), names another place, unless the whole phrase is a known name
+ * ("New Zealand", "Nueva Zelanda").
+ */
+export const NEW_PREFIX_WORDS: readonly string[] = [
+  "new",
+  "nueva",
+  "nuevo",
+  "nova",
+  "novo",
+  "nouvelle",
+  "nouveau",
+  "neu",
+  "nieuw",
+];
+
+/**
+ * Time zone abbreviations, in capitals. "Remote (MT)" is Mountain Time, not Malta: on their
+ * own these are never read as country codes, though after a city or an unknown place they still
+ * are ("Bozeman, MT", "Lisbon, PT").
+ */
+export const TIME_ZONE_CODES: readonly string[] = [
+  // North America
+  "ET",
+  "CT",
+  "MT",
+  "PT",
+  "EST",
+  "EDT",
+  "CST",
+  "CDT",
+  "MST",
+  "MDT",
+  "PST",
+  "PDT",
+  "AKST",
+  "HST",
+  // Europe and the world clock
+  "GMT",
+  "UTC",
+  "BST",
+  "CET",
+  "CEST",
+  "EET",
+  "EEST",
+  "WET",
+  // Asia and Oceania
+  "IST",
+  "SGT",
+  "HKT",
+  "JST",
+  "KST",
+  "AEST",
+  "AEDT",
+  "ACST",
+  "AWST",
+  "NZST",
+  "NZDT",
+  // South America
+  "BRT",
+  "ART",
+];

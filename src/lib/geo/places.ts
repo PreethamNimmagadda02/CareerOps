@@ -10,18 +10,22 @@
  *   starts a new segment, so "Austin, TX" has two.
  * - Mentions are found left to right: the longest run of tokens that is a country, region,
  *   subdivision or city name; inside Han, kana or Thai text, the longest name anywhere; else a
- *   2–3 letter capitals code that has its segment to itself.
+ *   2–3 letter capitals code that has its segment to itself, or a 2-letter one that ends its
+ *   segment right after a city ("Dublin OH"). A country name after a capitalised "New" names
+ *   another place ("New Britain").
  * - Rules R1–R6 (see `readPart`) turn mentions into countries. When a name or code could mean
  *   two countries and nothing in the part settles it, it gives none: a wrong country is worse
  *   than no country.
  */
 import {
   LIST_JOINING_WORDS,
+  NEW_PREFIX_WORDS,
   PLACE_FILLER_WORDS,
   REMOTE_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
   STREET_WORDS,
+  TIME_ZONE_CODES,
   WORLDWIDE_WORDS,
 } from "../world-words.js";
 import { CITIES, CITY_CODES, type City } from "./cities.js";
@@ -99,6 +103,8 @@ interface Mention {
   readonly entries: readonly Entry[];
   /** The capitals of a code; null for a name. */
   readonly code: string | null;
+  /** A code that ends its segment right after a city in it ("Dublin OH"). */
+  readonly afterCityInSegment: boolean;
   /** Countries the name could mean, regions aside, in entry order. R2 and R5 narrow them. */
   candidates: string[];
   /** Members of the regions the name is, A–Z. */
@@ -135,6 +141,10 @@ const STREET_GAP = /^[\s.]*$/u;
 const MAX_LINKING_WORDS = 2;
 /** The country whose subdivision code is read first after an unknown place (R3, R4). */
 const FIRST_COUNTRY_FOR_CODE = "US";
+/** What may sit between "New" and the name after it: spaces or a hyphen. */
+const NEW_PREFIX_GAP = /^[\s-]+$/u;
+const STARTS_UPPERCASE = /^\p{Lu}/u;
+const TRAILING_SEPARATOR = /[\s,;]/u;
 
 let index: PlaceIndex | undefined;
 let fillerWords: ReadonlySet<string> | undefined;
@@ -142,6 +152,9 @@ let countryCodes: ReadonlySet<string> | undefined;
 let streets: StreetWords | undefined;
 let listJoiners: ReadonlySet<string> | undefined;
 let citiesByKey: ReadonlyMap<string, City> | undefined;
+let newPrefixes: ReadonlySet<string> | undefined;
+let timeZones: ReadonlySet<string> | undefined;
+let countryStateCodes: ReadonlySet<string> | undefined;
 
 // ——— Lazy data ———
 
@@ -179,7 +192,7 @@ function buildIndex(): PlaceIndex {
         add(key, { kind: "region", region, capitalsOnly: false });
       }
     }
-    for (const acronym of region.capitalsOnly) {
+    for (const acronym of [...region.capitalsOnly, ...(region.capitalsEverywhere ?? [])]) {
       add(nameKey(acronym), { kind: "region", region, capitalsOnly: true });
     }
   }
@@ -244,6 +257,26 @@ function streetWords(): StreetWords {
 function listJoiningWords(): ReadonlySet<string> {
   listJoiners ??= new Set(LIST_JOINING_WORDS);
   return listJoiners;
+}
+
+function newPrefixWords(): ReadonlySet<string> {
+  newPrefixes ??= new Set(NEW_PREFIX_WORDS);
+  return newPrefixes;
+}
+
+function isTimeZone(code: string): boolean {
+  timeZones ??= new Set(TIME_ZONE_CODES);
+  return timeZones.has(code);
+}
+
+/** Codes that are both a country code and a US state code ("GA", "PA", "CA"). */
+function isCountryAndStateCode(code: string): boolean {
+  countryStateCodes ??= new Set(
+    SUBDIVISIONS.filter((record) => record.country === FIRST_COUNTRY_FOR_CODE)
+      .flatMap((record) => record.codes)
+      .filter(isCountryCode),
+  );
+  return countryStateCodes.has(code);
 }
 
 function cityWithKey(key: string): City | undefined {
@@ -384,6 +417,7 @@ function nameMention(
     offset,
     entries,
     code: null,
+    afterCityInSegment: false,
     candidates,
     regionMembers,
     // R1: a name with one candidate country is certain.
@@ -393,13 +427,14 @@ function nameMention(
   };
 }
 
-function codeMention(at: number, code: string): Mention {
+function codeMention(at: number, code: string, afterCityInSegment: boolean): Mention {
   return {
     first: at,
     last: at,
     offset: 0,
     entries: [],
     code,
+    afterCityInSegment,
     candidates: [],
     regionMembers: [],
     countries: [],
@@ -505,7 +540,22 @@ function namesInsideRun(tokens: readonly Token[], at: number): Mention[] {
     .map((name) => nameMention(at, at, name.start, name.entries));
 }
 
-/** Every name mention, left to right, leaving out names that are part of a street name. */
+/** A capitalised "New" (or "Nueva", "Neu", …) right before token `at` ("New Britain"). */
+function afterNewPrefix(tokens: readonly Token[], at: number): boolean {
+  const previous = tokens[at - 1];
+  return (
+    previous !== undefined &&
+    newPrefixWords().has(previous.fold) &&
+    STARTS_UPPERCASE.test(previous.raw) &&
+    NEW_PREFIX_GAP.test(tokens[at]?.gap ?? "")
+  );
+}
+
+/**
+ * Every name mention, left to right, leaving out names that are part of a street name. A
+ * country name after "New" names another place ("New Britain"), so it isn't that country; a
+ * whole name such as "New Zealand" was matched first, as the longest name.
+ */
 function findNames(tokens: readonly Token[]): Mention[] {
   const mentions: Mention[] = [];
   let at = 0;
@@ -513,7 +563,12 @@ function findNames(tokens: readonly Token[]): Mention[] {
     const name = longestName(tokens, at);
     if (name !== null) {
       const inStreet = streetWordAt(tokens, name.end) || streetWordBefore(tokens, at);
-      if (!inStreet) mentions.push(nameMention(at, name.end - 1, 0, name.entries));
+      const entries = afterNewPrefix(tokens, at)
+        ? name.entries.filter((entry) => entry.kind !== "country")
+        : name.entries;
+      if (!inStreet && entries.length > 0) {
+        mentions.push(nameMention(at, name.end - 1, 0, entries));
+      }
       at = name.end;
       continue;
     }
@@ -629,7 +684,8 @@ function withLeadingCityCode(tokens: readonly Token[], mentions: readonly Mentio
 /**
  * A 2–3 letter capitals token that no name holds is a code when every other token in its
  * segment is filler. A code that is also a filler word ("IN", "OR", "DE", "NO") must be alone
- * in its segment, postal codes aside. Codes in a list ("DE OR NL") count too.
+ * in its segment, postal codes aside. Codes in a list ("DE OR NL") count too, as does a
+ * 2-letter token that ends its segment right after a city ("Dublin OH", "Berlin DE").
  */
 function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention[] {
   const holder = holders(tokens.length, names);
@@ -653,8 +709,20 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
       }
       // The token counts itself: in `words` always, in `blocking` when it isn't filler.
       const alone = token.filler ? words === 1 : blocking === 1;
-      if (!alone && listItems === undefined) listItems = codeListItems(tokens, range, holder);
-      if (alone || listItems?.has(at)) codes.push(codeMention(at, token.raw));
+      const previous = holder[at - 1];
+      const afterCity =
+        at === last &&
+        at > first &&
+        token.raw.length === 2 &&
+        previous !== undefined &&
+        previous.last === at - 1 &&
+        isCity(previous);
+      if (!alone && !afterCity && listItems === undefined) {
+        listItems = codeListItems(tokens, range, holder);
+      }
+      if (alone || afterCity || listItems?.has(at)) {
+        codes.push(codeMention(at, token.raw, afterCity));
+      }
     }
   }
   return codes;
@@ -680,10 +748,26 @@ interface CodeContext {
   readonly dropBefore: () => void;
 }
 
+/** R3: a code after an unknown place is a US state, else an unambiguous country or state. */
+function readAfterUnknownPlace(
+  code: string,
+  country: boolean,
+  withSubdivision: readonly string[],
+): string[] {
+  if (withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) return [FIRST_COUNTRY_FOR_CODE];
+  if (country && withSubdivision.length === 0) return [code];
+  if (!country && withSubdivision.length === 1) return [...withSubdivision];
+  return [];
+}
+
 /** R1 for alpha-3 codes, the "K-XX" exception, then R2–R4. Returns the code's countries. */
 function readCode(mention: Mention, context: CodeContext): string[] {
   const { tokens, before } = context;
   const code = mention.code ?? "";
+  const afterCity = before !== undefined && before.code === null && readsAgainstCode(before);
+  // A time zone ("Remote (MT)") is a code only after a city (R2) or an unknown place (R3).
+  if (isTimeZone(code) && !afterCity && !context.unknownPlaceBefore()) return [];
+
   // R1: an alpha-3 code is certain.
   if (code.length === 3 && Object.hasOwn(ALPHA3_CODES, code)) {
     const alpha3 = ALPHA3_CODES[code];
@@ -710,7 +794,7 @@ function readCode(mention: Mention, context: CodeContext): string[] {
 
   // R2: a code after a city reads against the city's countries. A state name reads the same
   // way ("Indiana, IN" is Indiana, not India; "Victoria, BC" is not in Australia).
-  if (before !== undefined && before.code === null && readsAgainstCode(before)) {
+  if (before !== undefined && afterCity) {
     const matching = before.candidates.filter((each) => withSubdivision.includes(each));
     if (matching.length > 0) {
       narrow(before, matching);
@@ -720,8 +804,16 @@ function readCode(mention: Mention, context: CodeContext): string[] {
       narrow(before, [code]);
       return [code];
     }
-    // The code contradicts the place: drop it and read the code after an unknown place.
+    // The code contradicts the place: drop it and read the code after an unknown place, which
+    // the dropped place now is, even in the code's own segment ("Athens GA"). In that segment,
+    // only a state code that names one place overrules the city: "Berlin IT" is a department in
+    // Berlin, and AM in "Berlin AM" is Armenia or Amazonas.
+    const afterUnknown = readAfterUnknownPlace(code, country, withSubdivision);
+    if (mention.afterCityInSegment && (withSubdivision.length === 0 || afterUnknown.length === 0)) {
+      return [];
+    }
     context.dropBefore();
+    return afterUnknown;
   }
 
   // A country name, then a code in the next segment: the country's own code or one of its
@@ -743,13 +835,7 @@ function readCode(mention: Mention, context: CodeContext): string[] {
     }
   }
 
-  // R3: a code after an unknown place.
-  if (context.unknownPlaceBefore()) {
-    if (withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) return [FIRST_COUNTRY_FOR_CODE];
-    if (country && withSubdivision.length === 0) return [code];
-    if (!country && withSubdivision.length === 1) return withSubdivision;
-    return [];
-  }
+  if (context.unknownPlaceBefore()) return readAfterUnknownPlace(code, country, withSubdivision);
 
   // R4: nothing place-like before it, or it follows a country, region or subdivision.
   if (country) return [code];
@@ -776,8 +862,11 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
   });
   const drop = (mention: Mention): void => {
     mention.dropped = true;
-    markUnknown(mention.first, mention.last);
+    // A time zone that names nothing is not an unknown place either.
+    if (!isTimeZone(mention.code ?? "")) markUnknown(mention.first, mention.last);
   };
+  // The first code with nothing place-like before it, when it is also a US state code.
+  let lone: Mention | undefined;
 
   for (const mention of mentions) {
     if (mention.code === null) {
@@ -786,6 +875,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
     }
     const segment = tokens[mention.first]?.segment ?? 0;
     const before = standing.at(-1);
+    const nothingBefore = before === undefined && !(firstUnknownSegment < segment);
     mention.countries = readCode(mention, {
       tokens,
       before,
@@ -795,9 +885,34 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
         standing.pop();
       },
     });
-    if (mention.countries.length === 0) drop(mention);
-    else standing.push(mention);
+    if (mention.countries.length === 0) {
+      drop(mention);
+      continue;
+    }
+    standing.push(mention);
+    if (nothingBefore && isCountryAndStateCode(mention.code)) lone = mention;
   }
+
+  // "CA" alone could be Canada or California: it is the country only beside another country
+  // ("CA, US", "DE OR NL").
+  if (lone !== undefined) {
+    const kept = lone;
+    if (!standing.some((other) => other !== kept && namesCountry(other))) drop(kept);
+  }
+}
+
+/**
+ * A mention that names a country itself: a country name or a code read as a country. A state
+ * or a city doesn't ("GA, Atlanta" is Georgia).
+ */
+function namesCountry(mention: Mention): boolean {
+  if (mention.code === null) {
+    return (
+      mention.countries.length > 0 && mention.entries.some((entry) => entry.kind === "country")
+    );
+  }
+  const own = mention.code.length === 3 ? ALPHA3_CODES[mention.code] : mention.code;
+  return own !== undefined && mention.countries.includes(own);
 }
 
 /** R5: a name with several candidates takes the ones other mentions resolved to. */
@@ -823,8 +938,8 @@ function isCountryLike(mention: Mention): boolean {
 
 /**
  * R6: a city, or a name that is only a subdivision, directly followed by a country, subdivision
- * or code that resolved to a country none of its candidates are in, is dropped ("Paris, Texas",
- * "Victoria, BC"). Read right to left, so a dropped name never contradicts the one before it
+ * or code whose countries (or, unresolved, whose candidates) are none of its candidates, is
+ * dropped ("Paris, Texas", "Victoria, BC", "Athens, Georgia"). Read right to left, so a dropped name never contradicts the one before it
  * ("Lahore, Punjab, Pakistan").
  */
 function dropContradicted(mentions: readonly Mention[]): void {
@@ -832,13 +947,15 @@ function dropContradicted(mentions: readonly Mention[]): void {
   for (let position = mentions.length - 1; position >= 0; position -= 1) {
     const mention = mentions[position];
     if (mention === undefined || mention.dropped) continue;
+    // An unresolved next place contradicts when none of its candidates fit ("Athens, Georgia").
+    const nextCountries = next?.countries.length ? next.countries : (next?.candidates ?? []);
     const contradicted =
       mention.code === null &&
       (isCity(mention) || isPureSubdivision(mention)) &&
       next !== undefined &&
       isCountryLike(next) &&
-      next.countries.length > 0 &&
-      !next.countries.some((each) => mention.candidates.includes(each));
+      nextCountries.length > 0 &&
+      !nextCountries.some((each) => mention.candidates.includes(each));
     if (contradicted) mention.dropped = true;
     else next = mention;
   }
@@ -860,9 +977,12 @@ function cityKeys(mention: Mention): string[] {
  *   US town ("Peru, IN"); after an unknown place, a US state code, else an unambiguous country
  *   or state code (R3); otherwise a country code, else a US state code, else the one country
  *   with that state code (R4). "US-CA" is one place. A city code that leads its part is the
- *   city ("LA, CA").
+ *   city ("LA, CA"). A time zone ("Remote (MT)") is a code only under R2 or R3. The first
+ *   code, with nothing before it, that is both a country and a US state code ("CA") is the
+ *   country only when another mention names a country ("CA, US"); else it gives none.
  * - R5: a name several countries share takes the one another mention resolved to, else none.
- * - R6: a city or state that the next place contradicts is dropped.
+ * - R6: a city or state that the next place contradicts, under every reading of that place, is
+ *   dropped.
  */
 function readPart(part: string): Reading[] {
   const tokens = tokenize(part);
@@ -924,13 +1044,20 @@ export function placeInfo(text: string): PlaceInfo {
   return { countries: [...countries], cities: [...cities], remote: false, remoteCountries: null };
 }
 
+/** The text without spaces, commas and semicolons at its end, in linear time. */
+function withoutTrailingSeparators(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING_SEPARATOR.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
 /** `location` plus ", <English country name>" unless it already names that country (by country, code, city or subdivision; a region doesn't count). */
 export function locationWithCountry(location: string | null | undefined, code: string): string {
   const text = location ?? "";
   const upper = code.toUpperCase();
   if (!isCountryCode(upper)) return text;
   const name = countryName(upper);
-  const trimmed = text.trim().replace(/[\s,;]+$/u, "");
+  const trimmed = withoutTrailingSeparators(text).trimStart();
   if (trimmed === "") return name;
   const named = splitParts(trimmed).some((part) =>
     readPart(part).some((reading) => reading.countries.includes(upper)),

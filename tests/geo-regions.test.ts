@@ -179,6 +179,25 @@ describe("regionMembers", () => {
     first?.push("US");
     expect(regionMembers("EU")).toEqual(sorted(EU));
   });
+
+  it("reads NA only in capitals, everywhere", () => {
+    // "na" is a common word in Portuguese, Czech and Polish.
+    expect(REGION_NAMES).not.toContain("na");
+    expect(regionMembers("na")).toBeNull();
+    expect(regionMembers("Na")).toBeNull();
+    expect(regionMembers("NA")).toEqual(members("North America"));
+    expect(regionMembers(" NA ")).toEqual(members("North America"));
+    for (const region of REGIONS) {
+      for (const acronym of region.capitalsEverywhere ?? []) {
+        expect(acronym).toMatch(/^[A-Z]+$/);
+        expect(REGION_NAMES).not.toContain(nameKey(acronym));
+      }
+    }
+  });
+
+  it("reads New England as a region of the US", () => {
+    expect(regionMembers("New England")).toEqual(["US"]);
+  });
 });
 
 const SUBDIVISION_TEXTS: Array<[string, string[]]> = [

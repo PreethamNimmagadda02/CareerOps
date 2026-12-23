@@ -15,6 +15,12 @@ export interface Region {
   names: readonly string[];
   /** Acronyms that are also words; inside location text they count only in capitals. */
   capitalsOnly: readonly string[];
+  /**
+   * Acronyms that are common words in some language ("na" is "on" in Portuguese, Czech and
+   * Polish): they count only in capitals everywhere, regionMembers included, and stay out of
+   * REGION_NAMES.
+   */
+  capitalsEverywhere?: readonly string[];
   /** ISO alpha-2 codes, A–Z. */
   members: readonly string[];
 }
@@ -127,7 +133,14 @@ export const REGIONS: readonly Region[] = [
   },
   { names: ["Caribbean", "Caribe"], capitalsOnly: [], members: union(CARIBBEAN) },
   // "NA" in capitals is North America; Namibia is named in full ("N/A" and "na" are words).
-  { names: ["North America"], capitalsOnly: ["NA"], members: union(NORTH_AMERICA) },
+  {
+    names: ["North America"],
+    capitalsOnly: [],
+    capitalsEverywhere: ["NA"],
+    members: union(NORTH_AMERICA),
+  },
+  // A US region, listed so "New England" never reads as England.
+  { names: ["New England"], capitalsOnly: [], members: union(["US"]) },
   { names: ["Americas"], capitalsOnly: [], members: union(NORTH_AMERICA, LATAM) },
   { names: ["Africa"], capitalsOnly: [], members: union(AFRICA) },
   { names: ["Middle East"], capitalsOnly: [], members: union(MIDDLE_EAST) },
@@ -178,13 +191,17 @@ export const REGION_NAMES: readonly string[] = Object.freeze([
 ]);
 
 let regionIndex: ReadonlyMap<string, Region> | undefined;
+let capitalsIndex: ReadonlyMap<string, Region> | undefined;
 
 /** The key a region name is looked up under: "&" read as "and", a leading "the" dropped. */
 function regionKey(text: string): string {
   return nameKey(text.replace(/&/g, " and ")).replace(/^the /, "");
 }
 
-/** Whole-text, any case, a leading "the" ignored; a new A–Z array, or null. */
+/**
+ * Whole-text, any case, a leading "the" ignored; a new A–Z array, or null. A capitalsEverywhere
+ * acronym matches only as written ("NA", not "na").
+ */
 export function regionMembers(name: string): string[] | null {
   regionIndex ??= new Map(
     REGIONS.flatMap((region) =>
@@ -194,6 +211,11 @@ export function regionMembers(name: string): string[] | null {
       ]),
     ),
   );
-  const region = regionIndex.get(regionKey(name));
+  capitalsIndex ??= new Map(
+    REGIONS.flatMap((region) =>
+      (region.capitalsEverywhere ?? []).map((acronym): [string, Region] => [acronym, region]),
+    ),
+  );
+  const region = capitalsIndex.get(name.trim()) ?? regionIndex.get(regionKey(name));
   return region === undefined ? null : [...region.members];
 }

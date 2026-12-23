@@ -7,9 +7,11 @@ import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
   LIST_JOINING_WORDS,
+  NEW_PREFIX_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
   STREET_WORDS,
+  TIME_ZONE_CODES,
 } from "../src/lib/world-words.js";
 
 type Row = readonly [text: string, countries: readonly string[], cities: readonly string[]];
@@ -59,7 +61,6 @@ describe("placeInfo", () => {
     ["Munich, BY", ["DE"]],
     ["Greater Toronto Area, ON", ["CA"]],
     ["Bay Area, CA", ["US"]],
-    ["CA", ["CA"]],
     ["US-CA", ["US"]],
     ["US & CA", ["US", "CA"]],
     ["Rouen, FR", ["FR"]],
@@ -97,7 +98,7 @@ describe("placeInfo", () => {
     ["Work with us in Berlin", ["DE"]],
     ["WORK IN BERLIN", ["DE"]],
     ["IT Support, Berlin", ["DE"]],
-    // US from the city: TX shares its segment with Austin, so it isn't a code.
+    // TX is the last token of its segment, right after a city, so it reads against the city.
     ["Austin TX", ["US"]],
     ["in", []],
     ["us", []],
@@ -115,6 +116,7 @@ describe("placeInfo", () => {
   });
 
   it.each<CountriesRow>([
+    ["vaga remota na Alemanha", ["DE"]],
     ["NA", NORTH_AMERICA],
     ["Remote - NA", NORTH_AMERICA],
     ["Remote (NA)", NORTH_AMERICA],
@@ -209,6 +211,100 @@ describe("placeInfo", () => {
   ])("doesn't read a country inside a longer place name: %j", (text, countries) => {
     expect(placeInfo(text).countries).toEqual(countries);
   });
+
+  it.each<CountriesRow>([
+    ["Remote - Northeast US / New England", ["US"]],
+    ["Boston, MA (New England)", ["US"]],
+    ["New England", ["US"]],
+    ["New Britain, CT", ["US"]],
+    ["New Holland, PA", ["US"]],
+    ["New Britain", []],
+    ["New Holland", []],
+    ["Nueva Holanda", []],
+    ["New Zealand", ["NZ"]],
+    ["New Caledonia", ["NC"]],
+    ["Papua New Guinea", ["PG"]],
+    ["New Mexico", ["US"]],
+    ["New Jersey", ["US"]],
+    ["New South Wales", ["AU"]],
+    ["New Delhi", ["IN"]],
+    // Only a capitalised prefix names a place: "our new Germany office" is still Germany.
+    ["our new Germany office", ["DE"]],
+  ])("doesn't read a country after a 'New' that names another place: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    ["Athens, Georgia", []],
+    ["Rome, Georgia", []],
+    ["Atlanta, Georgia", ["US"]],
+    ["Tbilisi, Georgia", ["GE"]],
+  ])("drops a city that every reading of the next place contradicts: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    ["Remote (MT)", []],
+    ["Remote - ET", []],
+    ["Remote (EST)", []],
+    ["Remote - PST", []],
+    ["Remote - US (PT)", ["US"]],
+    ["Remote - US (EST), CA", ["US", "CA"]],
+    // After a city or an unknown place, a time zone's letters are still a code.
+    ["Bozeman, MT", ["US"]],
+    ["Billings, MT", ["US"]],
+    ["Lisbon, PT", ["PT"]],
+    ["Valletta, MT", ["MT"]],
+  ])("never reads a lone time zone as a country: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    ["Remote - GA", []],
+    ["Remote - PA", []],
+    ["Remote - MA", []],
+    ["Remote - CO", []],
+    ["CA", []],
+    ["CA, US", ["CA", "US"]],
+    ["DE OR NL", ["DE", "NL"]],
+    // A state code or a city next to it doesn't make it a country.
+    ["GA, TX", ["US"]],
+    ["GA, Atlanta", ["US"]],
+    ["CA, Toronto", ["CA"]],
+    ["CA, Canada", ["CA"]],
+    ["US, CA", ["US", "CA"]],
+    ["Remote - US, CA", ["US", "CA"]],
+    ["Berlin, DE", ["DE"]],
+    ["FR", ["FR"]],
+    ["GB", ["GB"]],
+    ["IN-KA", ["IN"]],
+    ["CA-ON", ["CA"]],
+  ])(
+    "reads a lone code that is a country and a US state as a country only beside another: %j",
+    (text, countries) => {
+      expect(placeInfo(text).countries).toEqual(countries);
+    },
+  );
+
+  it.each<CountriesRow>([
+    ["Dublin OH", ["US"]],
+    ["Athens GA", ["US"]],
+    ["Birmingham AL", ["US"]],
+    ["Paris TX", ["US"]],
+    ["Austin TX", ["US"]],
+    ["Berlin DE", ["DE"]],
+    ["London ON", ["CA"]],
+    // A country code with no state reading doesn't overrule the city ("IT" is a department).
+    ["Berlin IT", ["DE"]],
+    ["Seattle PT", ["US"]],
+    // A code that names no single place doesn't overrule the city either (AM: Armenia, Amazonas).
+    ["Berlin AM", ["DE"]],
+  ])(
+    "reads a code that ends its segment right after a city against the city: %j",
+    (text, countries) => {
+      expect(placeInfo(text).countries).toEqual(countries);
+    },
+  );
 
   it.each<Row>([
     ["台北市南京東路", ["TW"], ["taipei|TW"]],
@@ -399,7 +495,9 @@ describe("locationWithCountry", () => {
   it("counts a country named by code, city or state, but not by a region", () => {
     expect(locationWithCountry("Austin, TX", "US")).toBe("Austin, TX");
     expect(locationWithCountry("Karnataka", "IN")).toBe("Karnataka");
-    expect(locationWithCountry("Remote - DE", "DE")).toBe("Remote - DE");
+    expect(locationWithCountry("Remote - FR", "FR")).toBe("Remote - FR");
+    // DE is also Delaware, so a lone DE names no country.
+    expect(locationWithCountry("Remote - DE", "DE")).toBe("Remote - DE, Germany");
     expect(locationWithCountry("DACH", "DE")).toBe("DACH, Germany");
   });
 
@@ -410,6 +508,24 @@ describe("locationWithCountry", () => {
     );
     expect(locationWithCountry("Georgia", "US")).toBe("Georgia, United States");
     expect(locationWithCountry("Punjab", "IN")).toBe("Punjab, India");
+  });
+});
+
+describe("locationWithCountry on long input", () => {
+  it("trims the end in linear time", () => {
+    locationWithCountry("Berlin", "DE");
+    const long = `Austin,${" ".repeat(100_000)}TX`;
+    const start = performance.now();
+    const result = locationWithCountry(long, "US");
+    expect(performance.now() - start).toBeLessThan(50);
+    // As for "Austin, TX": the location already names the country, so it comes back unchanged.
+    expect(result).toBe(long);
+    expect(locationWithCountry("Austin, TX", "US")).toBe("Austin, TX");
+
+    const trailing = `Springfield${", ;".repeat(50_000)}`;
+    const startTrailing = performance.now();
+    expect(locationWithCountry(trailing, "US")).toBe("Springfield, United States");
+    expect(performance.now() - startTrailing).toBeLessThan(50);
   });
 });
 
@@ -439,11 +555,19 @@ describe("street and list words", () => {
     ["STREET_PREFIX_WORDS", STREET_PREFIX_WORDS],
     ["STREET_DIRECTION_WORDS", STREET_DIRECTION_WORDS],
     ["LIST_JOINING_WORDS", LIST_JOINING_WORDS],
+    ["NEW_PREFIX_WORDS", NEW_PREFIX_WORDS],
   ])("stores every word folded, once: %s", (_name, words) => {
     for (const word of words) {
       expect(word).not.toBe("");
       expect(word).toBe(foldText(word));
     }
     expect(new Set(words).size).toBe(words.length);
+  });
+});
+
+describe("time zone codes", () => {
+  it("stores every code in capitals, once", () => {
+    for (const code of TIME_ZONE_CODES) expect(code).toMatch(/^[A-Z]{2,4}$/);
+    expect(new Set(TIME_ZONE_CODES).size).toBe(TIME_ZONE_CODES.length);
   });
 });
