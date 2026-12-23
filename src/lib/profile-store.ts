@@ -11,6 +11,7 @@
 
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_PROFILE as TABLE, buildUpdateExpression } from "./dynamo.js";
+import type { PayPeriod } from "./money.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -65,10 +66,16 @@ export interface Narrative {
 }
 
 export interface Compensation {
+  /** Free text. Before amounts were structured it held the target; now it is the "Salary note". */
   target_range: string;
   currency: string;
   minimum: string;
   location_flexibility: string;
+  /** Target pay in `currency_code` per `period`. Optional: older profiles have only the text. */
+  min_amount?: number;
+  max_amount?: number;
+  currency_code?: string;
+  period?: PayPeriod;
 }
 
 export interface LocationPrefs {

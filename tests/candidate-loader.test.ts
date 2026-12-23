@@ -110,6 +110,31 @@ describe("profileToYaml", () => {
     expect(yaml).not.toContain("twitter:");
     expect(yaml).not.toContain("onsite_availability:");
   });
+
+  it("writes the structured salary for the AI", () => {
+    const yaml = profileToYaml({
+      ...profile,
+      compensation: {
+        ...profile.compensation,
+        min_amount: 3000000,
+        max_amount: 4000000,
+        currency_code: "INR",
+        period: "year",
+      },
+    });
+    expect(yaml).toContain("  min_amount: 3000000");
+    expect(yaml).toContain("  max_amount: 4000000");
+    expect(yaml).toContain('  currency_code: "INR"');
+    expect(yaml).toContain('  period: "year"');
+  });
+
+  it("writes no structured lines for an older profile", () => {
+    const yaml = profileToYaml(profile);
+    expect(yaml).not.toContain("min_amount");
+    expect(yaml).not.toContain("max_amount");
+    expect(yaml).not.toContain("currency_code");
+    expect(yaml).not.toContain("period:");
+  });
 });
 
 describe("loadCandidateContext", () => {

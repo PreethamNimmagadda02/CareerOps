@@ -41,6 +41,7 @@ import { getProfile } from "./profile-store.js";
 import { getCV } from "./cv-store.js";
 import { validateCandidateReadiness } from "./profile-validation.js";
 import { today } from "./text.js";
+import { profileTimeZone } from "./user-locale.js";
 import type { ProviderConfig } from "../types.js";
 
 export interface EvaluateOptions {
@@ -214,7 +215,7 @@ export async function evaluatePending(
   );
   const needsBrowser = targets.some((job) => !job.jdText && job.url && !cachedJD.get(job.url));
   const browser = needsBrowser ? await chromium.launch({ headless: true }) : null;
-  const date = today();
+  const date = today(profileTimeZone(profileRec));
   const results = { evaluated: 0, skipped: 0, unreadable: 0, errors: 0 };
   let completed = 0;
   let eligibilityStored = 0;

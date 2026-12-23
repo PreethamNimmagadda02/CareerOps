@@ -180,6 +180,10 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  currency: "${comp.currency}"`);
   lines.push(`  minimum: "${comp.minimum}"`);
   lines.push(`  location_flexibility: "${comp.location_flexibility}"`);
+  if (typeof comp.min_amount === "number") lines.push(`  min_amount: ${comp.min_amount}`);
+  if (typeof comp.max_amount === "number") lines.push(`  max_amount: ${comp.max_amount}`);
+  if (comp.currency_code) lines.push(`  currency_code: "${comp.currency_code}"`);
+  if (comp.period) lines.push(`  period: "${comp.period}"`);
   lines.push("");
 
   lines.push("location:");

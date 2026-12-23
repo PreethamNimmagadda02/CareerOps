@@ -24,7 +24,8 @@ import { getActivePostings, postingCorpusStatus } from "./postings.js";
 import { pruneableApplicationsWhere } from "./prune.js";
 import { getProfile } from "./profile-store.js";
 import { validateMatchingReadiness } from "./profile-validation.js";
-import { normalizeUrl } from "./text.js";
+import { normalizeUrl, today } from "./text.js";
+import { profileTimeZone } from "./user-locale.js";
 import { validateJobUrls } from "./url-validator.js";
 import { db } from "./db.js";
 import type { RelevantJob } from "../types.js";
@@ -163,7 +164,7 @@ export async function matchNewPostingsForUser(
   // ── 1. Upsert the shortlist into the user's Applications (URL-deduped) ────
   let added = 0;
   if (shortlist.length > 0) {
-    const date = new Date().toISOString().slice(0, 10);
+    const date = today(profileTimeZone(profile));
     const { count: addedCount } = await db.application.createMany({
       data: shortlist.map((job) => ({
         userId,
