@@ -117,6 +117,7 @@ export const COUNTRY_NAME_ALIASES: Readonly<Record<string, string>> = {
   DPRK: "KP",
   "Democratic People's Republic of Korea": "KP",
   "Korea, Democratic People's Republic of": "KP",
+  Bharat: "IN",
   "Mainland China": "CN",
   PRC: "CN",
   "People's Republic of China": "CN",
@@ -155,6 +156,15 @@ export const COUNTRY_NAME_ALIASES: Readonly<Record<string, string>> = {
   // Oceania
   "Micronesia, Federated States of": "FM",
   "Federated States of Micronesia": "FM",
+};
+
+/**
+ * Places with their own code that an address writes with the country they belong to: "Hong Kong,
+ * China" is Hong Kong, and "Macau, China" is Macau. Place → that country.
+ */
+export const WRITTEN_WITH_COUNTRY: Readonly<Record<string, string>> = {
+  HK: "CN",
+  MO: "CN",
 };
 
 /** The languages Intl names countries in for `countryNameIndex`. */

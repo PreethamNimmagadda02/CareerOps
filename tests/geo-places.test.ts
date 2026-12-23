@@ -1414,3 +1414,83 @@ describe("locationWithCountry on a role open to anywhere (Ruling final minors, M
     expect(placeInfo(locationWithCountry(location, code)).remoteCountries).toBe("anywhere");
   });
 });
+
+describe("Part 2 Task 3: places.ts follow-ups from Part 1", () => {
+  // NB-3: "XX, K" in brackets, where XX is also a country's own code and no city or state comes
+  // before it, reads both, erring open.
+  it.each<CountriesRow>([
+    ["Remote (IN, US)", ["IN", "US"]],
+    ["(DE, US)", ["DE", "US"]],
+    ["Remote (CA, US)", ["CA", "US"]],
+    // A code that is no country's own, or a city or state before the pair, keeps K alone.
+    ["Remote (TX, US)", ["US"]],
+    ["Atlanta (GA, US)", ["US"]],
+    ["Austin, TX, US", ["US"]],
+    ["Remote, CA, US", ["US"]],
+    ["CA, US", ["US"]],
+  ])("NB-3: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it("NB-3: a bracketed pair limits a remote role to both", () => {
+    expect(placeInfo("Remote (IN, US)")).toEqual(remotePlace(["IN", "US"], ["IN", "US"]));
+  });
+
+  // Hong Kong and Macau have their own codes: written with China, the place's own code wins.
+  it.each<CountriesRow>([
+    ["Hong Kong, China", ["HK"]],
+    ["Macau, China", ["MO"]],
+    ["Macao, China", ["MO"]],
+    ["Hong Kong (China)", ["HK"]],
+    ["Macau - China", ["MO"]],
+    ["China, Hong Kong", ["HK"]],
+    ["Hong Kong, CN", ["HK"]],
+    ["HK, China", ["HK"]],
+    ["香港, 中国", ["HK"]],
+    ["Kowloon, Hong Kong", ["HK"]],
+    // Listed with China, both are places.
+    ["Hong Kong and China", ["HK", "CN"]],
+    ["Hong Kong or Shenzhen, China", ["HK", "CN"]],
+    ["Shanghai, China", ["CN"]],
+  ])("HK/MO: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it("Bharat is India", () => {
+    expect(placeInfo("Bharat").countries).toEqual(["IN"]);
+    expect(placeInfo("Remote - Bharat")).toEqual(remotePlace(["IN"], ["IN"]));
+  });
+
+  // NB-5: a country listed with a run of codes that are all both a country's and a US state's
+  // ("GA, AL") is a place the job may be, never one it is pinned to.
+  it.each<readonly [string, readonly string[]]>([
+    ["Remote in GA, AL, or Canada", ["CA"]],
+    ["GA, AL, or Canada", ["CA"]],
+    ["GA/PA or Canada", ["CA"]],
+  ])("NB-5: %j names %j, but none outright", (text, countries) => {
+    const info = placeInfo(text);
+    expect(info.countries).toEqual(countries);
+    expect(info.namedCountries).toEqual([]);
+  });
+
+  it("NB-5: the remote limit still holds the country", () => {
+    expect(placeInfo("Remote in GA, AL, or Canada").remoteCountries).toEqual(["CA"]);
+  });
+
+  it("NB-5: a run with a code that is no country's still names its countries", () => {
+    const info = placeInfo("Remote in GA, TX, or Canada");
+    expect(info.countries).toEqual(["US", "CA"]);
+    expect(info.namedCountries).toEqual(["US", "CA"]);
+  });
+});
+
+describe("locationWithCountry beside a place with its own code (Part 2 Task 3)", () => {
+  it("leaves a place written with the board's country as it is", () => {
+    expect(locationWithCountry("Hong Kong, China", "CN")).toBe("Hong Kong, China");
+    expect(locationWithCountry("Macau", "CN")).toBe("Macau");
+    expect(locationWithCountry("Hong Kong", "HK")).toBe("Hong Kong");
+    expect(locationWithCountry("Shanghai", "CN")).toBe("Shanghai");
+    expect(locationWithCountry("Hong Kong", "CN")).toBe("Hong Kong");
+    expect(locationWithCountry("Shanghai", "HK")).toBe("Shanghai, Hong Kong SAR China");
+  });
+});
