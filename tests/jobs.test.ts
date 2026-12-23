@@ -19,9 +19,11 @@ import {
   cancelBackgroundJobs,
   claimNextJob,
   enqueueJob,
+  hasLiveJob,
   latestActiveJobForUser,
   latestJobForTarget,
   startUserJob,
+  stopUserJobs,
 } from "../src/lib/jobs.js";
 import { ensureWorkerRunning } from "../src/lib/worker-scaling.js";
 
@@ -99,6 +101,50 @@ describe("cancelBackgroundJobs", () => {
 
   it("returns 0 when the user has no refresh to cancel", async () => {
     expect(await cancelBackgroundJobs("u1")).toBe(0);
+  });
+});
+
+describe("stopUserJobs", () => {
+  const NOW = new Date("2026-12-23T10:00:00Z");
+
+  it("cancels every queued job and flags every running one, whatever the command", async () => {
+    vi.mocked(db.job.updateMany)
+      .mockResolvedValueOnce({ count: 2 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    expect(await stopUserJobs("u1", NOW)).toBe(3);
+
+    expect(db.job.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { userId: "u1", status: "Queued" },
+      data: { status: "Canceled", finishedAt: NOW },
+    });
+    expect(db.job.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { userId: "u1", status: "Running" },
+      data: { cancelRequested: true },
+    });
+  });
+});
+
+describe("hasLiveJob", () => {
+  const NOW = new Date("2026-12-23T10:00:00Z");
+
+  it("counts only a running job whose worker checked in within 30 seconds", async () => {
+    vi.mocked(db.job.findFirst).mockResolvedValue({ id: "j1" } as never);
+
+    expect(await hasLiveJob("u1", NOW)).toBe(true);
+
+    expect(db.job.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: "u1",
+        status: "Running",
+        heartbeatAt: { gt: new Date("2026-12-23T09:59:30Z") },
+      },
+      select: { id: true },
+    });
+  });
+
+  it("is false when there is no such job", async () => {
+    expect(await hasLiveJob("u1", NOW)).toBe(false);
   });
 });
 
