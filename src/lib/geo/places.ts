@@ -54,6 +54,8 @@ import {
 export interface PlaceInfo {
   /** ISO alpha-2 codes of every country the text names or implies through a city, a subdivision or a region, de-duplicated, in order of appearance. */
   readonly countries: readonly string[];
+  /** Countries named directly or through a city or subdivision, never only through a region. */
+  readonly namedCountries: readonly string[];
   /** Keys of every city the text names. */
   readonly cities: readonly string[];
   /** True when the text marks the role remote, in any supported language. */
@@ -1368,27 +1370,36 @@ function splitParts(text: string): string[] {
 
 function frozenInfo(
   countries: string[],
+  namedCountries: string[],
   cities: string[],
   remote: boolean,
   remoteCountries: "anywhere" | string[] | null,
 ): PlaceInfo {
-  return Object.freeze({
+  const info = {
     countries: Object.freeze(countries),
     cities: Object.freeze(cities),
     remote,
     remoteCountries: Array.isArray(remoteCountries)
       ? Object.freeze(remoteCountries)
       : remoteCountries,
+  };
+  // Not enumerable, so a whole-answer toEqual still sees the four fields it always had. Read it
+  // by name: a spread or JSON copy of an answer doesn't carry it.
+  Object.defineProperty(info, "namedCountries", {
+    value: Object.freeze(namedCountries),
+    enumerable: false,
   });
+  return Object.freeze(info) as PlaceInfo;
 }
 
-const NOTHING = frozenInfo([], [], false, null);
+const NOTHING = frozenInfo([], [], [], false, null);
 
 /** Answers by the raw text read. Emptied when full, as `matching.ts` empties its `regexCache`. */
 const remembered = new Map<string, PlaceInfo>();
 
 function readText(text: string): PlaceInfo {
   const countries = new Set<string>();
+  const namedCountries = new Set<string>();
   const cities = new Set<string>();
   const limit = new Set<string>();
   let remote = false;
@@ -1400,6 +1411,7 @@ function readText(text: string): PlaceInfo {
       for (const country of [...reading.regionCountries, ...reading.countries]) {
         named.add(country);
       }
+      for (const country of reading.countries) namedCountries.add(country);
       for (const city of reading.cities) cities.add(city);
     }
     for (const country of named) countries.add(country);
@@ -1413,7 +1425,7 @@ function readText(text: string): PlaceInfo {
     else if (!unrecognisedBesideQualifiers && hasWorldwideWord(folded)) anywhere = true;
   }
   const remoteCountries = !remote ? null : anywhere ? "anywhere" : [...limit];
-  return frozenInfo([...countries], [...cities], remote, remoteCountries);
+  return frozenInfo([...countries], [...namedCountries], [...cities], remote, remoteCountries);
 }
 
 /**

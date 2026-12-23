@@ -261,16 +261,23 @@ export function engineeringMatch(title: string, prefs: MatchingPrefs): Engineeri
  * the limit's tokens against the user's preferred and eligible entries as
  * words, and as countries. This is what keeps a limit like "Remote - Bay Area"
  * working when the user listed "bay area" and the place tables know nothing of it.
+ *
+ * `text` is the folded location: the legacy patterns only read a-z, so on raw text an
+ * accented limit ("Remote - Österreich") would parse as no limit at all.
+ * `limitRead` says `placeInfo` already read the limit as a list of countries. The legacy
+ * parse then can't call the role worldwide: it returns `[]` for a limit it can't read, such as
+ * "Remote - 日本", and that must not override what the tables found.
  */
 function legacyLimitOk(
   text: string,
+  limitRead: boolean,
   prefs: MatchingPrefs,
   preferredPlaces: ListedPlaces,
   eligiblePlaces: ListedPlaces,
 ): boolean {
   const limit = legacyRemoteLimit(text);
   if (limit === null) return false;
-  if (limit.length === 0) return true;
+  if (limit.length === 0) return !limitRead;
 
   const preferredRe = keywordRegex(prefs.preferred_locations);
   const eligibleRe = keywordRegex(prefs.eligible_locations ?? NO_LOCATIONS);
@@ -310,10 +317,13 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
   const job = placeInfo(text);
   const preferredPlaces = placesOf(prefs.preferred_locations);
 
+  // A region only counts when the job names no place of its own: "Singapore (APAC)" is
+  // Singapore, not every country in APAC.
+  const jobCountries = job.namedCountries.length > 0 ? job.namedCountries : job.countries;
   const preferred =
     (keywordRegex(prefs.preferred_locations)?.test(folded) ?? false) ||
     sharesAny(job.cities, preferredPlaces.cities) ||
-    sharesAny(job.countries, preferredPlaces.countries);
+    sharesAny(jobCountries, preferredPlaces.countries);
   const remote = job.remote;
   if (preferred) return { eligible: true, preferred, remote };
   if (!prefs.remote_ok || !remote) return { eligible: false, preferred, remote };
@@ -329,7 +339,13 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
       limit.some(
         (code) => preferredPlaces.countries.has(code) || eligiblePlaces.countries.has(code),
       )) ||
-    legacyLimitOk(folded, prefs, preferredPlaces, eligiblePlaces);
+    legacyLimitOk(
+      folded,
+      limit !== null && limit.length > 0,
+      prefs,
+      preferredPlaces,
+      eligiblePlaces,
+    );
   return { eligible: limitOk, preferred, remote };
 }
 

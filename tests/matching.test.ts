@@ -344,3 +344,36 @@ describe("locationMatch in any language", () => {
     expect(performance.now() - start).toBeLessThan(1500);
   });
 });
+
+describe("a read limit and a named place win over a region and the legacy worldwide", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const prefs = (preferred: string[], eligible: string[] = [], remote_ok = true) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok,
+    });
+
+  it("a limit in a script the legacy reader can't parse is not worldwide", () => {
+    expect(locationMatch("Remote - 日本", prefs([], ["india"])).eligible).toBe(false);
+    expect(locationMatch("Remote, Россия", prefs([], ["india"])).eligible).toBe(false);
+    // Read the right way, the same limit still passes for someone who may work there.
+    expect(locationMatch("Remote - 日本", prefs([], ["japan"])).eligible).toBe(true);
+  });
+
+  it("a limit the tables can't read still matches by keyword", () => {
+    expect(locationMatch("Remote - Bay Area", prefs(["bay area"], ["india"])).eligible).toBe(true);
+    expect(locationMatch("Remote - Texas", prefs(["texas"], ["india"])).eligible).toBe(true);
+    // As places the candidate may work in, not preferred ones: only the keyword limit check passes.
+    expect(locationMatch("Remote - Bay Area", prefs([], ["bay area"])).eligible).toBe(true);
+    expect(locationMatch("Remote - Texas", prefs([], ["texas", "india"])).eligible).toBe(true);
+  });
+
+  it("a region counts as preferred only when the job names no place of its own", () => {
+    expect(locationMatch("Singapore (APAC)", prefs(["india"])).preferred).toBe(false);
+    expect(locationMatch("Remote - APAC", prefs(["india"])).preferred).toBe(true);
+    expect(locationMatch("Singapore (APAC)", prefs(["singapore"])).preferred).toBe(true);
+    expect(locationMatch("Singapore (APAC)", prefs(["india"], [], false)).eligible).toBe(false);
+  });
+});

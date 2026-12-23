@@ -962,3 +962,28 @@ describe("remote", () => {
     expect(slow).toEqual([]);
   });
 });
+
+describe("namedCountries", () => {
+  const named = (text: string) => [...placeInfo(text).namedCountries];
+
+  it("lists the countries a text names, never ones only a region implies", () => {
+    expect(named("Singapore (APAC)")).toEqual(["SG"]);
+    expect(named("Remote - EMEA")).toEqual([]);
+    expect(named("Bangalore, IN")).toEqual(["IN"]);
+    expect(named("London | Remote (EMEA)")).toEqual(["GB"]);
+    expect(named("Texas")).toEqual(["US"]);
+  });
+
+  it("leaves countries alone: a region's members still count there", () => {
+    const apac = placeInfo("Singapore (APAC)");
+    expect(apac.countries).toContain("SG");
+    expect(apac.countries).toContain("IN");
+    expect(placeInfo("Remote - EMEA").countries).toContain("GB");
+  });
+
+  it("is frozen and empty for junk", () => {
+    expect(Object.isFrozen(placeInfo("Singapore (APAC)").namedCountries)).toBe(true);
+    expect(placeInfo("").namedCountries).toEqual([]);
+    expect(placeInfo("N/A").namedCountries).toEqual([]);
+  });
+});
