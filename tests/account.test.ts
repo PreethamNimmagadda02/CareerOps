@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Deleting and exporting one user's account, with Postgres, S3 and DynamoDB stood
-// in for. Every deletion step records its name in `order`, so a test can check
-// that the steps run one after another in the order the plan fixes.
+// in for. Every deletion step records its name in `order` once it has finished, so
+// a test can check that the steps run one after another in the order the plan
+// fixes. Setting `fail.at` makes the step at that position in the run reject once.
 
-const { order } = vi.hoisted(() => ({ order: [] as string[] }));
+const { order, fail } = vi.hoisted(() => ({ order: [] as string[], fail: { at: -1 } }));
 
 vi.mock("../src/lib/db.js", () => {
   // Shared tables: the code must never call any of these.
@@ -63,17 +64,83 @@ const EVENT = { id: "e1", userId: "u1", applicationId: "a1", kind: "status" };
 const TAILORED = { id: "t1", userId: "u1", applicationId: "a1", status: "draft" };
 const JOB = { id: "j1", userId: "u1", command: "scan", status: "Succeeded" };
 
-/** A mock that records its name each time it runs, then resolves to `value`. */
+/** Every deletion step, in the order a successful run takes them. */
+const STEPS = [
+  "setAlertsEnabled",
+  "stopUserJobs",
+  "hasLiveJob",
+  "stopUserJobs",
+  "deleteUserObjects",
+  "deleteProfile",
+  "deleteCV",
+  "user.deleteMany",
+];
+
+/**
+ * A mock that resolves to `value` and records its name, unless it is the step at
+ * position `fail.at` in the run: that one rejects, records nothing, and clears
+ * `fail.at` so a retry succeeds.
+ */
 function step<T>(fn: unknown, name: string, value: T): void {
   vi.mocked(fn as (...args: unknown[]) => Promise<T>).mockImplementation(async () => {
+    if (order.length === fail.at) {
+      fail.at = -1;
+      throw new Error(`${name} failed`);
+    }
     order.push(name);
     return value;
   });
 }
 
+/** Every stand-in: the database, the file store, DynamoDB, alerts and jobs. */
+function allFakes(): unknown[] {
+  const models = [
+    db.user,
+    db.account,
+    db.application,
+    db.applicationEvent,
+    db.tailoredResume,
+    db.job,
+    db.posting,
+    db.portal,
+    db.employerSponsorship,
+  ];
+  return [
+    ...models.flatMap((model) => Object.values(model)),
+    db.$executeRaw,
+    db.$queryRaw,
+    listUserObjects,
+    deleteUserObjects,
+    getProfile,
+    deleteProfile,
+    getCV,
+    deleteCV,
+    stopUserJobs,
+    hasLiveJob,
+    setAlertsEnabled,
+  ];
+}
+
+/** A clock that moves only when the code sleeps. */
+function movingClock(start: string) {
+  let t = Date.parse(start);
+  return {
+    now: () => new Date(t),
+    sleep: vi.fn(async (ms: number) => {
+      t += ms;
+    }),
+  };
+}
+
+const iso = (calls: unknown[][]) => calls.map(([, at]) => (at as Date).toISOString());
+
+/** Ids that could widen a delete or an export beyond one user. */
+const UNSAFE_IDS: unknown[] = [undefined, "", "a b", "u1/../u2"];
+
 beforeEach(() => {
   vi.resetAllMocks();
   order.length = 0;
+  fail.at = -1;
 
   step(setAlertsEnabled, "setAlertsEnabled", undefined);
   step(stopUserJobs, "stopUserJobs", 0);
@@ -100,15 +167,7 @@ describe("deleteAccount", () => {
   it("stops runs, then deletes files, profile, CV and finally the account row", async () => {
     expect(await deleteAccount("u1", FAST)).toBe("deleted");
 
-    expect(order).toEqual([
-      "setAlertsEnabled",
-      "stopUserJobs",
-      "hasLiveJob",
-      "deleteUserObjects",
-      "deleteProfile",
-      "deleteCV",
-      "user.deleteMany",
-    ]);
+    expect(order).toEqual(STEPS);
     expect(setAlertsEnabled).toHaveBeenCalledWith("u1", false);
     expect(deleteUserObjects).toHaveBeenCalledWith("u1");
     expect(deleteProfile).toHaveBeenCalledWith("u1");
@@ -116,13 +175,41 @@ describe("deleteAccount", () => {
     expect(db.user.deleteMany).toHaveBeenCalledWith({ where: { id: "u1" } });
   });
 
-  it("checks the jobs against its clock", async () => {
-    const now = new Date("2026-12-23T10:00:00Z");
+  it.each(UNSAFE_IDS)("refuses the user id %j before any step", async (id) => {
+    await expect(deleteAccount(id as string, FAST)).rejects.toThrow("Unsafe user id");
 
-    await deleteAccount("u1", { ...FAST, now: () => now });
+    for (const fn of allFakes()) expect(fn).not.toHaveBeenCalled();
+  });
 
-    expect(stopUserJobs).toHaveBeenCalledWith("u1", now);
-    expect(hasLiveJob).toHaveBeenCalledWith("u1", now);
+  it("reads the clock again for every check", async () => {
+    vi.mocked(hasLiveJob)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const clock = movingClock("2026-12-23T10:00:00Z");
+
+    await deleteAccount("u1", { waitMs: 5_000, pollMs: 1_000, ...clock });
+
+    expect(iso(vi.mocked(hasLiveJob).mock.calls)).toEqual([
+      "2026-12-23T10:00:00.000Z",
+      "2026-12-23T10:00:01.000Z",
+      "2026-12-23T10:00:02.000Z",
+    ]);
+  });
+
+  it("stops jobs again after the wait, for a run queued from another tab meanwhile", async () => {
+    vi.mocked(hasLiveJob).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const clock = movingClock("2026-12-23T10:00:00Z");
+
+    expect(await deleteAccount("u1", { waitMs: 5_000, pollMs: 1_000, ...clock })).toBe("deleted");
+
+    expect(iso(vi.mocked(stopUserJobs).mock.calls)).toEqual([
+      "2026-12-23T10:00:00.000Z",
+      "2026-12-23T10:00:01.000Z",
+    ]);
+    const second = vi.mocked(stopUserJobs).mock.invocationCallOrder[1] as number;
+    expect(second).toBeGreaterThan(vi.mocked(hasLiveJob).mock.invocationCallOrder.at(-1) as number);
+    expect(second).toBeLessThan(vi.mocked(deleteUserObjects).mock.invocationCallOrder[0] as number);
   });
 
   it("waits for a running job to stop before deleting anything", async () => {
@@ -148,21 +235,26 @@ describe("deleteAccount", () => {
 
     expect(hasLiveJob).toHaveBeenCalledTimes(4);
     expect(sleep).toHaveBeenCalledTimes(3);
+    expect(stopUserJobs).toHaveBeenCalledTimes(1);
     for (const fn of [deleteUserObjects, deleteProfile, deleteCV, db.user.deleteMany])
       expect(fn).not.toHaveBeenCalled();
   });
 
-  it("keeps the account row when a step fails, so the user can retry", async () => {
-    vi.mocked(deleteProfile).mockRejectedValueOnce(new Error("dynamo down"));
+  it.each(STEPS.slice(0, -1).map((name, at) => [at, name] as const))(
+    "keeps the account row when step %i (%s) fails, and a retry finishes",
+    async (at, name) => {
+      fail.at = at;
 
-    await expect(deleteAccount("u1", FAST)).rejects.toThrow("dynamo down");
-    expect(deleteCV).not.toHaveBeenCalled();
-    expect(db.user.deleteMany).not.toHaveBeenCalled();
+      await expect(deleteAccount("u1", FAST)).rejects.toThrow(`${name} failed`);
+      expect(order).toEqual(STEPS.slice(0, at)); // nothing after the failed step ran
+      expect(db.user.deleteMany).not.toHaveBeenCalled();
 
-    expect(await deleteAccount("u1", FAST)).toBe("deleted"); // the retry runs every step again
-    expect(deleteUserObjects).toHaveBeenCalledTimes(2);
-    expect(db.user.deleteMany).toHaveBeenCalledTimes(1);
-  });
+      order.length = 0;
+      expect(await deleteAccount("u1", FAST)).toBe("deleted"); // the retry runs every step again
+      expect(order).toEqual(STEPS);
+      expect(db.user.deleteMany).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("finishes for an account that is already gone", async () => {
     vi.mocked(db.user.deleteMany).mockResolvedValue({ count: 0 });
@@ -183,6 +275,12 @@ describe("deleteAccount", () => {
 
 describe("exportAccount", () => {
   const NOW = new Date("2026-12-23T10:00:00Z");
+
+  it.each(UNSAFE_IDS)("refuses the user id %j before reading anything", async (id) => {
+    await expect(exportAccount(id as string, NOW)).rejects.toThrow("Unsafe user id");
+
+    for (const fn of allFakes()) expect(fn).not.toHaveBeenCalled();
+  });
 
   it("returns null for an account that doesn't exist", async () => {
     vi.mocked(db.user.findUnique).mockResolvedValue(null);

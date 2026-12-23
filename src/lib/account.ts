@@ -45,24 +45,38 @@ export interface DeleteAccountOptions {
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Refuse a missing or odd user id before touching anything. Prisma drops a filter
+ * whose value is undefined, so `{ id: undefined }` would match every user, and
+ * `RegExp.test(undefined)` tests the string "undefined", hence the type check.
+ */
+function assertSafeUserId(userId: unknown): asserts userId is string {
+  if (typeof userId !== "string" || !/^[A-Za-z0-9_-]+$/.test(userId)) {
+    throw new Error("Unsafe user id");
+  }
+}
+
+/**
  * Delete everything CareerOps keeps about one user, in this order:
  *
  * 1. turn automatic matching off, so the shared scan queues no new refresh for them;
  * 2. stop their jobs, and wait up to `waitMs` for every running one with a live
  *    heartbeat to stop. A run still going could write files after they are deleted,
  *    so if one is still going after the wait, nothing is deleted and this returns
- *    `"busy"`. A run whose worker crashed can't write and doesn't block;
+ *    `"busy"`. A run whose worker crashed can't write and doesn't block. After the
+ *    wait, stop their jobs again, which cancels one queued from another tab meanwhile;
  * 3. delete every stored file, old versions included;
  * 4. delete the DynamoDB profile, then the CV;
  * 5. delete the `User` row (`deleteMany`, so a row that is already gone is not an error).
  *
- * Throws if a step fails, leaving the `User` row in place so the call can be retried.
- * A failed attempt leaves automatic matching off.
+ * Throws `Error("Unsafe user id")` before any step unless the id is only letters,
+ * digits, `_` and `-`. Throws if a step fails, leaving the `User` row in place so the
+ * call can be retried. A failed attempt leaves automatic matching off.
  */
 export async function deleteAccount(
   userId: string,
   opts: DeleteAccountOptions = {},
 ): Promise<"deleted" | "busy"> {
+  assertSafeUserId(userId);
   const {
     waitMs = DELETE_WAIT_MS,
     pollMs = DELETE_POLL_MS,
@@ -80,6 +94,7 @@ export async function deleteAccount(
     if (i >= checks) return "busy";
     await sleep(pollMs);
   }
+  await stopUserJobs(userId, now());
 
   await deleteUserObjects(userId);
   await deleteProfile(userId);
@@ -111,9 +126,11 @@ export interface AccountExport {
 /**
  * Everything CareerOps keeps about one user, or null when there is no such account.
  * Sign-in tokens and job logs are never read, and stored files are listed by key,
- * not included.
+ * not included. Throws `Error("Unsafe user id")` before reading anything for an id
+ * `deleteAccount` would refuse.
  */
 export async function exportAccount(userId: string, now: Date): Promise<AccountExport | null> {
+  assertSafeUserId(userId);
   const account = await db.user.findUnique({ where: { id: userId } });
   if (!account) return null;
 
