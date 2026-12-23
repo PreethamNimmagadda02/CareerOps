@@ -1079,6 +1079,70 @@ describe("verifyTailoredCv: other scripts and punctuation (M1, M2)", () => {
   });
 });
 
+describe("numbers written the way other countries write them (Part 3)", () => {
+  const cited = "experience[0].highlights[0]";
+  const flagsAgainst = (sourceLine: string, text: string) =>
+    verifyLineIn(withFirstLine(sourceLine), text, cited).flags;
+
+  it("reads a decimal comma", () => {
+    expect(findNewNumbers("Cut costs by 2,5 Mio", "Cut costs by 25 Mio")).toEqual(["2.5"]);
+    expect(findNewNumbers("Ran in 1,5 seconds", "Ran in 15 seconds")).toEqual(["1.5"]);
+  });
+
+  it.each([
+    ["€1.200.000", "€1,200,000"],
+    ["€70.000", "€70,000"],
+    ["₹1,20,000", "₹120,000"],
+    ["CHF 120'000", "CHF 120,000"],
+    ["CHF 120’000", "CHF 120,000"],
+    ["kr 600\u00a0000", "kr 600,000"],
+    ["€1.234,5", "€1,234.5"],
+  ])("reads European, Indian and Swiss grouping: %s against %s", (text, source) => {
+    expect(findNewNumbers(text, source)).toEqual([]);
+  });
+
+  it("still flags a grouped number the source doesn't have", () => {
+    expect(findNewNumbers("CHF 120'000", "CHF 120")).toEqual(["120000"]);
+    expect(findNewNumbers("€70.000", "€70")).toEqual(["70.000"]);
+  });
+
+  it("never joins numbers across a plain space", () => {
+    expect(findNewNumbers("Led five teams", "Led 5 100-person teams")).toEqual([]);
+  });
+
+  it("reads lakh, crore, Mio and Mrd as scales", () => {
+    expect(findNewNumbers("₹30 lakh", "₹30 crore")).toEqual(["30 lakh"]);
+    expect(findNewNumbers("₹5Cr", "₹5 crore")).toEqual([]);
+    expect(findNewNumbers("₹5Cr", "₹5 lakh")).toEqual(["5cr"]);
+    expect(findNewNumbers("30 LPA", "30 lakh")).toEqual([]);
+    expect(findNewNumbers("€2 Mio.", "€2M")).toEqual([]);
+    expect(findNewNumbers("€2 Mrd", "€2bn")).toEqual([]);
+    expect(findNewNumbers("€2 Mrd", "€2 Mio")).toEqual(["2 mrd"]);
+  });
+
+  it("leaves a spaced Mio or Cr to the number check, not the name check", () => {
+    expect(
+      flagsAgainst(
+        "Raised €2M for the billing service in Python",
+        "Raised €2 Mio for the billing service in Python",
+      ),
+    ).toEqual(["rewritten"]);
+    expect(
+      flagsAgainst(
+        "Raised ₹5 crore for the billing service in Python",
+        "Raised ₹5 Cr for the billing service in Python",
+      ),
+    ).toEqual(["rewritten"]);
+  });
+
+  it("reads a long run of separators in linear time", () => {
+    const hostile = "1,2".repeat(6667).slice(0, 20_000);
+    const started = performance.now();
+    expect(findNewNumbers(hostile, hostile)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
 it("passes the VERIFIED fixture through unchanged", () => {
   expect(verifyTailoredCv(VERIFIED, CV_FIXTURE)).toEqual(VERIFIED);
 });
