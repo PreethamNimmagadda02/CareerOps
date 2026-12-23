@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ACTION_FAILED,
+  canConfirmDelete,
+  deleteMyAccount,
+  downloadMyData,
+  EXPORT_FALLBACK_NAME,
+  filenameFromDisposition,
+  NETWORK_ERROR,
+} from "../web/lib/your-data.ts";
+
+describe("Your data tab helpers", () => {
+  it("enables deletion only for the exact word", () => {
+    expect(canConfirmDelete("DELETE")).toBe(true);
+    expect(canConfirmDelete("  DELETE ")).toBe(true);
+    for (const t of ["delete", "DELET", "DELETE!", ""]) expect(canConfirmDelete(t)).toBe(false);
+  });
+
+  it("reads the file name the server chose", () => {
+    expect(filenameFromDisposition('attachment; filename="careerops-data-2026-12-23.json"')).toBe(
+      "careerops-data-2026-12-23.json",
+    );
+    expect(filenameFromDisposition("attachment")).toBeNull();
+    expect(filenameFromDisposition(null)).toBeNull();
+  });
+
+  it("signs out only after the server confirms the deletion", async () => {
+    const fetch = vi.fn(async () => Response.json({ ok: true }));
+    const signOut = vi.fn(async () => undefined);
+    expect(await deleteMyAccount({ fetch, signOut })).toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledWith("/api/account/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: "DELETE" }),
+    });
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the user signed in and shows the server's reason when deletion stops", async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({ error: "A run is still stopping. Try again in a minute." }, { status: 409 }),
+    );
+    const signOut = vi.fn();
+    expect(await deleteMyAccount({ fetch, signOut })).toEqual({
+      ok: false,
+      error: "A run is still stopping. Try again in a minute.",
+    });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("falls back to plain messages for a network failure or a non-JSON error", async () => {
+    expect(
+      await deleteMyAccount({
+        fetch: vi.fn(async () => {
+          throw new TypeError("fetch failed");
+        }),
+        signOut: vi.fn(),
+      }),
+    ).toEqual({ ok: false, error: NETWORK_ERROR });
+    expect(
+      await deleteMyAccount({
+        fetch: vi.fn(async () => new Response("<html>", { status: 502 })),
+        signOut: vi.fn(),
+      }),
+    ).toEqual({ ok: false, error: ACTION_FAILED });
+  });
+
+  it("saves the export under the server's file name", async () => {
+    const res = new Response("{}", {
+      headers: { "Content-Disposition": 'attachment; filename="careerops-data-2026-12-23.json"' },
+    });
+    const save = vi.fn();
+    expect(await downloadMyData({ fetch: vi.fn(async () => res), save })).toEqual({ ok: true });
+    expect(save).toHaveBeenCalledWith(expect.any(Blob), "careerops-data-2026-12-23.json");
+  });
+
+  it("shows the server's error instead of saving it as a file", async () => {
+    const save = vi.fn();
+    const fetch = vi.fn(async () =>
+      Response.json({ error: "Please wait a few seconds and try again." }, { status: 429 }),
+    );
+    expect(await downloadMyData({ fetch, save })).toEqual({
+      ok: false,
+      error: "Please wait a few seconds and try again.",
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  // Beyond the brief's seven: the fallbacks the brief's Step 3 names.
+  it("asks for the export without the cache, and saves under a plain name when none is given", async () => {
+    const fetch = vi.fn(async () => new Response("{}"));
+    const save = vi.fn();
+    expect(await downloadMyData({ fetch, save })).toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledWith("/api/account/export", { cache: "no-store" });
+    expect(save).toHaveBeenCalledWith(expect.any(Blob), EXPORT_FALLBACK_NAME);
+  });
+
+  it("gives the plain message when an export fails without a reason or can't reach the server", async () => {
+    const save = vi.fn();
+    expect(
+      await downloadMyData({
+        fetch: vi.fn(async () => Response.json({ ok: false }, { status: 500 })),
+        save,
+      }),
+    ).toEqual({ ok: false, error: ACTION_FAILED });
+    expect(
+      await downloadMyData({
+        fetch: vi.fn(async () => {
+          throw new TypeError("fetch failed");
+        }),
+        save,
+      }),
+    ).toEqual({ ok: false, error: NETWORK_ERROR });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("doesn't sign out when the server answers OK to a delete it didn't confirm", async () => {
+    // A 200 that isn't `{ ok: true }` (an HTML page from a proxy, say) is not a confirmed deletion.
+    const signOut = vi.fn();
+    expect(
+      await deleteMyAccount({
+        fetch: vi.fn(async () => new Response("<html>", { status: 200 })),
+        signOut,
+      }),
+    ).toEqual({ ok: false, error: ACTION_FAILED });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("reports the deletion as done even when signing out fails afterwards", async () => {
+    // Asking again would only meet a 401: the account is already gone.
+    const signOut = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(
+      await deleteMyAccount({ fetch: vi.fn(async () => Response.json({ ok: true })), signOut }),
+    ).toEqual({ ok: true });
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+});

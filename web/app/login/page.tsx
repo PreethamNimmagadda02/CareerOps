@@ -25,9 +25,9 @@ const CARD_POINTS = [
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callbackUrl?: string }>;
+  searchParams: Promise<{ callbackUrl?: string; deleted?: string }>;
 }) {
-  const { callbackUrl } = await searchParams;
+  const { callbackUrl, deleted } = await searchParams;
 
   return (
     <>
@@ -41,6 +41,12 @@ export default async function LoginPage({
         {/* ── Value panel ─────────────────────────────────────────────── */}
         <section className="flex flex-col gap-8">
           <div className="animate-fade-in-up space-y-5">
+            {deleted === "1" && (
+              <p role="status" className="flex items-center gap-2 rounded-md border border-border bg-card/70 px-3 py-2 text-sm">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-ctp-green" />
+                Your account and its data are deleted.
+              </p>
+            )}
             <Wordmark size="lg" />
             <h1 className="max-w-xl font-display text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl">
               Your next role, <span className="brand-text">hunted and evaluated</span> for you.
