@@ -7,6 +7,8 @@ import {
   normalizeMatchingPrefs,
 } from "../src/lib/matching.js";
 import type { MatchingPrefs } from "../src/lib/profile-store.js";
+import { clearPlaceCache } from "../src/lib/geo/places.js";
+import { LOCATION_SAMPLES } from "./helpers/location-samples.js";
 
 /**
  * A prefs fixture equivalent to what a candidate would enter in the
@@ -196,5 +198,149 @@ describe("normalizeMatchingPrefs", () => {
     expect(p.remote_ok).toBe(true);
     expect(p.preferred_locations).toEqual([]);
     expect(p.exclude_titles).toEqual([]);
+  });
+});
+
+describe("titles in any language", () => {
+  const roles = { role_domains: [], role_nouns: [], include_titles: [] };
+
+  it("matches title keywords in any script and accent", () => {
+    const included = (include_titles: string[], title: string) =>
+      engineeringMatch(title, normalizeMatchingPrefs({ ...roles, include_titles })).engineering;
+
+    expect(included(["ingeniero de software"], "Ingeniero de Software Senior")).toBe(true);
+    expect(included(["développeur backend"], "Developpeur Backend (H/F)")).toBe(true);
+    expect(
+      engineeringMatch(
+        "Software-Engineer (m/w/d)",
+        normalizeMatchingPrefs({ role_domains: ["software"], role_nouns: ["engineer"] }),
+      ).engineering,
+    ).toBe(true);
+    expect(included(["ソフトウェアエンジニア"], "シニアソフトウェアエンジニア")).toBe(true);
+    expect(included(["ai engineer"], "Kai Engineer")).toBe(false);
+  });
+});
+
+describe("locationMatch in any language", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const prefs = (preferred: string[], eligible: string[] = [], remote_ok = true) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok,
+    });
+
+  it("matches a city under any of its names", () => {
+    const cases: [string, string[]][] = [
+      ["Bangalore, IN", ["bengaluru"]],
+      ["Bengaluru, Karnataka", ["bangalore"]],
+      ["München", ["munich, germany"]],
+      ["Malmö", ["malmo"]],
+      ["東京都", ["tokyo"]],
+      ["Tokyo, Japan", ["東京"]],
+    ];
+    for (const [job, preferred] of cases) {
+      expect(locationMatch(job, prefs(preferred)).preferred, `${job} / ${preferred}`).toBe(true);
+    }
+  });
+
+  it("a preferred country takes every city in it, in any language", () => {
+    const germany = prefs(["germany"]);
+    for (const job of ["Köln", "Berlin", "Allemagne"]) {
+      expect(locationMatch(job, germany).preferred, job).toBe(true);
+    }
+    expect(locationMatch("Vienna, Austria", germany).preferred).toBe(false);
+  });
+
+  it("a preferred region takes its countries", () => {
+    const europe = prefs(["europe"]);
+    expect(locationMatch("Lisboa, Portugal", europe).preferred).toBe(true);
+    expect(locationMatch("Austin, TX", europe).preferred).toBe(false);
+
+    const dach = prefs(["DACH"]);
+    expect(locationMatch("Zürich", dach).preferred).toBe(true);
+    expect(locationMatch("Paris", dach).preferred).toBe(false);
+
+    const latam = prefs(["LATAM"]);
+    expect(locationMatch("Bogotá", latam).preferred).toBe(true);
+    expect(locationMatch("Toronto, CA", latam).preferred).toBe(false);
+  });
+
+  it("reads City, ST against a preferred country", () => {
+    const us = prefs(["united states"]);
+    expect(locationMatch("Austin, TX", us).preferred).toBe(true);
+    expect(locationMatch("San Francisco, CA", us).preferred).toBe(true);
+    expect(locationMatch("Toronto, CA", us).preferred).toBe(false);
+
+    const canada = prefs(["canada"]);
+    expect(locationMatch("Toronto, CA", canada).preferred).toBe(true);
+    expect(locationMatch("San Francisco, CA", canada).preferred).toBe(false);
+  });
+
+  it("a preferred city doesn't imply its country", () => {
+    const match = locationMatch("Mumbai, India", prefs(["bengaluru"]));
+    expect(match.preferred).toBe(false);
+    expect(match.eligible).toBe(false);
+  });
+
+  it("never reads 'in' or 'us' in prose as a country", () => {
+    const job = "Work with us in Berlin";
+    expect(locationMatch(job, prefs(["germany"])).preferred).toBe(true);
+    expect(locationMatch(job, prefs(["united states"])).preferred).toBe(false);
+    expect(locationMatch(job, prefs(["india"])).preferred).toBe(false);
+  });
+
+  it("remote limits in any language follow remote_ok and the user's countries", () => {
+    const cases: [string, string[], string[], boolean, boolean][] = [
+      ["Remoto - México", [], ["mexico"], true, true],
+      ["Remoto - México", [], ["india"], true, false],
+      ["Télétravail (France)", [], ["france"], true, true],
+      ["Homeoffice, Deutschland", [], ["germany"], true, true],
+      ["Homeoffice, Deutschland", [], ["india"], true, false],
+      ["Remote (EMEA)", [], ["germany"], true, true],
+      ["Remote (EMEA)", [], ["india"], true, false],
+      ["Remote (EMEA)", ["india"], ["united kingdom"], true, true],
+      ["Anywhere in the US", [], ["india"], true, false],
+      ["Anywhere in the US", [], ["usa"], true, true],
+      ["Remoto - México", [], ["mexico"], false, false],
+    ];
+    for (const [job, preferred, eligible, remoteOk, expected] of cases) {
+      expect(
+        locationMatch(job, prefs(preferred, eligible, remoteOk)).eligible,
+        `${job} / ${preferred} / ${eligible} / remote_ok=${remoteOk}`,
+      ).toBe(expected);
+    }
+  });
+
+  it("keyword matching still runs for places the tables don't know", () => {
+    const bayArea = prefs(["bay area"]);
+    expect(locationMatch("Bay Area, CA", bayArea).preferred).toBe(true);
+    expect(locationMatch("Remote - Bay Area", bayArea).eligible).toBe(true);
+    // As a place the candidate may work in, not a preferred one: the limit check alone passes it.
+    const limitOnly = locationMatch("Remote - Bay Area", prefs([], ["bay area"]));
+    expect(limitOnly.preferred).toBe(false);
+    expect(limitOnly.eligible).toBe(true);
+
+    expect(locationMatch("NYC", prefs(["nyc"])).preferred).toBe(true);
+    expect(locationMatch("SF Bay Area", prefs(["sf bay area"])).preferred).toBe(true);
+  });
+
+  it("copes with missing and junk locations", () => {
+    const none = { eligible: false, preferred: false, remote: false };
+    expect(locationMatch(undefined, PREFS)).toEqual(none);
+    expect(locationMatch("", PREFS)).toEqual(none);
+    expect(locationMatch("N/A", PREFS)).toEqual(none);
+    expect(locationMatch("qzx, ".repeat(1000), PREFS)).toEqual(none);
+  });
+
+  it("matches 10,000 locations fast", () => {
+    expect(LOCATION_SAMPLES).toHaveLength(200);
+    clearPlaceCache();
+    const start = performance.now();
+    for (let at = 0; at < 10_000; at += 1) {
+      locationMatch(LOCATION_SAMPLES[at % LOCATION_SAMPLES.length], PREFS);
+    }
+    expect(performance.now() - start).toBeLessThan(1500);
   });
 });

@@ -1,4 +1,8 @@
 import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
+import { countryFromName } from "./geo/countries.js";
+import { foldText, unicodeWordPattern } from "./geo/fold.js";
+import { placeInfo } from "./geo/places.js";
+import { regionMembers } from "./geo/regions.js";
 import type { MatchingPrefs } from "./profile-store.js";
 
 /**
@@ -19,14 +23,12 @@ import type { MatchingPrefs } from "./profile-store.js";
  */
 const MAX_KEYWORDS = 200;
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
- * Compile a list of user-entered keywords/phrases into a single
- * case-insensitive word-boundary regex. Returns null when the list is empty
- * so callers can distinguish "not configured" from "no match".
+ * Compile a list of user-entered keywords/phrases into one pattern that matches
+ * whole words in any script, on text already folded with `foldText`: accents,
+ * case and width don't matter, and Han/kana/Thai keywords need no space around
+ * them. Returns null when the list is empty so callers can distinguish "not
+ * configured" from "no match".
  */
 function compileKeywordRegex(words: string[]): RegExp | null {
   const cleaned = words
@@ -34,7 +36,7 @@ function compileKeywordRegex(words: string[]): RegExp | null {
     .filter(Boolean)
     .slice(0, MAX_KEYWORDS);
   if (cleaned.length === 0) return null;
-  return new RegExp(`\\b(${cleaned.map(escapeRegex).join("|")})\\b`, "i");
+  return unicodeWordPattern(cleaned);
 }
 
 /**
@@ -90,37 +92,52 @@ const WORLDWIDE_RE = /\b(worldwide|anywhere|global|international)\b/i;
 /** A parenthesized qualifier that only says "remote", as in "United States (Remote)". */
 const REMOTE_ONLY_RE = /^\s*(?:fully\s+|100%\s+)?(?:remote(?:[\s-]first)?|work from home|wfh)\s*$/i;
 
-/**
- * Names one country goes by in job locations. Boards write "Remote - US",
- * "Remote - USA" and "United States (Remote)" for the same restriction, and a
- * candidate's own country may be spelled either way.
- */
-const COUNTRY_NAME_GROUPS: readonly (readonly string[])[] = [
-  ["united states", "united states of america", "usa", "us"],
-  ["united kingdom", "uk", "great britain", "britain"],
-  ["united arab emirates", "uae"],
-  ["netherlands", "the netherlands", "holland"],
-];
-
-const aliasesByList = new WeakMap<string[], { snapshot: string[]; expanded: string[] }>();
 /** One shared empty list, so a missing list still hits the per-list caches. */
 const NO_LOCATIONS: string[] = [];
 
+/** The cities and countries a list of place names stands for. */
+interface ListedPlaces {
+  /** Keys as placeInfo writes them ("bengaluru|IN"). */
+  readonly cities: ReadonlySet<string>;
+  /** ISO alpha-2 codes. */
+  readonly countries: ReadonlySet<string>;
+}
+
+const placesByList = new WeakMap<string[], { snapshot: string[]; places: ListedPlaces }>();
+
 /**
- * A location list plus every other name of each country in it ("united
- * states" → also "usa", "us", …). Cached per list, so the regex cache below
- * keeps hitting.
+ * What a candidate's list of places means: a country name stands for the country, a region name
+ * for every country in it, anything else for the cities it names. A city doesn't stand for its
+ * country. Cached per list, as the keyword regexes are.
  */
-function withCountryAliases(list: string[]): string[] {
-  const seen = aliasesByList.get(list);
-  if (seen && sameList(seen.snapshot, list)) return seen.expanded;
-  const names = new Set(list.map((s) => s.trim().toLowerCase()));
-  for (const group of COUNTRY_NAME_GROUPS) {
-    if (group.some((name) => names.has(name))) for (const name of group) names.add(name);
+function placesOf(list: string[]): ListedPlaces {
+  const seen = placesByList.get(list);
+  if (seen && sameList(seen.snapshot, list)) return seen.places;
+
+  const cities = new Set<string>();
+  const countries = new Set<string>();
+  for (const entry of list) {
+    const country = countryFromName(entry);
+    if (country !== null) {
+      countries.add(country);
+      continue;
+    }
+    const members = regionMembers(entry);
+    if (members !== null) {
+      for (const member of members) countries.add(member);
+      continue;
+    }
+    for (const city of placeInfo(entry).cities) cities.add(city);
   }
-  const expanded = [...names];
-  aliasesByList.set(list, { snapshot: list.slice(), expanded });
-  return expanded;
+  const places = { cities, countries };
+  placesByList.set(list, { snapshot: list.slice(), places });
+  return places;
+}
+
+/** True when the set holds any of the values. */
+function sharesAny(values: readonly string[], set: ReadonlySet<string>): boolean {
+  for (const value of values) if (set.has(value)) return true;
+  return false;
 }
 
 /**
@@ -136,15 +153,19 @@ function splitQualifier(raw: string): string[] {
 }
 
 /**
- * Determine whether a remote-labeled location string restricts the role to
- * specific countries/regions (e.g. "Remote (US / India)", "Remote - US only",
- * "US Remote"), and if so, extract those tokens.
+ * The keyword-era reading of a remote location, kept as a second opinion for
+ * what `placeInfo` can't read (a limit naming a place the tables don't know,
+ * like "Remote - Bay Area"): whether a remote-labeled string restricts the role
+ * to specific countries/regions (e.g. "Remote (US / India)", "Remote - US
+ * only", "US Remote"), and if so, those tokens.
  *
  * Returns `null` if the string isn't remote at all, `[]` if it's remote with
  * no restriction (worldwide — e.g. bare "Remote" or "Remote, Worldwide"), or
- * a non-empty array of country/region tokens the role is restricted to.
+ * a non-empty array of country/region tokens the role is restricted to. Note
+ * that `[]` here means worldwide, where `placeInfo(...).remoteCountries` of `[]`
+ * means a limit it couldn't read.
  */
-function remoteRestriction(raw: string): string[] | null {
+function legacyRemoteLimit(raw: string): string[] | null {
   if (!REMOTE_RE.test(raw)) return null;
   // Boards often write "United States – Remote" with an en/em dash; the
   // patterns below only know "-", so normalize first.
@@ -198,11 +219,32 @@ export function normalizeMatchingPrefs(prefs: Partial<MatchingPrefs> | undefined
 
 // ─── Matchers ────────────────────────────────────────────────────────────────
 
+/** Titles and locations are folded once per call; the patterns only ever see folded text. */
+function foldInput(value: string | undefined): string {
+  return foldText(String(value ?? ""));
+}
+
+function classifyTitle(folded: string, prefs: MatchingPrefs): EngineeringMatch {
+  const domainRe = keywordRegex(prefs.role_domains);
+  const nounRe = keywordRegex(prefs.role_nouns);
+  const includeRe = keywordRegex(prefs.include_titles);
+
+  const domainAndNoun =
+    domainRe && nounRe
+      ? domainRe.test(folded) && nounRe.test(folded)
+      : (domainRe?.test(folded) ?? nounRe?.test(folded) ?? false);
+  const included = domainAndNoun || (includeRe?.test(folded) ?? false);
+
+  const excluded = keywordRegex(prefs.exclude_titles)?.test(folded) ?? false;
+  return { engineering: included && !excluded, excluded };
+}
+
 /**
  * Classify whether a title is within the user's target discipline (and not an
  * excluded role). A title is in-scope when it either combines a domain keyword
  * with a role noun (e.g. "backend" + "engineer") or matches one of the
- * explicit include phrases.
+ * explicit include phrases. Keywords match in any language and script, ignoring
+ * case and accents ("Developpeur" matches "développeur").
  *
  * When the user configured no role indicators at all (no domains, nouns, or
  * include titles) nothing is considered in-scope. That case is also blocked
@@ -211,24 +253,48 @@ export function normalizeMatchingPrefs(prefs: Partial<MatchingPrefs> | undefined
  * rather than silently widening the funnel.
  */
 export function engineeringMatch(title: string, prefs: MatchingPrefs): EngineeringMatch {
-  const domainRe = keywordRegex(prefs.role_domains);
-  const nounRe = keywordRegex(prefs.role_nouns);
-  const includeRe = keywordRegex(prefs.include_titles);
+  return classifyTitle(foldInput(title), prefs);
+}
 
-  const domainAndNoun =
-    domainRe && nounRe
-      ? domainRe.test(title) && nounRe.test(title)
-      : (domainRe?.test(title) ?? nounRe?.test(title) ?? false);
-  const included = domainAndNoun || (includeRe?.test(title) ?? false);
+/**
+ * Whether a remote role's limit lets the user work it, read the keyword way:
+ * the limit's tokens against the user's preferred and eligible entries as
+ * words, and as countries. This is what keeps a limit like "Remote - Bay Area"
+ * working when the user listed "bay area" and the place tables know nothing of it.
+ */
+function legacyLimitOk(
+  text: string,
+  prefs: MatchingPrefs,
+  preferredPlaces: ListedPlaces,
+  eligiblePlaces: ListedPlaces,
+): boolean {
+  const limit = legacyRemoteLimit(text);
+  if (limit === null) return false;
+  if (limit.length === 0) return true;
 
-  const excluded = keywordRegex(prefs.exclude_titles)?.test(title) ?? false;
-  return { engineering: included && !excluded, excluded };
+  const preferredRe = keywordRegex(prefs.preferred_locations);
+  const eligibleRe = keywordRegex(prefs.eligible_locations ?? NO_LOCATIONS);
+  return limit.some((token) => {
+    const folded = foldText(token);
+    if ((preferredRe?.test(folded) ?? false) || (eligibleRe?.test(folded) ?? false)) return true;
+    const country = countryFromName(token);
+    return (
+      country !== null &&
+      (preferredPlaces.countries.has(country) || eligiblePlaces.countries.has(country))
+    );
+  });
 }
 
 /**
  * Determine location eligibility from a location string, based on the user's
  * preferred locations, remote preference, and (for country-restricted remote
  * roles) the countries the user is eligible to work in without a visa.
+ *
+ * A job location is read by `placeInfo` (any language, any script) and
+ * compared with what the user's lists stand for: a preferred country takes
+ * every city in it, a preferred region takes its countries, a preferred city
+ * takes that city under any of its names. Entries the tables don't know still
+ * match as plain words, as before.
  *
  * Remote roles come in two flavors:
  *   - Worldwide remote (e.g. "Remote", "Remote, Worldwide") — always eligible
@@ -240,32 +306,31 @@ export function engineeringMatch(title: string, prefs: MatchingPrefs): Engineeri
  */
 export function locationMatch(location: string | undefined, prefs: MatchingPrefs): LocationMatch {
   const text = String(location || "");
-  const preferredRe = keywordRegex(prefs.preferred_locations);
-  const preferred = preferredRe?.test(text) ?? false;
-  const remote = REMOTE_RE.test(text);
+  const folded = foldText(text);
+  const job = placeInfo(text);
+  const preferredPlaces = placesOf(prefs.preferred_locations);
 
-  const restriction = remoteRestriction(text);
-  const restrictedCountries = restriction ?? [];
-  // "Can work there" = a preferred OR an eligible location. Testing the two
-  // lists' regexes separately gives the same answer as one regex over both
-  // lists, without building a new combined list for every posting. The
-  // restriction names a country however the board spells it ("US", "USA",
-  // "United States"), so compare against every name of the user's countries.
-  const preferredCountryRe = keywordRegex(withCountryAliases(prefs.preferred_locations));
-  const eligibleCountryRe = keywordRegex(
-    withCountryAliases(prefs.eligible_locations ?? NO_LOCATIONS),
-  );
-  // Worldwide remote (no restriction) needs no visa; country-restricted
-  // remote only counts if the user can legally work in one of those countries.
-  const restrictionOk =
-    restrictedCountries.length === 0 ||
-    restrictedCountries.some(
-      (c) => (preferredCountryRe?.test(c) ?? false) || (eligibleCountryRe?.test(c) ?? false),
-    );
+  const preferred =
+    (keywordRegex(prefs.preferred_locations)?.test(folded) ?? false) ||
+    sharesAny(job.cities, preferredPlaces.cities) ||
+    sharesAny(job.countries, preferredPlaces.countries);
+  const remote = job.remote;
+  if (preferred) return { eligible: true, preferred, remote };
+  if (!prefs.remote_ok || !remote) return { eligible: false, preferred, remote };
 
-  const remoteEligible = prefs.remote_ok && remote && restrictionOk;
-  const eligible = preferred || remoteEligible;
-  return { eligible, preferred, remote };
+  // "Can work there" = a preferred OR an eligible location. Worldwide remote
+  // (no restriction) needs no visa; country-restricted remote only counts if
+  // the user can legally work in one of those countries.
+  const eligiblePlaces = placesOf(prefs.eligible_locations ?? NO_LOCATIONS);
+  const limit = job.remoteCountries;
+  const limitOk =
+    limit === "anywhere" ||
+    (limit !== null &&
+      limit.some(
+        (code) => preferredPlaces.countries.has(code) || eligiblePlaces.countries.has(code),
+      )) ||
+    legacyLimitOk(folded, prefs, preferredPlaces, eligiblePlaces);
+  return { eligible: limitOk, preferred, remote };
 }
 
 /**
@@ -274,17 +339,19 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
  * seniority ceiling. All thresholds come from the user's profile.
  */
 export function isHighSignal(job: Job, prefs: MatchingPrefs): boolean {
-  const strongRe = keywordRegex(prefs.strong_titles);
-  const strongTitle = strongRe ? strongRe.test(job.title) : true;
+  const title = foldInput(job.title);
 
-  const weakTitle = keywordRegex(prefs.exclude_titles)?.test(job.title) ?? false;
+  const strongRe = keywordRegex(prefs.strong_titles);
+  const strongTitle = strongRe ? strongRe.test(title) : true;
+
+  const weakTitle = keywordRegex(prefs.exclude_titles)?.test(title) ?? false;
 
   const friendlyLocation = locationMatch(job.location, prefs).eligible;
 
-  const tooSenior = keywordRegex(prefs.seniority_exclusions)?.test(job.title) ?? false;
+  const tooSenior = keywordRegex(prefs.seniority_exclusions)?.test(title) ?? false;
 
   return (
-    engineeringMatch(job.title, prefs).engineering &&
+    classifyTitle(title, prefs).engineering &&
     strongTitle &&
     !weakTitle &&
     friendlyLocation &&
