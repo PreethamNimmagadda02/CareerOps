@@ -14,6 +14,16 @@ export async function requireUserId(): Promise<string | null> {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return null;
-  const user = await db.user.findUnique({ where: { id }, select: { id: true } });
-  return user ? id : null;
+  return (await userStillExists(id)) ? id : null;
+}
+
+/**
+ * Whether the `User` row still exists: one primary-key lookup. A route that runs long between
+ * `requireUserId` and its writes (an AI call, reading an upload) asks again right before them,
+ * because a delete can finish in between and the write would put the data back with nothing to
+ * delete it.
+ */
+export async function userStillExists(userId: string): Promise<boolean> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true } });
+  return Boolean(user);
 }

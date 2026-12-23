@@ -7,7 +7,7 @@ vi.mock("../src/lib/db.js", () => ({ db: { user: { findUnique: vi.fn() } } }));
 
 import { auth } from "@/auth";
 import { db } from "../src/lib/db.js";
-import { requireUserId } from "../web/lib/session.ts";
+import { requireUserId, userStillExists } from "../web/lib/session.ts";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -30,4 +30,20 @@ it("is null for a session whose account was deleted", async () => {
   vi.mocked(auth).mockResolvedValue({ user: { id: "u1" } } as never);
   vi.mocked(db.user.findUnique).mockResolvedValue(null);
   expect(await requireUserId()).toBeNull();
+});
+
+it("says whether a user row still exists, by one primary-key lookup", async () => {
+  vi.mocked(db.user.findUnique).mockResolvedValueOnce({ id: "u1" } as never);
+  expect(await userStillExists("u1")).toBe(true);
+  expect(db.user.findUnique).toHaveBeenCalledWith({ where: { id: "u1" }, select: { id: true } });
+
+  vi.mocked(db.user.findUnique).mockResolvedValueOnce(null);
+  expect(await userStillExists("u1")).toBe(false);
+});
+
+it("doesn't call a session valid when its user row is gone, through the same lookup", async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { id: "u1" } } as never);
+  vi.mocked(db.user.findUnique).mockResolvedValue(null);
+  expect(await requireUserId()).toBeNull();
+  expect(db.user.findUnique).toHaveBeenCalledTimes(1);
 });

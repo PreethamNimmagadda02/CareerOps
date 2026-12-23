@@ -12,7 +12,7 @@ vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
 // The routes import these through the web app's "@/" alias, which vitest doesn't
 // resolve: the eligibility helper is the real one, the rest are stand-ins.
 vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudge.ts"));
-vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
+vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
 vi.mock("@/lib/resume-extract", () => ({
   extractResumeText: vi.fn(),
@@ -26,7 +26,7 @@ import { cancelBackgroundJobs } from "../src/lib/jobs.js";
 import { getCV, patchCV } from "../src/lib/cv-store.js";
 import { getProfile, patchProfile } from "../src/lib/profile-store.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
-import { requireUserId } from "@/lib/session";
+import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
@@ -47,6 +47,7 @@ function save(body: unknown) {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireUserId).mockResolvedValue(USER);
+  vi.mocked(userStillExists).mockResolvedValue(true);
   vi.mocked(db.user.findUnique).mockResolvedValue({
     id: USER,
     resumeKey: "resumes/u.pdf",
@@ -294,5 +295,35 @@ describe("POST /api/profile/resume/extract", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, profile: NEEDS_SPONSORSHIP });
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing when the account was deleted while the résumé was being read", async () => {
+    // The AI call runs for seconds; a delete can finish meanwhile. The update commands would
+    // create PROFILE#<id> and CV#<id> again, and nothing would ever delete them.
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+    vi.mocked(userStillExists).mockResolvedValue(false);
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Unauthorized" });
+    expect(userStillExists).toHaveBeenCalledWith(USER);
+    expect(structureResume).toHaveBeenCalledTimes(1);
+    expect(patchProfile).not.toHaveBeenCalled();
+    expect(patchCV).not.toHaveBeenCalled();
+    expect(rejudgeEligibility).not.toHaveBeenCalled();
+  });
+
+  it("checks the user again after the AI call, right before it writes", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+
+    await extractResume();
+
+    const order = (fn: unknown) =>
+      (fn as { mock: { invocationCallOrder: number[] } }).mock.invocationCallOrder;
+    expect(userStillExists).toHaveBeenCalledTimes(1);
+    expect(order(structureResume)[0]).toBeLessThan(order(userStillExists)[0]);
+    expect(order(userStillExists)[0]).toBeLessThan(order(patchProfile)[0]);
+    expect(order(userStillExists)[0]).toBeLessThan(order(patchCV)[0]);
   });
 });

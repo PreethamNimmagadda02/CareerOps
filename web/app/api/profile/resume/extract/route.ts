@@ -4,7 +4,7 @@ import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
-import { requireUserId } from "@/lib/session";
+import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
 
@@ -60,6 +60,12 @@ export async function POST() {
 
     const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile);
     const mergedCv = fillEmpty(currentCv ?? {}, extracted.cv);
+
+    // The AI call above can outlast a delete of this account, and the update commands below
+    // would create PROFILE#<id> and CV#<id> again with nothing to delete them.
+    if (!(await userStillExists(userId))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     await Promise.all([
       patchProfile(userId, mergedProfile as Parameters<typeof patchProfile>[1]),
