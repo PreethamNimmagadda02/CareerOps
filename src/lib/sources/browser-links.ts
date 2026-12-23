@@ -1,4 +1,13 @@
 import type { Job } from "../../types.js";
+import { escapeRegExp, foldText, unicodeWordPattern } from "../geo/fold.js";
+import {
+  CTA_LABELS,
+  JOB_PATH_WORDS,
+  JOB_TITLE_ENDINGS,
+  JOB_TITLE_WORDS,
+  NOT_A_JOB_WORDS,
+} from "../world-words.js";
+import { safeDecode } from "./shared.js";
 
 /**
  * What the page reports for one link that passed the structural filter (a
@@ -44,6 +53,61 @@ const genericCta =
 // Locale switchers rendered as "<language> (<Language>)" links.
 const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
 
+/** What the word lists say about a folded label or path, built on first use. */
+interface OtherLanguages {
+  /** A job-title noun or a gender marker, as a whole word. */
+  titleWord: RegExp;
+  /** The end of a compound job title ("Softwareentwickler"). */
+  titleEnding: RegExp;
+  /** A job-page word in a folded URL path. */
+  jobPath: RegExp;
+  /** A legal or sign-in word. */
+  notAJob: RegExp;
+  /** Whole labels that are buttons. */
+  buttons: ReadonlySet<string>;
+}
+
+let otherLanguages: OtherLanguages | undefined;
+
+function languages(): OtherLanguages {
+  otherLanguages ??= {
+    titleWord: unicodeWordPattern(JOB_TITLE_WORDS),
+    titleEnding: new RegExp(
+      `(?:${[...JOB_TITLE_ENDINGS]
+        .sort((a, b) => b.length - a.length)
+        .map(escapeRegExp)
+        .join("|")})(?![\\p{L}\\p{M}\\p{N}])`,
+      "u",
+    ),
+    jobPath: unicodeWordPattern(JOB_PATH_WORDS),
+    notAJob: unicodeWordPattern(NOT_A_JOB_WORDS),
+    buttons: new Set(CTA_LABELS),
+  };
+  return otherLanguages;
+}
+
+/** The folded text names a role: a job-title noun, a gender marker, or a compound ending. */
+function roleWord(folded: string): boolean {
+  const { titleWord, titleEnding } = languages();
+  return titleWord.test(folded) || titleEnding.test(folded);
+}
+
+/** The label (any case, any accents) is an apply or read-more button in some language. */
+function isButtonLabel(label: string): boolean {
+  return languages().buttons.has(foldText(label));
+}
+
+/** A label that says nothing about the job: too short, a button, or a language switcher. */
+function isGenericLabel(stripped: string): boolean {
+  return (
+    // A role word is never too short: titles in Han, Kana and Hangul are short in characters.
+    (stripped.length < 8 && !roleWord(foldText(stripped))) ||
+    genericCta.test(stripped) ||
+    localeSwitcher.test(stripped) ||
+    isButtonLabel(stripped)
+  );
+}
+
 /**
  * Decide which of the links a careers page reported are job postings. The page
  * only gathers facts about each link; every judgement lives here, where it can
@@ -69,32 +133,32 @@ export function pickJobLinks(
     const rawText = lines[0] || "";
     const anchorMetaLocation = lines
       .slice(1)
-      .filter((l) => l !== "·" && !genericCta.test(l) && !/^apply\b/i.test(l))
+      .filter((l) => l !== "·" && !genericCta.test(l) && !/^apply\b/i.test(l) && !isButtonLabel(l))
       .join(", ")
       .slice(0, 120);
 
     // Same-page CTA anchors (nav links, "#section" jumps) are never job
     // postings unless their own text is a strong job-title signal.
-    if (samePage && !words.test(rawText)) continue;
+    if (samePage && !words.test(rawText) && !roleWord(foldText(rawText))) continue;
 
     const rawStripped = rawText.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
-    const anchorIsGeneric =
-      rawStripped.length < 8 || genericCta.test(rawStripped) || localeSwitcher.test(rawStripped);
+    const anchorIsGeneric = isGenericLabel(rawStripped);
     const title = anchorIsGeneric ? parentText.slice(0, 140) : rawText;
-    if (!title || title.length < 8 || title.length > 180) continue;
+    if (!title || title.length > 180 || (title.length < 8 && !roleWord(foldText(title)))) continue;
     if (anchorIsGeneric) {
       const titleStripped = title.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
-      if (
-        titleStripped.length < 8 ||
-        genericCta.test(titleStripped) ||
-        localeSwitcher.test(titleStripped)
-      )
-        continue;
+      if (isGenericLabel(titleStripped)) continue;
     }
-    if (bad.test(title) || bad.test(href)) continue;
+    const foldedTitle = foldText(title);
+    const foldedPath = foldText(safeDecode(hrefPath));
+    const { notAJob, jobPath } = languages();
+    if (bad.test(title) || bad.test(href) || notAJob.test(foldedTitle) || notAJob.test(foldedPath))
+      continue;
     if (
       !strongWords.test(title) &&
-      !/(job|career|greenhouse|ashby|lever|workable|workday|apply)/i.test(hrefPath)
+      !/(job|career|greenhouse|ashby|lever|workable|workday|apply)/i.test(hrefPath) &&
+      !roleWord(foldedTitle) &&
+      !jobPath.test(foldedPath)
     )
       continue;
 

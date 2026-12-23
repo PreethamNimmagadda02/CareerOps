@@ -190,3 +190,180 @@ describe("pickJobLinks", () => {
     expect(jobs.map((j) => j.url)).toEqual(["https://acme.com/jobs/1", "https://acme.com/jobs/2"]);
   });
 });
+
+/** A link whose own text is the whole card, on a path that says nothing about jobs. */
+function other(title: string, partial: Partial<PageAnchor> = {}): PageAnchor {
+  return a({ href: "https://acme.com/x/1", lines: [title], parentText: title, ...partial });
+}
+
+describe("other languages", () => {
+  it.each([
+    "Softwareentwickler (m/w/d)",
+    "Werkstudent Data Analytics (w/m/d)",
+    "Développeur Backend H/F",
+    "Chargé de recrutement (F/H)",
+    "Ingeniero de Software Senior",
+    "Becario de Ventas",
+    "Desenvolvedor(a) Full Stack Pleno",
+    "Estagiário de Engenharia",
+    "Sviluppatore Java",
+    "Ontwikkelaar .NET",
+    "Programista Java",
+    "Systemutvecklare",
+    "Ohjelmistokehittäjä",
+    "Yazılım Geliştirici",
+    "Разработчик Python",
+    "ソフトウェアエンジニア",
+    "后端开发工程师",
+    "백엔드 개발자",
+    "Kỹ sư phần mềm",
+    "Insinyur Perangkat Lunak",
+  ])("keeps job titles in other languages: %s", (title) => {
+    const jobs = pickJobLinks([other(title)], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it.each(["Inicio", "Über", "Kontakt"])(
+    "still drops a short label that is not a job word, even on a job path: %s",
+    (label) => {
+      expect(pickJobLinks([a({ lines: [label], parentText: label })], ctx)).toEqual([]);
+    },
+  );
+
+  it("keeps a same-page link whose text names a role in another language", () => {
+    const jobs = pickJobLinks(
+      [other("Softwareentwickler (m/w/d)", { samePage: true, href: "https://acme.de/karriere#x" })],
+      ctx,
+    );
+    expect(jobs.map((j) => j.title)).toEqual(["Softwareentwickler (m/w/d)"]);
+  });
+
+  it("drops a same-page jump whose text names no role in any language", () => {
+    expect(
+      pickJobLinks(
+        [other("Unser Team", { samePage: true, href: "https://acme.de/karriere#team" })],
+        ctx,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["https://acme.de/karriere/stellenangebote/vertrieb-innendienst-42", "Vertrieb Innendienst"],
+    ["https://acme.nl/vacatures/klantenservice-utrecht", "Klantenservice Utrecht"],
+    ["https://acme.es/empleos/atencion-al-cliente", "Atención al cliente"],
+    ["https://acme.br/vagas/atendimento-ao-cliente", "Atendimento ao Cliente"],
+    ["https://acme.fr/offres-emploi/service-client-lyon", "Service client Lyon"],
+  ])("keeps a link whose path is a job path in another language: %s", (href, title) => {
+    const jobs = pickJobLinks([other(title, { href })], ctx);
+    expect(jobs.map((j) => [j.url, j.title])).toEqual([[href, title]]);
+  });
+
+  describe("treats apply and read-more buttons in other languages as buttons", () => {
+    it("drops a button whose card is the same button", () => {
+      expect(
+        pickJobLinks([a({ lines: ["Jetzt bewerben"], parentText: "Jetzt bewerben" })], ctx),
+      ).toEqual([]);
+    });
+
+    it("takes the card text when the link only says Postuler", () => {
+      const jobs = pickJobLinks(
+        [a({ lines: ["Postuler"], parentText: "Analyste de données - Lyon" })],
+        ctx,
+      );
+      expect(jobs.map((j) => j.title)).toEqual(["Analyste de données - Lyon"]);
+    });
+
+    it("leaves a button out of the location", () => {
+      const jobs = pickJobLinks(
+        [
+          a({
+            lines: ["Analista de Datos", "Madrid", "Postúlate"],
+            parentText: "Analista de Datos",
+          }),
+        ],
+        ctx,
+      );
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0]?.title).toBe("Analista de Datos");
+      expect(jobs[0]?.location).toBe("Madrid");
+    });
+  });
+
+  describe("drops legal and sign-in links in other languages, even on a job path", () => {
+    it.each([
+      "Datenschutzerklärung",
+      "Impressum und Datenschutz",
+      "Politique de confidentialité",
+      "Aviso legal y privacidad",
+      "Política de Privacidade",
+      "Iniciar sesión en tu cuenta",
+    ])("drops %s", (title) => {
+      expect(pickJobLinks([other(title, { href: "https://acme.de/karriere/info" })], ctx)).toEqual(
+        [],
+      );
+    });
+
+    it("drops a legal page by its path, whatever its title says", () => {
+      expect(
+        pickJobLinks(
+          [other("Rechtliche Hinweise", { href: "https://acme.de/karriere/impressum" })],
+          ctx,
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a path that is percent-encoded", () => {
+      expect(
+        pickJobLinks(
+          [
+            other("Rechtliche Hinweise", {
+              href: "https://acme.de/karriere/datenschutzerkl%C3%A4rung",
+            }),
+          ],
+          ctx,
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  it.each([
+    ["https://acme.es/historia", "Nuestra historia"],
+    ["https://acme.de/werte", "Unsere Werte und Kultur"],
+  ])("still drops pages that aren't jobs: %s", (href, title) => {
+    expect(pickJobLinks([other(title, { href })], ctx)).toEqual([]);
+  });
+});
+
+describe("pins rules moved in Task 6", () => {
+  it("keeps the first of two text anchors whose titles are equally long", () => {
+    const jobs = pickJobLinks(
+      [
+        a({ lines: ["Backend Engineer A", "Berlin"], parentText: "Backend Engineer A" }),
+        a({ lines: ["Backend Engineer B", "Munich"], parentText: "Backend Engineer B" }),
+      ],
+      ctx,
+    );
+    expect(jobs.map((j) => [j.title, j.location])).toEqual([["Backend Engineer A", "Berlin"]]);
+  });
+
+  it("keeps the first of two generic anchors whose cards are equally long", () => {
+    const jobs = pickJobLinks(
+      [
+        a({ lines: ["Apply"], parentText: "Backend Engineer A" }),
+        a({ lines: ["Apply"], parentText: "Backend Engineer B" }),
+      ],
+      ctx,
+    );
+    expect(jobs.map((j) => j.title)).toEqual(["Backend Engineer A"]);
+  });
+
+  it("cuts a generic anchor's card text at 140 characters", () => {
+    const parentText = `Senior Backend Engineer ${"abcdefghij".repeat(15)}`;
+    expect(parentText).toHaveLength(174);
+    const jobs = pickJobLinks([a({ lines: ["Apply"], parentText })], ctx);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.title).toHaveLength(140);
+    expect(jobs[0]?.title).toBe(parentText.slice(0, 140));
+    expect(jobs[0]?.location).toBe(parentText.slice(140));
+  });
+});
