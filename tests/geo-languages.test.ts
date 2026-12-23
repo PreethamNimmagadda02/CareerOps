@@ -1,0 +1,180 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { foldText, nameKey } from "../src/lib/geo/fold.js";
+import {
+  LANGUAGE_ALIASES,
+  LANGUAGE_LEVEL_WORDS,
+  languageCode,
+  languageName,
+  languageOptions,
+} from "../src/lib/geo/languages.js";
+
+describe("languageCode", () => {
+  it.each([
+    ["German", "de"],
+    ["Deutsch", "de"],
+    ["deutsch", "de"],
+    ["Allemand", "de"],
+    ["Spanish", "es"],
+    ["Español", "es"],
+    ["Français", "fr"],
+    ["中文", "zh"],
+    ["日本語", "ja"],
+    ["हिन्दी", "hi"],
+    ["Hindi", "hi"],
+    ["Русский", "ru"],
+    ["العربية", "ar"],
+    ["తెలుగు", "te"],
+    ["தமிழ்", "ta"],
+    ["Persian", "fa"],
+    ["Norwegian", "no"],
+    ["Bangla", "bn"],
+    ["de", "de"],
+    ["EN", "en"],
+  ])("reads a language name in English, in its own language, or as a code: %j", (text, code) => {
+    expect(languageCode(text)).toBe(code);
+  });
+
+  it.each([
+    ["Business English", "en"],
+    ["Fluent English", "en"],
+    ["English (C1)", "en"],
+    ["Native Telugu", "te"],
+    ["Brazilian Portuguese", "pt"],
+    ["Swiss German", "de"],
+    ["Chinese (Mandarin)", "zh"],
+  ])("reads a name with a level or a variety around it: %j", (text, code) => {
+    expect(languageCode(text)).toBe(code);
+  });
+
+  it.each([
+    ["Mandarin", "zh"],
+    ["Cantonese", "zh"],
+    ["Farsi", "fa"],
+    ["Tagalog", "tl"],
+    ["Filipino", "tl"],
+    ["Bengali", "bn"],
+    ["Castilian", "es"],
+    ["Flemish", "nl"],
+    ["Bahasa Indonesia", "id"],
+    ["Bahasa Malaysia", "ms"],
+    ["Kiswahili", "sw"],
+  ])("reads other names people use: %j", (text, code) => {
+    expect(languageCode(text)).toBe(code);
+  });
+
+  it("reads a Serbo-Croatian name as its last word: Croatian", () => {
+    // Suffix runs come first, so "serbo croatian" finds "croatian" before it looks at "serbo".
+    expect(languageCode("Serbo-Croatian")).toBe("hr");
+  });
+
+  it.each(["", " ", "Klingon", "Python", "C++", "Fluent", "N/A"])(
+    "reads nothing it doesn't know: %j",
+    (text) => {
+      expect(languageCode(text)).toBeNull();
+    },
+  );
+
+  it("reads a code in any case, and a code for a language only the aliases name", () => {
+    expect(languageCode(" De ")).toBe("de");
+    expect(languageCode("TL")).toBe("tl");
+  });
+
+  it("looks for a name's last words first, then its first", () => {
+    expect(languageCode("Modern Standard Arabic")).toBe("ar");
+    expect(languageCode("Spanish speaking")).toBe("es");
+    expect(languageCode("Native or bilingual German")).toBe("de");
+  });
+});
+
+describe("languageName", () => {
+  it("names a code in English", () => {
+    expect(languageName("de")).toBe("German");
+    expect(languageName("zh")).toBe("Chinese");
+    expect(languageName("xx")).toBe("xx");
+  });
+
+  it("names a code in any case, and every code the aliases give", () => {
+    expect(languageName("DE")).toBe("German");
+    expect(languageName("tl")).toBe("Filipino");
+    for (const code of Object.values(LANGUAGE_ALIASES)) {
+      expect(languageName(code), code).not.toBe(code);
+    }
+  });
+});
+
+describe("languageOptions", () => {
+  it("lists every language once, A–Z by English name", () => {
+    const options = languageOptions();
+    expect(options.length).toBeGreaterThanOrEqual(150);
+    const codes = options.map((option) => option.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    const names = options.map((option) => option.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "en")));
+    expect(options).toContainEqual({ code: "ta", name: "Tamil" });
+    expect(languageOptions()).not.toBe(options);
+  });
+
+  it("names every option the way languageName does, and reads it back", () => {
+    for (const { code, name } of languageOptions()) {
+      expect(languageName(code)).toBe(name);
+      expect(languageCode(code)).toBe(code);
+    }
+  });
+
+  it("hands out copies, so changing one result changes nothing else", () => {
+    const first = languageOptions();
+    first[0]!.name = "Changed";
+    first.pop();
+    expect(languageOptions()[0]!.name).not.toBe("Changed");
+    expect(languageOptions().length).toBe(first.length + 1);
+  });
+});
+
+describe("the word lists", () => {
+  it("keeps the aliases under their nameKey, pointing at a two-letter code", () => {
+    for (const [alias, code] of Object.entries(LANGUAGE_ALIASES)) {
+      expect(alias, alias).toBe(nameKey(alias));
+      expect(code, alias).toMatch(/^[a-z]{2}$/);
+    }
+  });
+
+  it("keeps the level words folded, one word each", () => {
+    expect(LANGUAGE_LEVEL_WORDS.length).toBeGreaterThan(0);
+    for (const word of LANGUAGE_LEVEL_WORDS) {
+      expect(word, word).toBe(foldText(word));
+      expect(word, word).toBe(nameKey(word));
+      expect(word, word).not.toContain(" ");
+    }
+    expect(LANGUAGE_LEVEL_WORDS).toEqual(
+      expect.arrayContaining(["native", "fluent", "business", "c1"]),
+    );
+  });
+
+  it("never lets a level word be part of a language name, so dropping it can't lose one", () => {
+    const nameWords = new Set(
+      languageOptions().flatMap((option) => nameKey(option.name).split(" ")),
+    );
+    for (const word of LANGUAGE_LEVEL_WORDS) {
+      expect(nameWords.has(word), word).toBe(false);
+      expect(
+        Object.keys(LANGUAGE_ALIASES).flatMap((alias) => alias.split(" ")),
+        word,
+      ).not.toContain(word);
+    }
+  });
+});
+
+describe("loading the module", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("builds nothing at import", async () => {
+    vi.resetModules();
+    const names = vi.spyOn(Intl, "DisplayNames");
+    await import("../src/lib/geo/languages.js");
+    expect(names).toHaveBeenCalledTimes(0);
+  });
+});
