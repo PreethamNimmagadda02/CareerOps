@@ -1,8 +1,14 @@
 import type { Browser, Page } from "playwright";
 
 import type { Company, Job, ScanResult } from "../types.js";
+import { ashby } from "./sources/ashby.js";
+import { greenhouse } from "./sources/greenhouse.js";
+import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "./sources/index.js";
+import { lever } from "./sources/lever.js";
+import type { JobSource } from "./sources/types.js";
 
-const FETCH_TIMEOUT_MS = 16_000;
+export { parsePublishDate } from "./sources/shared.js";
+
 const PAGE_TIMEOUT_MS = 25_000;
 
 /**
@@ -11,161 +17,35 @@ const PAGE_TIMEOUT_MS = 25_000;
  */
 export const BROWSER_JOB_CAP = 80;
 
-type StructuredMethod = "greenhouse" | "ashby" | "lever";
-
-/** Earliest believable publish date. Anything older is a unit or parsing mistake. */
-const EARLIEST_PUBLISH_MS = Date.UTC(2000, 0, 1);
-/** How far past now a publish date may be (clock skew, time zones). */
-const PUBLISH_FUTURE_SLACK_MS = 2 * 86_400_000;
-
-/**
- * Turn a publish-date field from a job-board API into a Date. A finite number is
- * epoch milliseconds (Lever); a non-empty string is parsed (Greenhouse, Ashby).
- * Returns null for anything else, for NaN, for dates before 2000 (so a seconds
- * value is never read as a 1970 date), and for dates more than two days ahead
- * (so a micro- or nanosecond value never becomes an Invalid Date).
- */
-export function parsePublishDate(value: unknown): Date | null {
-  let ms: number;
-  if (typeof value === "number" && Number.isFinite(value)) ms = value;
-  else if (typeof value === "string" && value.trim() !== "") ms = Date.parse(value);
-  else return null;
-  if (
-    !Number.isFinite(ms) ||
-    ms < EARLIEST_PUBLISH_MS ||
-    ms > Date.now() + PUBLISH_FUTURE_SLACK_MS
-  ) {
-    return null;
-  }
-  return new Date(ms);
-}
-
 /** Extract the Ashby board slug from a careers URL, if present. */
 export function slugFromAshby(url: string | undefined): string | null {
-  const match = url?.match(/jobs\.ashbyhq\.com\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1] as string) : null;
+  return ashby.slugFrom(url);
 }
 
 /** Extract the Lever board slug from a careers URL, if present. */
 export function slugFromLever(url: string | undefined): string | null {
-  const match = url?.match(/jobs\.lever\.co\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1] as string) : null;
+  return lever.slugFrom(url);
 }
 
 /** Extract the Greenhouse board slug from a careers URL, if present. */
 export function slugFromGreenhouse(url: string | undefined): string | null {
-  const match = url?.match(/(?:boards|job-boards)\.greenhouse\.io\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1] as string) : null;
+  return greenhouse.slugFrom(url);
 }
 
 /** Whether a company can be scanned via a structured JSON API. */
 export function hasStructuredApi(company: Company): boolean {
-  return Boolean(
-    company.api ||
-    slugFromAshby(company.careers_url) ||
-    slugFromLever(company.careers_url) ||
-    slugFromGreenhouse(company.careers_url),
-  );
+  return Boolean(company.api || boardFor(company.careers_url));
 }
 
-async function fetchJson(url: string): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { "user-agent": "career-ops-scan/1.0" },
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${text.slice(0, 80)}`);
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Build the structured job-board API URL for a discovered ATS slug. */
-function apiUrlFor(method: StructuredMethod, slug: string): string {
-  if (method === "ashby") return `https://api.ashbyhq.com/posting-api/job-board/${slug}`;
-  if (method === "lever") return `https://api.lever.co/v0/postings/${slug}?mode=json`;
-  return `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`;
-}
-
-function resolveApiSource(company: Company): { source: string; method: StructuredMethod } | null {
-  if (company.api) return { source: company.api, method: "greenhouse" };
-  const ashby = slugFromAshby(company.careers_url);
-  if (ashby) return { source: apiUrlFor("ashby", ashby), method: "ashby" };
-  const lever = slugFromLever(company.careers_url);
-  if (lever) return { source: apiUrlFor("lever", lever), method: "lever" };
-  const greenhouse = slugFromGreenhouse(company.careers_url);
-  if (greenhouse) return { source: apiUrlFor("greenhouse", greenhouse), method: "greenhouse" };
-  return null;
-}
-
-/** Fetch and parse jobs from a known structured job-board API. */
-async function fetchStructuredJobs(
-  company: Company,
-  source: string,
-  method: StructuredMethod,
-): Promise<ScanResult> {
-  const jobs: Job[] = [];
-  try {
-    // The shape varies per provider; we defensively access optional fields.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = (await fetchJson(source)) as any;
-
-    if (method === "ashby") {
-      for (const job of data.jobs || []) {
-        jobs.push({
-          company: company.name,
-          title: job.title,
-          url: job.jobUrl || job.applyUrl || `${company.careers_url}/${job.id || ""}`,
-          location: (job.location || job.locationName || "").trim(),
-          source,
-          postedAt: parsePublishDate(job.publishedAt),
-        });
-      }
-    } else if (method === "lever") {
-      for (const job of data || []) {
-        jobs.push({
-          company: company.name,
-          title: job.text,
-          url: job.hostedUrl || job.applyUrl,
-          location: (job.categories?.location || "").trim(),
-          source,
-          postedAt: parsePublishDate(job.createdAt),
-        });
-      }
-    } else {
-      for (const job of data.jobs || []) {
-        jobs.push({
-          company: company.name,
-          title: job.title,
-          url: job.absolute_url || job.url,
-          location: (job.location?.name || "").trim(),
-          source,
-          postedAt: parsePublishDate(job.first_published),
-        });
-      }
-    }
-    return { company, method, jobs, error: "" };
-  } catch (err) {
-    return { company, method, jobs, error: (err as Error).message };
-  }
-}
-
-/** Scan a company via its structured job-board API (Greenhouse/Ashby/Lever). */
+/** Scan a company via its structured job-board API. An explicit API URL wins over the careers URL. */
 export async function scanCompany(company: Company): Promise<ScanResult> {
-  const resolved = resolveApiSource(company);
-  if (!resolved) return { company, method: "unsupported", jobs: [], error: "" };
-  return fetchStructuredJobs(company, resolved.source, resolved.method);
+  if (company.api) return readGreenhouseApi(company, company.api);
+  const board = boardFor(company.careers_url);
+  if (!board) return { company, method: "unsupported", jobs: [], error: "" };
+  return readBoard(company, board.source, board.slug);
 }
 
-const STRUCTURED_METHODS: ReadonlySet<ScanResult["method"]> = new Set([
-  "greenhouse",
-  "ashby",
-  "lever",
-]);
+const STRUCTURED_METHODS: ReadonlySet<ScanResult["method"]> = new Set(SOURCES.map((s) => s.id));
 
 /**
  * Names of the companies whose postings may be retired after this scan, because
@@ -177,6 +57,8 @@ const STRUCTURED_METHODS: ReadonlySet<ScanResult["method"]> = new Set([
  * - A browser-only company qualifies when its scrape had no error and found at
  *   least one job but fewer than the cap. No jobs usually means the page didn't
  *   render, and a full cap means the list may have been cut off.
+ * - A board read only in part (`complete === false`), whether found by the
+ *   structured scan or from the browser, never qualifies.
  */
 export function companiesSafeToRetire(
   structuredResults: ScanResult[],
@@ -185,38 +67,30 @@ export function companiesSafeToRetire(
   const structuredNames = new Set(structuredResults.map((r) => r.company.name));
   const safe = new Set<string>();
   for (const r of structuredResults) {
+    if (r.complete === false) continue;
     if (!r.error && STRUCTURED_METHODS.has(r.method)) safe.add(r.company.name);
   }
   for (const r of browserResults) {
     if (structuredNames.has(r.company.name)) continue;
+    if (r.complete === false) continue;
     if (!r.error && r.jobs.length >= 1 && r.jobs.length < BROWSER_JOB_CAP) safe.add(r.company.name);
   }
   return [...safe];
 }
-
-/** Known ATS link patterns to sniff for on an otherwise-bespoke careers page. */
-const ATS_DISCOVERY: Array<{ method: StructuredMethod; regex: RegExp }> = [
-  { method: "ashby", regex: /jobs\.ashbyhq\.com\/([^/?#"]+)/i },
-  { method: "lever", regex: /jobs\.lever\.co\/([^/?#"]+)/i },
-  { method: "greenhouse", regex: /(?:boards|job-boards)\.greenhouse\.io\/([^/?#"]+)/i },
-];
 
 /**
  * Many "bespoke" careers pages are just a marketing shell that links out to a
  * real Greenhouse/Lever/Ashby board (e.g. a custom domain embedding an Ashby
  * board link). Prefer that structured board over scraping the marketing page.
  */
-async function discoverAtsBoard(
-  page: Page,
-): Promise<{ source: string; method: StructuredMethod } | null> {
+async function discoverAtsBoard(page: Page): Promise<{ source: JobSource; slug: string } | null> {
   const hrefs = await page.evaluate(() =>
     [...document.querySelectorAll("a[href]")].map((a) => (a as HTMLAnchorElement).href),
   );
-  for (const { method, regex } of ATS_DISCOVERY) {
+  for (const source of SOURCES) {
     for (const href of hrefs) {
-      const match = href.match(regex);
-      if (match)
-        return { source: apiUrlFor(method, decodeURIComponent(match[1] as string)), method };
+      const slug = source.slugFrom(href);
+      if (slug !== null) return { source, slug };
     }
   }
   return null;
@@ -424,7 +298,7 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
     // postings are URLs we already scraped, it's the same board.
     const discovered = await discoverAtsBoard(page);
     if (discovered) {
-      const result = await fetchStructuredJobs(company, discovered.source, discovered.method);
+      const result = await readBoard(company, discovered.source, discovered.slug);
       if (!result.error && result.jobs.length > 0) {
         const domUrls = new Set(jobs.map((j) => j.url));
         const overlap = result.jobs.filter((j) => domUrls.has(j.url)).length / result.jobs.length;
