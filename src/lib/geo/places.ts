@@ -16,6 +16,11 @@
  * - Rules R1–R6 (see `readPart`) turn mentions into countries. When a name or code could mean
  *   two countries and nothing in the part settles it, it gives none: a wrong country is worse
  *   than no country.
+ * - A part with a remote word is a remote part. It is limited to the countries it names, else
+ *   open to "anywhere" when nothing in it but filler is left over, else limited to nothing ([]).
+ *   Time zones ("Eastern Time", "PT", "GMT+1") are never a place and never leave a part open.
+ *
+ * Answers are remembered and frozen, so a caller must not change them.
  */
 import {
   LIST_JOINING_WORDS,
@@ -26,11 +31,12 @@ import {
   STREET_PREFIX_WORDS,
   STREET_WORDS,
   TIME_ZONE_CODES,
+  TIME_ZONE_WORDS,
   WORLDWIDE_WORDS,
 } from "../world-words.js";
 import { CITIES, CITY_CODES, type City } from "./cities.js";
 import { ALPHA3_CODES, COUNTRY_CODES, countryName, countryNameIndex } from "./countries.js";
-import { nameKey } from "./fold.js";
+import { foldText, nameKey, unicodeWordPattern } from "./fold.js";
 import { REGIONS, type Region } from "./regions.js";
 import {
   SHARED_SUBDIVISION_NAMES,
@@ -38,15 +44,16 @@ import {
   subdivisionCountriesForCode,
 } from "./subdivisions.js";
 
+/** Frozen, and shared between callers: read it, don't change it. */
 export interface PlaceInfo {
   /** ISO alpha-2 codes of every country the text names or implies through a city, a subdivision or a region, de-duplicated, in order of appearance. */
-  countries: string[];
+  readonly countries: readonly string[];
   /** Keys of every city the text names. */
-  cities: string[];
+  readonly cities: readonly string[];
   /** True when the text marks the role remote, in any supported language. */
-  remote: boolean;
+  readonly remote: boolean;
   /** For a remote role: "anywhere" when unrestricted, else the ISO codes it is limited to ([] when the limit names nothing recognisable). null when not remote. */
-  remoteCountries: "anywhere" | string[] | null;
+  readonly remoteCountries: "anywhere" | readonly string[] | null;
 }
 
 type Entry =
@@ -91,6 +98,8 @@ interface Token {
   readonly unspaced: boolean;
   /** A filler, remote or worldwide word, or only digits. */
   readonly filler: boolean;
+  /** Part of a time-zone phrase or code ("Eastern Time", "GMT", "PT"): never a place. */
+  readonly timeZone: boolean;
 }
 
 interface Mention {
@@ -114,6 +123,13 @@ interface Mention {
   /** A name with several candidate countries that nothing has settled. */
   ambiguous: boolean;
   dropped: boolean;
+}
+
+/** What one part says besides its places. */
+interface PartReading {
+  readonly readings: readonly Reading[];
+  /** Some token outside the mentions that name a country is neither filler nor a single letter. */
+  readonly unrecognised: boolean;
 }
 
 /** What one mention of a part adds to the answer. */
@@ -145,9 +161,16 @@ const FIRST_COUNTRY_FOR_CODE = "US";
 const NEW_PREFIX_GAP = /^[\s-]+$/u;
 const STARTS_UPPERCASE = /^\p{Lu}/u;
 const TRAILING_SEPARATOR = /[\s,;]/u;
+const SINGLE_LETTER = /^\p{L}$/u;
+/** What may sit between the words of a time-zone phrase: spaces or a hyphen. */
+const PHRASE_GAP = /^[\s-]+$/u;
+/** Longest input that placeInfo remembers, and most answers it holds before it forgets them all. */
+const MAX_REMEMBERED_LENGTH = 500;
+const MAX_REMEMBERED = 5000;
 
 let index: PlaceIndex | undefined;
 let fillerWords: ReadonlySet<string> | undefined;
+let remoteWords: ReadonlySet<string> | undefined;
 let countryCodes: ReadonlySet<string> | undefined;
 let streets: StreetWords | undefined;
 let listJoiners: ReadonlySet<string> | undefined;
@@ -155,6 +178,8 @@ let citiesByKey: ReadonlyMap<string, City> | undefined;
 let newPrefixes: ReadonlySet<string> | undefined;
 let timeZones: ReadonlySet<string> | undefined;
 let countryStateCodes: ReadonlySet<string> | undefined;
+let timeZonePhrases: ReadonlyMap<string, ReadonlyArray<readonly string[]>> | undefined;
+let remotePattern: RegExp | undefined;
 
 // ——— Lazy data ———
 
@@ -232,11 +257,16 @@ function placeIndex(): PlaceIndex {
 
 /** Folded words that sit around a place without naming one: filler, remote and worldwide words. */
 function placeFillerWords(): ReadonlySet<string> {
-  fillerWords ??= new Set([
-    ...PLACE_FILLER_WORDS,
-    ...[...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => entry.match(TOKEN) ?? []),
-  ]);
+  fillerWords ??= new Set([...PLACE_FILLER_WORDS, ...remoteAndWorldwideWords()]);
   return fillerWords;
+}
+
+/** Folded words of the remote and worldwide phrases ("wfh", "work", "from", "home"). */
+function remoteAndWorldwideWords(): ReadonlySet<string> {
+  remoteWords ??= new Set(
+    [...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => entry.match(TOKEN) ?? []),
+  );
+  return remoteWords;
 }
 
 function isCountryCode(code: string): boolean {
@@ -279,6 +309,25 @@ function isCountryAndStateCode(code: string): boolean {
   return countryStateCodes.has(code);
 }
 
+/** The time-zone phrases as words, by their first word. */
+function timeZonePhraseWords(): ReadonlyMap<string, ReadonlyArray<readonly string[]>> {
+  if (timeZonePhrases === undefined) {
+    const byFirstWord = new Map<string, string[][]>();
+    for (const phrase of TIME_ZONE_WORDS) {
+      const words = phrase.split(" ");
+      const first = words[0] ?? "";
+      byFirstWord.set(first, [...(byFirstWord.get(first) ?? []), words]);
+    }
+    timeZonePhrases = byFirstWord;
+  }
+  return timeZonePhrases;
+}
+
+function isRemotePart(part: string): boolean {
+  remotePattern ??= unicodeWordPattern(REMOTE_WORDS);
+  return remotePattern.test(foldText(part));
+}
+
 function cityWithKey(key: string): City | undefined {
   citiesByKey ??= new Map(CITIES.map((city) => [city.key, city]));
   return citiesByKey.get(key);
@@ -308,12 +357,32 @@ function splitByScript(run: string): string[] {
   return pieces;
 }
 
+/** For each token, whether it is a time-zone code or sits inside a time-zone phrase. */
+function timeZoneCoverage(tokens: ReadonlyArray<Omit<Token, "timeZone">>): boolean[] {
+  const covered = tokens.map((token) => isTimeZone(token.raw));
+  const phrases = timeZonePhraseWords();
+  tokens.forEach((token, at) => {
+    for (const words of phrases.get(token.fold) ?? []) {
+      const matches = words.every((word, step) => {
+        const next = tokens[at + step];
+        return next?.fold === word && (step === 0 || PHRASE_GAP.test(next.gap));
+      });
+      if (matches) {
+        words.forEach((_word, step) => {
+          covered[at + step] = true;
+        });
+      }
+    }
+  });
+  return covered;
+}
+
 function tokenize(part: string): Token[] {
   const text = part
     .normalize("NFC")
     .replace(INSIDE_WORD_INVISIBLES, "")
     .replace(INVISIBLE_SPACES, " ");
-  const tokens: Token[] = [];
+  const tokens: Array<Omit<Token, "timeZone">> = [];
   let segment = 0;
   let previousEnd = 0;
   for (const match of text.matchAll(TOKEN)) {
@@ -332,7 +401,8 @@ function tokenize(part: string): Token[] {
       });
     });
   }
-  return tokens;
+  const timeZone = timeZoneCoverage(tokens);
+  return tokens.map((token, at) => ({ ...token, timeZone: timeZone[at] === true }));
 }
 
 function isCapitals(raw: string): boolean {
@@ -560,6 +630,11 @@ function findNames(tokens: readonly Token[]): Mention[] {
   const mentions: Mention[] = [];
   let at = 0;
   while (at < tokens.length) {
+    // "Alaska Time" and "PT" are time zones, whatever else they could name.
+    if (tokens[at]?.timeZone) {
+      at += 1;
+      continue;
+    }
     const name = longestName(tokens, at);
     if (name !== null) {
       const inStreet = streetWordAt(tokens, name.end) || streetWordBefore(tokens, at);
@@ -852,7 +927,8 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
   const markUnknown = (first: number, last: number): void => {
     for (let at = first; at <= last; at += 1) {
       const token = tokens[at];
-      if (token !== undefined && !token.filler) {
+      // A time zone is not an unknown place ("Remote - Eastern Time (ET)" is not Ethiopia).
+      if (token !== undefined && !token.filler && !token.timeZone) {
         firstUnknownSegment = Math.min(firstUnknownSegment, token.segment);
       }
     }
@@ -862,8 +938,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
   });
   const drop = (mention: Mention): void => {
     mention.dropped = true;
-    // A time zone that names nothing is not an unknown place either.
-    if (!isTimeZone(mention.code ?? "")) markUnknown(mention.first, mention.last);
+    markUnknown(mention.first, mention.last);
   };
   // The first code with nothing place-like before it, when it is also a US state code.
   let lone: Mention | undefined;
@@ -984,9 +1059,9 @@ function cityKeys(mention: Mention): string[] {
  * - R6: a city or state that the next place contradicts, under every reading of that place, is
  *   dropped.
  */
-function readPart(part: string): Reading[] {
+function readPart(part: string): PartReading {
   const tokens = tokenize(part);
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0) return { readings: [], unrecognised: false };
   const names = keepWholeSegmentSubdivisions(tokens, findNames(tokens));
   const mentions = withLeadingCityCode(
     tokens,
@@ -997,13 +1072,40 @@ function readPart(part: string): Reading[] {
   readCodes(tokens, mentions);
   settleAmbiguousNames(mentions);
   dropContradicted(mentions);
-  return mentions
-    .filter((mention) => !mention.dropped)
-    .map((mention) => ({
-      countries: mention.countries,
-      regionCountries: mention.regionMembers,
-      cities: cityKeys(mention),
-    }));
+  return {
+    readings: mentions
+      .filter((mention) => !mention.dropped)
+      .map((mention) => ({
+        countries: mention.countries,
+        regionCountries: mention.regionMembers,
+        cities: cityKeys(mention),
+      })),
+    unrecognised: hasUnrecognisedToken(tokens, mentions),
+  };
+}
+
+/**
+ * A token that no mention naming a country holds, and that is neither filler nor a single
+ * letter. A name that settled on no country ("Cambridge", "Georgia") and a code that named
+ * nothing ("EST", "DE") hold theirs even when the word is also filler: they are something the
+ * reader didn't understand. So is a time zone. A remote word that reads as a code ("WFH") is
+ * not.
+ */
+function hasUnrecognisedToken(tokens: readonly Token[], mentions: readonly Mention[]): boolean {
+  const isNamed = (mention: Mention): boolean =>
+    !mention.dropped && (mention.countries.length > 0 || mention.regionMembers.length > 0);
+  const named = holders(tokens.length, mentions.filter(isNamed));
+  const unsettled = holders(
+    tokens.length,
+    mentions.filter((mention) => !isNamed(mention)),
+  );
+  return tokens.some((token, at) => {
+    if (named[at] !== undefined) return false;
+    if (token.timeZone) return true;
+    const filler =
+      token.filler && (unsettled[at] === undefined || remoteAndWorldwideWords().has(token.fold));
+    return !filler && !(!token.unspaced && SINGLE_LETTER.test(token.fold));
+  });
 }
 
 /** The text cut at ";", "|" and line breaks that are outside "()" and "[]". */
@@ -1027,21 +1129,73 @@ function splitParts(text: string): string[] {
   return parts.filter((each) => each.trim() !== "");
 }
 
-/** The countries and cities a location names. Never throws; junk gives an empty answer. */
-export function placeInfo(text: string): PlaceInfo {
+function frozenInfo(
+  countries: string[],
+  cities: string[],
+  remote: boolean,
+  remoteCountries: "anywhere" | string[] | null,
+): PlaceInfo {
+  return Object.freeze({
+    countries: Object.freeze(countries),
+    cities: Object.freeze(cities),
+    remote,
+    remoteCountries: Array.isArray(remoteCountries)
+      ? Object.freeze(remoteCountries)
+      : remoteCountries,
+  });
+}
+
+const NOTHING = frozenInfo([], [], false, null);
+
+/** Answers by the raw text read. Emptied when full, as `matching.ts` empties its `regexCache`. */
+const remembered = new Map<string, PlaceInfo>();
+
+function readText(text: string): PlaceInfo {
   const countries = new Set<string>();
   const cities = new Set<string>();
-  if (typeof text === "string") {
-    for (const part of splitParts(text)) {
-      for (const reading of readPart(part)) {
-        for (const country of [...reading.regionCountries, ...reading.countries]) {
-          countries.add(country);
-        }
-        for (const city of reading.cities) cities.add(city);
+  const limit = new Set<string>();
+  let remote = false;
+  let anywhere = false;
+  for (const part of splitParts(text)) {
+    const { readings, unrecognised } = readPart(part);
+    const named = new Set<string>();
+    for (const reading of readings) {
+      for (const country of [...reading.regionCountries, ...reading.countries]) {
+        named.add(country);
       }
+      for (const city of reading.cities) cities.add(city);
     }
+    for (const country of named) countries.add(country);
+    if (!isRemotePart(part)) continue;
+    remote = true;
+    // Limited to the countries it names; else open to anywhere only when nothing else is left.
+    if (named.size > 0) for (const country of named) limit.add(country);
+    else if (!unrecognised) anywhere = true;
   }
-  return { countries: [...countries], cities: [...cities], remote: false, remoteCountries: null };
+  const remoteCountries = !remote ? null : anywhere ? "anywhere" : [...limit];
+  return frozenInfo([...countries], [...cities], remote, remoteCountries);
+}
+
+/**
+ * The countries and cities a location names, and whether it is remote and where from. Never
+ * throws; junk gives an empty answer. The answer is frozen and remembered: the same text gives
+ * the same object, except text over 500 characters, which is read anew each time.
+ */
+export function placeInfo(text: string): PlaceInfo {
+  if (typeof text !== "string") return NOTHING;
+  const known = remembered.get(text);
+  if (known !== undefined) return known;
+  const info = readText(text);
+  if (text.length <= MAX_REMEMBERED_LENGTH) {
+    if (remembered.size >= MAX_REMEMBERED) remembered.clear();
+    remembered.set(text, info);
+  }
+  return info;
+}
+
+/** Forget remembered answers (tests only; the index stays built). */
+export function clearPlaceCache(): void {
+  remembered.clear();
 }
 
 /** The text without spaces, commas and semicolons at its end, in linear time. */
@@ -1060,7 +1214,7 @@ export function locationWithCountry(location: string | null | undefined, code: s
   const trimmed = withoutTrailingSeparators(text).trimStart();
   if (trimmed === "") return name;
   const named = splitParts(trimmed).some((part) =>
-    readPart(part).some((reading) => reading.countries.includes(upper)),
+    readPart(part).readings.some((reading) => reading.countries.includes(upper)),
   );
   return named ? text : `${trimmed}, ${name}`;
 }

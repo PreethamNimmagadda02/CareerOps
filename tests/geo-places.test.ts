@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { CITIES, CITY_CODES } from "../src/lib/geo/cities.js";
-import { foldText } from "../src/lib/geo/fold.js";
-import { locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
+import { foldText, nameKey } from "../src/lib/geo/fold.js";
+import { clearPlaceCache, locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
@@ -12,6 +12,7 @@ import {
   STREET_PREFIX_WORDS,
   STREET_WORDS,
   TIME_ZONE_CODES,
+  TIME_ZONE_WORDS,
 } from "../src/lib/world-words.js";
 
 type Row = readonly [text: string, countries: readonly string[], cities: readonly string[]];
@@ -24,6 +25,14 @@ function place(countries: readonly string[], cities: readonly string[]) {
 const EMPTY = place([], []);
 
 const NORTH_AMERICA = regionMembers("North America") ?? [];
+
+function remotePlace(
+  remoteCountries: "anywhere" | readonly string[],
+  countries: readonly string[] = [],
+  cities: readonly string[] = [],
+) {
+  return { countries, cities, remote: true, remoteCountries };
+}
 
 describe("placeInfo", () => {
   it.each<Row>([
@@ -141,7 +150,7 @@ describe("placeInfo", () => {
     // Not alone in its segment, so not a code at all.
     ["LA Fitness, Austin, TX", ["US"], ["austin|US"]],
   ])("reads LA as Los Angeles only when it leads its part: %j", (text, countries, cities) => {
-    expect(placeInfo(text)).toEqual(place(countries, cities));
+    expect(placeInfo(text)).toMatchObject({ countries, cities });
   });
 
   it("doesn't read English words as foreign country names", () => {
@@ -556,6 +565,7 @@ describe("street and list words", () => {
     ["STREET_DIRECTION_WORDS", STREET_DIRECTION_WORDS],
     ["LIST_JOINING_WORDS", LIST_JOINING_WORDS],
     ["NEW_PREFIX_WORDS", NEW_PREFIX_WORDS],
+    ["TIME_ZONE_WORDS", TIME_ZONE_WORDS],
   ])("stores every word folded, once: %s", (_name, words) => {
     for (const word of words) {
       expect(word).not.toBe("");
@@ -569,5 +579,180 @@ describe("time zone codes", () => {
   it("stores every code in capitals, once", () => {
     for (const code of TIME_ZONE_CODES) expect(code).toMatch(/^[A-Z]{2,4}$/);
     expect(new Set(TIME_ZONE_CODES).size).toBe(TIME_ZONE_CODES.length);
+  });
+
+  it("stores every time-zone phrase as plain words, which is how the reader compares them", () => {
+    for (const phrase of TIME_ZONE_WORDS) expect(nameKey(phrase), phrase).toBe(phrase);
+  });
+});
+
+describe("remote", () => {
+  it("bare remote, worldwide words and job-type words mean anywhere", () => {
+    for (const text of [
+      "Remote",
+      "Remote, Worldwide",
+      "Remote - Anywhere",
+      "100% Remote",
+      "Fully remote (Full-time)",
+      "Remote (Contract)",
+      "WFH",
+    ]) {
+      expect(placeInfo(text), text).toEqual(remotePlace("anywhere"));
+    }
+  });
+
+  it.each<CountriesRow>([
+    ["Remoto - México", ["MX"]],
+    ["Télétravail (France)", ["FR"]],
+    ["Homeoffice, Deutschland", ["DE"]],
+    ["Remote (US / India)", ["US", "IN"]],
+    ["Remote - US only", ["US"]],
+    ["US Remote", ["US"]],
+    ["US-Remote", ["US"]],
+    ["Remote US", ["US"]],
+    ["United States (Remote)", ["US"]],
+    ["Remote - US or Canada", ["US", "CA"]],
+    ["US / India - Remote", ["US", "IN"]],
+    ["Remote in US", ["US"]],
+    ["REMOTE IN US", ["US"]],
+    ["Anywhere in the US", ["US"]],
+    // CA alone is Canada or California, so it names no country and the limit names nothing.
+    ["Remote - CA", []],
+    ["Remote - TX", ["US"]],
+    ["リモート（東京）", ["JP"]],
+  ])("limits a remote role to the places it names, in any language: %j", (text, limit) => {
+    expect(placeInfo(text).remoteCountries).toEqual(limit);
+  });
+
+  it("limits a remote role to a city's country, and to a region's members", () => {
+    expect(placeInfo("Bengaluru, India (Remote)")).toEqual(
+      remotePlace(["IN"], ["IN"], ["bengaluru|IN"]),
+    );
+    expect(placeInfo("Remote (EMEA)").remoteCountries).toEqual(regionMembers("EMEA"));
+    expect(placeInfo("Remote (SEA)").remoteCountries).toEqual(regionMembers("SEA"));
+    expect(regionMembers("EMEA")?.length).toBeGreaterThan(0);
+  });
+
+  it.each<readonly [string]>([
+    ["Remote - Bay Area"],
+    ["Remote (EST)"],
+    ["Remote (sea)"],
+    ["Remote OR Hybrid, Gotham"],
+    // A name that could be two countries is a place, though it settles on none.
+    ["Remote - Cambridge"],
+    ["Remote - Georgia"],
+  ])("a limit naming nothing recognisable is empty, not anywhere: %j", (text) => {
+    expect(placeInfo(text)).toMatchObject({ remote: true, remoteCountries: [] });
+  });
+
+  it.each<CountriesRow>([
+    ["Remote - Eastern Time (ET)", []],
+    ["Remote - Pacific Time (PT)", []],
+    ["Remote (EST)", []],
+    ["Remote, GMT+1 ± 2 hours", []],
+    ["Remote (UTC-5 to UTC+1)", []],
+    ["Remote - Central European Time (CET)", []],
+    ["Remote - Central Standard Time (CT)", []],
+    ["Remote (utc+05:30)", []],
+    ["Remote - Alaska Time", []],
+    ["Remote - Hawaii Time (HST)", []],
+    ["Remote - US (PT)", ["US"]],
+    ["Remote - US, Pacific Time", ["US"]],
+  ])("never reads a time zone as a place or as a limit: %j", (text, countries) => {
+    const info = placeInfo(text);
+    expect(info.countries).toEqual(countries);
+    expect(info.remoteCountries).toEqual(countries);
+  });
+
+  it("still reads a time zone's letters after a city or an unknown place", () => {
+    expect(placeInfo("Bozeman, MT").countries).toEqual(["US"]);
+    expect(placeInfo("Lisbon, PT").countries).toEqual(["PT"]);
+    expect(placeInfo("Alaska").countries).toEqual(["US"]);
+    expect(placeInfo("Remote - Alaska").remoteCountries).toEqual(["US"]);
+  });
+
+  it.each<
+    readonly [
+      text: string,
+      limit: "anywhere" | readonly string[],
+      countries: readonly string[],
+      cities: readonly string[],
+    ]
+  >([
+    ["New York, NY; Remote", "anywhere", ["US"], ["new york|US"]],
+    ["London | Berlin | Remote (Germany)", ["DE"], ["GB", "DE"], ["london|GB", "berlin|DE"]],
+    // DE alone is Germany or Delaware, so a lone DE names no country.
+    ["London | Berlin | Remote (DE)", [], ["GB", "DE"], ["london|GB", "berlin|DE"]],
+    ["Remote (US); Remote (Canada)", ["US", "CA"], ["US", "CA"], []],
+    ["Remote; Remote (US)", "anywhere", ["US"], []],
+    ["Remote (US); Remote (US, Canada)", ["US", "CA"], ["US", "CA"], []],
+    ["Remote (EST); Remote (France)", ["FR"], ["FR"], []],
+    ["Remote (EST); Remote (Gotham)", [], [], []],
+  ])("reads each part of a multi-part string on its own: %j", (text, limit, countries, cities) => {
+    expect(placeInfo(text)).toEqual(remotePlace(limit, countries, cities));
+  });
+
+  it("is not remote without a remote word", () => {
+    expect(placeInfo("Hybrid - Berlin")).toMatchObject({ remote: false, remoteCountries: null });
+    expect(placeInfo("Berlin")).toMatchObject({ remote: false, remoteCountries: null });
+    expect(placeInfo("")).toEqual(EMPTY);
+    expect(placeInfo("Remoteness, Berlin")).toMatchObject({ remote: false });
+  });
+
+  it("remembers answers, frozen", () => {
+    clearPlaceCache();
+    const first = placeInfo("Berlin");
+    expect(placeInfo("Berlin")).toBe(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first.countries)).toBe(true);
+    expect(Object.isFrozen(first.cities)).toBe(true);
+    const limited = placeInfo("Remote (US / India)");
+    expect(Object.isFrozen(limited.remoteCountries)).toBe(true);
+    expect(() => (limited.countries as string[]).push("FR")).toThrow(TypeError);
+    clearPlaceCache();
+    const second = placeInfo("Berlin");
+    expect(second).not.toBe(first);
+    expect(second).toEqual(first);
+    // Junk gives an empty, frozen answer too.
+    expect(placeInfo(undefined as unknown as string)).toEqual(EMPTY);
+    expect(Object.isFrozen(placeInfo(undefined as unknown as string))).toBe(true);
+  });
+
+  it("forgets once full, and never remembers huge input", () => {
+    clearPlaceCache();
+    const first = placeInfo("City 0");
+    for (let city = 1; city <= 5000; city += 1) placeInfo(`City ${city}`);
+    expect(placeInfo("City 0")).not.toBe(first);
+    expect(placeInfo("City 0")).toEqual(first);
+
+    const huge = `Berlin${" ".repeat(600)}`;
+    expect(huge.length).toBeGreaterThan(500);
+    expect(placeInfo(huge)).not.toBe(placeInfo(huge));
+    expect(placeInfo(huge)).toEqual(placeInfo(huge));
+    const edge = `Berlin${" ".repeat(494)}`;
+    expect(edge).toHaveLength(500);
+    expect(placeInfo(edge)).toBe(placeInfo(edge));
+  });
+
+  it("reads long hostile input in linear time", () => {
+    placeInfo("Berlin");
+    const hostile = [
+      "remote ".repeat(15_000),
+      `Remote${"x".repeat(100_000)}`,
+      `${"a".repeat(100_000)} remote`,
+      `Remote ${"Eastern Time, ".repeat(8_000)}`,
+      `Remote ${"UTC+1 ".repeat(16_000)}`,
+      `Remote${", Berlin".repeat(12_000)}`,
+      `Remote (${"(".repeat(50_000)}`,
+      `${"time ".repeat(20_000)}zone remote`,
+      `remote time${" ".repeat(50_000)},zone`,
+      `${"remot".repeat(20_000)}e`,
+      "远程".repeat(30_000),
+    ];
+    for (const text of hostile) {
+      const start = performance.now();
+      placeInfo(text);
+      expect(performance.now() - start, text.slice(0, 30)).toBeLessThan(750);
+    }
   });
 });

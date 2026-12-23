@@ -329,3 +329,41 @@ export const TIME_ZONE_CODES: readonly string[] = [
   "BRT",
   "ART",
 ];
+
+/**
+ * Time-zone phrases, each stored folded. Like `TIME_ZONE_CODES`, they are never a place:
+ * "Remote - Eastern Time (ET)" is not Ethiopia, and "Alaska Time" is not Alaska. They don't name
+ * a place a remote role is limited to either, so a remote part with nothing else recognisable
+ * stays empty rather than open to anywhere.
+ * "GMT" and "UTC" stand for their offsets ("GMT+1", "UTC-5", "UTC+05:30"): the tokenizer reads
+ * the sign and the digits as separate tokens, and digits are never a place.
+ */
+export const TIME_ZONE_WORDS: readonly string[] = [
+  "eastern time",
+  "central time",
+  "mountain time",
+  "pacific time",
+  "atlantic time",
+  "alaska time",
+  "hawaii time",
+  "eastern standard time",
+  "eastern daylight time",
+  "central standard time",
+  "central daylight time",
+  "mountain standard time",
+  "mountain daylight time",
+  "pacific standard time",
+  "pacific daylight time",
+  "central european time",
+  "british summer time",
+  "india standard time",
+  "australian eastern time",
+  "greenwich mean time",
+  "coordinated universal time",
+  "time zone",
+  "time zones",
+  "timezone",
+  "timezones",
+  "gmt",
+  "utc",
+];
