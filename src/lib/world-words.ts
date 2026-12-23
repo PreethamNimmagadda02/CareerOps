@@ -58,6 +58,7 @@ export const WORLDWIDE_WORDS: readonly string[] = [
 export const PLACE_FILLER_WORDS: readonly string[] = [
   // English
   "only",
+  "but",
   "based",
   "within",
   "from",
@@ -417,4 +418,87 @@ export const NEGATION_WORDS: readonly string[] = [
   "sem",
   "pas de",
   "niet",
+];
+
+/**
+ * Words for a side or stretch of a country ("US East Coast", "Continental US", "Eastern US"):
+ * they sit beside a country code without naming a place of their own. Each is stored folded.
+ */
+export const PLACE_SIDE_WORDS: readonly string[] = [
+  "east",
+  "west",
+  "north",
+  "south",
+  "northeast",
+  "northwest",
+  "southeast",
+  "southwest",
+  "midwest",
+  "coast",
+  "coastal",
+  "eastern",
+  "western",
+  "northern",
+  "southern",
+  "central",
+  "continental",
+  "mainland",
+  "contiguous",
+];
+
+/**
+ * Words that, in a location, take the places after them out of it: "Worldwide except Russia",
+ * "Remote (outside the EU)". What follows one, up to the end of its bracket group or part, is
+ * excluded. Each entry is a word or a phrase, stored folded. "But" isn't here: it excludes only
+ * right after one of `EXCLUSION_BUT_AFTER_WORDS` ("Anywhere but India"), not in "Remote, but US only".
+ */
+export const EXCLUSION_WORDS: readonly string[] = [
+  // English
+  "except",
+  "excluding",
+  "exclude",
+  "excludes",
+  "excl",
+  "other than",
+  "not in",
+  "outside",
+  "apart from",
+  // German
+  "ausser",
+  "ausgenommen",
+  // French
+  "sauf",
+  "excepte",
+  "hors",
+  // Spanish and Portuguese
+  "excepto",
+  "exceto",
+  "salvo",
+  "excluyendo",
+  "excluindo",
+  // Italian
+  "tranne",
+  "eccetto",
+  "escluso",
+  "escludendo",
+  // Dutch
+  "behalve",
+  "exclusief",
+  "uitgezonderd",
+  // Polish
+  "oprocz",
+  "z wyjatkiem",
+  "poza",
+  // Indonesian
+  "kecuali",
+  "selain",
+  "di luar",
+];
+
+/** The words "but" must directly follow to exclude ("Anywhere but India"). Each is stored folded. */
+export const EXCLUSION_BUT_AFTER_WORDS: readonly string[] = [
+  "anywhere",
+  "everywhere",
+  "worldwide",
+  "all",
 ];

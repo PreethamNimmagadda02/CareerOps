@@ -377,3 +377,94 @@ describe("a read limit and a named place win over a region and the legacy worldw
     expect(locationMatch("Singapore (APAC)", prefs(["india"], [], false)).eligible).toBe(false);
   });
 });
+
+describe("titles with punctuation at a keyword's edge, and trade marks", () => {
+  const included = (include_titles: string[], title: string) =>
+    engineeringMatch(
+      title,
+      normalizeMatchingPrefs({ role_domains: [], role_nouns: [], include_titles }),
+    ).engineering;
+
+  it("matches .net, c++ and c# keywords", () => {
+    expect(included([".net"], "ASP.NET Developer")).toBe(true);
+    expect(included([".net"], ".NET Developer")).toBe(true);
+    expect(included(["c++"], "C++ Engineer")).toBe(true);
+    expect(included(["c#"], "C# Developer")).toBe(true);
+    expect(included([".net"], "Net Developer")).toBe(false);
+    expect(included(["c#"], "Abc# Developer")).toBe(false);
+  });
+
+  it("matches a title keyword before a trade-mark sign", () => {
+    expect(included(["engineer"], "Senior Engineer™")).toBe(true);
+    expect(included(["engineer"], "Engineer® II")).toBe(true);
+  });
+});
+
+describe("US remote limits and exclusions for a user in the US", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const eligibleIn = (eligible: string[], preferred: string[] = []) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  const US_LIMITS = [
+    "Remote - US East Coast",
+    "Remote (US East Coast)",
+    "Remote US East",
+    "Remote East Coast US",
+    "Remote - Eastern US",
+    "Remote (Northeast US)",
+    "Remote - Midwest US",
+    "Remote - Southern US",
+    "Remote (Continental US)",
+    "Remote - Contiguous US",
+    "Remote (US East)",
+    "US East Coast - Remote",
+    "Remote - US Eastern Time",
+    "Remote - US PT",
+    "Remote (US hours)",
+    "Remote - US business hours",
+    "REMOTE IN THE US OR CANADA",
+  ];
+
+  it.each([["united states"], ["usa"], ["united states of america"]])(
+    "reads every US limit as eligible with %j",
+    (country) => {
+      for (const text of US_LIMITS) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, text).toBe(true);
+      }
+    },
+  );
+
+  it("doesn't read a US limit as open to everyone", () => {
+    for (const text of US_LIMITS) {
+      expect(locationMatch(text, eligibleIn(["india"])).eligible, text).toBe(false);
+    }
+  });
+
+  it("reads a role worldwide except some places as open", () => {
+    const us = eligibleIn(["united states"]);
+    for (const text of [
+      "Remote - Worldwide except Russia",
+      "Remote (Anywhere but India)",
+      "Remote - excluding China / Cuba / Russia and Belarus",
+      "Remote (outside the EU)",
+    ]) {
+      expect(locationMatch(text, us).eligible, text).toBe(true);
+    }
+    // An accepted cost: "Anywhere but India" is open, so it stays open for an Indian user too.
+    expect(locationMatch("Remote (Anywhere but India)", eligibleIn(["india"])).eligible).toBe(true);
+  });
+
+  it("limits a region by what is left after the exclusion", () => {
+    expect(locationMatch("Remote - Americas except Brazil", eligibleIn(["mexico"])).eligible).toBe(
+      true,
+    );
+    expect(locationMatch("Remote - Americas except Brazil", eligibleIn(["india"])).eligible).toBe(
+      false,
+    );
+  });
+});

@@ -284,12 +284,32 @@ function legacyLimitOk(
   return limit.some((token) => {
     const folded = foldText(token);
     if ((preferredRe?.test(folded) ?? false) || (eligibleRe?.test(folded) ?? false)) return true;
-    const country = countryFromName(token);
     return (
-      country !== null &&
-      (preferredPlaces.countries.has(country) || eligiblePlaces.countries.has(country))
+      namesCountryIn(token, preferredPlaces.countries) ||
+      namesCountryIn(token, eligiblePlaces.countries)
     );
   });
+}
+
+/** The most words one country name takes ("united states of america"). */
+const LONGEST_COUNTRY_NAME_WORDS = 4;
+
+/**
+ * Whether a run of words in the token names one of the countries: "us eastern time" names the US
+ * through "us", as "\bus\b" found it before countries were read from tables. A limit only
+ * `legacyRemoteLimit` could split reaches here, so tokens are short.
+ */
+function namesCountryIn(token: string, countries: ReadonlySet<string>): boolean {
+  if (countries.size === 0) return false;
+  const words = token.split(/\s+/u).filter(Boolean);
+  for (let start = 0; start < words.length; start += 1) {
+    const longest = Math.min(LONGEST_COUNTRY_NAME_WORDS, words.length - start);
+    for (let length = longest; length >= 1; length -= 1) {
+      const country = countryFromName(words.slice(start, start + length).join(" "));
+      if (country !== null && countries.has(country)) return true;
+    }
+  }
+  return false;
 }
 
 /**

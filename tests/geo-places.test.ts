@@ -6,12 +6,15 @@ import { clearPlaceCache, locationWithCountry, placeInfo } from "../src/lib/geo/
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
+  EXCLUSION_BUT_AFTER_WORDS,
+  EXCLUSION_WORDS,
   LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
   NEGATION_WORDS,
   NEW_PREFIX_WORDS,
   PLACE_QUALIFIER_WORDS,
   PLACE_FILLER_WORDS,
+  PLACE_SIDE_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
   STREET_WORDS,
@@ -992,5 +995,135 @@ describe("namedCountries", () => {
     expect(Object.isFrozen(placeInfo("Singapore (APAC)").namedCountries)).toBe(true);
     expect(placeInfo("").namedCountries).toEqual([]);
     expect(placeInfo("N/A").namedCountries).toEqual([]);
+  });
+});
+
+describe("a capital country code beside a side of the country, or an article", () => {
+  it.each<readonly [string]>([
+    ["Remote - US East Coast"],
+    ["Remote (Continental US)"],
+    ["Remote (US East)"],
+    ["US East Coast - Remote"],
+    ["Remote - Eastern US"],
+    ["Remote (Northeast US)"],
+    ["Remote US East"],
+    ["Remote East Coast US"],
+    ["Remote - Midwest US"],
+    ["Remote - Southern US"],
+    ["Remote - Contiguous US"],
+    ["Remote - Central US"],
+    ["Remote - US Midwest"],
+    ["REMOTE US EAST COAST"],
+    ["Remote - US West Coast, US only"],
+  ])("limits the role to the country: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace(["US"], ["US"]));
+  });
+
+  it("reads a capital code after 'the' in an all-capitals list, and leaves IN unread", () => {
+    const info = placeInfo("REMOTE IN THE US OR CANADA");
+    expect(info.remoteCountries).toEqual(["US", "CA"]);
+    expect(info.countries).toEqual(["US", "CA"]);
+    expect(info.countries).not.toContain("IN");
+    expect(placeInfo("REMOTE IN THE US")).toEqual(remotePlace(["US"], ["US"]));
+    // The same list in lower case was already read.
+    expect(placeInfo("Remote in the US or Canada").remoteCountries).toEqual(["US", "CA"]);
+  });
+
+  it("still leaves a code that is also a word, and a side with no country, unread", () => {
+    expect(placeInfo("IT Support - Remote")).toEqual(remotePlace([]));
+    expect(placeInfo("Remote - East Coast")).toEqual(remotePlace([]));
+    expect(placeInfo("Remote - IN")).toEqual(remotePlace([]));
+    // A time-zone code stays a time zone beside a side word.
+    expect(placeInfo("Remote - PT East")).toEqual(remotePlace([]));
+  });
+
+  it("reads a US state code beside a side word as the US", () => {
+    expect(placeInfo("Remote - NY East")).toEqual(remotePlace(["US"], ["US"]));
+  });
+});
+
+describe("exclusion words", () => {
+  const americas = regionMembers("Americas") ?? [];
+  const europe = regionMembers("Europe") ?? [];
+
+  it.each<readonly [string]>([
+    ["Remote - Worldwide except Russia"],
+    ["Remote (Anywhere but India)"],
+    ["Remote - excluding China / Cuba / Russia and Belarus"],
+    ["Remote (outside the EU)"],
+    ["Remote - outside of the US"],
+    ["Remote not in the US"],
+    ["Remote - Anywhere, but India"],
+    ["Remote - global, excl. Russia"],
+    ["Remote - Worldwide (excluding China)"],
+    ["Remote - weltweit außer Russland"],
+    ["Remoto (excepto México)"],
+    ["Télétravail - sauf Russie"],
+  ])("leaves a role open to anywhere when an exclusion takes out the only places: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+  });
+
+  it("keeps the places the exclusion doesn't touch", () => {
+    expect(placeInfo("Remote (US only, except California)")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote (US or Canada, except Quebec)")).toEqual(
+      remotePlace(["US", "CA"], ["US", "CA"]),
+    );
+    expect(placeInfo("Remote, but US only")).toEqual(remotePlace(["US"], ["US"]));
+  });
+
+  it("takes an excluded country out of a region's members", () => {
+    expect(placeInfo("Remote - Americas except Brazil")).toEqual(
+      remotePlace(
+        americas.filter((code) => code !== "BR"),
+        americas.filter((code) => code !== "BR"),
+      ),
+    );
+    expect(placeInfo("Remote - Europe except UK").remoteCountries).toEqual(
+      europe.filter((code) => code !== "GB"),
+    );
+    expect(placeInfo("Remote - Europe except Germany, France").remoteCountries).toEqual(
+      europe.filter((code) => code !== "DE" && code !== "FR"),
+    );
+  });
+
+  it("ends an exclusion at its closing bracket or at the end of its part", () => {
+    expect(placeInfo("Remote (Worldwide except Russia) Germany")).toEqual(
+      remotePlace(["DE"], ["DE"]),
+    );
+    expect(placeInfo("Worldwide except Russia; Berlin")).toEqual({
+      countries: ["DE"],
+      namedCountries: ["DE"],
+      cities: ["berlin|DE"],
+      remote: false,
+      remoteCountries: null,
+    });
+    expect(placeInfo("Remote - Worldwide except Russia | Hybrid - Berlin")).toEqual(
+      remotePlace("anywhere", ["DE"], ["berlin|DE"]),
+    );
+  });
+
+  it("takes 'but' as an exclusion only right after anywhere, everywhere, worldwide or all", () => {
+    expect(placeInfo("Remote - worldwide but Canada")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - all but Canada")).toEqual(remotePlace("anywhere"));
+    // "everywhere" isn't a worldwide word, so the role isn't open, but Canada isn't its limit.
+    expect(placeInfo("Remote - everywhere but Canada").remoteCountries).toEqual([]);
+    expect(placeInfo("Remote - everywhere but Canada").countries).toEqual([]);
+    // Anywhere else, "but" is only a filler word.
+    expect(placeInfo("Remote, but US only").remoteCountries).toEqual(["US"]);
+  });
+
+  it("excludes no country for a city, a state or a code that isn't a country's own", () => {
+    expect(placeInfo("Remote - US except Texas").remoteCountries).toEqual(["US"]);
+    expect(placeInfo("Remote - US excluding Austin, TX").remoteCountries).toEqual(["US"]);
+  });
+
+  it("stores every exclusion word folded, once", () => {
+    for (const list of [EXCLUSION_WORDS, EXCLUSION_BUT_AFTER_WORDS, PLACE_SIDE_WORDS]) {
+      for (const word of list) {
+        expect(word).not.toBe("");
+        expect(word).toBe(nameKey(word));
+      }
+      expect(new Set(list).size).toBe(list.length);
+    }
   });
 });

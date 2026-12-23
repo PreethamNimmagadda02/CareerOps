@@ -22,16 +22,22 @@
  *   country or region right before a time zone or an hours or preference word ("US hours", "EU
  *   time zones", "UK preferred") is a note about working hours, not a place: it adds no country
  *   and no limit. A remote word right after a negation ("no remote", "non-remote") isn't remote.
+ * - Places after an exclusion word ("Worldwide except Russia", "Remote (outside the EU)"), up to
+ *   the end of its bracket group or part, are left out of the answer, and the rest of the part
+ *   decides.
  *
  * Answers are remembered and frozen, so a caller must not change them.
  */
 import {
+  EXCLUSION_BUT_AFTER_WORDS,
+  EXCLUSION_WORDS,
   LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
   NEGATION_WORDS,
   NEW_PREFIX_WORDS,
   PLACE_FILLER_WORDS,
   PLACE_QUALIFIER_WORDS,
+  PLACE_SIDE_WORDS,
   REMOTE_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
@@ -106,6 +112,8 @@ interface Token {
   readonly unspaced: boolean;
   /** A filler, remote or worldwide word, or only digits. */
   readonly filler: boolean;
+  /** A word for a side or stretch of a country ("East", "Coast", "Continental"). */
+  readonly side: boolean;
   /** Part of a time-zone phrase or code ("Eastern Time", "GMT", "PT"): never a place. */
   readonly timeZone: boolean;
 }
@@ -158,6 +166,8 @@ interface Reading {
   /** Countries implied by a region, A–Z. */
   readonly regionCountries: readonly string[];
   readonly cities: readonly string[];
+  /** The mention names a country itself, as "Brazil" or "BR" does and "São Paulo" or "Texas" doesn't. */
+  readonly namesCountry: boolean;
 }
 
 const TOKEN = /[\p{L}\p{N}\p{M}]+/gu;
@@ -183,6 +193,7 @@ const TRAILING_SEPARATOR = /[\s,;]/u;
 const SINGLE_LETTER = /^\p{L}$/u;
 const HAS_LOWERCASE = /\p{Ll}/u;
 const BRACKET = /[()[\]（）［］【】]/u;
+const OPENING_BRACKET = /[([（［【]/u;
 /** The last character of a text is a letter, mark or digit. */
 const ENDS_IN_WORD_CHARACTER = /[\p{L}\p{M}\p{N}]$/u;
 /** Longest input that placeInfo remembers, and most answers it holds before it forgets them all. */
@@ -203,6 +214,9 @@ let timeZones: ReadonlySet<string> | undefined;
 let countryStateCodes: ReadonlySet<string> | undefined;
 let timeZonePhrases: PhraseIndex | undefined;
 let qualifierPhrases: PhraseIndex | undefined;
+let exclusionPhrases: PhraseIndex | undefined;
+let sideWords: ReadonlySet<string> | undefined;
+let exclusionButAfter: ReadonlySet<string> | undefined;
 let remotePattern: RegExp | undefined;
 let worldwidePattern: RegExp | undefined;
 
@@ -375,6 +389,21 @@ function qualifierPhraseWords(): PhraseIndex {
   return qualifierPhrases;
 }
 
+function exclusionPhraseWords(): PhraseIndex {
+  exclusionPhrases ??= phraseIndex(EXCLUSION_WORDS);
+  return exclusionPhrases;
+}
+
+function placeSideWords(): ReadonlySet<string> {
+  sideWords ??= new Set(PLACE_SIDE_WORDS);
+  return sideWords;
+}
+
+function exclusionButAfterWords(): ReadonlySet<string> {
+  exclusionButAfter ??= new Set(EXCLUSION_BUT_AFTER_WORDS);
+  return exclusionButAfter;
+}
+
 /** The pattern is global, so a text is read for every remote word, not just the first. */
 function isRemotePart(part: string, folded: string): boolean {
   remotePattern ??= new RegExp(unicodeWordPattern(REMOTE_WORDS).source, "gu");
@@ -513,6 +542,7 @@ function tokenize(part: string): Token[] {
         gap: piece === 0 ? gap : "",
         unspaced: UNSPACED_CHARACTER.test(raw),
         filler: fold === "" || placeFillerWords().has(fold) || DIGITS.test(raw),
+        side: placeSideWords().has(fold),
       });
     });
   }
@@ -830,6 +860,13 @@ function codeListItems(
     if (token === undefined) continue;
     if (mention !== undefined) {
       if (mention !== holder[at - 1]) units.push({ kind: "item", at });
+    } else if (listArticleWords().has(token.fold)) {
+      // An article is no item, even in capitals ("THE"); the word before it is a preposition
+      // ("IN THE US OR CANADA"), not a code.
+      const previous = units.at(-1);
+      if (previous?.kind === "capitals" && previous.at === at - 1 && tokens[previous.at]?.filler) {
+        units.pop();
+      }
     } else if (CAPITALS_CODE.test(token.raw)) {
       units.push({ kind: "capitals", at });
     } else if (listJoiningWords().has(token.fold)) {
@@ -884,15 +921,20 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
     const [first, last] = range;
     // Tokens that aren't only digits, and tokens that are neither filler nor free of a name. A
     // time zone beside a code doesn't block it ("US PT", "FR Eastern Time"); it is counted apart.
+    // Nor does a word for a side of the country ("US East Coast"), except for a time-zone code.
     let words = 0;
     let blocking = 0;
     let zones = 0;
+    let sides = 0;
     for (let at = first; at <= last; at += 1) {
       const token = tokens[at];
       if (token !== undefined && !DIGITS.test(token.raw)) words += 1;
       if (token !== undefined && (!token.filler || holder[at] !== undefined)) {
         if (token.timeZone && holder[at] === undefined) zones += 1;
-        else blocking += 1;
+        else {
+          blocking += 1;
+          if (token.side && holder[at] === undefined) sides += 1;
+        }
       }
     }
     // Read on first need: undefined until then, null when the segment isn't a list.
@@ -908,7 +950,7 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
         ? words === 1
         : token.timeZone
           ? blocking === 0 && zones === 1
-          : blocking === 1;
+          : blocking - sides === 1;
       const previous = holder[at - 1];
       const afterCity =
         at === last &&
@@ -1269,25 +1311,81 @@ function cityKeys(mention: Mention): string[] {
 }
 
 /**
- * One part, read with the rules applied in this order:
- * - Before any rule: a country or region right before hours, a time zone or a preference word
- *   ("US hours", "EU time zones") is a note, not a place, and is taken out.
- * - R1: a country name, alias or alpha-3 code gives its country; a region gives its members.
- * - R2–R4, for codes left to right: after a city or a state name, the code reads against that
- *   place's countries, and a place it contradicts is dropped (R2); right after a country name,
- *   the country's own code or subdivision code is that country, and another US state code is a
- *   US town ("Peru, IN"); after an unknown place, a US state code, else an unambiguous country
- *   or state code (R3); otherwise a country code, else a US state code, else the one country
- *   with that state code (R4). "US-CA" is one place. A city code that leads its part is the
- *   city ("LA, CA"). A time zone ("Remote (MT)") is a code only under R2 or R3. The first
- *   code, with nothing before it, that is both a country and a US state code ("CA") is the
- *   country only when another mention names a country ("CA, US"); else it gives none.
- * - R5: a name several countries share takes the one another mention resolved to, else none.
- * - R6: a city or state that the next place contradicts, under every reading of that place, is
- *   dropped.
+ * The tokens an exclusion word takes out of a part: the word itself ("except", "outside", "not
+ * in", or "but" right after "anywhere") and everything after it up to the end of its bracket
+ * group, or of the part when it sits in no brackets. Null when the part has no exclusion word.
+ * Read in linear time: a text with many exclusion words has the first one's region run to its end.
  */
-function readPart(part: string): PartReading {
-  const written = tokenize(part);
+function exclusionRanges(
+  tokens: readonly Token[],
+): { words: readonly boolean[]; region: readonly boolean[] } | null {
+  const found: Array<{ at: number; length: number }> = [];
+  for (let at = 0; at < tokens.length; at += 1) {
+    let length = phraseLengthAt(tokens, at, exclusionPhraseWords());
+    const before = tokens[at - 1];
+    if (
+      length === 0 &&
+      tokens[at]?.fold === "but" &&
+      before !== undefined &&
+      exclusionButAfterWords().has(before.fold) &&
+      /^[\s,]*$/u.test(tokens[at]?.gap ?? "")
+    ) {
+      length = 1;
+    }
+    if (length > 0) {
+      found.push({ at, length });
+      at += length - 1;
+    }
+  }
+  if (found.length === 0) return null;
+
+  // Each token's bracket depth, and the lowest depth its gap went through (a ")" closes a group).
+  const depth = new Array<number>(tokens.length).fill(0);
+  const lowest = new Array<number>(tokens.length).fill(0);
+  let current = 0;
+  tokens.forEach((token, at) => {
+    let low = current;
+    if (BRACKET.test(token.gap)) {
+      for (const character of token.gap) {
+        if (OPENING_BRACKET.test(character)) current += 1;
+        else if (BRACKET.test(character) && current > 0) current -= 1;
+        low = Math.min(low, current);
+      }
+    }
+    depth[at] = current;
+    lowest[at] = low;
+  });
+
+  const words = new Array<boolean>(tokens.length).fill(false);
+  const region = new Array<boolean>(tokens.length).fill(false);
+  let regionEnd = -1;
+  for (const { at, length } of found) {
+    if (at <= regionEnd) continue;
+    words.fill(true, at, at + length);
+    const inside = depth[at] ?? 0;
+    let end = at + length;
+    while (end < tokens.length && (lowest[end] ?? 0) >= inside) end += 1;
+    region.fill(true, at + length, end);
+    regionEnd = end - 1;
+  }
+  return { words, region };
+}
+
+/** The same tokens, with segment numbers that start at 0 and go up by one again. */
+function renumbered(tokens: readonly Token[]): Token[] {
+  let segment = -1;
+  let previous = -1;
+  return tokens.map((token) => {
+    if (token.segment !== previous || segment < 0) {
+      segment += 1;
+      previous = token.segment;
+    }
+    return { ...token, segment };
+  });
+}
+
+/** What reading a run of tokens gives, before any exclusion is applied. */
+function readTokens(written: readonly Token[]): PartReading {
   if (written.length === 0) {
     return { readings: [], unrecognised: false, unrecognisedBesideQualifiers: false };
   }
@@ -1311,9 +1409,58 @@ function readPart(part: string): PartReading {
         countries: mention.countries,
         regionCountries: mention.regionMembers,
         cities: cityKeys(mention),
+        namesCountry: namesCountry(mention),
       })),
     unrecognised: hasUnrecognisedToken(tokens, mentions, []),
     unrecognisedBesideQualifiers: hasUnrecognisedToken(tokens, mentions, qualifiers),
+  };
+}
+
+/**
+ * One part, read with the rules applied in this order:
+ * - Before any rule: what an exclusion word takes out ("except Russia", "outside the EU") is read
+ *   on its own and left out of the part; the countries it names, and the members of the regions
+ *   it names, are taken from every reading that is left. The word and what it excludes count as
+ *   understood, so the rest of the part decides. A state, a city or a code that isn't a country's
+ *   own ("except California") excludes no country.
+ * - Before any rule: a country or region right before hours, a time zone or a preference word
+ *   ("US hours", "EU time zones") is a note, not a place, and is taken out.
+ * - R1: a country name, alias or alpha-3 code gives its country; a region gives its members.
+ * - R2–R4, for codes left to right: after a city or a state name, the code reads against that
+ *   place's countries, and a place it contradicts is dropped (R2); right after a country name,
+ *   the country's own code or subdivision code is that country, and another US state code is a
+ *   US town ("Peru, IN"); after an unknown place, a US state code, else an unambiguous country
+ *   or state code (R3); otherwise a country code, else a US state code, else the one country
+ *   with that state code (R4). "US-CA" is one place. A city code that leads its part is the
+ *   city ("LA, CA"). A time zone ("Remote (MT)") is a code only under R2 or R3. The first
+ *   code, with nothing before it, that is both a country and a US state code ("CA") is the
+ *   country only when another mention names a country ("CA, US"); else it gives none.
+ * - R5: a name several countries share takes the one another mention resolved to, else none.
+ * - R6: a city or state that the next place contradicts, under every reading of that place, is
+ *   dropped.
+ */
+function readPart(part: string): PartReading {
+  const written = tokenize(part);
+  const exclusion = exclusionRanges(written);
+  if (exclusion === null) return readTokens(written);
+
+  const kept = readTokens(
+    renumbered(written.filter((_token, at) => !exclusion.words[at] && !exclusion.region[at])),
+  );
+  const excluded = readTokens(renumbered(written.filter((_token, at) => exclusion.region[at])));
+  const removed = new Set(
+    excluded.readings.flatMap((reading) => [
+      ...(reading.namesCountry ? reading.countries : []),
+      ...reading.regionCountries,
+    ]),
+  );
+  return {
+    ...kept,
+    readings: kept.readings.map((reading) => ({
+      ...reading,
+      countries: reading.countries.filter((country) => !removed.has(country)),
+      regionCountries: reading.regionCountries.filter((country) => !removed.has(country)),
+    })),
   };
 }
 
