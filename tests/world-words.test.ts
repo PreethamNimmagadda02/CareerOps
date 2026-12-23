@@ -41,9 +41,9 @@ describe("job page word lists", () => {
   });
 
   it("open-ended phrases are plain ASCII", () => {
-    for (const phrase of [...OPEN_ENDED_TITLE_PHRASES, ...OPEN_ENDED_JD_PHRASES]) {
-      expect(phrase).toMatch(/^[a-z0-9 ]+$/);
-    }
+    for (const phrase of OPEN_ENDED_TITLE_PHRASES) expect(phrase).toMatch(/^[a-z0-9 ]+$/);
+    // The description phrases are tied to the posting with a few groups, so they may also hold ( ) | and ?.
+    for (const phrase of OPEN_ENDED_JD_PHRASES) expect(phrase).toMatch(/^[a-z0-9 ()|?]+$/);
   });
 });
 

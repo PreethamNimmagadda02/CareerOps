@@ -1160,8 +1160,10 @@ export const CTA_LABELS: readonly string[] = [
  * se connecter, mot de passe oublie, creer un compte, iniciar sesion, olvidaste tu contrasena, crear cuenta,
  * fazer login, esqueceu a senha, criar conta, accedi, password dimenticata, inloggen, wachtwoord vergeten,
  * zaloguj sie, logga in, no soy un robot, nao sou um robo, … The English wording is in `jd.ts`.
- * Words that also turn up in real job text (a bare "entrar", "registreren", a Chinese "注册" that is also
- * "注册会计师", a Russian "войти в команду") are left out, so a real description is not taken for a wall.
+ * Words that also turn up in real job text are left out, so a real description is not taken for a wall:
+ * a bare "entrar", "registreren" and "cadastre-se" (the end of many Brazilian postings), "registrati" (also
+ * "registered"), a Chinese "注册" (also "注册会计师"), and a Russian "войти в команду" or "зарегистрироваться
+ * как самозанятый". "anmelden" and "accedi" stay: they are the usual sign-in links.
  */
 export const SIGN_IN_WALL_WORDS: readonly string[] = [
   // German
@@ -1201,12 +1203,10 @@ export const SIGN_IN_WALL_WORDS: readonly string[] = [
   "esqueci minha senha",
   "criar conta",
   "criar uma conta",
-  "cadastre-se",
   "nao sou um robo",
   "acesso negado",
   // Italian
   "accedi",
-  "registrati",
   "password dimenticata",
   "hai dimenticato la password",
   "crea un account",
@@ -1264,7 +1264,6 @@ export const SIGN_IN_WALL_WORDS: readonly string[] = [
   // Russian
   "забыли пароль",
   "создать аккаунт",
-  "зарегистрироваться",
   "авторизоваться",
   "я не робот",
   "доступ запрещен",
@@ -1315,11 +1314,12 @@ export type JobTextSignal =
  * words in folded text. For example, responsibilities: aufgaben, vos missions, responsabilidades, funciones,
  * mansioni, obowiazki, arbetsuppgifter; requirements: anforderungen, dein profil, profil recherche, requisitos,
  * requisiti, vereisten, wymagania; experience: erfahrung, experience, experiencia, esperienza, ervaring,
- * doswiadczenie; skills: kenntnisse, competences, habilidades, competenze, vaardigheden, umiejetnosci;
+ * doswiadczenie; skills: kenntnisse, competences requises, habilidades, competenze, vaardigheden, umiejetnosci;
  * benefits: wir bieten, avantages, ofrecemos, beneficios, offriamo, wij bieden, oferujemy.
- * Words that are everyday English ("taken", "benefit", "missions") are left out or only kept in a longer
- * phrase ("jouw taken", "vos missions"), so an English page doesn't pass as a job description. Korean words
- * end at a space or mark, because a particle stuck to them would hide them.
+ * Words that are also English ("taken", "benefit", "missions", and the French plurals "experiences",
+ * "exigences" and "competences") are left out or only kept in a longer phrase ("jouw taken", "vos missions",
+ * "exigences du poste"), so an English page doesn't pass as a job description. Korean words end at a
+ * space or mark, because a particle stuck to them would hide them.
  */
 export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> = {
   responsibilities: [
@@ -1407,7 +1407,7 @@ export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> 
     "profil recherche",
     "votre profil",
     "prerequis",
-    "exigences",
+    "exigences du poste",
     "ce que nous recherchons",
     // Spanish and Portuguese
     "requisitos",
@@ -1524,7 +1524,6 @@ export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> 
     "berufserfahrung",
     // French
     "experience",
-    "experiences",
     // Spanish and Portuguese
     "experiencia",
     // Italian
@@ -1568,7 +1567,11 @@ export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> 
     "fertigkeiten",
     "kompetenzen",
     // French
-    "competences",
+    "competences requises",
+    "competences recherchees",
+    "competences techniques",
+    "competences cles",
+    "vos competences",
     // Spanish and Portuguese
     "habilidades",
     "competencias",
@@ -1853,7 +1856,8 @@ export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> 
  * spontanbewerbung, blindbewerbung, talentpool, candidature spontanee, candidatures spontanees,
  * vivier de talents, candidatura espontanea, candidaturas espontaneas, bolsa de talento, banco de talentos,
  * cadastro reserva, cadastro de reserva, candidatura spontanea, autocandidatura, open sollicitatie,
- * spontanansokan, uopfordret ansogning, apen soknad. Each is a phrase no real job title contains.
+ * spontanansokan, uopfordret ansogning, apen soknad. They are matched anywhere in a title, as the English
+ * ones are, so a recruiter's title such as "Talentpool Manager" matches too.
  */
 export const OPEN_ENDED_TITLE_PHRASES: readonly string[] = [
   // German
@@ -1886,12 +1890,13 @@ export const OPEN_ENDED_TITLE_PHRASES: readonly string[] = [
 
 /**
  * Job-description wording that says the posting itself is open-ended, in other languages. Folded and
- * plain ASCII, like the title phrases: cadastro reserva, cadastro de reserva, constituer un vivier.
- * Talent-pool words in descriptions are mostly boilerplate, as in English ("cadastre-se em nosso banco
- * de talentos"), so only phrases about the posting itself are here.
+ * plain ASCII, like the title phrases, but each is a small regular expression, because the words alone
+ * are not enough: "constituer un vivier" is also a recruiter's or a salesperson's duty, and "cadastro
+ * reserva" also sits in real postings ("Vagas: 2 + cadastro reserva") and in boilerplate about candidates
+ * who were not hired. So each phrase names the posting as the subject: "cette offre vise a constituer un
+ * vivier", "esta vaga e para cadastro reserva". Only groups, `|` and `?` are used, which Postgres reads too.
  */
 export const OPEN_ENDED_JD_PHRASES: readonly string[] = [
-  "cadastro reserva",
-  "cadastro de reserva",
-  "constituer un vivier",
+  "(offre|annonce) (vise|visant) a constituer un vivier",
+  "vaga (e )?(exclusivamente |somente |apenas )?(para|de) cadastro (de )?reserva",
 ];

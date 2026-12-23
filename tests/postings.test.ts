@@ -22,8 +22,12 @@ import {
 import {
   OPEN_ENDED_JD_PATTERN,
   OPEN_ENDED_TITLE_PATTERN,
+  OPEN_ENDED_JD_WORLD_PATTERN,
+  OPEN_ENDED_TITLE_WORLD_PATTERN,
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
+  SQL_FOLD_FROM,
+  SQL_FOLD_TO,
   groupKeyFor,
 } from "../src/lib/trust.js";
 import type { Job } from "../src/types.js";
@@ -363,5 +367,28 @@ describe("getActivePostings", () => {
       location: true,
       source: true,
     });
+  });
+});
+
+describe("the open-ended wording in other languages reaches the trust query", () => {
+  it("folds accents in SQL, then matches the title and description wording", async () => {
+    vi.mocked(db.$queryRaw).mockResolvedValue([] as never);
+    vi.mocked(db.$executeRaw).mockResolvedValue(1 as never);
+
+    await refreshPostingTrust(new Date("2026-12-22T12:00:00Z"));
+
+    const pass = vi
+      .mocked(db.$queryRaw)
+      .mock.calls.find((call) =>
+        (call[0] as unknown as string[]).join("?").includes("PARTITION BY"),
+      )!;
+    expect(pass.slice(1)).toEqual(
+      expect.arrayContaining([
+        OPEN_ENDED_TITLE_WORLD_PATTERN,
+        OPEN_ENDED_JD_WORLD_PATTERN,
+        "\u00a0" + SQL_FOLD_FROM,
+        " " + SQL_FOLD_TO,
+      ]),
+    );
   });
 });

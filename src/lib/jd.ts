@@ -176,7 +176,7 @@ interface WorldPatterns {
 
 let worldPatterns: WorldPatterns | undefined;
 
-/** Built on first use: most pages are checked in English only, and the word lists are long. */
+/** Built on first use, so the cost of compiling the long word lists stays out of processes that never check a page. */
 function otherLanguages(): WorldPatterns {
   worldPatterns ??= {
     wall: unicodeWordPattern(SIGN_IN_WALL_WORDS),

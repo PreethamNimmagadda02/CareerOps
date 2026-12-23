@@ -266,6 +266,22 @@ describe("open-ended wording in other languages", () => {
       jd.test(sqlFold("Cadastre-se em nosso banco de talentos para futuras oportunidades.")),
     ).toBe(false);
   });
+
+  it("does not take a job's own duties or a reserve list for an open-ended posting", () => {
+    for (const t of [
+      // A recruiter's duties.
+      "Vos missions : sourcer des profils, constituer un vivier de candidats qualifiés et piloter les entretiens.",
+      // A salesperson's duties.
+      "Vous développez votre portefeuille et savez constituer un vivier de prospects dans votre secteur.",
+      // Real openings, plus a reserve list.
+      "Vagas: 2 + cadastro reserva. Contratação imediata.",
+      // Boilerplate about candidates who were not hired.
+      "Os candidatos não aprovados farão parte do nosso cadastro reserva para oportunidades futuras.",
+    ]) {
+      expect(jd.test(t), t).toBe(false);
+      expect(jd.test(sqlFold(t)), t).toBe(false);
+    }
+  });
 });
 
 describe("listingAgeLabel", () => {
