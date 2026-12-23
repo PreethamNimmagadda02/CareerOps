@@ -419,13 +419,17 @@ function exclusionButAfterWords(): ReadonlySet<string> {
   return exclusionButAfter;
 }
 
-/** The pattern is global, so a text is read for every remote word, not just the first. */
+/**
+ * The pattern is global, so a text is read for every remote word, not just the first. Read with
+ * exec, not matchAll: matchAll copies the pattern on every call, and a text can hold many parts.
+ */
 function isRemotePart(part: string, folded: string): boolean {
   remotePattern ??= new RegExp(unicodeWordPattern(REMOTE_WORDS).source, "gu");
   // Read on first need, once for the whole part.
   let written: string | undefined;
   let lowercase: boolean | undefined;
-  for (const match of folded.matchAll(remotePattern)) {
+  remotePattern.lastIndex = 0;
+  for (let match = remotePattern.exec(folded); match !== null; match = remotePattern.exec(folded)) {
     const negation = negationBefore(folded, match.index);
     if (negation === null) return true;
     if (!negationCodes().has(negation.word)) continue;

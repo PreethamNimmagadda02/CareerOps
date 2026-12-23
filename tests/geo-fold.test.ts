@@ -148,6 +148,27 @@ describe("unicodeWordPattern", () => {
     expect(unicodeWordPattern(words).test(foldText(text))).toBe(true);
   });
 
+  // Ruling final I4: a change to Han, kana, Thai or Hangul ends a word written in another script.
+  it.each([
+    [["java"], "Javaエンジニア", true],
+    [["python"], "Pythonエンジニア（リモート可）", true],
+    [["ai"], "AIエンジニア", true],
+    [["ai"], "AI工程师", true],
+    [["react"], "React開発者", true],
+    [["ios"], "iOSエンジニア", true],
+    [["java"], "Java개발자", true],
+    [["java"], "วิศวกรJava", true],
+    [["remote"], "東京remote勤務", true],
+    [["remote"], "Remote勤務可", true],
+    [["java"], "Javascript Developer", false],
+    [["ai"], "Kaiエンジニア", false],
+    // Hangul is spaced, so a Hangul word still needs its own end: a Latin neighbour fences it.
+    [["개발자"], "Java개발자", false],
+    [["서울"], "서울Office", false],
+  ])("ends a word where another script starts: %j in %j", (words, text, expected) => {
+    expect(unicodeWordPattern(words).test(foldText(text))).toBe(expected);
+  });
+
   it("treats a vowel sign as part of the word it follows", () => {
     // "ह" alone must not match inside "हिन्दी", where a vowel sign follows it.
     expect(unicodeWordPattern(["ह"]).test(foldText("हिन्दी"))).toBe(false);

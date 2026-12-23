@@ -101,11 +101,36 @@ function escapeRegExp(text: string): string {
 /** A letter, mark or digit: a word edge made of one needs a boundary. */
 const WORD_CHARACTER = /^[\p{L}\p{M}\p{N}]$/u;
 
+const HANGUL = /\p{scx=Hangul}/u;
+
+/** Neighbours that end a word on their own: the unspaced scripts, which need no boundary. */
+const UNSPACED_NEIGHBOUR = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Thai}]";
+/** The same, plus Hangul: Korean is spaced, but a Latin word glued to it ("Java개발자") still ends. */
+const OTHER_SCRIPT_NEIGHBOUR =
+  "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Thai}\\p{scx=Hangul}]";
+
+/**
+ * The fence on one side of a word whose edge character is `edge`, or "" when that side needs
+ * none. A letter, mark or digit fences the word unless it is Han, kana, Thai or Hangul, which
+ * mark a change of script; a Hangul neighbour still fences a word that ends in Hangul, since
+ * Korean puts spaces between words ("서울" isn't inside "서울특별시"). Written as a lookahead
+ * inside the lookaround rather than a `v`-flag class difference, so it runs wherever lookbehind
+ * does; and as one lookaround, not a choice of two, so the engine can still skip ahead to a
+ * word's first letter instead of trying every position.
+ */
+function fence(edge: string, side: "before" | "after"): string {
+  if (!WORD_CHARACTER.test(edge) || UNSPACED_SCRIPT.test(edge)) return "";
+  const passes = HANGUL.test(edge) ? UNSPACED_NEIGHBOUR : OTHER_SCRIPT_NEIGHBOUR;
+  const fencing = `(?!${passes})[\\p{L}\\p{M}\\p{N}]`;
+  return side === "before" ? `(?<!${fencing})` : `(?!${fencing})`;
+}
+
 /**
  * Matches folded text. No g/y flag, so test() holds no state. Never matches when no word is left.
  * A word is fenced at an end only when that end is a letter, mark or digit and not Han, kana or
  * Thai: so "ai" doesn't match inside "kaiserslautern", while ".net" matches in "asp.net" and
- * "c++" and "c#" match before a space.
+ * "c++" and "c#" match before a space. A neighbour in Han, kana, Thai or (beside a word that
+ * isn't Hangul) Hangul doesn't fence it, so "java" matches "javaエンジニア" and "java개발자".
  */
 export function unicodeWordPattern(words: readonly string[]): RegExp {
   const folded = [...new Set(words.map(foldText).filter((word) => word !== ""))].sort(
@@ -117,11 +142,7 @@ export function unicodeWordPattern(words: readonly string[]): RegExp {
     const characters = Array.from(word);
     const first = characters[0] ?? "";
     const last = characters[characters.length - 1] ?? "";
-    const before =
-      WORD_CHARACTER.test(first) && !UNSPACED_SCRIPT.test(first) ? "(?<![\\p{L}\\p{M}\\p{N}])" : "";
-    const after =
-      WORD_CHARACTER.test(last) && !UNSPACED_SCRIPT.test(last) ? "(?![\\p{L}\\p{M}\\p{N}])" : "";
-    return `${before}${escapeRegExp(word)}${after}`;
+    return `${fence(first, "before")}${escapeRegExp(word)}${fence(last, "after")}`;
   });
   return new RegExp(alternatives.join("|"), "u");
 }

@@ -593,3 +593,38 @@ describe("an exclusion's clause", () => {
     ).toBe(false);
   });
 });
+
+describe("Latin words glued to Han, kana, Hangul or Thai (Ruling final I4)", () => {
+  it("matches a title keyword beside another script", () => {
+    const included = (include_titles: string[], title: string) =>
+      engineeringMatch(
+        title,
+        normalizeMatchingPrefs({ role_domains: [], role_nouns: [], include_titles }),
+      ).engineering;
+    for (const [keyword, title] of [
+      ["java", "Javaエンジニア"],
+      ["python", "Pythonエンジニア"],
+      ["ai", "AIエンジニア"],
+      ["ai", "AI工程师"],
+      ["react", "React開発者"],
+      ["ios", "iOSエンジニア"],
+      ["java", "Java개발자"],
+      ["java", "วิศวกรJava"],
+    ] as const) {
+      expect(included([keyword], title), title).toBe(true);
+    }
+    expect(included(["java"], "Javascript Developer")).toBe(false);
+  });
+
+  it("reads a remote word beside another script as remote", () => {
+    const us = normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: [],
+      eligible_locations: ["united states"],
+      remote_ok: true,
+    });
+    expect(locationMatch("東京remote勤務", us).remote).toBe(true);
+    expect(locationMatch("Remote勤務可", us).eligible).toBe(true);
+  });
+});
