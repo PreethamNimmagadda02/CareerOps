@@ -7,10 +7,11 @@ import { recruitee } from "./recruitee.js";
 import { smartrecruiters } from "./smartrecruiters.js";
 import type { BoardJobs, JobSource } from "./types.js";
 import { workable } from "./workable.js";
+import { workday } from "./workday.js";
 
 export type { BoardJobs, JobSource } from "./types.js";
 
-/** Order is discovery order: ashby, lever, greenhouse, smartrecruiters, workable, recruitee, personio, then the boards later tasks add. */
+/** Order is discovery order: ashby, lever, greenhouse, smartrecruiters, workable, recruitee, personio, workday, then the boards later tasks add. */
 export const SOURCES: readonly JobSource[] = [
   ashby,
   lever,
@@ -19,6 +20,7 @@ export const SOURCES: readonly JobSource[] = [
   workable,
   recruitee,
   personio,
+  workday,
 ];
 
 /** The board a careers or job URL belongs to, and its key; null when it isn't a known board. */
