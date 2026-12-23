@@ -251,3 +251,108 @@ describe("jobNeed", () => {
     });
   });
 });
+
+describe("fix round 1", () => {
+  const citizen = (code: string): { rights: WorkRights; home: string[] } => ({
+    rights: { countries: freeMovementCountries(code), known: true },
+    home: [code],
+  });
+
+  it("Important 1: a Chinese citizen can take a job in mainland China listed beside Hong Kong", () => {
+    expect(jobNeed(facts(), citizen("CN"), "Shanghai, China, Hong Kong")).toEqual({
+      need: "no_need",
+      country: null,
+    });
+    expect(jobNeed(facts(), citizen("CN"), "Beijing, China, Macau").need).toBe("no_need");
+  });
+
+  // Important 2: a city or state that a following code contradicts never pins the code's country.
+  it.each<[string, string]>([
+    ["Milano (MI)", "IT"],
+    ["20121 Milano MI", "IT"],
+    ["Cagliari (CA)", "IT"],
+    ["Palermo (PA)", "IT"],
+    ["Como (CO)", "IT"],
+    ["Catania (CT)", "IT"],
+    ["Messina (ME)", "IT"],
+    ["Trento (TN)", "IT"],
+    ["Varese (VA)", "IT"],
+    ["Modena (MO)", "IT"],
+    ["Bologna (BO)", "IT"],
+    ["Genova (GE)", "IT"],
+    ["Brescia (BS)", "IT"],
+    ["Cuneo (CN)", "IT"],
+    ["Pisa (PI)", "IT"],
+    ["Genève (GE)", "CH"],
+    ["Geneva, GE", "CH"],
+    ["Basel, BS", "CH"],
+    ["Johannesburg, GP", "ZA"],
+    ["Pretoria, GP", "ZA"],
+    ["Beijing, BJ", "CN"],
+    ["Shenzhen, GD", "CN"],
+    ["Kuala Lumpur, KL", "MY"],
+    ["Jakarta, JK", "ID"],
+    ["Bogota, DC", "CO"],
+    ["Barcelona, CT", "ES"],
+    ["Valencia, VC", "ES"],
+  ])("Important 2: a citizen at home on %j (%s) never needs a sponsor", (location, code) => {
+    expect(jobNeed(facts(), citizen(code), location).need).not.toBe("needs");
+  });
+
+  it.each(["Ontario, CA", "Ontario, CA 91761"])(
+    "Important 2: a US citizen on %j never needs a sponsor",
+    (location) => {
+      expect(jobNeed(facts(), { rights: USC, home: ["US"] }, location).need).not.toBe("needs");
+    },
+  );
+
+  it("Important 2: Paris, TX is still the US for a US citizen and an H-1B holder", () => {
+    expect(jobNeed(facts(), { rights: USC, home: ["US"] }, "Paris, TX")).toEqual({
+      need: "no_need",
+      country: null,
+    });
+    expect(jobNeed(facts(), { rights: NONE, home: ["US"] }, "Paris, TX")).toEqual({
+      need: "needs",
+      country: "US",
+    });
+  });
+
+  it("Minor 1: pinned countries follow the order they are written in", () => {
+    expect(jobPlaces(facts(), "Remote, LATAM (Brazil, Mexico, Argentina)").pinned).toEqual([
+      "BR",
+      "MX",
+      "AR",
+    ]);
+    expect(jobPlaces(facts(), "Remote - EMEA (UK, Germany)").pinned).toEqual(["GB", "DE"]);
+    expect(jobNeed(facts(), { rights: IN, home: ["IN"] }, "Remote - EMEA (UK, Germany)")).toEqual({
+      need: "needs",
+      country: "GB",
+    });
+  });
+
+  it.each(["Remote (CA, US)", "Remote (MA, US)"])(
+    "Minor 2: the sponsor country for a US-resident H-1B holder on %j is the US",
+    (location) => {
+      expect(jobNeed(facts(), { rights: NONE, home: ["US"] }, location)).toEqual({
+        need: "needs",
+        country: "US",
+      });
+    },
+  );
+
+  it.each<[string, string, WorkRights, string[]]>([
+    ["German citizen", "Remote - North America", DE, ["DE"]],
+    ["German citizen", "Remote - LATAM", DE, ["DE"]],
+    ["German citizen", "Remote - Caribbean", DE, ["DE"]],
+    ["US citizen", "Remote - APAC", USC, ["US"]],
+    ["US citizen", "Remote - LATAM", USC, ["US"]],
+  ])(
+    "Minor 3: a %s on %j isn't cleared through a territory in the region",
+    (_label, location, rights, home) => {
+      expect(jobNeed(facts(), { rights, home }, location)).toEqual({
+        need: "unknown",
+        country: null,
+      });
+    },
+  );
+});

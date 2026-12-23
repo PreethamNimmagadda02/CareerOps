@@ -1318,3 +1318,25 @@ describe("S1: a country code after a yes", () => {
     });
   });
 });
+
+// Fix round 1, Minor 8: a capital country code that starts the rest of a yes, which the reader
+// doesn't count, isn't home and isn't a US state at home, leaves the answer unread.
+describe("Minor 8: a country code after a yes that the reader doesn't count", () => {
+  it.each<[string, string]>([
+    ["Citizen: Yes - IT since 2010", "India"],
+    ["Citizen: Yes - IS since 2010", "India"],
+    ["Citizen: Yes - AM since 2010", "India"],
+    ["Citizen: Yes - IN since 2010", "Canada"],
+  ])("%j living in %j says nothing", (status, country) => {
+    expect(inferWorkRights(status, country)).toEqual(UNKNOWN);
+  });
+
+  it.each<[string, string, string[]]>([
+    ["Citizen: Yes - IN since 2010", "India", ["IN"]],
+    ["Citizen: Yes - DE since birth", "United States", ["US"]],
+    ["Citizen: Yes - NO sponsorship needed", "Germany", EEA_AND_CH],
+    ["Citizen: Yes - by descent", "United Kingdom", ["GB", "IE"]],
+  ])("%j living in %j keeps its reading", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+});

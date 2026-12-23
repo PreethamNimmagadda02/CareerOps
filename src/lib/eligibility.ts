@@ -512,7 +512,7 @@ export function readEligibilityFacts(value: unknown): EligibilityFacts | null {
 export interface JobPlaces {
   /** Every country the job's location or remote limit names or implies, regions included. */
   countries: string[];
-  /** Countries named outright or through a city or subdivision, never only through a region. */
+  /** Countries named outright or through a city or subdivision, never only through a region; in written order. */
   pinned: string[];
   /** The role is remote with no limit (REMOTE_SCOPE ANYWHERE, or a location reading remote-anywhere that names no country). */
   anywhere: boolean;
@@ -520,7 +520,10 @@ export interface JobPlaces {
 
 export interface JobNeed {
   need: SponsorshipNeed;
-  /** Whose employer sponsor data to show when the need is "needs": first pinned country, else the user's first home country; else null. */
+  /**
+   * Whose employer sponsor data to show when the need is "needs": a pinned country the user lives
+   * in, else the first pinned country, else the user's first home country; else null.
+   */
   country: string | null;
 }
 
@@ -582,7 +585,7 @@ function readPlace(text: string | null): Places {
   const { countries } = placeInfo(text);
   if (countries.length === 0) return NO_PLACES;
   const named = placeInfo(withoutRegionSegments(text)).namedCountries;
-  return { countries, pinned: countries.filter((country) => named.includes(country)) };
+  return { countries, pinned: named.filter((country) => countries.includes(country)) };
 }
 
 /**
@@ -641,9 +644,11 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
 /**
  * Whether this user needs a sponsor for this job. Unknown rights say nothing. A remote role with no
  * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
- * (or the sovereign of a territory, for Puerto Rico or Réunion) needs none. A user who can work
+ * needs none, and so does a pinned territory whose sovereign they can work in (Puerto Rico, Réunion;
+ * a region's territories don't count, so "Remote - LATAM" is not France). A user who can work
  * nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned country, so a
- * region or a job with no place stays unknown (Ruling 5).
+ * region or a job with no place stays unknown (Ruling 5). The sponsor country is a pinned country
+ * the user lives in, else the first pinned one, else their first home country (Ruling 10).
  */
 export function jobNeed(
   facts: EligibilityFacts | null,
@@ -657,15 +662,16 @@ export function jobNeed(
   const where = distinct([...places.countries, ...lives]);
   const pinnedWhere = distinct([...places.pinned, ...lives]);
   const workable = (country: string): boolean => {
+    if (rights.countries.includes(country)) return true;
+    if (!pinnedWhere.includes(country)) return false;
     const sovereign = sovereignOf(country);
-    return (
-      rights.countries.includes(country) ||
-      (sovereign !== null && rights.countries.includes(sovereign))
-    );
+    return sovereign !== null && rights.countries.includes(sovereign);
   };
   if (where.some(workable)) return { need: "no_need", country: null };
   if (rights.countries.length === 0 || pinnedWhere.length > 0) {
-    return { need: "needs", country: pinnedWhere[0] ?? home[0] ?? null };
+    const country =
+      pinnedWhere.find((place) => home.includes(place)) ?? pinnedWhere[0] ?? home[0] ?? null;
+    return { need: "needs", country };
   }
   return { need: "unknown", country: null };
 }
