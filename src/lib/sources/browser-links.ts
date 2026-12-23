@@ -71,7 +71,10 @@ interface OtherLanguages {
   jobPath: RegExp;
   /** A legal or sign-in word, for a title. */
   notAJob: RegExp;
-  /** The same words plus the acronyms that only count in a path (agb, cgu, cgv). */
+  /**
+   * The same words plus the ones that only count in a path (agb, cgu, cgv, connexion): acronyms
+   * that are something else in a title, and "connexion", which is an English word too.
+   */
   notAJobPath: RegExp;
   /** Whole labels that are buttons. */
   buttons: ReadonlySet<string>;
@@ -200,13 +203,20 @@ export function pickJobLinks(
       .join(", ")
       .slice(0, 120);
 
+    const rawStripped = rawText.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
+
     // Same-page CTA anchors (nav links, "#section" jumps) are never job
-    // postings unless their own text is a strong job-title signal. A line over the 180-character title
-    // cap below is dropped either way, so it never needs the role-word pattern (slow on long text).
-    if (samePage && !words.test(rawText) && (rawText.length > 180 || !roleWord(foldText(rawText))))
+    // postings unless their own text is a strong job-title signal. A label over the 180-character
+    // title cap below can never be generic, so its title is the line itself and is dropped either
+    // way: it never needs the role-word pattern (slow on long text). The length is the stripped
+    // label's, since a line of mostly bullets can be long and still hold a short generic label.
+    if (
+      samePage &&
+      !words.test(rawText) &&
+      (rawStripped.length > 180 || !roleWord(foldText(rawText)))
+    )
       continue;
 
-    const rawStripped = rawText.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
     const anchorIsGeneric = isGenericLabel(rawStripped);
     const title = anchorIsGeneric ? parentText.slice(0, 140) : rawText;
     if (!title || title.length > 180 || (title.length < 8 && !roleWord(foldText(title)))) continue;

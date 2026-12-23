@@ -1137,7 +1137,7 @@ export const JOB_PATH_WORDS: readonly string[] = [
 
 /**
  * Legal and sign-in links in other languages, as whole words: datenschutz, datenschutzerklarung,
- * impressum, anmelden, politique de confidentialite, mentions legales, connexion, privacidad,
+ * impressum, anmelden, politique de confidentialite, mentions legales, privacidad,
  * politica de privacidad, aviso legal, iniciar sesion, privacidade, politica de privacidade,
  * fazer login, informativa sulla privacy, accedi, privacybeleid, inloggen, polityka prywatnosci,
  * zaloguj sie. A title or a path with one of these is not a job, even on a job path in another language,
@@ -1192,8 +1192,9 @@ export const NOT_A_JOB_WORDS: readonly string[] = [
 ];
 
 /**
- * Legal acronyms that only count in a URL path: agb, cgu, cgv. In a title they are too often something
- * else (CGV is a cinema chain, CGU a university), so they are never matched against one.
+ * Words that only count in a URL path: agb, cgu, cgv, connexion. In a title they are too often something
+ * else: CGV is a cinema chain and CGU a university, and "connexion" is an English word too ("Connexion
+ * Point Cashier" is a job), so none of them is matched against a title.
  */
 export const NOT_A_JOB_PATH_WORDS: readonly string[] = [
   // German
