@@ -24,11 +24,15 @@ import {
   STREET_WORDS,
   WORLDWIDE_WORDS,
 } from "../world-words.js";
-import { CITIES, type City } from "./cities.js";
+import { CITIES, CITY_CODES, type City } from "./cities.js";
 import { ALPHA3_CODES, COUNTRY_CODES, countryName, countryNameIndex } from "./countries.js";
 import { nameKey } from "./fold.js";
 import { REGIONS, type Region } from "./regions.js";
-import { SUBDIVISIONS, subdivisionCountriesForCode } from "./subdivisions.js";
+import {
+  SHARED_SUBDIVISION_NAMES,
+  SUBDIVISIONS,
+  subdivisionCountriesForCode,
+} from "./subdivisions.js";
 
 export interface PlaceInfo {
   /** ISO alpha-2 codes of every country the text names or implies through a city, a subdivision or a region, de-duplicated, in order of appearance. */
@@ -137,6 +141,7 @@ let fillerWords: ReadonlySet<string> | undefined;
 let countryCodes: ReadonlySet<string> | undefined;
 let streets: StreetWords | undefined;
 let listJoiners: ReadonlySet<string> | undefined;
+let citiesByKey: ReadonlyMap<string, City> | undefined;
 
 // ——— Lazy data ———
 
@@ -178,7 +183,7 @@ function buildIndex(): PlaceIndex {
       add(nameKey(acronym), { kind: "region", region, capitalsOnly: true });
     }
   }
-  for (const subdivision of SUBDIVISIONS) {
+  for (const subdivision of [...SUBDIVISIONS, ...SHARED_SUBDIVISION_NAMES]) {
     for (const name of subdivision.names) {
       for (const key of variantKeys(name)) {
         add(key, { kind: "subdivision", country: subdivision.country });
@@ -239,6 +244,11 @@ function streetWords(): StreetWords {
 function listJoiningWords(): ReadonlySet<string> {
   listJoiners ??= new Set(LIST_JOINING_WORDS);
   return listJoiners;
+}
+
+function cityWithKey(key: string): City | undefined {
+  citiesByKey ??= new Map(CITIES.map((city) => [city.key, city]));
+  return citiesByKey.get(key);
 }
 
 // ——— Tokens ———
@@ -405,6 +415,17 @@ function isCity(mention: Mention): boolean {
 /** A city or a name that can be a subdivision: a code right after it reads against its countries (R2). */
 function readsAgainstCode(mention: Mention): boolean {
   return mention.entries.some((entry) => entry.kind === "city" || entry.kind === "subdivision");
+}
+
+/** A name that is only a country, not written as a capitals code ("Peru", not "UK"). */
+function isCountryName(mention: Mention, tokens: readonly Token[]): boolean {
+  const writtenAsCode =
+    mention.first === mention.last && CAPITALS_CODE.test(tokens[mention.first]?.raw ?? "");
+  return (
+    !writtenAsCode &&
+    mention.entries.length > 0 &&
+    mention.entries.every((entry) => entry.kind === "country")
+  );
 }
 
 function isPureSubdivision(mention: Mention): boolean {
@@ -592,6 +613,20 @@ function codeListItems(
 }
 
 /**
+ * A city code ("LA") that is the first mention of its part, with only filler before it, is the
+ * city ("LA, CA", "Remote - LA"). Anywhere else it stays a code ("New Orleans, LA").
+ */
+function withLeadingCityCode(tokens: readonly Token[], mentions: readonly Mention[]): Mention[] {
+  const [lead, ...rest] = mentions;
+  const code = lead?.code ?? null;
+  if (lead === undefined || code === null || !Object.hasOwn(CITY_CODES, code)) return [...mentions];
+  const city = cityWithKey(CITY_CODES[code] ?? "");
+  const onlyFillerBefore = tokens.slice(0, lead.first).every((token) => token.filler);
+  if (city === undefined || !onlyFillerBefore) return [...mentions];
+  return [nameMention(lead.first, lead.last, 0, [{ kind: "city", city }]), ...rest];
+}
+
+/**
  * A 2–3 letter capitals token that no name holds is a code when every other token in its
  * segment is filler. A code that is also a filler word ("IN", "OR", "DE", "NO") must be alone
  * in its segment, postal codes aside. Codes in a list ("DE OR NL") count too.
@@ -687,6 +722,25 @@ function readCode(mention: Mention, context: CodeContext): string[] {
     }
     // The code contradicts the place: drop it and read the code after an unknown place.
     context.dropBefore();
+  }
+
+  // A country name, then a code in the next segment: the country's own code or one of its
+  // subdivision codes reads as that country ("India, TN", "Canada, ON"). Else a US state code
+  // makes the pair a US town named after a country ("Peru, IN", "Lebanon, PA").
+  if (
+    before !== undefined &&
+    isCountryName(before, tokens) &&
+    (tokens[before.last]?.segment ?? -1) + 1 === tokens[mention.first]?.segment
+  ) {
+    const own = before.candidates.filter((each) => each === code || withSubdivision.includes(each));
+    if (own.length > 0) {
+      narrow(before, own);
+      return own.length === 1 ? own : [];
+    }
+    if (withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) {
+      context.dropBefore();
+      return [FIRST_COUNTRY_FOR_CODE];
+    }
   }
 
   // R3: a code after an unknown place.
@@ -801,9 +855,12 @@ function cityKeys(mention: Mention): string[] {
  * One part, read with the rules applied in this order:
  * - R1: a country name, alias or alpha-3 code gives its country; a region gives its members.
  * - R2–R4, for codes left to right: after a city or a state name, the code reads against that
- *   place's countries, and a place it contradicts is dropped (R2); after an unknown place, a US
- *   state code, else an unambiguous country or state code (R3); otherwise a country code, else
- *   a US state code, else the one country with that state code (R4). "US-CA" is one place.
+ *   place's countries, and a place it contradicts is dropped (R2); right after a country name,
+ *   the country's own code or subdivision code is that country, and another US state code is a
+ *   US town ("Peru, IN"); after an unknown place, a US state code, else an unambiguous country
+ *   or state code (R3); otherwise a country code, else a US state code, else the one country
+ *   with that state code (R4). "US-CA" is one place. A city code that leads its part is the
+ *   city ("LA, CA").
  * - R5: a name several countries share takes the one another mention resolved to, else none.
  * - R6: a city or state that the next place contradicts is dropped.
  */
@@ -811,8 +868,11 @@ function readPart(part: string): Reading[] {
   const tokens = tokenize(part);
   if (tokens.length === 0) return [];
   const names = keepWholeSegmentSubdivisions(tokens, findNames(tokens));
-  const mentions = [...names, ...findCodes(tokens, names)].sort(
-    (a, b) => a.first - b.first || a.offset - b.offset,
+  const mentions = withLeadingCityCode(
+    tokens,
+    [...names, ...findCodes(tokens, names)].sort(
+      (a, b) => a.first - b.first || a.offset - b.offset,
+    ),
   );
   readCodes(tokens, mentions);
   settleAmbiguousNames(mentions);

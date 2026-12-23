@@ -253,6 +253,19 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
   ]),
 ];
 
+/**
+ * First-level subdivisions of countries outside the table above that share a name with one in
+ * it. Names only, no codes: they exist so that such a name on its own gives no single country.
+ */
+export const SHARED_SUBDIVISION_NAMES: readonly Subdivision[] = [
+  // Punjab is a state of India and a province of Pakistan.
+  { country: "PK", codes: [], names: ["Punjab"] },
+  // Amazonas is a state of Brazil and of Venezuela, and a department of Colombia and of Peru.
+  { country: "CO", codes: [], names: ["Amazonas"] },
+  { country: "PE", codes: [], names: ["Amazonas"] },
+  { country: "VE", codes: [], names: ["Amazonas"] },
+];
+
 const CODE_TOKEN = /^[A-Z]{2,4}$/;
 
 let codeIndex: ReadonlyMap<string, readonly string[]> | undefined;
@@ -291,7 +304,7 @@ export function subdivisionCountriesForCode(code: string): string[] {
 
 function countriesForName(text: string): readonly string[] {
   nameIndex ??= groupCountries(
-    SUBDIVISIONS.flatMap((record) =>
+    [...SUBDIVISIONS, ...SHARED_SUBDIVISION_NAMES].flatMap((record) =>
       record.names.map((name): [string, string] => [subdivisionKey(name), record.country]),
     ),
   );

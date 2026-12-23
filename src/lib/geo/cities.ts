@@ -816,6 +816,13 @@ function buildNameIndex(): Map<string, City[]> {
   return index;
 }
 
+/**
+ * Capitals codes job posts write for a city, → the city's key. A code reads as the city only
+ * when nothing but filler comes before it in its part ("LA, CA", "Remote - LA"); anywhere else
+ * it stays a code ("New Orleans, LA" is Louisiana).
+ */
+export const CITY_CODES: Readonly<Record<string, string>> = { LA: "los angeles|US" };
+
 /** Every city one of whose names has this nameKey; built lazily; [] when none. */
 export function citiesNamed(name: string): readonly City[] {
   nameIndex ??= buildNameIndex();

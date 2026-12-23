@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
+import { CITIES, CITY_CODES } from "../src/lib/geo/cities.js";
 import { foldText } from "../src/lib/geo/fold.js";
+import { locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
+import { regionMembers } from "../src/lib/geo/regions.js";
+import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
   LIST_JOINING_WORDS,
   STREET_DIRECTION_WORDS,
@@ -17,6 +20,8 @@ function place(countries: readonly string[], cities: readonly string[]) {
 }
 
 const EMPTY = place([], []);
+
+const NORTH_AMERICA = regionMembers("North America") ?? [];
 
 describe("placeInfo", () => {
   it.each<Row>([
@@ -107,6 +112,34 @@ describe("placeInfo", () => {
     expect(placeInfo("Europe").countries).toEqual(expect.arrayContaining(["DE", "FR", "GB"]));
     expect(placeInfo("Asia: SEA").countries).toEqual(expect.arrayContaining(["SG", "VN"]));
     expect(placeInfo("sea view office, Lisbon").countries).toEqual(["PT"]);
+  });
+
+  it.each<CountriesRow>([
+    ["NA", NORTH_AMERICA],
+    ["Remote - NA", NORTH_AMERICA],
+    ["Remote (NA)", NORTH_AMERICA],
+    ["Namibia", ["NA"]],
+    ["Remote - N/A", []],
+    ["N/A", []],
+    ["n/a", []],
+    ["na", []],
+  ])("reads NA in capitals as North America, never Namibia: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<Row>([
+    ["LA", ["US"], ["los angeles|US"]],
+    ["LA, CA", ["US"], ["los angeles|US"]],
+    ["Remote - LA", ["US"], ["los angeles|US"]],
+    ["Los Angeles, CA", ["US"], ["los angeles|US"]],
+    // After a place, LA is Louisiana.
+    ["New Orleans, LA", ["US"], ["new orleans|US"]],
+    ["Baton Rouge, LA", ["US"], []],
+    ["Shreveport, LA", ["US"], []],
+    // Not alone in its segment, so not a code at all.
+    ["LA Fitness, Austin, TX", ["US"], ["austin|US"]],
+  ])("reads LA as Los Angeles only when it leads its part: %j", (text, countries, cities) => {
+    expect(placeInfo(text)).toEqual(place(countries, cities));
   });
 
   it("doesn't read English words as foreign country names", () => {
@@ -211,10 +244,34 @@ describe("placeInfo", () => {
 
   it.each<CountriesRow>([
     // R4: a code after a country is another country, so lists of countries read whole.
-    // The cost: a US town named after a country ("Peru, Indiana") reads as two countries.
     ["Canada, US", ["CA", "US"]],
-    ["Peru, IN", ["PE", "IN"]],
+    ["Germany, AT, CH", ["DE", "AT", "CH"]],
+    ["US, CA", ["US", "CA"]],
+    ["Remote - US, CA", ["US", "CA"]],
+    // A country written as a capitals code reads like one ("UK, CA" is two countries).
+    ["UK, CA", ["GB", "CA"]],
   ])("reads a code after a country as another country: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    // The country's own code, or one of its own subdivision codes.
+    ["India, IN", ["IN"]],
+    ["India, KA", ["IN"]],
+    ["India, TN", ["IN"]],
+    ["Canada, ON", ["CA"]],
+    ["Israel, IL", ["IL"]],
+    ["Panama, PA", ["PA"]],
+    ["Brazil, SP", ["BR"]],
+    // Neither, but a US state code: a US town named after a country.
+    ["Peru, IN", ["US"]],
+    ["Lebanon, PA", ["US"]],
+    ["Mexico, MO", ["US"]],
+    ["Jordan, MN", ["US"]],
+    ["Remote - Peru, IN", ["US"]],
+    // The accepted cost: a country and a US state code read as a US town.
+    ["Germany, CA", ["US"]],
+  ])("reads a code right after a country name against that country: %j", (text, countries) => {
     expect(placeInfo(text).countries).toEqual(countries);
   });
 
@@ -278,6 +335,23 @@ describe("placeInfo", () => {
   });
 
   it.each<Row>([
+    // Punjab is a state of India and a province of Pakistan.
+    ["Punjab", [], []],
+    ["Lahore, Punjab", ["PK"], ["lahore|PK"]],
+    ["Lahore, Punjab, Pakistan", ["PK"], ["lahore|PK"]],
+    ["Mohali, Punjab", ["IN"], ["mohali|IN"]],
+    ["Punjab, India", ["IN"], []],
+    // Amazonas is a state of Brazil and of Venezuela, and a department of Colombia and of Peru.
+    ["Amazonas", [], []],
+    ["Manaus, Amazonas", ["BR"], ["manaus|BR"]],
+  ])(
+    "settles a state name another country shares from its neighbours: %j",
+    (text, countries, cities) => {
+      expect(placeInfo(text)).toEqual(place(countries, cities));
+    },
+  );
+
+  it.each<Row>([
     ["Plano Piloto, Brasília", ["BR"], ["brasilia|BR"]],
     ["Essen", ["DE"], ["essen|DE"]],
     ["Lima", ["PE"], ["lima|PE"]],
@@ -335,6 +409,27 @@ describe("locationWithCountry", () => {
       place(["GB"], ["cambridge|GB"]),
     );
     expect(locationWithCountry("Georgia", "US")).toBe("Georgia, United States");
+    expect(locationWithCountry("Punjab", "IN")).toBe("Punjab, India");
+  });
+});
+
+describe("place data", () => {
+  it("reads every city code as a city in the city table", () => {
+    const keys = new Set(CITIES.map((city) => city.key));
+    for (const [code, key] of Object.entries(CITY_CODES)) {
+      expect(code).toMatch(/^[A-Z]{2,3}$/);
+      expect(keys.has(key), key).toBe(true);
+    }
+  });
+
+  it("shares only names a subdivision in the table has, with countries outside it", () => {
+    const inTable = new Set(SUBDIVISIONS.map((record) => record.country));
+    const names = new Set(SUBDIVISIONS.flatMap((record) => record.names));
+    for (const record of SHARED_SUBDIVISION_NAMES) {
+      expect(inTable.has(record.country), record.country).toBe(false);
+      expect(record.codes).toEqual([]);
+      for (const name of record.names) expect(names.has(name), name).toBe(true);
+    }
   });
 });
 

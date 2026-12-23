@@ -126,7 +126,8 @@ export const REGIONS: readonly Region[] = [
     members: union(CENTRAL_AMERICA),
   },
   { names: ["Caribbean", "Caribe"], capitalsOnly: [], members: union(CARIBBEAN) },
-  { names: ["North America"], capitalsOnly: [], members: union(NORTH_AMERICA) },
+  // "NA" in capitals is North America; Namibia is named in full ("N/A" and "na" are words).
+  { names: ["North America"], capitalsOnly: ["NA"], members: union(NORTH_AMERICA) },
   { names: ["Americas"], capitalsOnly: [], members: union(NORTH_AMERICA, LATAM) },
   { names: ["Africa"], capitalsOnly: [], members: union(AFRICA) },
   { names: ["Middle East"], capitalsOnly: [], members: union(MIDDLE_EAST) },

@@ -211,7 +211,16 @@ describe("subdivisions", () => {
   });
 
   it("returns null when a subdivision can't be pinned down", () => {
-    for (const text of ["NT", "Distrito Federal", "ca", "tx", "Nowhere", ""]) {
+    for (const text of [
+      "NT",
+      "Distrito Federal",
+      "Punjab",
+      "Amazonas",
+      "ca",
+      "tx",
+      "Nowhere",
+      "",
+    ]) {
       expect(subdivisionCountry(text), text).toBeNull();
     }
   });
