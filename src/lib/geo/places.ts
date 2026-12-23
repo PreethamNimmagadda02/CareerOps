@@ -48,7 +48,7 @@ import {
   TIME_ZONE_WORDS,
   WORLDWIDE_WORDS,
 } from "../world-words.js";
-import { CITIES, CITY_CODES, type City } from "./cities.js";
+import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY, type City } from "./cities.js";
 import { ALPHA3_CODES, COUNTRY_CODES, countryName, countryNameIndex } from "./countries.js";
 import { foldText, foldTextKeepingCase, nameKey, unicodeWordPattern } from "./fold.js";
 import { REGIONS, type Region } from "./regions.js";
@@ -132,6 +132,11 @@ interface Mention {
   readonly code: string | null;
   /** A code that ends its segment right after a city in it ("Dublin OH"). */
   readonly afterCityInSegment: boolean;
+  /**
+   * A code read in prose only because it is joined to a country name ("US and Canada Offices")
+   * or follows "the" ("must reside in the US"): it is that country, whatever the rules say.
+   */
+  readonly asCountry: boolean;
   /** Countries the name could mean, regions aside, in entry order. R2 and R5 narrow them. */
   candidates: string[];
   /** Members of the regions the name is, A–Z. */
@@ -198,6 +203,17 @@ const BRACKET = /[()[\]（）［］【】]/u;
 const OPENING_BRACKET = /[([（［【]/u;
 /** The last character of a text is a letter, mark or digit. */
 const ENDS_IN_WORD_CHARACTER = /[\p{L}\p{M}\p{N}]$/u;
+/** What may sit between two items of a list: spaces and list marks. */
+const LIST_GAP = /^[\s,/&+]*$/u;
+const LIST_MARK = /[,/&+]/u;
+/** Two items joined by a comma alone: "XX, K", as in an address. */
+const COMMA_GAP = /^\s*,\s*$/u;
+const SPACES = /^\s+$/u;
+/**
+ * The most joining words and articles between a code and the country name it is listed with
+ * ("US or the UK").
+ */
+const MAX_LIST_LINKS = 3;
 /** Longest input that placeInfo remembers, and most answers it holds before it forgets them all. */
 const MAX_REMEMBERED_LENGTH = 500;
 const MAX_REMEMBERED = 5000;
@@ -659,6 +675,7 @@ function nameMention(
     entries,
     code: null,
     afterCityInSegment: false,
+    asCountry: false,
     candidates,
     regionMembers,
     // R1: a name with one candidate country is certain.
@@ -668,7 +685,12 @@ function nameMention(
   };
 }
 
-function codeMention(at: number, code: string, afterCityInSegment: boolean): Mention {
+function codeMention(
+  at: number,
+  code: string,
+  afterCityInSegment: boolean,
+  asCountry = false,
+): Mention {
   return {
     first: at,
     last: at,
@@ -676,6 +698,7 @@ function codeMention(at: number, code: string, afterCityInSegment: boolean): Men
     entries: [],
     code,
     afterCityInSegment,
+    asCountry,
     candidates: [],
     regionMembers: [],
     countries: [],
@@ -793,9 +816,27 @@ function afterNewPrefix(tokens: readonly Token[], at: number): boolean {
 }
 
 /**
+ * The city a capitals city code names when the code is nothing else ("NYC", "SF", "CHI"): it is
+ * the city wherever it sits. A city code that is also a country or subdivision code ("LA") is read
+ * by `withLeadingCityCode` instead.
+ */
+function freeCityCode(raw: string): City | undefined {
+  if (
+    !Object.hasOwn(CITY_CODES, raw) ||
+    isCountryCode(raw) ||
+    Object.hasOwn(ALPHA3_CODES, raw) ||
+    subdivisionCountriesForCode(raw).length > 0
+  ) {
+    return undefined;
+  }
+  return cityWithKey(CITY_CODES[raw] ?? "");
+}
+
+/**
  * Every name mention, left to right, leaving out names that are part of a street name. A
  * country name after "New" names another place ("New Britain"), so it isn't that country; a
- * whole name such as "New Zealand" was matched first, as the longest name.
+ * whole name such as "New Zealand" was matched first, as the longest name. A city code that is
+ * nothing else ("NYC") is a city mention too.
  */
 function findNames(tokens: readonly Token[]): Mention[] {
   const mentions: Mention[] = [];
@@ -818,7 +859,9 @@ function findNames(tokens: readonly Token[]): Mention[] {
       at = name.end;
       continue;
     }
-    if (tokens[at]?.unspaced) mentions.push(...namesInsideRun(tokens, at));
+    const city = freeCityCode(tokens[at]?.raw ?? "");
+    if (city !== undefined) mentions.push(nameMention(at, at, 0, [{ kind: "city", city }]));
+    else if (tokens[at]?.unspaced) mentions.push(...namesInsideRun(tokens, at));
     at += 1;
   }
   return mentions;
@@ -935,13 +978,95 @@ function withLeadingCityCode(tokens: readonly Token[], mentions: readonly Mentio
 }
 
 /**
+ * A code that usually means something else but can be a city ("SEA" is Southeast Asia, or
+ * Seattle) is the city when its part names another city of that city's country, by name or code
+ * ("SF, SEA, NYC"). Alone ("Remote - SEA") it keeps its usual meaning.
+ */
+function withCityCodesBesideCities(tokens: readonly Token[], mentions: Mention[]): Mention[] {
+  const cityCountries = new Set(mentions.filter(isCity).flatMap((mention) => mention.candidates));
+  if (cityCountries.size === 0) return mentions;
+  return mentions.map((mention) => {
+    const raw = tokens[mention.first]?.raw ?? "";
+    if (mention.first !== mention.last || !Object.hasOwn(CITY_CODES_BESIDE_A_CITY, raw)) {
+      return mention;
+    }
+    const city = cityWithKey(CITY_CODES_BESIDE_A_CITY[raw] ?? "");
+    if (city === undefined || !cityCountries.has(city.country)) return mention;
+    return nameMention(mention.first, mention.last, 0, [{ kind: "city", city }]);
+  });
+}
+
+/**
+ * The name mention a list joins to token `at` on one side (`step` 1 is after it, -1 before it):
+ * past at most MAX_LIST_LINKS joining words or articles, over gaps of spaces and list marks
+ * only, with at least one joining word or mark ("US and Canada", "US, Canada", "US or the UK").
+ * Undefined when nothing is joined there.
+ */
+function joinedName(
+  tokens: readonly Token[],
+  holder: ReadonlyArray<Mention | undefined>,
+  at: number,
+  step: 1 | -1,
+): Mention | undefined {
+  let joined = false;
+  let current = at;
+  for (let links = 0; links <= MAX_LIST_LINKS; links += 1) {
+    const next = current + step;
+    const token = tokens[next];
+    // The gap between the two tokens is written on the later one.
+    const gap = tokens[Math.max(current, next)]?.gap;
+    if (token === undefined || gap === undefined || !LIST_GAP.test(gap)) return undefined;
+    if (LIST_MARK.test(gap)) joined = true;
+    const mention = holder[next];
+    if (mention !== undefined) return joined ? mention : undefined;
+    if (listJoiningWords().has(token.fold)) joined = true;
+    else if (!listArticleWords().has(token.fold)) return undefined;
+    current = next;
+  }
+  return undefined;
+}
+
+/**
+ * A capitals country code that the segment rules leave unread but that prose makes a country:
+ * - one joined by "and", "or", ",", "&" or "/" to a country written as a name or an alias,
+ *   whatever other words share its segment ("US and Canada Offices", "anywhere in the US or
+ *   Canada", "REMOTE IN THE US OR THE UK"). The other item must be a name, so "IT or HR
+ *   department" stays unread;
+ * - in a part with lowercase letters, a 2-letter code right after "the" ("must reside in the
+ *   US"). An acronym of three letters after "the" is more often a word ("the GTM team").
+ * In a part written wholly in capitals, a code that is also a filler word ("IN", "DE") isn't
+ * read this way.
+ */
+function readsAsCountryInProse(
+  tokens: readonly Token[],
+  holder: ReadonlyArray<Mention | undefined>,
+  at: number,
+  mixedCase: boolean,
+): boolean {
+  const token = tokens[at];
+  if (token === undefined || (token.filler && !mixedCase)) return false;
+  const code = token.raw;
+  const twoLetters = code.length === 2;
+  if (twoLetters ? !isCountryCode(code) : !Object.hasOwn(ALPHA3_CODES, code)) return false;
+  if (mixedCase && twoLetters && tokens[at - 1]?.fold === "the" && SPACES.test(token.gap)) {
+    return true;
+  }
+  return ([1, -1] as const).some((step) =>
+    joinedName(tokens, holder, at, step)?.entries.some((entry) => entry.kind === "country"),
+  );
+}
+
+/**
  * A 2–3 letter capitals token that no name holds is a code when every other token in its
  * segment is filler. A code that is also a filler word ("IN", "OR", "DE", "NO") must be alone
  * in its segment, postal codes aside. Codes in a list ("DE OR NL") count too, as does a
- * 2-letter token that ends its segment right after a city ("Dublin OH", "Berlin DE").
+ * 2-letter token that ends its segment right after a city ("Dublin OH", "Berlin DE"). A code
+ * these rules leave unread is still a country when it reads as one in prose
+ * (`readsAsCountryInProse`: "US and Canada Offices", "must reside in the US").
  */
 function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention[] {
   const holder = holders(tokens.length, names);
+  const mixedCase = tokens.some((token) => HAS_LOWERCASE.test(token.raw));
   const codes: Mention[] = [];
   for (const range of segmentRanges(tokens)) {
     const [first, last] = range;
@@ -990,6 +1115,8 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
       }
       if (alone || afterCity || listItems?.has(at)) {
         codes.push(codeMention(at, token.raw, afterCity));
+      } else if (readsAsCountryInProse(tokens, holder, at, mixedCase)) {
+        codes.push(codeMention(at, token.raw, false, true));
       }
     }
   }
@@ -1144,29 +1271,231 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
     const segment = tokens[mention.first]?.segment ?? 0;
     const before = standing.at(-1);
     const nothingBefore = before === undefined && !(firstUnknownSegment < segment);
-    mention.countries = readCode(mention, {
-      tokens,
-      before,
-      unknownPlaceBefore: () => firstUnknownSegment < segment,
-      dropBefore: () => {
-        if (before !== undefined) drop(before);
-        standing.pop();
-      },
-    });
+    mention.countries = mention.asCountry
+      ? ownCountry(mention.code)
+      : readCode(mention, {
+          tokens,
+          before,
+          unknownPlaceBefore: () => firstUnknownSegment < segment,
+          dropBefore: () => {
+            if (before !== undefined) drop(before);
+            standing.pop();
+          },
+        });
     if (mention.countries.length === 0) {
       drop(mention);
       continue;
     }
     standing.push(mention);
-    if (nothingBefore && isCountryAndStateCode(mention.code)) lone = mention;
+    if (nothingBefore && !mention.asCountry && isCountryAndStateCode(mention.code)) lone = mention;
   }
 
+  const settled = readCodeRuns(tokens, mentions);
   // "CA" alone could be Canada or California: it is the country only beside another country
-  // ("CA, US", "DE OR NL").
-  if (lone !== undefined) {
+  // ("CA, MX", "DE OR NL"), unless a run of codes already settled it.
+  if (lone !== undefined && !settled.has(lone)) {
     const kept = lone;
-    if (!standing.some((other) => other !== kept && namesCountry(other))) drop(kept);
+    const besideCountry = mentions.some(
+      (other) => other !== kept && !other.dropped && namesCountry(other),
+    );
+    if (!besideCountry) drop(kept);
   }
+}
+
+/** The country a code is when it is a country's own code ("US", "USA"); [] when it isn't. */
+function ownCountry(code: string): string[] {
+  const country = code.length === 3 ? ALPHA3_CODES[code] : isCountryCode(code) ? code : undefined;
+  return country === undefined ? [] : [country];
+}
+
+/**
+ * A member of a run of capitals codes: a code, a city code ("SF") or a country name written as a
+ * code ("UK").
+ */
+interface RunMember {
+  readonly mention: Mention;
+  readonly kind: "code" | "city" | "country";
+  /** The country a city code or a country name stands for; "" for a code. */
+  readonly country: string;
+}
+
+/**
+ * The run member a mention is, or null: a name counts only as one capitals token with one
+ * country.
+ */
+function runMember(tokens: readonly Token[], mention: Mention): RunMember | null {
+  if (mention.code !== null) return { mention, kind: "code", country: "" };
+  if (mention.dropped || mention.first !== mention.last || mention.offset !== 0) return null;
+  const [country, ...others] = mention.candidates;
+  if (country === undefined || others.length > 0) return null;
+  if (!CAPITALS_CODE.test(tokens[mention.first]?.raw ?? "")) return null;
+  if (mention.entries.every((entry) => entry.kind === "city")) {
+    return { mention, kind: "city", country };
+  }
+  if (mention.entries.every((entry) => entry.kind === "country")) {
+    return { mention, kind: "country", country };
+  }
+  return null;
+}
+
+/**
+ * How the mentions ending at token `from` and starting at token `to` are listed together: "comma"
+ * when a comma alone joins them ("XX, K"), "list" when joining words or other list marks do
+ * ("GA/PA", "IN or US", "US and the UK"), null when they aren't a list.
+ */
+function listedTogether(
+  tokens: readonly Token[],
+  from: number,
+  to: number,
+): "comma" | "list" | null {
+  let joined = false;
+  let words = false;
+  for (let at = from + 1; at <= to; at += 1) {
+    const token = tokens[at];
+    if (token === undefined || !LIST_GAP.test(token.gap)) return null;
+    if (LIST_MARK.test(token.gap)) joined = true;
+    if (at === to) break;
+    if (listJoiningWords().has(token.fold)) joined = true;
+    else if (!listArticleWords().has(token.fold)) return null;
+    words = true;
+  }
+  if (!joined) return null;
+  return !words && COMMA_GAP.test(tokens[to]?.gap ?? "") ? "comma" : "list";
+}
+
+/** A name mention that names a country, listed together with the run member beside it. */
+function listedWithCountryName(
+  tokens: readonly Token[],
+  name: Mention | undefined,
+  member: Mention,
+): boolean {
+  if (name === undefined || name.code !== null || name.dropped) return false;
+  if (!name.entries.some((entry) => entry.kind === "country")) return false;
+  const [left, right] = name.first < member.first ? [name, member] : [member, name];
+  return listedTogether(tokens, left.last, right.first) !== null;
+}
+
+/**
+ * Runs of capitals codes listed together ("GA/PA", "IN, IL, OH", "Remote, CA, US"), read as one,
+ * after every code was read on its own. Returns the codes whose reading a run settled.
+ * - "XX, K" or "K, XX", joined by commas alone and not part of a longer list of country names,
+ *   where every code but K is one of K's subdivision codes: K alone ("Remote, CA, US" is the US,
+ *   "US, LA" is not Laos). The US is tried first.
+ * - Every member a subdivision code of FIRST_COUNTRY_FOR_CODE, or a city code of a city there:
+ *   that country when one member is no country code ("IN, IL, OH", "TX, CA", "LA, SF"); none of
+ *   them when every member is also a country code ("GA/PA" is Georgia and Pennsylvania or Gabon
+ *   and Panama), so the limit is unknown, which never blocks.
+ * - Otherwise, a run that names a country that isn't a time zone ("ES, PT", "DE, NL") reads every
+ *   code a rule left unread as its own country, a time zone's letters included ("PT").
+ * Linear in the number of mentions.
+ */
+function readCodeRuns(tokens: readonly Token[], mentions: readonly Mention[]): Set<Mention> {
+  const settled = new Set<Mention>();
+  const members = mentions.map((mention) => runMember(tokens, mention));
+  let start = 0;
+  while (start < mentions.length) {
+    if (members[start] === null) {
+      start += 1;
+      continue;
+    }
+    let end = start;
+    let commas = true;
+    while (end + 1 < mentions.length && members[end + 1] !== null) {
+      const link = listedTogether(tokens, mentions[end]?.last ?? 0, mentions[end + 1]?.first ?? 0);
+      if (link === null) break;
+      if (link === "list") commas = false;
+      end += 1;
+    }
+    const first = mentions[start];
+    const last = mentions[end];
+    if (end > start && first !== undefined && last !== undefined) {
+      const inList =
+        listedWithCountryName(tokens, mentions[start - 1], first) ||
+        listedWithCountryName(tokens, mentions[end + 1], last);
+      const run = members.slice(start, end + 1).filter((member) => member !== null);
+      settleRun(run, commas && !inList, settled);
+    }
+    start = end + 1;
+  }
+  return settled;
+}
+
+/** Reads one run of two or more members (see `readCodeRuns`). */
+function settleRun(run: readonly RunMember[], commaPair: boolean, settled: Set<Mention>): void {
+  const codes = run.filter((member) => member.kind === "code");
+  if (codes.length === 0) return;
+  const settle = (member: RunMember, countries: string[]): void => {
+    member.mention.countries = countries;
+    member.mention.dropped = countries.length === 0;
+    settled.add(member.mention);
+  };
+  const country = commaPair ? runCountry(run) : null;
+  if (country !== null) {
+    for (const member of codes) settle(member, [country]);
+    return;
+  }
+  const inFirstCountry = run.every((member) =>
+    member.kind === "code"
+      ? subdivisionCountriesForCode(member.mention.code ?? "").includes(FIRST_COUNTRY_FOR_CODE)
+      : member.kind === "city" && member.country === FIRST_COUNTRY_FOR_CODE,
+  );
+  if (inFirstCountry) {
+    const certain = run.some(
+      (member) => member.kind === "city" || ownCountry(member.mention.code ?? "").length === 0,
+    );
+    for (const member of codes) settle(member, certain ? [FIRST_COUNTRY_FOR_CODE] : []);
+    return;
+  }
+  const namesACountry = run.some(
+    (member) =>
+      member.kind === "country" ||
+      (member.kind === "code" &&
+        ownCountry(member.mention.code ?? "").length > 0 &&
+        !isTimeZone(member.mention.code ?? "")),
+  );
+  if (!namesACountry) return;
+  for (const member of codes) {
+    const own = ownCountry(member.mention.code ?? "");
+    if (member.mention.countries.length === 0 && own.length > 0) settle(member, own);
+    else settled.add(member.mention);
+  }
+}
+
+/**
+ * K in "XX, K" or "K, XX": a member that is a country's own code, or its name written as a code
+ * ("USA"), such that every other member is a code that is one of K's subdivision codes, as a
+ * country name followed by its own subdivision code reads ("United States, LA").
+ * FIRST_COUNTRY_FOR_CODE first, then the last such member; null when there is none.
+ */
+function runCountry(run: readonly RunMember[]): string | null {
+  // For each country, how many codes in the run are its subdivision codes.
+  const subdivisionCodes = new Map<string, number>();
+  let codeCount = 0;
+  for (const member of run) {
+    if (member.kind !== "code") continue;
+    codeCount += 1;
+    for (const country of subdivisionCountriesForCode(member.mention.code ?? "")) {
+      subdivisionCodes.set(country, (subdivisionCodes.get(country) ?? 0) + 1);
+    }
+  }
+  const others = run.length - 1;
+  const found: string[] = [];
+  for (const member of run) {
+    if (member.kind === "city") continue;
+    const code = member.mention.code ?? "";
+    const isCode = member.kind === "code";
+    const [country] = isCode ? ownCountry(code) : [member.country];
+    if (country === undefined) continue;
+    const selfSubdivision = isCode && subdivisionCountriesForCode(code).includes(country) ? 1 : 0;
+    // Every member but K is a code, and one of K's subdivision codes.
+    if (
+      codeCount - (isCode ? 1 : 0) === others &&
+      (subdivisionCodes.get(country) ?? 0) - selfSubdivision === others
+    ) {
+      found.push(country);
+    }
+  }
+  return found.includes(FIRST_COUNTRY_FOR_CODE) ? FIRST_COUNTRY_FOR_CODE : (found.at(-1) ?? null);
 }
 
 /**
@@ -1508,10 +1837,13 @@ function readTokens(written: readonly Token[]): PartReading {
   const names = keepWholeSegmentSubdivisions(written, findNames(written));
   const { tokens, mentions, qualifiers } = withoutQualifiers(
     written,
-    withLeadingCityCode(
+    withCityCodesBesideCities(
       written,
-      [...names, ...findCodes(written, names)].sort(
-        (a, b) => a.first - b.first || a.offset - b.offset,
+      withLeadingCityCode(
+        written,
+        [...names, ...findCodes(written, names)].sort(
+          (a, b) => a.first - b.first || a.offset - b.offset,
+        ),
       ),
     ),
   );
