@@ -16,7 +16,11 @@ import { section } from "./evaluation.js";
 import { COUNTRY_CODES, countryName } from "./geo/countries.js";
 import { REGION_NAMES } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
+import { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
 import { WORLDWIDE_WORDS } from "./world-words.js";
+
+// Moved to work-rights.ts; re-exported so existing imports keep working.
+export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
 
 export interface Fact<T> {
   value: T;
@@ -495,7 +499,6 @@ export function readEligibilityFacts(value: unknown): EligibilityFacts | null {
 
 // --- judging ----------------------------------------------------------------
 
-export type SponsorshipNeed = "needs" | "no_need" | "unknown";
 export type EligibilityStatus = "ok" | "check" | "blocked";
 
 export interface EligibilityContext {
@@ -514,126 +517,6 @@ export interface EligibilityReason {
 export interface EligibilityJudgement {
   status: EligibilityStatus;
   reasons: EligibilityReason[];
-}
-
-// Visa-status wording. These run on the text after `normaliseVisaStatus`.
-const VISA_TYPE = /\b(?:h1b|opt|cpt|f1|j1|l1)\b/;
-/** What a "no" can be about: sponsorship, a visa, or a visa type. */
-const VISA_TOPIC = String.raw`(?:sponsor\w*|visas?|h1b|opt|cpt|f1|j1|l1)`;
-/**
- * "not a citizen", "not a US citizen or permanent resident", "non-citizen": says
- * nothing about the right to work.
- */
-const NOT_A_CITIZEN =
-  /\bnot\s+(?:an?\s+)?(?:(?:us|usa|american|united states)\s+)?citizen\w*(?:\s+(?:or|nor)\s+(?:an?\s+)?(?:permanent resident\w*|green card(?: holder)?))?|\bnon\s?citizen\w*/g;
-/** "no green card", "don't have a green card", "not a permanent resident". */
-const NOT_A_STATUS =
-  /\b(?:no|not|without|never|dont|do not|doesnt|does not|havent|have not)\s+(?:(?:an?|any|the|yet|currently|have|has|got|hold)\s+)*(?:green card|permanent resident\w*)/g;
-const NOT_AUTHORIZED = /\bnot\s+(?:currently\s+)?(?:authori[sz]ed|eligible)\b/g;
-/** A "no" about sponsorship or visas, in either order. Each match is a statement that none is needed. */
-const NO_VISA_NEEDED: readonly RegExp[] = [
-  // "no sponsorship", "not on a visa", "without H-1B", "don't need sponsorship"
-  new RegExp(
-    String.raw`\b(?:no|not|without|never|dont|do not|doesnt|does not|wont|will not)\b[^,;]{0,20}\b${VISA_TOPIC}\b`,
-    "g",
-  ),
-  // "sponsorship not required", "visa sponsorship: not needed", "sponsorship isn't necessary"
-  new RegExp(
-    String.raw`\b${VISA_TOPIC}\b[^,;?]{0,20}\b(?:not|isnt|arent|no longer|never)\s+(?:be\s+)?(?:required|needed|necessary)\b`,
-    "g",
-  ),
-  // "requires sponsorship? no", "visa: no"
-  new RegExp(String.raw`\b${VISA_TOPIC}\b[^,;?:]{0,20}[?:]\s*no\b(?!\s+longer)`, "g"),
-];
-/** Wording that says a visa is needed, including "on a (work) visa". */
-const NEEDS_VISA =
-  /sponsor|visa required|requires? (?:a )?visa|needs? (?:a )?visa|\bon (?:(?:an?|my) )?(?:[a-z0-9]+ ){0,2}visa\b/;
-/** Wording that says the right to work is already held. */
-const HAS_RIGHT_TO_WORK = /green card|permanent resident|\bauthori[sz]ed|\beligible to work/;
-/** Citizenship that is plainly American: "US citizen", "American citizenship", "citizen of the US". */
-const US_CITIZEN =
-  /\b(?:us|usa|united states|american)\s+citizen(?:ship)?\b|\bcitizen(?:ship)? of (?:the )?(?:us|usa|united states)\b/;
-/** A pending application: "H1B, green card in process" still needs sponsorship today. */
-const IN_PROCESS = /\b(?:in process|processing|pending|applied|waiting)\b/;
-/** A TN visa, named as one: "TN visa", "TN status", "on TN". "Nashville, TN" is a US state. */
-const TN_VISA = /\btn\s+(?:visa|status|holder)\b|\bon\s+(?:an?\s+)?tn\b/;
-/**
- * A negation or an empty answer left over once the recognised phrases are
- * gone: "sponsorship not currently required", "Sponsorship: N/A", "Requires
- * sponsorship - No", "Need visa sponsorship? N". Next to sponsor or visa
- * wording, it makes the text unclear.
- */
-const NEGATION_OR_EMPTY =
-  /\b(?:no|not|none|n\/a|never|nor|false|isnt|dont|doesnt|wont|without|n)\b/;
-
-/** Lower-case; delete dots, hyphens and apostrophes ("u.s." is "us", "don't" is "dont"); collapse spaces. */
-function normaliseVisaStatus(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[.\-\u2010-\u2015\u2212'‘’`´]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** `text` without the parts `pattern` matches, and whether any matched. */
-function without(text: string, pattern: RegExp): { text: string; found: boolean } {
-  let found = false;
-  const rest = text.replace(pattern, () => {
-    found = true;
-    return " ";
-  });
-  return { text: rest, found };
-}
-
-/**
- * Read whether the user needs visa sponsorship from the free text of their visa
- * status. Each part of the text that says something is a signal: a visa type,
- * "sponsor", "on a work visa" or "not authorized" say the user needs it; a
- * green card, permanent residence, "authorized to work", US citizenship, or a
- * "no" about sponsorship or visas ("sponsorship not required") say they don't.
- * Only one kind of signal gives "needs" or "no_need". Both kinds, or neither,
- * give "unknown", which never blocks, except that a visa type next to a pending
- * application ("H1B, green card in process") still needs sponsorship. A negated
- * citizenship or status ("not a US citizen", "no green card") is no signal at
- * all, and "Indian citizen" says nothing about the right to work in the US.
- *
- * It fails safe: a "needs" that rests only on sponsor or visa wording is
- * "unknown" when the text still holds a negation or an empty answer ("no",
- * "not", "N/A", "false", a lone "N"), as in "Sponsorship not currently
- * required". A named visa type ("F-1", "H-1B", "TN visa") or "not authorized"
- * still says "needs".
- */
-export function sponsorshipNeed(visaStatus: string): SponsorshipNeed {
-  let text = normaliseVisaStatus(visaStatus);
-  if (text === "") return "unknown";
-  const inProcess = IN_PROCESS.test(text);
-
-  text = without(text, NOT_A_CITIZEN).text;
-  text = without(text, NOT_A_STATUS).text;
-  const notAuthorized = without(text, NOT_AUTHORIZED);
-  text = notAuthorized.text;
-  let noneNeeded = false;
-  for (const pattern of NO_VISA_NEEDED) {
-    const removed = without(text, pattern);
-    text = removed.text;
-    noneNeeded ||= removed.found;
-  }
-
-  const hasVisaType = VISA_TYPE.test(text);
-  const needs = notAuthorized.found || hasVisaType || NEEDS_VISA.test(text);
-  const onlyVisaWording = !notAuthorized.found && !hasVisaType && !TN_VISA.test(text);
-  if (needs && onlyVisaWording && NEGATION_OR_EMPTY.test(text)) return "unknown";
-  const bare = text.replace(/[^a-z0-9 ]/g, "").trim();
-  const noNeed =
-    noneNeeded ||
-    HAS_RIGHT_TO_WORK.test(text) ||
-    US_CITIZEN.test(text) ||
-    bare === "citizen" ||
-    bare === "citizenship";
-
-  if (needs && noNeed) return hasVisaType && inProcess ? "needs" : "unknown";
-  if (needs) return "needs";
-  return noNeed ? "no_need" : "unknown";
 }
 
 const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
