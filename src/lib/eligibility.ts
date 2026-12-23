@@ -742,19 +742,23 @@ function readCountryName(name: string): CountryName {
  * The pronoun "us" never names the US; only "US" or "U.S." do.
  *
  * A region phrase reads as one token, so "Australia and New Zealand" holds
- * neither "australia" nor "new zealand". A place is therefore also found by its
- * own words anywhere in the quote, at word boundaries.
+ * neither "australia" nor "new zealand". A place is therefore also found as one
+ * of the items such a phrase lists ("australia", "new zealand"), but never as a
+ * word inside a longer name: "America" isn't in "North America", nor "Ireland"
+ * in "Northern Ireland".
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
   const written = quote.replace(/\bus\b/g, " ");
   const named = readCountryName(written).tokens;
-  const words = ` ${cleanCountryText(written)} `;
+  const listed = new Set(
+    named.filter((token) => REGION_PHRASES.has(token)).flatMap((phrase) => phrase.split(" and ")),
+  );
   return places.some((place) => {
     const placeWords = countryWords(place);
     return (
       readCountryName(place).tokens.some((token) => named.includes(token)) ||
-      (placeWords !== "" && words.includes(` ${placeWords} `))
+      (placeWords !== "" && listed.has(placeWords))
     );
   });
 }

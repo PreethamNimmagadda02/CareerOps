@@ -1169,6 +1169,24 @@ describe("judgeEligibility", () => {
           expect(judgeEligibility(parsed, { need: "needs", country: "India" }).status).toBe(status);
         },
       );
+
+      // Ruling final minors (M1): an entry's words count only inside a region phrase the quote
+      // holds, not inside any longer place name.
+      it.each([
+        { entry: "America", quote: "Hiring in North America only" },
+        { entry: "Ireland", quote: "Candidates in Northern Ireland only" },
+      ])("doesn't keep the limit '$entry' on a quote about '$quote'", ({ entry, quote }) => {
+        const parsed = facts(
+          ["SPONSORSHIP: YES — none", `REMOTE_SCOPE: ${entry} — "${quote}"`],
+          `${JD}\n${quote}`,
+        );
+        expect(parsed.remoteScope).toEqual({ value: "not_remote", quote: null });
+        for (const country of ["Canada", "Mexico", "India", "United Kingdom", "United States"]) {
+          expect(judgeEligibility(parsed, { need: "needs", country }).status, country).not.toBe(
+            "blocked",
+          );
+        }
+      });
     });
   });
 
