@@ -1,7 +1,8 @@
 import type { Browser, Page } from "playwright";
 
-import type { Company, Job, ScanResult } from "../types.js";
+import type { Company, ScanResult } from "../types.js";
 import { ashby } from "./sources/ashby.js";
+import { pickJobLinks, type PageAnchor } from "./sources/browser-links.js";
 import { greenhouse } from "./sources/greenhouse.js";
 import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "./sources/index.js";
 import { lever } from "./sources/lever.js";
@@ -116,29 +117,9 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
     });
     await page.waitForTimeout(3500);
 
-    // The page function runs in the browser, so it can't see this module's
-    // constants: they travel in as its argument.
-    const scrapeArg = { companyName: company.name, jobCap: BROWSER_JOB_CAP };
-    const jobs = await page.evaluate(({ companyName, jobCap }: typeof scrapeArg) => {
-      const words =
-        /(engineer|architect|developer|machine learning|software|backend|platform|solutions|forward deployed|deployed|ai|ml|llm|agent|automation)/i;
-      // Occupational nouns that mark real job titles specifically — unlike
-      // `words` above (which also matches generic marketing copy: "Platform",
-      // "AI-powered Solutions"), these rarely appear outside an actual title.
-      // The final acceptance gate below requires one of these (or a
-      // job-specific href) rather than the broader, leakier `words` set.
-      const strongWords =
-        /(engineer|architect|developer|scientist|researcher|specialist|manager|coordinator|recruiter|designer|director|counsel|attorney|representative|associate|technician|administrator|consultant|intern\b|lead\b|head of )/i;
-      const bad =
-        /(privacy|terms|cookie|linkedin|instagram|facebook|twitter|youtube|blog|about|contact|login|sign in)/i;
-      // Anchor labels that are never a job title: apply/nav/CTA chrome duplicated
-      // next to the real title link, e.g. a separate "Apply Now" button that
-      // shares the job's own URL.
-      const genericCta =
-        /^(apply( now| today| here)?|join( today| now| our team| us)?|learn more|read more|view (more|all|all open positions|all roles|open positions|open roles)|see (more|all|all jobs)|clear all|explore|get started|sign up|subscribe|our values|talent community)$/i;
-      // Locale switchers rendered as "<language> (<Language>)" links.
-      const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
-
+    // The page function only gathers facts about each candidate link; which
+    // links are jobs is decided in Node by pickJobLinks, where it can be tested.
+    const { pageUrl, anchors } = await page.evaluate(() => {
       // A page with real job postings renders many structurally-identical
       // cards; a marketing/nav link that happens to contain a keyword like
       // "platform" or "solutions" is a one-off. Require either that repetition
@@ -166,13 +147,9 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
         signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
       }
 
-      const byHref = new Map<string, Job & { fromAnchorText: boolean }>();
+      const anchors: PageAnchor[] = [];
       for (const anchor of document.querySelectorAll("a[href]")) {
         const href = new URL(anchor.getAttribute("href") as string, location.href).href;
-        // Path+query+hash only — a domain like "wise.jobs" or "career.acme.com"
-        // would otherwise make every single link on the whole site look
-        // job-shaped to the loose href check below.
-        const hrefPath = href.replace(/^[a-z]+:\/\/[^/]+/i, "");
         // innerText (not textContent) — it's CSS-aware and inserts a line
         // break between sibling block elements a browser visually renders on
         // separate lines. Many card layouts are ONE anchor wrapping title,
@@ -186,11 +163,6 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
           .map((l) => l.replace(/\s+/g, " ").trim())
           .filter(Boolean);
         const rawText = anchorLines[0] || "";
-        const anchorMetaLocation = anchorLines
-          .slice(1)
-          .filter((l) => l !== "·" && !genericCta.test(l) && !/^apply\b/i.test(l))
-          .join(", ")
-          .slice(0, 120);
         const rawParent = anchor.closest("li, article, tr, div") as HTMLElement | null;
         const parentFullText = rawParent ? rawParent.innerText || rawParent.textContent || "" : "";
         // A container that spans way more text than one card usually means
@@ -201,11 +173,7 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
           !rawParent || parentFullText.length > 600
             ? rawText
             : parentFullText.replace(/\s+/g, " ").trim();
-
-        // Same-page CTA anchors (nav links, "#section" jumps) are never job
-        // postings unless their own text is a strong job-title signal.
         const samePage = href.split("#")[0] === location.href.split("#")[0];
-        if (samePage && !words.test(rawText)) continue;
 
         const ownClass = (anchor.getAttribute("class") || "").trim();
         const parentClass = anchor.parentElement?.getAttribute("class")?.trim();
@@ -217,73 +185,32 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
         const repeated = (signatureCounts.get(sig) || 0) >= 3;
         if (!repeated && !strongJobHref.test(href)) continue;
 
-        const rawStripped = rawText.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
-        const anchorIsGeneric =
-          rawStripped.length < 8 ||
-          genericCta.test(rawStripped) ||
-          localeSwitcher.test(rawStripped);
-        const title = anchorIsGeneric ? parentText.slice(0, 140) : rawText;
-        if (!title || title.length < 8 || title.length > 180) continue;
-        if (anchorIsGeneric) {
-          const titleStripped = title.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
-          if (
-            titleStripped.length < 8 ||
-            genericCta.test(titleStripped) ||
-            localeSwitcher.test(titleStripped)
-          )
-            continue;
-        }
-        if (bad.test(title) || bad.test(href)) continue;
-        if (
-          !strongWords.test(title) &&
-          !/(job|career|greenhouse|ashby|lever|workable|workday|apply)/i.test(hrefPath)
-        )
-          continue;
-
-        // Look near the anchor for a tag/pill list (locations, departments) —
-        // generic "text minus title" slicing can't reliably isolate these.
-        let listLocation = "";
+        // The li texts around the anchor (tags, pills: locations, departments),
+        // one list per level, nearest first.
+        const listLevels: string[][] = [];
         for (
           let el: Element | null = anchor, depth = 0;
           el && depth < 5;
           el = el.parentElement, depth++
         ) {
           if (((el as HTMLElement).innerText || el.textContent || "").length > 2000) break;
-          const items = [...el.querySelectorAll("li")]
-            .map((li) => (li.innerText || li.textContent || "").replace(/\s+/g, " ").trim())
-            .filter((t) => t && t.length <= 40 && t !== title);
-          if (items.length) {
-            listLocation = [...new Set(items)].slice(0, 6).join(", ").slice(0, 120);
-            break;
-          }
+          listLevels.push(
+            [...el.querySelectorAll("li")]
+              .map((li) => (li.innerText || li.textContent || "").replace(/\s+/g, " ").trim())
+              .filter((t) => t && t.length <= 40),
+          );
         }
-        const jobLocation =
-          listLocation ||
-          anchorMetaLocation ||
-          (parentText === title ? "" : parentText.replace(title, "").trim().slice(0, 120));
 
-        const fromAnchorText = !anchorIsGeneric;
-        const candidate = {
-          company: companyName,
-          title,
-          url: href,
-          location: jobLocation,
-          source: location.href,
-          fromAnchorText,
-        };
-        const existing = byHref.get(href);
-        const candidateIsBetter =
-          !existing ||
-          (candidate.fromAnchorText && !existing.fromAnchorText) ||
-          (candidate.fromAnchorText === existing.fromAnchorText &&
-            candidate.title.length > existing.title.length);
-        if (candidateIsBetter) byHref.set(href, candidate);
+        anchors.push({ href, lines: anchorLines, parentText, samePage, listLevels });
       }
 
-      return [...byHref.values()]
-        .slice(0, jobCap)
-        .map(({ fromAnchorText: _fromAnchorText, ...row }) => row);
-    }, scrapeArg);
+      return { pageUrl: location.href, anchors };
+    });
+    const jobs = pickJobLinks(anchors, {
+      company: company.name,
+      pageUrl,
+      cap: BROWSER_JOB_CAP,
+    });
 
     // A linked-out ATS board (e.g. a custom domain embedding a Greenhouse
     // board) beats the DOM heuristic — but a coincidental, genuinely SMALLER
