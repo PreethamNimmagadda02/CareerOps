@@ -338,7 +338,8 @@ function writtenAsMark(mark: Mark, written: string): boolean {
 /**
  * Whether a number that follows a letter is part of a word ("EC2", "Q3") rather than an amount
  * after a mark or a currency code: "R600", "Rs30", "RM8000" and "USD120k" are amounts. So is a
- * number after a Han, kana, Hangul or Thai letter ("年収600万円"): those scripts put no space there.
+ * number after a Han, kana, Hangul or Thai letter ("年収600万円"): those scripts often write a
+ * number straight after a word.
  */
 function insideWord(t: string, start: number, marks: Map<string, Mark>): boolean {
   if (UNSPACED_LETTER.test(Array.from(t.slice(Math.max(0, start - 2), start)).pop() ?? "")) {
@@ -392,7 +393,7 @@ function strayNumberEnd(
   return cut;
 }
 
-/** Whether an amount with this scale ends in a Han or Hangul scale ("500万", "5000만"). */
+/** Whether the amount ends in a Han or Hangul scale ("500万", "5000만"). */
 const hasCjkScale = (amount: Amount | undefined): boolean =>
   amount?.scale !== undefined && CJK_LETTER.test(amount.scale);
 
