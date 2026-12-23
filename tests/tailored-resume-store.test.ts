@@ -35,6 +35,7 @@ vi.mock("../src/lib/jobs.js", () => ({ latestJobForTarget: m.latestJobForTarget 
 
 import {
   TAILOR_STUCK_MS,
+  getApplicationLocation,
   getOwnedApplication,
   getTailoredResume,
   markTailorFailed,
@@ -109,6 +110,26 @@ describe("getOwnedApplication", () => {
   it("returns null for another user's application", async () => {
     m.appFindFirst.mockResolvedValue(null);
     expect(await getOwnedApplication("someone-else", APP_ID)).toBeNull();
+  });
+});
+
+describe("getApplicationLocation", () => {
+  it("reads the application's location for the paper size", async () => {
+    m.appFindFirst.mockResolvedValue({ location: "  Berlin, Germany " });
+
+    expect(await getApplicationLocation("u1", "a1")).toBe("Berlin, Germany");
+
+    expect(m.appFindFirst).toHaveBeenCalledWith({
+      where: { id: "a1", userId: "u1" },
+      select: { location: true },
+    });
+  });
+
+  it("is null when the location is unknown or the application isn't the user's", async () => {
+    for (const row of [null, { location: null }, { location: "  " }]) {
+      m.appFindFirst.mockResolvedValue(row);
+      expect(await getApplicationLocation("u1", "a1"), JSON.stringify(row)).toBeNull();
+    }
   });
 });
 

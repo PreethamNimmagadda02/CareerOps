@@ -312,6 +312,11 @@
     font-size: 10.5px;
   }
 
+  .languages-line {
+    font-size: 10.5px;
+    color: #444;
+  }
+
   /* === PRINT === */
   @media print {
     body {
@@ -338,6 +343,8 @@
     <div class="header-gradient"></div>
     <div class="contact-row">
       <span>{{EMAIL}}</span>
+      <span class="separator">|</span>
+      <span>{{PHONE}}</span>
       <span class="separator">|</span>
       <a href="{{LINKEDIN_URL}}">{{LINKEDIN_DISPLAY}}</a>
       <span class="separator">|</span>
@@ -388,6 +395,12 @@
   <div class="section avoid-break">
     <div class="section-title">{{SECTION_SKILLS}}</div>
     {{SKILLS}}
+  </div>
+
+  <!-- LANGUAGES -->
+  <div class="section avoid-break">
+    <div class="section-title">{{SECTION_LANGUAGES}}</div>
+    <div class="languages-line">{{LANGUAGES}}</div>
   </div>
 
 </div>

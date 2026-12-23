@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   getTailoredResume: vi.fn(),
+  getApplicationLocation: vi.fn(),
   markTailorReady: vi.fn(),
   markTailorFailed: vi.fn(),
   getCV: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 vi.mock("../src/lib/tailored-resume-store.js", () => ({
   getTailoredResume: m.getTailoredResume,
+  getApplicationLocation: m.getApplicationLocation,
   markTailorReady: m.markTailorReady,
   markTailorFailed: m.markTailorFailed,
 }));
@@ -69,6 +71,7 @@ beforeEach(() => {
     draft: VERIFIED,
     createdAt: new Date("2026-12-10"),
   });
+  m.getApplicationLocation.mockResolvedValue(null);
   m.getCV.mockResolvedValue(CV_FIXTURE);
   m.getProfile.mockResolvedValue(PROFILE_FIXTURE);
   m.generatePdf.mockResolvedValue({
@@ -140,6 +143,26 @@ it("prints on A4 for a profile with no location", async () => {
 
   expect(result.exitCode).toBe(0);
   expect(m.generatePdf).toHaveBeenCalledWith({ html: expect.any(String), format: "a4" });
+});
+
+it("prints on the paper of the job's country", async () => {
+  m.getApplicationLocation.mockResolvedValue("Berlin, Germany");
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.getApplicationLocation).toHaveBeenCalledWith(USER, APP_ID);
+  expect(m.generatePdf).toHaveBeenCalledWith({ html: expect.any(String), format: "a4" });
+});
+
+it("prints on the profile's paper when the job's location can't be read", async () => {
+  m.getApplicationLocation.mockRejectedValue(new Error("db down"));
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.generatePdf).toHaveBeenCalledWith({ html: expect.any(String), format: "letter" });
+  expect(result.lines.some((line) => line.includes("db down"))).toBe(false);
 });
 
 it("exits 1 when the run fails, and fails the row that was rendering", async () => {

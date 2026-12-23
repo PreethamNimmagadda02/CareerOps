@@ -6,9 +6,10 @@
 2. Ask the user for the JD if it's not in context (text or URL)
 3. Extract 15-20 keywords from the JD
 4. Detect the JD language → CV language (EN default)
-5. Detect company location → paper format:
-   - US/Canada → `letter`
-   - Rest of the world → `a4`
+5. Detect the job's country → paper format:
+   - Letter where it is the norm (US, CA, MX, PH, CL, CO, CR, GT, NI, PA, PR, SV, VE, BZ) → `letter`
+   - Everywhere else → `a4`
+   - When the job names no country, or several that differ, use the candidate's country
 6. Detect the role archetype → adapt framing
 7. Rewrite the Professional Summary, injecting JD keywords + exit narrative bridge ("Built and sold a business. Now applying systems thinking to [JD domain].")
 8. Select the top 3-4 projects most relevant to the role
@@ -70,6 +71,7 @@ Use the template in `cv-template.html`. Replace the `{{...}}` placeholders with 
 | `{{PAGE_WIDTH}}` | `8.5in` (letter) or `210mm` (A4) |
 | `{{NAME}}` | (from profile.yml) |
 | `{{EMAIL}}` | (from profile.yml) |
+| `{{PHONE}}` | (from profile.yml, with the country code) |
 | `{{LINKEDIN_URL}}` | [from profile.yml] |
 | `{{LINKEDIN_DISPLAY}}` | [from profile.yml] |
 | `{{PORTFOLIO_URL}}` | [from profile.yml] (or /es depending on language) |
@@ -89,6 +91,8 @@ Use the template in `cv-template.html`. Replace the `{{...}}` placeholders with 
 | `{{CERTIFICATIONS}}` | HTML for certifications |
 | `{{SECTION_SKILLS}}` | Skills / Competencias |
 | `{{SKILLS}}` | HTML for skills |
+| `{{SECTION_LANGUAGES}}` | Languages |
+| `{{LANGUAGES}}` | "English (Native) · German (B2)" from the profile's languages; leave the section out when there are none |
 
 ## Post-generation
 

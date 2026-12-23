@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { COMPETENCY_COUNT, paperFormat, renderCvHtml } from "../src/lib/cv-render.js";
+import {
+  COMPETENCY_COUNT,
+  jobPaperFormat,
+  paperFormat,
+  renderCvHtml,
+} from "../src/lib/cv-render.js";
 import type { CV } from "../src/lib/cv-store.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import type { TailoredCv } from "../src/lib/tailor.js";
@@ -397,24 +402,210 @@ describe("renderCvHtml", () => {
 });
 
 describe("paperFormat", () => {
-  it("picks Letter for the US and Canada", () => {
-    expect(["United States", "USA", "Canada"].map(paperFormat)).toEqual([
-      "letter",
-      "letter",
-      "letter",
-    ]);
-    expect([" us ", "U.S.A.", "united states of america", "CA", "canada"].map(paperFormat)).toEqual(
-      ["letter", "letter", "letter", "letter", "letter"],
-    );
+  it("prints on Letter in the CLDR Letter countries", () => {
+    const letter = [
+      "US",
+      "CA",
+      "MX",
+      "PH",
+      "CL",
+      "CO",
+      "CR",
+      "GT",
+      "NI",
+      "PA",
+      "PR",
+      "SV",
+      "VE",
+      "BZ",
+    ];
+    expect(letter).toHaveLength(14);
+    for (const code of letter) expect(paperFormat(code), code).toBe("letter");
+    expect(["us", "ca", "mx"].map(paperFormat)).toEqual(["letter", "letter", "letter"]);
   });
 
-  it("picks A4 everywhere else, and when the country is unknown (P5-D12)", () => {
-    expect(["", undefined, "India"].map(paperFormat)).toEqual(["a4", "a4", "a4"]);
-    expect(["  ", "Mexico", "United Kingdom", "Canada Goose"].map(paperFormat)).toEqual([
-      "a4",
-      "a4",
-      "a4",
-      "a4",
-    ]);
+  it("prints on A4 everywhere else, and when the country is unknown (P5-D12)", () => {
+    for (const country of [
+      "IN",
+      "GB",
+      "DE",
+      "JP",
+      "BR",
+      "AU",
+      "ZA",
+      "NG",
+      "",
+      " ",
+      undefined,
+      null,
+      "ZZ",
+      "United States", // a name, not a code: callers resolve names first
+    ]) {
+      expect(paperFormat(country), String(country)).toBe("a4");
+    }
+  });
+});
+
+describe("jobPaperFormat", () => {
+  it.each([
+    ["Berlin, Germany", "US", "a4"],
+    ["Toronto, ON", "IN", "letter"],
+    ["Ciudad de México, México", "GB", "letter"],
+    ["Manila, Philippines", "DE", "letter"],
+    ["Remote (EMEA)", "US", "a4"],
+    ["Remote", "US", "letter"],
+    ["", "IN", "a4"],
+    [null, null, "a4"],
+    ["London, UK; New York, NY", "IN", "a4"],
+    ["London, UK; New York, NY", "US", "letter"],
+  ] as const)("job %j, user %j → %s", (jobLocation, userCountry, paper) => {
+    expect(jobPaperFormat(jobLocation, userCountry)).toBe(paper);
+  });
+
+  it("gives a US user Letter for a US job", () => {
+    expect(jobPaperFormat("New York, NY", "US")).toBe("letter");
+    expect(jobPaperFormat("Austin, TX, United States", "US")).toBe("letter");
+  });
+
+  it("gives a US user Letter when the job's location can't be read", () => {
+    expect(jobPaperFormat("Qzxv Wplk", "US")).toBe("letter");
+    expect(jobPaperFormat("   ", "US")).toBe("letter");
+    expect(jobPaperFormat(undefined, "US")).toBe("letter");
+  });
+
+  it("falls back to the user's country when the job names none, or countries that disagree", () => {
+    expect(jobPaperFormat("Remote", "IN")).toBe("a4");
+    expect(jobPaperFormat("Remote", "CA")).toBe("letter");
+    expect(jobPaperFormat("Remote", null)).toBe("a4");
+    expect(jobPaperFormat("Berlin or Toronto", "US")).toBe("letter");
+    expect(jobPaperFormat("Berlin or Toronto", "IN")).toBe("a4");
+  });
+});
+
+describe("contact row and languages", () => {
+  const contactRowOf = (html: string) => html.match(/<div class="contact-row">[\s\S]*?<\/div>/)![0];
+
+  it("shows the phone after the email, as text", () => {
+    const row = contactRowOf(
+      renderCvHtml(draft, CV_FIXTURE, withCandidate({ phone: "+49 30 1234567" })),
+    );
+    expect(row).toContain("<span>+49 30 1234567</span>");
+    expect(row.match(/class="separator"/g)).toHaveLength(3); // email | phone | linkedin | location
+    expect(row.indexOf("jane@example.com")).toBeLessThan(row.indexOf("+49 30 1234567"));
+    expect(row.indexOf("+49 30 1234567")).toBeLessThan(row.indexOf("linkedin.com"));
+    expect(row).not.toContain("tel:");
+  });
+
+  it("escapes the phone", () => {
+    const row = contactRowOf(renderCvHtml(draft, CV_FIXTURE, withCandidate({ phone: HOSTILE })));
+    expect(row).toContain(HOSTILE_ESCAPED);
+    expect(row).not.toContain(HOSTILE);
+  });
+
+  it("leaves a blank phone out, with no stray separator", () => {
+    const row = contactRowOf(renderCvHtml(draft, CV_FIXTURE, withCandidate({ phone: "  " })));
+    expect(row.match(/class="separator"/g)).toHaveLength(2);
+  });
+
+  const languagesOf = (profile: Profile, cv: CV = CV_FIXTURE) => {
+    const html = renderCvHtml(draft, cv, profile);
+    return {
+      html,
+      line: html.match(/<div class="languages-line">([\s\S]*?)<\/div>/)?.[1],
+    };
+  };
+
+  it("adds a Languages line from the profile", () => {
+    const { html, line } = languagesOf(
+      withCandidate({
+        languages: [
+          { name: "English", level: "Native" },
+          { name: "German", level: "B2" },
+          { name: "english" },
+        ],
+      } as Partial<Profile["candidate"]>),
+    );
+    expect(html).toContain('<div class="section-title">Languages</div>');
+    expect(line).toBe("English (Native) · German (B2)");
+    expect(html.match(/<div class="section[" ]/g)).toHaveLength(5);
+    expect(html.indexOf(">Skills<")).toBeGreaterThan(-1);
+    expect(html.indexOf(">Skills<")).toBeLessThan(html.indexOf(">Languages<"));
+    divsBalance(html);
+  });
+
+  it("writes a language with no level as its name", () => {
+    const { line } = languagesOf(
+      withCandidate({ languages: [{ name: " Hindi " }, { name: "Tamil", level: "  " }] }),
+    );
+    expect(line).toBe("Hindi · Tamil");
+  });
+
+  it("falls back to the CV's languages", () => {
+    const cv: CV = {
+      ...CV_FIXTURE,
+      languages: [
+        { language: "Hindi", proficiency: "Native" },
+        { language: "English", proficiency: "Fluent" },
+      ],
+    };
+    expect(languagesOf(PROFILE_FIXTURE, cv).line).toBe("Hindi (Native) · English (Fluent)");
+  });
+
+  it("prefers the profile's languages to the CV's", () => {
+    const cv: CV = {
+      ...CV_FIXTURE,
+      languages: [{ language: "Hindi", proficiency: "Native" }],
+    };
+    const { line } = languagesOf(
+      withCandidate({ languages: [{ name: "German", level: "B2" }] }),
+      cv,
+    );
+    expect(line).toBe("German (B2)");
+  });
+
+  it("falls back to the CV's languages when the profile's are junk", () => {
+    const cv: CV = { ...CV_FIXTURE, languages: [{ language: "Hindi", proficiency: "Native" }] };
+    const junk = withCandidate({ languages: [null, 5, { name: "" }] } as unknown as Partial<
+      Profile["candidate"]
+    >);
+    expect(languagesOf(junk, cv).line).toBe("Hindi (Native)");
+  });
+
+  it("leaves the section out when there are none or they are junk", () => {
+    for (const languages of ["German", [null, 5, { name: "" }], []]) {
+      const profile = withCandidate({ languages } as unknown as Partial<Profile["candidate"]>);
+      let html = "";
+      expect(
+        () => (html = renderCvHtml(draft, CV_FIXTURE, profile)),
+        JSON.stringify(languages),
+      ).not.toThrow();
+      expect(html, JSON.stringify(languages)).not.toContain(">Languages<");
+      expect(html.match(/<div class="section[" ]/g)).toHaveLength(4);
+      divsBalance(html);
+    }
+    const cvJunk = { ...CV_FIXTURE, languages: "German" } as unknown as CV;
+    expect(renderCvHtml(draft, cvJunk, PROFILE_FIXTURE)).not.toContain(">Languages<");
+  });
+
+  it("escapes language names and levels", () => {
+    const { line } = languagesOf(
+      withCandidate({ languages: [{ name: HOSTILE }, { name: "German", level: HOSTILE }] }),
+    );
+    expect(line).toContain(HOSTILE_ESCAPED);
+    expect(line).toBe(`${HOSTILE_ESCAPED} · German (${HOSTILE_ESCAPED})`);
+    expect(line).not.toContain("<img");
+  });
+
+  it("uses the paper it is given", () => {
+    expect(renderCvHtml(draft, CV_FIXTURE, PROFILE_FIXTURE, undefined, "a4")).toContain(
+      "max-width: 210mm;",
+    );
+    const india = {
+      ...PROFILE_FIXTURE,
+      location: { ...PROFILE_FIXTURE.location, country: "India" },
+    };
+    expect(renderCvHtml(draft, CV_FIXTURE, india, undefined, "letter")).toContain(
+      "max-width: 8.5in;",
+    );
   });
 });

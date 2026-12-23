@@ -9,20 +9,38 @@
 import { readFileSync } from "node:fs";
 
 import type { CV } from "./cv-store.js";
+import { paperForCountry } from "./geo/locale-data.js";
+import { placeInfo } from "./geo/places.js";
 import { paths } from "./paths.js";
 import type { PdfFormat } from "./pdf.js";
 import type { Profile } from "./profile-store.js";
 import type { TailoredCv, TailoredExperience } from "./tailor.js";
+import { profileCountry } from "./user-locale.js";
 
 /** How many of the tailored skills show as competency tags. */
 export const COMPETENCY_COUNT = 8;
 
-const LETTER_COUNTRY = /^(us|usa|u\.s\.a?\.?|united states( of america)?|canada|ca)$/i;
+/** Letter in the CLDR Letter countries, A4 for any other or unknown code. Takes an ISO code (any case). */
+export function paperFormat(country: string | null | undefined): PdfFormat {
+  return paperForCountry(country) === "Letter" ? "letter" : "a4";
+}
 
-/** US and Canada print on Letter; any other or unknown country on A4. */
-export function paperFormat(country: string | undefined): PdfFormat {
-  const name = typeof country === "string" ? country.trim() : "";
-  return LETTER_COUNTRY.test(name) ? "letter" : "a4";
+/**
+ * The paper of the countries the job's location names, when they agree on one; otherwise the
+ * paper of the user's country. A location that names no country, can't be read, or names
+ * countries that differ in paper doesn't decide.
+ */
+export function jobPaperFormat(
+  jobLocation: string | null | undefined,
+  userCountry: string | null | undefined,
+): PdfFormat {
+  const countries = [...placeInfo(jobLocation ?? "").countries];
+  const [first] = countries;
+  if (first !== undefined) {
+    const paper = paperFormat(first);
+    if (countries.every((country) => paperFormat(country) === paper)) return paper;
+  }
+  return paperFormat(userCountry);
 }
 
 const PAGE_WIDTH: Record<PdfFormat, string> = { letter: "8.5in", a4: "210mm" };
@@ -75,9 +93,11 @@ const SEPARATOR = '<span class="separator">|</span>';
 function contactRow(profile: Profile): string {
   const who = profile.candidate;
   const email = str(who?.email).trim();
+  const phone = str(who?.phone).trim();
   const place = str(who?.location).trim();
   const items = [
     email ? `<span>${esc(email)}</span>` : null,
+    phone ? `<span>${esc(phone)}</span>` : null,
     link(who?.linkedin),
     link(who?.portfolio_url),
     place ? `<span>${esc(place)}</span>` : null,
@@ -178,6 +198,45 @@ function skillsBlock(skills: readonly string[], cv: CV): string {
   return groups.length === 0 ? "" : `<div class="skills-grid">${groups.join("")}</div>`;
 }
 
+/** The items that carry a text `nameKey`, with their optional text `levelKey`, both trimmed. */
+function spoken(
+  value: unknown,
+  nameKey: string,
+  levelKey: string,
+): { name: string; level: string }[] {
+  if (!Array.isArray(value)) return [];
+  const found: { name: string; level: string }[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    const name = str(entry[nameKey]).trim();
+    if (name) found.push({ name, level: str(entry[levelKey]).trim() });
+  }
+  return found;
+}
+
+/**
+ * "English (Native) · German (B2)": the profile's languages, else the CV's. Each language shows
+ * once (the first spelling wins, whatever the case); a damaged list gives "".
+ */
+function languagesLine(profile: Profile, cv: CV): string {
+  const own = spoken(
+    (profile.candidate as { languages?: unknown } | undefined)?.languages,
+    "name",
+    "level",
+  );
+  const entries = own.length > 0 ? own : spoken(cv.languages, "language", "proficiency");
+  const seen = new Set<string>();
+  const shown: string[] = [];
+  for (const { name, level } of entries) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    shown.push(esc(level ? `${name} (${level})` : name));
+  }
+  return shown.join(" · ");
+}
+
 // ─── Template ─────────────────────────────────────────────────────────────────
 
 let cachedTemplate: string | undefined;
@@ -225,13 +284,15 @@ function fill(template: string, values: ReadonlyMap<string, string>): string {
 
 /**
  * The résumé HTML for a verified draft. `template` defaults to `templates/cv-template.html`.
- * A section with nothing to show is cut out of the page, title and all.
+ * `paper` sets the page width; without it the width follows the profile's country. A section
+ * with nothing to show is cut out of the page, title and all.
  */
 export function renderCvHtml(
   tailored: TailoredCv,
   cv: CV,
   profile: Profile,
   template?: string,
+  paper?: PdfFormat,
 ): string {
   const summary = str(tailored.summary?.text).trim();
   const skills = list(tailored.skills)
@@ -262,6 +323,7 @@ export function renderCvHtml(
       list(cv.certifications).map(certificationBlock).join(""),
     ],
     ["SECTION_SKILLS", "Skills", "SKILLS", skillsBlock(skills, cv)],
+    ["SECTION_LANGUAGES", "Languages", "LANGUAGES", languagesLine(profile, cv)],
   ];
 
   let html = (template ?? defaultTemplate()).replace(
@@ -274,7 +336,7 @@ export function renderCvHtml(
 
   const values = new Map<string, string>([
     ["LANG", "en"],
-    ["PAGE_WIDTH", PAGE_WIDTH[paperFormat(profile.location?.country)]],
+    ["PAGE_WIDTH", PAGE_WIDTH[paper ?? paperFormat(profileCountry(profile))]],
     ["NAME", esc(profile.candidate?.full_name)],
   ]);
   for (const [titleKey, heading, bodyKey, body] of sections) {
