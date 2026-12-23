@@ -359,12 +359,14 @@ describe("EU job boards", () => {
     expect(board && { id: board.source.id, slug: board.slug }).toEqual({ id, slug });
   });
 
-  it("builds each EU board's API URL", () => {
-    expect(greenhouse.apiUrl("eu:x")).toBe("https://boards-api.eu.greenhouse.io/v1/boards/x/jobs");
+  it("builds an EU Lever board's API URL on its own host, and an EU Greenhouse board's on the US host", () => {
+    // Greenhouse has no EU API host (boards-api.eu.greenhouse.io has no DNS record); the US host serves
+    // EU boards, and the "eu:" in the key only keeps the two boards apart.
+    expect(greenhouse.apiUrl("eu:x")).toBe("https://boards-api.greenhouse.io/v1/boards/x/jobs");
+    expect(greenhouse.apiUrl("x")).toBe("https://boards-api.greenhouse.io/v1/boards/x/jobs");
     expect(lever.apiUrl("eu:x")).toBe("https://api.eu.lever.co/v0/postings/x?mode=json");
   });
 
-  const EU_API = "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs";
   const US_API = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
   const euCompany: Company = {
     name: "Acme",
@@ -378,36 +380,27 @@ describe("EU job boards", () => {
     first_published: "2026-11-06T10:32:55-05:00",
   };
 
-  it("reads an EU Greenhouse board on the EU host, else the US host", async () => {
-    const onEu = routeFetch({ [EU_API]: { body: { jobs: [greenhouseJob] } } });
+  it("reads an EU Greenhouse board through the US API host, in one request", async () => {
+    const fetched = routeFetch({ [US_API]: { body: { jobs: [greenhouseJob] } } });
     const eu = await scanCompany(euCompany);
     expect(eu.method).toBe("greenhouse");
     expect(eu.error).toBe("");
-    expect(eu.jobs.map((j) => j.source)).toEqual([EU_API]);
-    expect(onEu).toHaveBeenCalledTimes(1);
-
-    const onUs = routeFetch({ [US_API]: { body: { jobs: [greenhouseJob] } } });
-    const us = await scanCompany(euCompany);
-    expect(us.error).toBe("");
-    expect(us.jobs.map((j) => j.title)).toEqual(["Account Executive, AI Sales"]);
-    expect(us.jobs.map((j) => j.source)).toEqual([US_API]);
-    expect(onUs.mock.calls.map((call) => call[0])).toEqual([EU_API, US_API]);
-
-    routeFetch({});
-    const neither = await scanCompany(euCompany);
-    expect(neither.jobs).toEqual([]);
-    expect(neither.error).toMatch(/^404/);
+    expect(eu.jobs.map((j) => j.title)).toEqual(["Account Executive, AI Sales"]);
+    expect(eu.jobs.map((j) => j.source)).toEqual([US_API]);
+    expect(fetched.mock.calls.map((call) => call[0])).toEqual([US_API]);
   });
 
-  it("retries the US host only on a 404 from an EU board", async () => {
-    const down = routeFetch({ [EU_API]: { status: 503, body: "down" } });
+  it("never builds a request for an EU API host, and reports the one error it gets", async () => {
+    const missing = routeFetch({});
     const r = await scanCompany(euCompany);
-    expect(r.error).toMatch(/^503/);
-    expect(down).toHaveBeenCalledTimes(1);
+    expect(r.jobs).toEqual([]);
+    expect(r.error).toMatch(/^404/);
+    expect(missing.mock.calls.map((call) => call[0])).toEqual([US_API]);
 
-    const us = routeFetch({});
-    await scanCompany({ name: "Acme", careers_url: "https://job-boards.greenhouse.io/acme" });
-    expect(us.mock.calls.map((call) => call[0])).toEqual([US_API]);
+    const down = routeFetch({ [US_API]: { status: 503, body: "down" } });
+    const failed = await scanCompany(euCompany);
+    expect(failed.error).toMatch(/^503/);
+    expect(down.mock.calls.map((call) => call[0])).toEqual([US_API]);
   });
 
   it("reads an EU Lever board", async () => {

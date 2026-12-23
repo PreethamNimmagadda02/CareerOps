@@ -1,9 +1,13 @@
 import type { Company } from "../../types.js";
-import { HttpError, fetchJson } from "./http.js";
+import { fetchJson } from "./http.js";
 import { parsePublishDate, plainText, postingReader, slugMatch } from "./shared.js";
 import type { BoardJobs, JobSource } from "./types.js";
 
-/** Keys of boards on Greenhouse's EU host start with this: "eu:acme". */
+/**
+ * Keys of boards on Greenhouse's EU host start with this: "eu:acme". The prefix only keeps an EU board's
+ * key apart from a US board of the same name. Both are read through the US API host, which serves EU
+ * boards too: Greenhouse has no EU API host (boards-api.eu.greenhouse.io has no DNS record).
+ */
 const EU_PREFIX = "eu:";
 
 /**
@@ -36,19 +40,9 @@ export const greenhouse: JobSource = {
     if (eu !== null) return `${EU_PREFIX}${eu}`;
     return slugMatch(url, /(?:boards|job-boards)\.greenhouse\.io\/([^/?#"\s]+)/i);
   },
-  apiUrl: (slug) =>
-    slug.startsWith(EU_PREFIX)
-      ? `https://boards-api.eu.greenhouse.io/v1/boards/${slug.slice(EU_PREFIX.length)}/jobs`
-      : `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`,
-  async fetchJobs(slug, company) {
-    try {
-      return await fetchGreenhouseJobs(greenhouse.apiUrl(slug), company);
-    } catch (err) {
-      // Public sources disagree on whether an EU board also answers on the US host: ask it once.
-      if (!slug.startsWith(EU_PREFIX) || !(err instanceof HttpError) || err.status !== 404) {
-        throw err;
-      }
-      return fetchGreenhouseJobs(greenhouse.apiUrl(slug.slice(EU_PREFIX.length)), company);
-    }
+  apiUrl(slug) {
+    const board = slug.startsWith(EU_PREFIX) ? slug.slice(EU_PREFIX.length) : slug;
+    return `https://boards-api.greenhouse.io/v1/boards/${board}/jobs`;
   },
+  fetchJobs: (slug, company) => fetchGreenhouseJobs(greenhouse.apiUrl(slug), company),
 };
