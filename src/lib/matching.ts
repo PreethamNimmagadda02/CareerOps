@@ -281,27 +281,39 @@ function legacyLimitOk(
 
   const preferredRe = keywordRegex(prefs.preferred_locations);
   const eligibleRe = keywordRegex(prefs.eligible_locations ?? NO_LOCATIONS);
+  // A limit the tables read stands as read: the user's country must be the whole token, not a
+  // word inside a longer name ("america" in "latin america", "wales" in "new south wales").
+  // Only a limit they couldn't read looks for the country as a word run ("us eastern time").
+  const names = limitRead ? namesCountryExactly : namesCountryIn;
   return limit.some((token) => {
     const folded = foldText(token);
     if ((preferredRe?.test(folded) ?? false) || (eligibleRe?.test(folded) ?? false)) return true;
-    return (
-      namesCountryIn(token, preferredPlaces.countries) ||
-      namesCountryIn(token, eligiblePlaces.countries)
-    );
+    return names(token, preferredPlaces.countries) || names(token, eligiblePlaces.countries);
   });
+}
+
+/** Whether the whole token is the name of one of the countries. */
+function namesCountryExactly(token: string, countries: ReadonlySet<string>): boolean {
+  const country = countryFromName(token);
+  return country !== null && countries.has(country);
 }
 
 /** The most words one country name takes ("united states of america"). */
 const LONGEST_COUNTRY_NAME_WORDS = 4;
 
+/** A token longer than this many words is not looked through for a country name. */
+const MAX_TOKEN_WORDS = 12;
+
 /**
  * Whether a run of words in the token names one of the countries: "us eastern time" names the US
- * through "us", as "\bus\b" found it before countries were read from tables. A limit only
- * `legacyRemoteLimit` could split reaches here, so tokens are short.
+ * through "us", as "\bus\b" found it before countries were read from tables. `legacyRemoteLimit`
+ * takes every letter, space and slash after "remote", so a token can be as long as the location;
+ * one over `MAX_TOKEN_WORDS` words is no short limit and is skipped, which keeps the cost small.
  */
 function namesCountryIn(token: string, countries: ReadonlySet<string>): boolean {
   if (countries.size === 0) return false;
   const words = token.split(/\s+/u).filter(Boolean);
+  if (words.length > MAX_TOKEN_WORDS) return false;
   for (let start = 0; start < words.length; start += 1) {
     const longest = Math.min(LONGEST_COUNTRY_NAME_WORDS, words.length - start);
     for (let length = longest; length >= 1; length -= 1) {

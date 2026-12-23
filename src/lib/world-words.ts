@@ -470,10 +470,9 @@ export const EXCLUSION_WORDS: readonly string[] = [
   "sauf",
   "excepte",
   "hors",
-  // Spanish and Portuguese
+  // Spanish and Portuguese ("salvo" is left out: it is also a place, Salvo NC)
   "excepto",
   "exceto",
-  "salvo",
   "excluyendo",
   "excluindo",
   // Italian
@@ -485,10 +484,9 @@ export const EXCLUSION_WORDS: readonly string[] = [
   "behalve",
   "exclusief",
   "uitgezonderd",
-  // Polish
+  // Polish ("poza" is left out: it is also a place, Poza Rica)
   "oprocz",
   "z wyjatkiem",
-  "poza",
   // Indonesian
   "kecuali",
   "selain",

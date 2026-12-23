@@ -961,6 +961,14 @@ describe("remote", () => {
       `Remote US${", the".repeat(20_000)} UK hours`,
       `Remote ${"or ".repeat(30_000)}hours`,
       `remote ${"-".repeat(50_000)} non${"-".repeat(50_000)}remote`,
+      // Exclusion words, side words and articles beside codes.
+      "except Russia ".repeat(8_000),
+      `Remote - Worldwide ${"except Russia ".repeat(8_000)}`,
+      `Remote ${"(except Russia) ".repeat(8_000)}`,
+      `Remote ${"all but ".repeat(20_000)}`,
+      `Remote ${"outside Sales ".repeat(10_000)}`,
+      `Remote ${"US East ".repeat(16_000)}`,
+      `REMOTE ${"IN THE US OR ".repeat(8_000)}`,
     ];
     // Every slow input is listed, not just the first.
     const slow = hostile.flatMap((text) => {
@@ -1125,5 +1133,34 @@ describe("exclusion words", () => {
       }
       expect(new Set(list).size).toBe(list.length);
     }
+  });
+});
+
+describe("exclusion words that are also places or other words", () => {
+  it("doesn't read 'poza' or 'salvo' as an exclusion", () => {
+    expect(placeInfo("Remote - Poza Rica, Mexico")).toEqual(remotePlace(["MX"], ["MX"]));
+    expect(placeInfo("Poza Rica, MX (Remote)")).toEqual(remotePlace(["MX"], ["MX"]));
+    expect(placeInfo("Poza Rica, Veracruz").countries).toEqual(["MX"]);
+    expect(placeInfo("Remote - Salvo, NC")).toEqual(remotePlace(["US"], ["US"]));
+    expect(EXCLUSION_WORDS).not.toContain("poza");
+    expect(EXCLUSION_WORDS).not.toContain("salvo");
+  });
+
+  it("opens an unbracketed exclusion only when a place follows it", () => {
+    expect(placeInfo("Outside IR35 - Remote UK")).toEqual(remotePlace(["GB"], ["GB"]));
+    expect(placeInfo("Outside Sales Representative - Remote US")).toEqual(
+      remotePlace(["US"], ["US"]),
+    );
+    expect(placeInfo("Remote UK - Outside IR35")).toEqual(remotePlace(["GB"], ["GB"]));
+    // Nothing else is left that says where, so the role is not open.
+    expect(placeInfo("Outside Sales - Remote")).toEqual(remotePlace([]));
+  });
+
+  it("still opens it when a country, region, code or worldwide word follows, past filler", () => {
+    expect(placeInfo("Remote - outside of the US")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote not in the EU")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except FR")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except Berlin")).toMatchObject({ remote: true });
+    expect(placeInfo("Remote - 日本以外")).toMatchObject({ remote: true });
   });
 });

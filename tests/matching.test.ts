@@ -468,3 +468,78 @@ describe("US remote limits and exclusions for a user in the US", () => {
     );
   });
 });
+
+describe("a limit the tables read isn't widened by a name inside a longer name", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const eligibleIn = (eligible: string[]) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: [],
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  it("doesn't read 'america' in Latin, South or Central America as the US", () => {
+    for (const country of ["united states", "usa", "united states of america"]) {
+      for (const text of [
+        "Remote - Latin America",
+        "Remote - South America",
+        "Remote (Central America)",
+        "Remote, Latin America",
+        "Latin America - Remote",
+      ]) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, `${text} / ${country}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("doesn't read 'england' in New England or 'wales' in New South Wales as the UK", () => {
+    for (const country of ["united kingdom", "uk", "great britain"]) {
+      for (const text of [
+        "Remote - New England",
+        "Remote - Northeast US / New England",
+        "Remote - New South Wales",
+      ]) {
+        expect(
+          locationMatch(text, eligibleIn([country === "uk" ? "united kingdom" : country])).eligible,
+          `${text} / ${country}`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("keeps an excluded country out of the user's reach", () => {
+    expect(locationMatch("Remote - EU except Germany", eligibleIn(["deutschland"])).eligible).toBe(
+      false,
+    );
+    expect(
+      locationMatch("Remote - Europe except UK", eligibleIn(["united kingdom"])).eligible,
+    ).toBe(false);
+    expect(locationMatch("Remote - Europe except UK", eligibleIn(["germany"])).eligible).toBe(true);
+  });
+
+  it("still reads the limits the tables leave as a note, as words", () => {
+    for (const country of ["united states", "usa", "united states of america"]) {
+      for (const text of [
+        "Remote - US Eastern Time",
+        "Remote - US PT",
+        "Remote (US hours)",
+        "Remote - US business hours",
+      ]) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, `${text} / ${country}`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it("reads a limit of many words in linear time", () => {
+    const user = eligibleIn(["united states", "germany", "india"]);
+    const text = `Remote - Japan ${"east coast ".repeat(4_000)}`;
+    const start = performance.now();
+    locationMatch(text, user);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});

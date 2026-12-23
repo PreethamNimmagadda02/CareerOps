@@ -217,6 +217,7 @@ let qualifierPhrases: PhraseIndex | undefined;
 let exclusionPhrases: PhraseIndex | undefined;
 let sideWords: ReadonlySet<string> | undefined;
 let exclusionButAfter: ReadonlySet<string> | undefined;
+let worldwideTokens: ReadonlySet<string> | undefined;
 let remotePattern: RegExp | undefined;
 let worldwidePattern: RegExp | undefined;
 
@@ -397,6 +398,12 @@ function exclusionPhraseWords(): PhraseIndex {
 function placeSideWords(): ReadonlySet<string> {
   sideWords ??= new Set(PLACE_SIDE_WORDS);
   return sideWords;
+}
+
+/** The folded words of the worldwide phrases ("worldwide", "world", "wide", "global"). */
+function worldwideTokenWords(): ReadonlySet<string> {
+  worldwideTokens ??= new Set(WORLDWIDE_WORDS.flatMap((entry) => entry.match(TOKEN) ?? []));
+  return worldwideTokens;
 }
 
 function exclusionButAfterWords(): ReadonlySet<string> {
@@ -1310,11 +1317,51 @@ function cityKeys(mention: Mention): string[] {
   return cities.filter((city) => mention.countries.includes(city.country)).map((city) => city.key);
 }
 
+/** Where the last `placeFollows` scan started and stopped, and what it found. */
+interface PlaceScan {
+  from: number;
+  stop: number;
+  found: boolean;
+}
+
+/**
+ * Whether the first word that isn't filler after token `from` starts a place the reader knows: a
+ * country, region, subdivision or city name, a capitals country code, or a worldwide word. Only
+ * the filler words in between are passed over. `last` remembers the previous scan: one that
+ * starts inside it ends in the same place, so a run of exclusion words in filler ("all but all
+ * but …") is scanned once, not once per word.
+ */
+function placeFollows(tokens: readonly Token[], from: number, last: PlaceScan): boolean {
+  if (from > last.from && from <= last.stop) return last.found;
+  const finish = (stop: number, found: boolean): boolean => {
+    last.from = from;
+    last.stop = stop;
+    last.found = found;
+    return found;
+  };
+  for (let at = from; at < tokens.length; at += 1) {
+    const token = tokens[at];
+    if (token === undefined) break;
+    if (worldwideTokenWords().has(token.fold)) return finish(at, true);
+    if (token.filler) continue;
+    if (token.timeZone) return finish(at, false);
+    const isCode =
+      CAPITALS_CODE.test(token.raw) &&
+      (isCountryCode(token.raw) || Object.hasOwn(ALPHA3_CODES, token.raw));
+    const isName =
+      longestName(tokens, at) !== null || (token.unspaced && namesInsideRun(tokens, at).length > 0);
+    return finish(at, isCode || isName);
+  }
+  return finish(tokens.length, false);
+}
+
 /**
  * The tokens an exclusion word takes out of a part: the word itself ("except", "outside", "not
  * in", or "but" right after "anywhere") and everything after it up to the end of its bracket
- * group, or of the part when it sits in no brackets. Null when the part has no exclusion word.
- * Read in linear time: a text with many exclusion words has the first one's region run to its end.
+ * group, or of the part when it sits in no brackets. An exclusion word outside brackets counts
+ * only when a place follows it ("outside Russia", not "Outside IR35" or "Outside Sales"); inside
+ * brackets it always counts. Null when the part has none. Linear in the part's length: a found
+ * exclusion inside the previous one's range is skipped, so each token is scanned once.
  */
 function exclusionRanges(
   tokens: readonly Token[],
@@ -1359,16 +1406,20 @@ function exclusionRanges(
   const words = new Array<boolean>(tokens.length).fill(false);
   const region = new Array<boolean>(tokens.length).fill(false);
   let regionEnd = -1;
+  let any = false;
+  const scan: PlaceScan = { from: -1, stop: -1, found: false };
   for (const { at, length } of found) {
     if (at <= regionEnd) continue;
-    words.fill(true, at, at + length);
     const inside = depth[at] ?? 0;
+    if (inside === 0 && !placeFollows(tokens, at + length, scan)) continue;
+    any = true;
+    words.fill(true, at, at + length);
     let end = at + length;
     while (end < tokens.length && (lowest[end] ?? 0) >= inside) end += 1;
     region.fill(true, at + length, end);
     regionEnd = end - 1;
   }
-  return { words, region };
+  return any ? { words, region } : null;
 }
 
 /** The same tokens, with segment numbers that start at 0 and go up by one again. */
