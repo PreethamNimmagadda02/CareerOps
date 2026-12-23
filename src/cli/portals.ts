@@ -12,12 +12,14 @@
  *   career-ops-portals delete   --name "Acme"
  *   career-ops-portals enable   --name "Acme"
  *   career-ops-portals disable  --name "Acme"
+ *   career-ops-portals import   scripts/portals.json [--dry-run]
  */
+import { readFileSync } from "node:fs";
 import { Args } from "../lib/args.js";
 import { db } from "../lib/db.js";
 import { log } from "../lib/logger.js";
-import { portalCount } from "../lib/portals-db.js";
-import { slugFromAshby, slugFromLever } from "../lib/scanner.js";
+import { importPortals, portalCount, portalSeedsFrom } from "../lib/portals-db.js";
+import { boardFor } from "../lib/sources/index.js";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -32,9 +34,7 @@ function required(args: Args, name: string): string {
 
 function detectMethod(careersUrl?: string | null, api?: string | null): string {
   if (api) return "greenhouse-api";
-  if (slugFromAshby(careersUrl ?? undefined)) return "ashby";
-  if (slugFromLever(careersUrl ?? undefined)) return "lever";
-  return "browser";
+  return boardFor(careersUrl ?? undefined)?.source.id ?? "browser";
 }
 
 // ── portal sub-commands (global) ──────────────────────────────────────────────
@@ -142,6 +142,23 @@ async function cmdDisable(args: Args): Promise<void> {
   log.info(`✅ Disabled "${name}".`);
 }
 
+async function cmdImport(args: Args): Promise<void> {
+  const file = args.positionals()[0];
+  if (!file) {
+    log.error("❌ Missing the file to import, e.g. import scripts/portals.json [--dry-run]");
+    process.exit(1);
+  }
+  const dryRun = args.has("--dry-run");
+  const seeds = portalSeedsFrom(JSON.parse(readFileSync(file, "utf8")) as unknown);
+  // Create-only: a company already in the table is left exactly as it is.
+  const result = await importPortals(seeds, { dryRun });
+  log.info(
+    `${result.added.length} to add, ${result.existing.length} already there, ${result.invalid} skipped`,
+  );
+  for (const name of result.added) log.info(`  + ${name}`);
+  log.info(dryRun ? "Dry run: nothing was written." : `✅ Added ${result.added.length} portal(s).`);
+}
+
 // ── router ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
@@ -171,6 +188,9 @@ async function main(): Promise<void> {
     case "disable":
       await cmdDisable(args);
       break;
+    case "import":
+      await cmdImport(args);
+      break;
     default:
       log.error(
         "Usage: career-ops-portals <command> [options]\n\n" +
@@ -181,7 +201,9 @@ async function main(): Promise<void> {
           "           --employer-name is the company's legal name in USCIS H-1B data ('' clears it)\n" +
           "  delete   --name X\n" +
           "  enable   --name X\n" +
-          "  disable  --name X\n",
+          "  disable  --name X\n" +
+          "  import   <file> [--dry-run]             add the companies in a JSON list that aren't there yet\n" +
+          "           existing rows are never changed; --dry-run only reports\n",
       );
       process.exit(sub ? 1 : 0);
   }
