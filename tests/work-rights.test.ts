@@ -643,9 +643,33 @@ describe("fix round 2", () => {
     ["Green card (No)", "India"],
     ["Citizen (No)", "India"],
     ["Work permit (N/A)", "India"],
+    // A declined or worldwide answer may hide another citizenship: never home, never a false block.
+    ["Citizen: Prefer not to say", "Germany"],
+    ["Citizen: Worldwide", "India"],
+    ["Citizenship: Declined to state", "United States"],
+    ["Citizen: Global", ""],
+    ["Citizen: Anywhere", "India"],
+    ["Citizen: International", "Germany"],
+    ["Citizenship: Decline to answer", "United Kingdom"],
+    ["Citizenship: Declined to answer", "Germany"],
+    ["Citizenship: Not disclosed", "Germany"],
+    ["Citizen: Private", "India"],
+    ["Citizenship: Confidential", "Australia"],
+    ["Permanent resident: Prefer not to say", "Canada"],
   ])("a place or an answer that isn't a yes reads as nothing: %j in %j", (visaStatus, country) => {
     expect(inferWorkRights(visaStatus, country)).toEqual(UNKNOWN);
   });
+
+  it.each<[string, string, string[]]>([
+    ["Citizenship: Yes", "India", ["IN"]],
+    ["Citizen of this country", "India", ["IN"]],
+    ["PR is approved", "Canada", ["CA"]],
+  ])(
+    "an answer that isn't a place or a decline stays home: %j in %j",
+    (visaStatus, country, countries) => {
+      expect(inferWorkRights(visaStatus, country)).toEqual({ countries, known: true });
+    },
+  );
 
   it("O1: a status that isn't held yet adds nothing and never the US", () => {
     expect(inferWorkRights("Citizen, Green card: not yet", "India")).toEqual({

@@ -814,9 +814,13 @@ interface TailOptions {
   citizenship?: boolean;
 }
 
-/** "other", "another", "dual", "unknown": a country that isn't named, so it can't be home. */
+/**
+ * "other", "another", "dual", "unknown": a country that isn't named, so it can't be home. So are
+ * "worldwide" and "prefer not to say", "declined to state", "not disclosed": the user may hold a
+ * citizenship that isn't home's, and a known home-only reading would block it.
+ */
 const UNPLACED_TAIL =
-  /^(?:(?:an?|the|any|some|one)\s+)?(?:other|another|different|foreign|various|multiple|several|both|dual|unknown|tbd|unsure|not sure|stateless|refugee|asylum)\b/i;
+  /^(?:(?:an?|the|any|some|one)\s+)?(?:other|another|different|foreign|various|multiple|several|both|dual|unknown|tbd|unsure|not sure|stateless|refugee|asylum|worldwide|global|anywhere|international|prefer not to say|declined?\s+to\s+(?:state|answer|say|disclose)|not disclosed|private|confidential)\b/i;
 /** "this country", "my country", "the country": the user's own country. */
 const SELF_PLACE = /^(?:the|this|my|our|that)\s+(?:(?:home|current|own)\s+)*(?:country|nation)\b/i;
 /** The most words of a city, state or region name read after an introducing word. */
