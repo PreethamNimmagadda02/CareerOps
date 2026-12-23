@@ -8,6 +8,8 @@ import {
   EXPORT_FALLBACK_NAME,
   filenameFromDisposition,
   NETWORK_ERROR,
+  REQUEST_REFUSED,
+  SIGNED_OUT,
 } from "../web/lib/your-data.ts";
 
 describe("Your data tab helpers", () => {
@@ -125,6 +127,54 @@ describe("Your data tab helpers", () => {
       }),
     ).toEqual({ ok: false, error: ACTION_FAILED });
     expect(signOut).not.toHaveBeenCalled();
+  });
+
+  // The routes answer these with terse words ("Unauthorized", "Forbidden", "Expected JSON");
+  // the person sees plain English instead.
+  const refusal = (status: number, error: string) =>
+    vi.fn(async () => Response.json({ error }, { status }));
+
+  it("says a 401 means signing in again, for both actions", async () => {
+    expect(SIGNED_OUT).toBe("You've been signed out. Sign in again, then try once more.");
+    const signOut = vi.fn();
+    expect(await deleteMyAccount({ fetch: refusal(401, "Unauthorized"), signOut })).toEqual({
+      ok: false,
+      error: SIGNED_OUT,
+    });
+    expect(signOut).not.toHaveBeenCalled();
+    const save = vi.fn();
+    expect(await downloadMyData({ fetch: refusal(401, "Unauthorized"), save })).toEqual({
+      ok: false,
+      error: SIGNED_OUT,
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("says a 403 means reloading the page", async () => {
+    expect(REQUEST_REFUSED).toBe("That didn't go through. Reload the page and try again.");
+    const signOut = vi.fn();
+    expect(await deleteMyAccount({ fetch: refusal(403, "Forbidden"), signOut })).toEqual({
+      ok: false,
+      error: REQUEST_REFUSED,
+    });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("says a 415 means reloading the page", async () => {
+    const signOut = vi.fn();
+    expect(await deleteMyAccount({ fetch: refusal(415, "Expected JSON"), signOut })).toEqual({
+      ok: false,
+      error: REQUEST_REFUSED,
+    });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("keeps the server's own words for a failed delete (500)", async () => {
+    const error = "Deleting stopped part-way. Try again: it picks up where it stopped.";
+    expect(await deleteMyAccount({ fetch: refusal(500, error), signOut: vi.fn() })).toEqual({
+      ok: false,
+      error,
+    });
   });
 
   it("reports the deletion as done even when signing out fails afterwards", async () => {

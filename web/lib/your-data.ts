@@ -23,8 +23,19 @@ export function filenameFromDisposition(header: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-/** The `error` a failed response's JSON gives, or the plain fallback. */
+/** A 401: the session ended (or the account is already gone). */
+export const SIGNED_OUT = "You've been signed out. Sign in again, then try once more.";
+/** A 403 or 415: the request didn't look like it came from this page, so a fresh page fixes it. */
+export const REQUEST_REFUSED = "That didn't go through. Reload the page and try again.";
+
+/**
+ * What to tell the person about a failed response. The routes answer 401, 403 and 415 in terse
+ * words ("Unauthorized"), so those get plain messages; other statuses carry the server's own
+ * copy in `{ error }`, with the plain fallback when the body isn't JSON or names none.
+ */
 async function errorFrom(res: Response): Promise<string> {
+  if (res.status === 401) return SIGNED_OUT;
+  if (res.status === 403 || res.status === 415) return REQUEST_REFUSED;
   try {
     const body: unknown = await res.json();
     const error = (body as { error?: unknown } | null)?.error;
