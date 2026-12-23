@@ -89,6 +89,28 @@ describe("inferWorkRights", () => {
     expect(rights.countries).not.toContain("CH");
   });
 
+  it("a citizen with no country named can work across their home country's free-movement area", () => {
+    const german = inferWorkRights("Citizen", "Germany");
+    expect(german.known).toBe(true);
+    expect(german.countries).toHaveLength(31);
+    expect(german.countries).toEqual(expect.arrayContaining(["DE", "FR"]));
+    expect(german.countries).not.toContain("GB");
+
+    // No free-movement area to reach.
+    expect(inferWorkRights("Citizen", "Brazil")).toEqual({ countries: ["BR"], known: true });
+  });
+
+  it("residence and authorization at home stay in the home country", () => {
+    expect(inferWorkRights("Permanent resident", "Germany")).toEqual({
+      countries: ["DE"],
+      known: true,
+    });
+    expect(inferWorkRights("Authorized to work, no sponsorship needed", "France")).toEqual({
+      countries: ["FR"],
+      known: true,
+    });
+  });
+
   it("an EU citizen can work across the EU, the EEA and Switzerland", () => {
     const rights = inferWorkRights("EU citizen (German passport)", "Germany");
     expect(rights.known).toBe(true);

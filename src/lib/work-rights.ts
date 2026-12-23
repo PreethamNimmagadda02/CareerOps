@@ -738,7 +738,9 @@ function statusClauses(visaStatus: string): string[] {
  * free-movement area, permanent residence and a residence permit reach one country, and a visa
  * reaches none (the holder still needs one). With a visa status that names no country, the user's
  * own country is used when the text says they are a citizen, a resident or authorized there, or
- * need sponsorship for jobs abroad; a bare "needs sponsorship" names no country.
+ * need sponsorship for jobs abroad; a bare "needs sponsorship" names no country. A citizen with no
+ * country named is a citizen of their own country, so they reach its free-movement area; a resident
+ * or an authorized user is read at home only.
  *
  * Text that says nothing usable, or contradicts itself (a visa for a country the user is also a
  * citizen of), is `{ countries: [], known: false }`.
@@ -749,12 +751,17 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
   for (const clause of statusClauses(visaStatus)) readClause(clause, reading);
 
   const countries = new Set(reading.countries);
-  const atHome =
-    reading.citizenAtHome ||
-    reading.residentAtHome ||
-    reading.authorizedAtHome ||
-    (reading.needsSponsor && reading.abroad);
-  if (atHome && !reading.sawVisa) for (const code of homeCountries(country)) countries.add(code);
+  const heldAtHome =
+    reading.residentAtHome || reading.authorizedAtHome || (reading.needsSponsor && reading.abroad);
+  if ((reading.citizenAtHome || heldAtHome) && !reading.sawVisa) {
+    const home = homeCountries(country);
+    // A citizen with no country named is a citizen of the home country, so they reach its
+    // free-movement area, as a named citizenship does. Residence and authorization stay at home.
+    if (reading.citizenAtHome) {
+      for (const code of citizenReach({ countries: home, areas: [] })) countries.add(code);
+    }
+    if (heldAtHome) for (const code of home) countries.add(code);
+  }
 
   if (reading.sawVisa && reading.visaCountries.some((code) => countries.has(code))) {
     return unknownRights();
