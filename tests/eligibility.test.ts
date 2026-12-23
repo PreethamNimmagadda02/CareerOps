@@ -1098,6 +1098,96 @@ describe("judgeEligibility", () => {
       const out = judgeEligibility(remote(["US only"], R), { need: "needs", country: "India" });
       expect(out.reasons[0]?.text).toBe("Remote, US only");
     });
+
+    describe("regions and countries from the shared tables", () => {
+      it("a remote limit to a region the shared list knows is a check, never blocked", () => {
+        for (const entry of [
+          "SEA",
+          "European Union",
+          "Asia Pacific",
+          "Australia and New Zealand",
+          "International",
+          "Anywhere",
+        ]) {
+          expect(
+            judgeEligibility(remote([entry], R), { need: "needs", country: "India" }).status,
+            entry,
+          ).toBe("check");
+        }
+      });
+
+      it("an exceptionally reserved territory isn't a recognised country", () => {
+        expect(
+          judgeEligibility(remote(["Canada"], R), { need: "needs", country: "Canary Islands" })
+            .status,
+        ).toBe("check");
+      });
+
+      it("none of the seven exceptionally reserved territories is a recognised country", () => {
+        const display = new Intl.DisplayNames(["en"], { type: "region" });
+        for (const code of ["AC", "CP", "CQ", "DG", "EA", "IC", "TA"]) {
+          const country = display.of(code) ?? code;
+          expect(
+            judgeEligibility(remote(["Canada"], R), { need: "needs", country }).status,
+            `${code} ${country}`,
+          ).toBe("check");
+        }
+      });
+
+      it("'New England' is a region, so a limit to it isn't a limit to the UK", () => {
+        expect(
+          judgeEligibility(remote(["New England"], R), { need: "needs", country: "UK" }).status,
+        ).toBe("check");
+      });
+
+      // A region phrase reads as one token, but a quote that names the entries' places inside it
+      // is still about where the work happens.
+      it.each([
+        {
+          entries: "Australia, New Zealand",
+          quote: "Open to applicants in Australia and New Zealand",
+          status: "blocked",
+        },
+        {
+          entries: "Europe, Middle East, Africa",
+          quote: "Open to applicants across Europe, Middle East and Africa",
+          status: "check",
+        },
+        {
+          entries: "Latin America, Caribbean",
+          quote: "Open to applicants in Latin America and the Caribbean",
+          status: "check",
+        },
+      ])(
+        "keeps the limit '$entries' when its quote joins them in one region phrase",
+        ({ entries, quote, status }) => {
+          const parsed = facts(
+            ["SPONSORSHIP: YES — none", `REMOTE_SCOPE: ${entries} — "${quote}"`],
+            `${JD}\n${quote}`,
+          );
+          expect(parsed.remoteScope).toEqual({ value: entries.split(", "), quote });
+          expect(judgeEligibility(parsed, { need: "needs", country: "India" }).status).toBe(status);
+        },
+      );
+
+      // Ruling final minors (M1): an entry's words count only inside a region phrase the quote
+      // holds, not inside any longer place name.
+      it.each([
+        { entry: "America", quote: "Hiring in North America only" },
+        { entry: "Ireland", quote: "Candidates in Northern Ireland only" },
+      ])("doesn't keep the limit '$entry' on a quote about '$quote'", ({ entry, quote }) => {
+        const parsed = facts(
+          ["SPONSORSHIP: YES — none", `REMOTE_SCOPE: ${entry} — "${quote}"`],
+          `${JD}\n${quote}`,
+        );
+        expect(parsed.remoteScope).toEqual({ value: "not_remote", quote: null });
+        for (const country of ["Canada", "Mexico", "India", "United Kingdom", "United States"]) {
+          expect(judgeEligibility(parsed, { need: "needs", country }).status, country).not.toBe(
+            "blocked",
+          );
+        }
+      });
+    });
   });
 
   // FR3-M1: a remote limit rests on a quote about where the work happens, and time zones aren't countries.

@@ -13,7 +13,10 @@
  * imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`.
  */
 import { section } from "./evaluation.js";
+import { COUNTRY_CODES, countryName } from "./geo/countries.js";
+import { REGION_NAMES } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
+import { WORLDWIDE_WORDS } from "./world-words.js";
 
 export interface Fact<T> {
   value: T;
@@ -651,38 +654,6 @@ const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
   ...["united arab emirates", "uae"].map((phrase): [string, string] => [phrase, "ae"]),
 ]);
 
-/** Areas, not countries. A remote limit to one of these is never a reason to block. */
-const REGIONS: ReadonlySet<string> = new Set([
-  "europe",
-  "eu",
-  "eea",
-  "emea",
-  "apac",
-  "asia",
-  "latam",
-  "latin america",
-  "north america",
-  "americas",
-  "africa",
-  "middle east",
-  "oceania",
-  "worldwide",
-  "global",
-  "south america",
-  "central america",
-  "mena",
-  "dach",
-  "anz",
-  "nordics",
-  "nordic",
-  "scandinavia",
-  "benelux",
-  "caribbean",
-  "gcc",
-  "cee",
-  "baltics",
-]);
-
 /** Words a posting or a profile puts around a country name. They say nothing about which country. */
 const COUNTRY_NOISE: ReadonlySet<string> = new Set([
   "only",
@@ -695,6 +666,15 @@ const COUNTRY_NOISE: ReadonlySet<string> = new Set([
   "the",
 ]);
 
+/**
+ * Areas, not countries ("EMEA", "Latin America", "Anywhere"), as `cleanCountryText` writes them.
+ * A remote limit to one of these is never a reason to block. The names come from the shared
+ * region and worldwide-word tables; a name that cleans to nothing is dropped.
+ */
+const REGION_PHRASES: ReadonlySet<string> = new Set(
+  [...REGION_NAMES, ...WORLDWIDE_WORDS].map(cleanCountryText).filter(Boolean),
+);
+
 /** The longest phrase first, so "united states of america" isn't read as "united states". */
 function phraseAlternatives(phrases: Iterable<string>): string {
   return [...phrases].sort((a, b) => b.length - a.length).join("|");
@@ -706,7 +686,7 @@ function phraseAlternatives(phrases: Iterable<string>): string {
  * one region and never the "america" alias.
  */
 const COUNTRY_PIECE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:(${phraseAlternatives(REGIONS)})|(${phraseAlternatives(COUNTRY_ALIASES.keys())}))(?![\\p{L}\\p{N}])|[\\p{L}\\p{N}]+`,
+  `(?<![\\p{L}\\p{N}])(?:(${phraseAlternatives(REGION_PHRASES)})|(${phraseAlternatives(COUNTRY_ALIASES.keys())}))(?![\\p{L}\\p{N}])|[\\p{L}\\p{N}]+`,
   "gu",
 );
 
@@ -760,13 +740,27 @@ function readCountryName(name: string): CountryName {
  * True when a remote limit's quote is about where the work happens: it uses
  * remote, location or residence wording, or names one of the listed places.
  * The pronoun "us" never names the US; only "US" or "U.S." do.
+ *
+ * A region phrase reads as one token, so "Australia and New Zealand" holds
+ * neither "australia" nor "new zealand". A place is therefore also found as one
+ * of the items such a phrase lists ("australia", "new zealand"), but never as a
+ * word inside a longer name: "America" isn't in "North America", nor "Ireland"
+ * in "Northern Ireland".
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
-  const named = readCountryName(quote.replace(/\bus\b/g, " ")).tokens;
-  return places.some((place) =>
-    readCountryName(place).tokens.some((token) => named.includes(token)),
+  const written = quote.replace(/\bus\b/g, " ");
+  const named = readCountryName(written).tokens;
+  const listed = new Set(
+    named.filter((token) => REGION_PHRASES.has(token)).flatMap((phrase) => phrase.split(" and ")),
   );
+  return places.some((place) => {
+    const placeWords = countryWords(place);
+    return (
+      readCountryName(place).tokens.some((token) => named.includes(token)) ||
+      (placeWords !== "" && listed.has(placeWords))
+    );
+  });
 }
 
 /** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
@@ -808,33 +802,21 @@ function countryWords(name: string): string {
     .join(" ");
 }
 
-/**
- * Region codes Intl may name that aren't countries: the private-use codes (AA,
- * QM–QZ, XA–XZ, ZZ, e.g. "Unknown Region") and the groupings EU, EZ and UN.
- */
-const NOT_A_COUNTRY_CODE = /^(?:AA|Q[M-Z]|X[A-Z]|ZZ|EU|EZ|UN)$/;
-
 let knownCountries: ReadonlySet<string> | null = null;
 
 /**
- * Every country name as `countryWords` writes it: the English name Intl gives
- * each two-letter region code (also with "&" as "and" and without a bracketed
+ * Every country name as `countryWords` writes it: the English name of each
+ * code in `COUNTRY_CODES` (also with "&" as "and" and without a bracketed
  * part, so "Bosnia and Herzegovina" and "Myanmar" count), plus the aliases.
  */
 function knownCountryNames(): ReadonlySet<string> {
   if (knownCountries) return knownCountries;
   const names = new Set<string>(COUNTRY_ALIASES.keys());
-  const display = new Intl.DisplayNames(["en"], { type: "region" });
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  for (const first of letters) {
-    for (const second of letters) {
-      const code = first + second;
-      if (NOT_A_COUNTRY_CODE.test(code)) continue;
-      const name = display.of(code);
-      if (!name || name === code) continue;
-      for (const variant of [name, name.replace(/&/g, "and"), name.replace(/\([^)]*\)/g, "")]) {
-        names.add(countryWords(variant));
-      }
+  for (const code of COUNTRY_CODES) {
+    const name = countryName(code);
+    if (name === code) continue;
+    for (const variant of [name, name.replace(/&/g, "and"), name.replace(/\([^)]*\)/g, "")]) {
+      names.add(countryWords(variant));
     }
   }
   knownCountries = names;

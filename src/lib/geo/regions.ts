@@ -135,13 +135,13 @@ export const REGIONS: readonly Region[] = [
   // "NA" in capitals is North America; Namibia is named in full ("N/A" and "na" are words).
   {
     names: ["North America"],
-    capitalsOnly: [],
+    capitalsOnly: ["NAMER"],
     capitalsEverywhere: ["NA"],
     members: union(NORTH_AMERICA),
   },
   // A US region, listed so "New England" never reads as England.
   { names: ["New England"], capitalsOnly: [], members: union(["US"]) },
-  { names: ["Americas"], capitalsOnly: [], members: union(NORTH_AMERICA, LATAM) },
+  { names: ["Americas"], capitalsOnly: ["AMER"], members: union(NORTH_AMERICA, LATAM) },
   { names: ["Africa"], capitalsOnly: [], members: union(AFRICA) },
   { names: ["Middle East"], capitalsOnly: [], members: union(MIDDLE_EAST) },
   {
