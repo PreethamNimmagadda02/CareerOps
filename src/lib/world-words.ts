@@ -1601,7 +1601,7 @@ export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> 
     "odotamme sinulta",
     // Turkish
     "gereksinimler",
-    "aranan nitelikler",
+    // "aranan nitelikler" is left out: its "nitelikler" already counts as qualifications.
     "is gereksinimleri",
     // Russian
     "требования",
