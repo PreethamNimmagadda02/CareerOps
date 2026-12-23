@@ -16,7 +16,9 @@ import { Dashboard } from "@/components/dashboard";
  */
 export default async function Home() {
   const userId = await requireUserId();
-  if (!userId) redirect("/login");
+  // The middleware already sends visitors without a session to /login, so null here means the
+  // session names a deleted account, and /login would bounce back. Auth.js's sign-out page clears it.
+  if (!userId) redirect("/api/auth/signout");
 
   if (!(await hasCompletedOnboarding(userId))) redirect("/onboarding");
 

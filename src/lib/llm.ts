@@ -6,6 +6,7 @@ import type { ProviderConfig } from "../types.js";
 import { log } from "./logger.js";
 import { paths } from "./paths.js";
 
+// Adding a provider here? Name it in AI_PROVIDERS in web/lib/privacy.ts; tests/privacy.test.ts checks.
 /** Built-in providers, always available without extra config. */
 const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
   zen: {
@@ -21,6 +22,9 @@ const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
     authEnvVar: "NVIDIA_API_KEY",
   },
 };
+
+/** The ids of the built-in providers; the privacy notice names each one. */
+export const BUILTIN_PROVIDER_IDS: readonly string[] = Object.keys(BUILTIN_PROVIDERS);
 
 /**
  * Extra request-body fields a specific model needs, keyed by model id.

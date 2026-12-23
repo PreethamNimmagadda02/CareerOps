@@ -14,6 +14,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  ShieldCheck,
   Sparkles,
   Target,
   Trash2,
@@ -24,11 +25,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
+import { YourData } from "@/components/your-data";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
 import { cn } from "@/lib/utils";
 
@@ -137,6 +140,7 @@ const SECTION_NAV: { id: string; label: string }[] = [
   { id: "section-skills", label: "Skills" },
   { id: "section-education", label: "Education" },
   { id: "section-projects", label: "Projects" },
+  { id: "section-data", label: "Your data" },
 ];
 
 // Icons for the quick nav – matches the Section icons used below.
@@ -149,6 +153,7 @@ const SECTION_ICONS: Record<string, React.ReactNode> = {
   "section-skills": <Zap className="h-4 w-4" />,
   "section-education": <GraduationCap className="h-4 w-4" />,
   "section-projects": <FolderGit2 className="h-4 w-4" />,
+  "section-data": <ShieldCheck className="h-4 w-4" />,
 };
 
 // ── Primitives ─────────────────────────────────────────────────────────────────
@@ -546,6 +551,7 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
           <p className="text-xs text-muted-foreground">PDF · DOC · DOCX · Max 8 MB · auto-fills your profile</p>
         </div>
       </div>
+      <AiNote />
       {resumeKey && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-background px-3 py-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -1367,6 +1373,7 @@ export function ProfileView() {
         </Section>
       )}
 
+      {activeSection === "section-data" && <YourData />}
     </div>
   );
 }

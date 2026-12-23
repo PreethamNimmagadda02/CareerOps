@@ -1,0 +1,186 @@
+import Link from "next/link";
+
+import { Wordmark } from "@/components/brand";
+import {
+  AI_PROVIDERS,
+  BROWSER_STORAGE,
+  CONTACT_PLACEHOLDER,
+  COOKIES,
+  DB_BACKUP_DAYS,
+  HOSTING,
+  LOG_RETENTION_DAYS,
+  PRIVACY_CONTACT,
+  PRIVACY_UPDATED,
+} from "@/lib/privacy";
+
+export const metadata = { title: "Privacy" };
+
+const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+
+const defaultProvider = AI_PROVIDERS.find((p) => p.isDefault) ?? AI_PROVIDERS[0];
+const otherProviders = AI_PROVIDERS.filter((p) => p !== defaultProvider)
+  .map((p) => `${p.name} (${p.site})`)
+  .join(" or ");
+
+const DATA_LINK = "/profile#section-data";
+
+/**
+ * The privacy notice. Public (see `web/lib/public-paths.ts`), outside the signed-in shell,
+ * and static: every fact comes from `web/lib/privacy.ts`.
+ */
+export default function PrivacyPage() {
+  return (
+    <main className="mx-auto max-w-2xl space-y-8 px-4 py-10 sm:px-6">
+      <Link href="/" className="inline-flex min-h-11 items-center">
+        <Wordmark size="sm" />
+      </Link>
+
+      <header className="space-y-2">
+        <h1 className="font-display text-3xl font-bold tracking-tight">Privacy</h1>
+        <p className="text-muted-foreground">
+          {`How CareerOps handles your data. Updated ${PRIVACY_UPDATED}.`}
+        </p>
+      </header>
+
+      <Section title="What we keep">
+        <ul className={LIST}>
+          <li>
+            Your name, email address and picture from Google or GitHub, which you sign in with.
+          </li>
+          <li>
+            The sign-in tokens Google or GitHub issue when you sign in. They are stored with your
+            account and used only for signing in. They are deleted with your account and never
+            included in your download.
+          </li>
+          <li>Your résumé file, and the profile and CV made from it, with your edits.</li>
+          <li>
+            The jobs we find for you or you add, with their scores, AI reports, your notes and
+            status changes.
+          </li>
+          <li>Résumés tailored for a job, and their PDFs.</li>
+          <li>A record of the runs you start, like finding and scoring jobs.</li>
+        </ul>
+      </Section>
+
+      <Section title="Where it's kept">
+        <p>{`On ${HOSTING.provider} in ${HOSTING.place}.`}</p>
+      </Section>
+
+      <Section title="Who else sees it">
+        <ul className={LIST}>
+          <li>
+            AI services. The text of your résumé, including your contact details, is sent to an AI
+            service to fill in your profile. To score a job or tailor your résumé, the AI reads your
+            CV, your preferences and the job description.{" "}
+            {`We use ${defaultProvider.name} (${defaultProvider.site}).`}
+            {otherProviders && ` CareerOps can also be set to use ${otherProviders}.`}
+          </li>
+          <li>Google or GitHub, only to sign you in.</li>
+          <li>
+            Your profile picture is loaded from Google&apos;s or GitHub&apos;s servers, so your
+            browser contacts them when it shows the picture.
+          </li>
+          <li>
+            OpenStreetMap, which gets the letters you type in a location box so it can suggest place
+            names. It doesn&apos;t get your name or account.
+          </li>
+          <li>No ads, analytics or tracking.</li>
+        </ul>
+      </Section>
+
+      <Section title="Cookies">
+        <p>
+          CareerOps sets only sign-in cookies. On a secure connection their names start with{" "}
+          <code className={CODE}>__Secure-</code> or <code className={CODE}>__Host-</code>.
+        </p>
+        <NamedList items={COOKIES} />
+        <p>Your browser also stores:</p>
+        <NamedList items={BROWSER_STORAGE} />
+      </Section>
+
+      <Section title="How long we keep it">
+        <ul className={LIST}>
+          <li>
+            Your data: until you delete your account, at the longest. A suggested job you never
+            acted on is taken off your list after its listing closes.
+          </li>
+          <li>
+            A résumé or tailored PDF you replace or remove: the old copy is kept until you delete
+            your account.
+          </li>
+          <li>{`Server logs: ${days(LOG_RETENTION_DAYS)}.`}</li>
+          <li>{`Database backups: ${days(DB_BACKUP_DAYS)}.`}</li>
+        </ul>
+        <p>Job listings are public and shared by everyone, so they stay when you leave.</p>
+        <p>
+          The AI services and OpenStreetMap have their own rules for how long they keep what they
+          get, which CareerOps doesn&apos;t control.
+        </p>
+      </Section>
+
+      <Section title="Download or delete your data">
+        <ul className={LIST}>
+          <li>
+            Download:{" "}
+            <Link href={DATA_LINK} className={LINK}>
+              Profile → Your data
+            </Link>{" "}
+            → Download my data. You get one file with everything above, except sign-in tokens and
+            the logs of your runs. Files like your résumé are listed by name; download them in
+            CareerOps.
+          </li>
+          <li>
+            Delete:{" "}
+            <Link href={DATA_LINK} className={LINK}>
+              Profile → Your data
+            </Link>{" "}
+            → Delete my account. Everything above is deleted at once and you&apos;re signed out.{" "}
+            {`Database backups clear within ${days(DB_BACKUP_DAYS)}.`}
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="Contact">
+        <p>
+          {PRIVACY_CONTACT ? (
+            <a href={contactHref(PRIVACY_CONTACT)} className={LINK}>
+              {PRIVACY_CONTACT}
+            </a>
+          ) : (
+            CONTACT_PLACEHOLDER
+          )}
+        </p>
+      </Section>
+    </main>
+  );
+}
+
+const LIST = "list-disc space-y-2 pl-5";
+const LINK = "font-medium underline underline-offset-4 hover:text-primary";
+const CODE = "rounded bg-muted px-1 py-0.5 font-mono text-sm";
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3 leading-relaxed">
+      <h2 className="font-display text-xl font-semibold tracking-tight">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function NamedList({ items }: { items: readonly { name: string; purpose: string }[] }) {
+  return (
+    <ul className={LIST}>
+      {items.map(({ name, purpose }) => (
+        <li key={name}>
+          <code className={CODE}>{name}</code> — {purpose}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** An email address becomes a mailto link; anything else is used as the link itself. */
+function contactHref(contact: string): string {
+  return contact.includes("@") && !contact.includes("://") ? `mailto:${contact}` : contact;
+}

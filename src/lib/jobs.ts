@@ -244,6 +244,45 @@ export async function cancelBackgroundJobs(userId: string): Promise<number> {
 }
 
 /**
+ * A running job whose worker checked in this recently can still write. Workers check
+ * in every 2 s (WORKER_HEARTBEAT_MS), so a run quiet this long has lost its worker.
+ */
+export const LIVE_HEARTBEAT_MS = 30_000;
+
+/**
+ * Stop every job the user has, whatever the command, as `cancelBackgroundJobs` does
+ * for background ones: a Queued job is canceled now, a Running one is flagged and its
+ * worker stops it at its next heartbeat. Returns how many jobs were canceled or flagged.
+ */
+export async function stopUserJobs(userId: string, now: Date = new Date()): Promise<number> {
+  const canceledQueued = await db.job.updateMany({
+    where: { userId, status: "Queued" },
+    data: { status: "Canceled", finishedAt: now },
+  });
+  const flaggedRunning = await db.job.updateMany({
+    where: { userId, status: "Running" },
+    data: { cancelRequested: true },
+  });
+  return canceledQueued.count + flaggedRunning.count;
+}
+
+/**
+ * Whether the user has a Running job whose worker checked in within
+ * LIVE_HEARTBEAT_MS of `now`, so it may still write files or rows.
+ */
+export async function hasLiveJob(userId: string, now: Date): Promise<boolean> {
+  const live = await db.job.findFirst({
+    where: {
+      userId,
+      status: "Running",
+      heartbeatAt: { gt: new Date(now.getTime() - LIVE_HEARTBEAT_MS) },
+    },
+    select: { id: true },
+  });
+  return live !== null;
+}
+
+/**
  * Request cancellation of a user's job. A Queued job is canceled immediately; a
  * Running job is flagged so the owning worker kills the child at its next
  * heartbeat. Returns false when there's no matching non-terminal job.

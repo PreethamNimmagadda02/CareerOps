@@ -1,0 +1,82 @@
+/**
+ * The facts the privacy notice (`/privacy`) states, kept in one place so the page, the
+ * footer and the AI note on résumé upload say the same thing. Data only: no server imports,
+ * so client components can use it too. `tests/privacy.test.ts` checks these against the code
+ * and the Terraform they describe.
+ */
+
+/** When the notice last changed. */
+export const PRIVACY_UPDATED = "23 Dec 2026";
+
+export interface AiProvider {
+  /** The id in `BUILTIN_PROVIDERS` in `src/lib/llm.ts`. */
+  id: string;
+  name: string;
+  site: string;
+  /** Used when `CAREER_OPS_PROVIDER` isn't set, which is the case in production. */
+  isDefault: boolean;
+}
+
+/** Every built-in AI provider, the default first. */
+export const AI_PROVIDERS: readonly AiProvider[] = [
+  { id: "nvidia", name: "NVIDIA", site: "build.nvidia.com", isDefault: true },
+  { id: "zen", name: "OpenCode Zen", site: "opencode.ai", isDefault: false },
+];
+
+/** "A or B", or "A, B or C". */
+function joinOr(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/** The providers' names, the default first: "NVIDIA or OpenCode Zen". */
+export function aiProviderNames(): string {
+  const ordered = [...AI_PROVIDERS].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  return joinOr(ordered.map((p) => p.name));
+}
+
+/** Where everything is stored: `aws_region` in `deploy/terraform/variables.tf`. */
+export const HOSTING = {
+  provider: "Amazon Web Services (AWS)",
+  region: "ap-southeast-2",
+  place: "Sydney, Australia",
+} as const;
+
+/** CloudWatch log retention, `retention_in_days` in `deploy/terraform/main.tf`. */
+export const LOG_RETENTION_DAYS = 14;
+
+/** RDS automated backups, `backup_retention_period` in `deploy/terraform/services.tf`. */
+export const DB_BACKUP_DAYS = 1;
+
+/** Auth.js's default session length; `web/auth.config.ts` sets none. */
+export const SIGN_IN_DAYS = 30;
+
+/** The cookies the app sets: only Auth.js's. */
+export const COOKIES: readonly { name: string; purpose: string }[] = [
+  {
+    name: "authjs.session-token",
+    purpose: `Keeps you signed in, for up to ${SIGN_IN_DAYS} days.`,
+  },
+  { name: "authjs.csrf-token", purpose: "Protects the sign-in and sign-out forms." },
+  { name: "authjs.callback-url", purpose: "The page to go back to after you sign in." },
+  {
+    name: "authjs.pkce.code_verifier",
+    purpose:
+      "Set, along with similar cookies, for a few minutes while you sign in with Google or GitHub.",
+  },
+];
+
+/** What the app keeps in the browser's local storage. */
+export const BROWSER_STORAGE: readonly { name: string; purpose: string }[] = [
+  { name: "theme", purpose: "Your light or dark theme." },
+  {
+    name: "careerops:reveal-topscore",
+    purpose: "Your best score so far, so its celebration shows once.",
+  },
+];
+
+// TODO(owner): put the address people should write to about their data (an email or a contact page URL).
+// Until it is set, the privacy page shows CONTACT_PLACEHOLDER. Fill this in before deploying.
+export const PRIVACY_CONTACT: string | null = null;
+
+export const CONTACT_PLACEHOLDER = "Contact address to be added.";

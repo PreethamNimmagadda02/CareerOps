@@ -9,7 +9,7 @@
  * operations O(1) regardless of total user count.
  */
 
-import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_CV as TABLE, buildUpdateExpression } from "./dynamo.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -140,4 +140,12 @@ export async function patchCV(
       ...params,
     }),
   );
+}
+
+/**
+ * Delete the user's CV. A user with no stored CV is not an error: DynamoDB
+ * deletes nothing and succeeds, so this is safe to repeat.
+ */
+export async function deleteCV(userId: string): Promise<void> {
+  await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: pk(userId), SK } }));
 }
