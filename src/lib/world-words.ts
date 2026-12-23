@@ -616,8 +616,16 @@ export const PAY_PERIOD_WORDS: Readonly<Record<"year" | "month" | "hour", readon
 };
 
 /**
+ * Period words that are also everyday text ("Pittsburgh, PA", "9 am to 5 pm", "5 p.m."): they
+ * count only right after the amount, its scale or its currency. Each is in PAY_PERIOD_WORDS.
+ */
+export const PAY_PERIOD_RIGHT_AFTER_WORDS: readonly string[] = ["pa", "p.a.", "pm", "p.m."];
+
+/**
  * Scale words right after a number, stored folded, each with what it multiplies the number by
  * ("30 lakh", "1.2 crore", "180k", "2,5 Mio."). "lpa" (lakhs per annum) also says the pay is yearly.
+ * The Japanese, Chinese and Korean scales are one character, written straight after the number
+ * and before the currency ("500万円", "2万元", "5000만원").
  */
 export const MONEY_SCALE_WORDS: Readonly<Record<string, number>> = {
   k: 1e3,
@@ -650,12 +658,22 @@ export const MONEY_SCALE_WORDS: Readonly<Record<string, number>> = {
   mrd: 1e9,
   milliard: 1e9,
   milliarden: 1e9,
+  万: 1e4,
+  萬: 1e4,
+  億: 1e8,
+  亿: 1e8,
+  만: 1e4,
+  억: 1e8,
 };
 
-/** Words between two amounts that make them a range ("30 to 40 lakh", "60-70k"). Stored folded. */
+/**
+ * Words between two amounts that make them a range ("30 to 40 lakh", "60-70k", "400〜600万円").
+ * Stored folded.
+ */
 export const PAY_RANGE_WORDS: readonly string[] = [
   "-",
   "~",
+  "〜",
   "to",
   "till",
   "bis",
@@ -666,6 +684,15 @@ export const PAY_RANGE_WORDS: readonly string[] = [
   "tot",
   "do",
 ];
+
+/**
+ * Words before the first of two amounts that make an "and" word between them a range word:
+ * "between 100k and 120k", "entre 30 y 40 mil", "zwischen 50.000 und 60.000 €". Stored folded.
+ */
+export const PAY_BETWEEN_WORDS: readonly string[] = ["between", "entre", "zwischen"];
+
+/** The "and" words that join a range after a PAY_BETWEEN_WORDS word, and only then. Stored folded. */
+export const PAY_BETWEEN_AND_WORDS: readonly string[] = ["and", "y", "e", "et", "und"];
 
 /** Words before a lone amount that make it a maximum ("up to $200k"). Stored folded. */
 export const PAY_UP_TO_WORDS: readonly string[] = [

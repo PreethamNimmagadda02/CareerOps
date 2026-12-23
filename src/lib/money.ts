@@ -5,6 +5,8 @@
  */
 import { escapeRegExp, foldText, unicodeWordPattern } from "./geo/fold.js";
 import {
+  CURRENCY_CODE_WORDS,
+  CURRENCY_MARK_EXTRA_PRIMARY,
   CURRENCY_MARK_EXTRAS,
   currencyForCountry,
   isCurrencyCode,
@@ -12,6 +14,9 @@ import {
 } from "./geo/locale-data.js";
 import {
   MONEY_SCALE_WORDS,
+  PAY_BETWEEN_AND_WORDS,
+  PAY_BETWEEN_WORDS,
+  PAY_PERIOD_RIGHT_AFTER_WORDS,
   PAY_PERIOD_WORDS,
   PAY_RANGE_WORDS,
   PAY_UP_TO_WORDS,
@@ -51,10 +56,22 @@ const INDIAN_SCALE_WORDS: readonly string[] = [
 ];
 
 /**
+ * Thousands words from languages that group digits with dots ("1.500 mil" in Spanish, "1.500 Tsd."
+ * in German), so one dot before them stays a grouping mark. Before any other scale it is a decimal
+ * point: "$1.250M" is 1.25 million.
+ */
+const DOT_GROUPED_SCALES: ReadonlySet<string> = new Set(["mil", "tsd"]);
+
+/**
  * A written number: digits, with ".", ",", apostrophes or a three-digit space group between runs.
  * A "." before it is let through here; readAmounts keeps only the one that ends a mark ("Rs.30,000").
+ * Only readAmounts uses it, through exec, and it sets lastIndex itself.
  */
 const AMOUNT = /(?<![\p{N},'’])\d+(?:(?:[.,'’]|[ \u00a0\u202f\u2009](?=\d{3}(?!\d)))\d+)*/gu;
+/** A space AMOUNT allows between three-digit groups. */
+const GROUP_SPACE = /[ \u00a0\u202f\u2009]/;
+/** A ".", "," or apostrophe before exactly three digits: a grouping mark ("100,000"). */
+const GROUPING_MARK = /[.,'’](?=\d{3}(?!\d))/;
 /** The word right after a number: "k", "lakh", "Mio.". */
 const SCALE_WORD = /^\s?(\p{L}+)(\.)?(?![\p{L}\p{N}])/u;
 /** Three capitals; a digit may follow, so "USD120k" and "SGD8k" read. */
@@ -64,6 +81,13 @@ const ISO_CODE_AT_END = /(?:^|[^\p{L}\p{N}])([A-Z]{3})$/u;
 const LETTER = /\p{L}/u;
 const LETTERS_AND_DOTS = /^[\p{L}.]+$/u;
 const SEPARATORS = /[ \u00a0\u202f\u2009'’]/g;
+/** One Han, kana or Hangul letter: Japanese, Chinese and Korean write numbers against their words. */
+const CJK_LETTER = /^(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]$/u;
+/** One letter of a script that writes a number straight after a word ("年収600万円"), Thai too. */
+const UNSPACED_LETTER =
+  /^(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}]$/u;
+/** A letter or digit at a word's edge: that edge needs a fence. */
+const WORD_EDGE = /^[\p{L}\p{N}]$/u;
 
 interface Mark {
   /** Every currency this mark can stand for, most likely first. */
@@ -72,6 +96,11 @@ interface Mark {
   primary?: string;
   /** Made of letters (and dots) only, so it needs more evidence than a symbol does. */
   lettersOnly: boolean;
+  /**
+   * One Han or Hangul letter ("円", "元", "원"): it counts only straight after an amount, and the
+   * letters around it don't matter, since those languages write it against the number and words.
+   */
+  cjk: boolean;
   /**
    * How Intl writes a letters-only mark ("Ft", "kr", "KM"). Such a mark matches only that way or
    * in all capitals, so "6 ft" and "10 km" are not money. Left out for marks people write in any
@@ -84,11 +113,21 @@ interface Tables {
   marks: Map<string, Mark>;
   longestMark: number;
   scales: Map<string, number>;
+  /** A one-character Han or Hangul scale right after a number: "万" in "500万円". */
+  cjkScale: RegExp;
   ranges: Set<string>;
-  periodPattern: RegExp;
+  /** "and" words that join a range after a "between" word. */
+  betweenAnd: Set<string>;
+  /** A "between" word that ends the text it is tested on. */
+  betweenLast: RegExp;
+  /** Any period word at the start of folded text, after spaces or a "+"; the word is group 1. */
+  periodRightAfter: RegExp;
+  /** A period word anywhere, leaving out the ones that count only right after an amount. */
+  periodAnywhere: RegExp;
   periodOf: Map<string, PayPeriod>;
   /** An up-to word that ends the text it is tested on. */
   upToLast: RegExp;
+  codeWords: Set<string>;
 }
 
 let tables: Tables | undefined;
@@ -96,9 +135,14 @@ let tables: Tables | undefined;
 /** The currency marks Intl writes in English, merged with the extras people also write. */
 function buildMarks(): Map<string, Mark> {
   const marks = new Map<string, Mark>();
+  const blank = (key: string): Mark => ({
+    codes: [],
+    lettersOnly: LETTERS_AND_DOTS.test(key),
+    cjk: CJK_LETTER.test(key),
+  });
   const add = (mark: string, code: string, primary: boolean) => {
     const key = LETTER.test(mark) ? mark.toLowerCase() : mark;
-    const entry = marks.get(key) ?? { codes: [], lettersOnly: LETTERS_AND_DOTS.test(key) };
+    const entry = marks.get(key) ?? blank(key);
     if (!entry.codes.includes(code)) entry.codes.push(code);
     if (primary) entry.primary ??= code;
     if (entry.lettersOnly) {
@@ -128,14 +172,44 @@ function buildMarks(): Map<string, Mark> {
     }
   }
 
-  // CURRENCY_MARK_EXTRAS is a plain object, so it is only ever read through entries.
+  // The extras tables are plain objects, so they are only ever read through entries and hasOwn.
   for (const [key, codes] of Object.entries(CURRENCY_MARK_EXTRAS)) {
-    const entry = marks.get(key) ?? { codes: [], lettersOnly: LETTERS_AND_DOTS.test(key) };
+    const entry = marks.get(key) ?? blank(key);
     entry.codes = [...codes, ...entry.codes.filter((code) => !codes.includes(code))];
+    if (Object.hasOwn(CURRENCY_MARK_EXTRA_PRIMARY, key)) {
+      entry.primary ??= CURRENCY_MARK_EXTRA_PRIMARY[key];
+    }
     delete entry.spellings;
     marks.set(key, entry);
   }
   return marks;
+}
+
+/**
+ * The period words as one alternation: grouped by which ends need a word fence ("/yr" needs none
+ * before it, "p.a." none after it), longest first within a group, with one fence pair around each
+ * group, since a fence on every word makes a pattern slow to compile. A word could hide a longer
+ * one from another group only if the longer one were the shorter plus symbols ("pa", "pa."); the
+ * table has no such pair, and tests/money.test.ts reads every word on its own.
+ */
+function periodAlternation(words: readonly string[]): string {
+  const groups = new Map<string, string[]>();
+  for (const word of words) {
+    const characters = Array.from(word);
+    const before = WORD_EDGE.test(characters[0] ?? "") ? "(?<![\\p{L}\\p{N}])" : "";
+    const after = WORD_EDGE.test(characters[characters.length - 1] ?? "")
+      ? "(?![\\p{L}\\p{N}])"
+      : "";
+    const key = `${before}\n${after}`;
+    groups.set(key, [...(groups.get(key) ?? []), word]);
+  }
+  return [...groups]
+    .map(([key, group]) => {
+      const [before, after] = key.split("\n");
+      const longestFirst = [...group].sort((a, b) => b.length - a.length).map(escapeRegExp);
+      return `${before}(?:${longestFirst.join("|")})${after}`;
+    })
+    .join("|");
 }
 
 function getTables(): Tables {
@@ -149,11 +223,8 @@ function getTables(): Tables {
   for (const [word, multiplier] of Object.entries(MONEY_SCALE_WORDS)) {
     scales.set(foldText(word), multiplier);
   }
+  const cjkScales = [...scales.keys()].filter((word) => CJK_LETTER.test(word));
 
-  const ranges = new Set(PAY_RANGE_WORDS.map(foldText));
-
-  // unicodeWordPattern always guards both ends, so "/yr" after "60" would never match: a guard
-  // goes only where an entry starts or ends with a letter or digit.
   const periodOf = new Map<string, PayPeriod>();
   for (const period of PAY_PERIODS) {
     for (const word of PAY_PERIOD_WORDS[period]) {
@@ -161,26 +232,25 @@ function getTables(): Tables {
       if (folded !== "" && !periodOf.has(folded)) periodOf.set(folded, period);
     }
   }
-  const wordCharacter = /[\p{L}\p{N}]/u;
-  const alternatives = [...periodOf.keys()]
-    .sort((a, b) => b.length - a.length)
-    .map((word) => {
-      const characters = Array.from(word);
-      const before = wordCharacter.test(characters[0] ?? "") ? "(?<![\\p{L}\\p{N}])" : "";
-      const after = wordCharacter.test(characters[characters.length - 1] ?? "")
-        ? "(?![\\p{L}\\p{N}])"
-        : "";
-      return `${before}${escapeRegExp(word)}${after}`;
-    });
+  const periodWords = [...periodOf.keys()];
+  const rightAfterOnly = new Set(PAY_PERIOD_RIGHT_AFTER_WORDS.map(foldText));
 
   tables = {
     marks,
     longestMark,
     scales,
-    ranges,
-    periodPattern: new RegExp(alternatives.join("|"), "u"),
+    cjkScale: new RegExp(`^\\s?([${cjkScales.map(escapeRegExp).join("")}])`, "u"),
+    ranges: new Set(PAY_RANGE_WORDS.map(foldText)),
+    betweenAnd: new Set(PAY_BETWEEN_AND_WORDS.map(foldText)),
+    betweenLast: new RegExp(`(?:${unicodeWordPattern(PAY_BETWEEN_WORDS).source})$`, "u"),
+    periodRightAfter: new RegExp(`^[+\\s]*(${periodAlternation(periodWords)})`, "u"),
+    periodAnywhere: new RegExp(
+      periodAlternation(periodWords.filter((word) => !rightAfterOnly.has(word))),
+      "u",
+    ),
     periodOf,
     upToLast: new RegExp(`(?:${unicodeWordPattern(PAY_UP_TO_WORDS).source})$`, "u"),
+    codeWords: new Set(CURRENCY_CODE_WORDS),
   };
   return tables;
 }
@@ -195,8 +265,12 @@ function lowerSameLength(text: string): string {
   }).join("");
 }
 
-/** The number a written amount stands for ("1,20,000", "70.000", "2,5", "1'234.50"), or null. */
-function numberValue(written: string): number | null {
+/**
+ * The number a written amount stands for ("1,20,000", "70.000", "2,5", "1'234.50"), or null.
+ * One "." before exactly three digits is grouping ("70.000"), unless `scaled`: then it is a
+ * decimal point, so "$1.250M" is 1.25 million, not 1,250 million.
+ */
+function numberValue(written: string, scaled: boolean): number | null {
   const plain = written.replace(SEPARATORS, "");
   const dots = plain.split(".").length - 1;
   const commas = plain.split(",").length - 1;
@@ -214,7 +288,7 @@ function numberValue(written: string): number | null {
     if (groups.slice(1).some((group) => group.length !== 3)) return null;
     digits = groups.join("");
   } else if (dots === 1) {
-    digits = /\.\d{3}$/.test(plain) ? plain.replace(".", "") : plain;
+    digits = !scaled && /\.\d{3}$/.test(plain) ? plain.replace(".", "") : plain;
   } else {
     digits = plain;
   }
@@ -242,11 +316,15 @@ interface Occurrence {
   end: number;
   codes: readonly string[];
   primary?: string;
+  /** A capital ISO code ("CAD"), not a symbol or a mark. */
+  iso: boolean;
 }
 
 interface Reading {
   amounts: Amount[];
   occurrences: Occurrence[];
+  /** The marks and codes next to each amount, in text order; amounts with none are left out. */
+  next: Map<Amount, Occurrence[]>;
 }
 
 /**
@@ -259,9 +337,13 @@ function writtenAsMark(mark: Mark, written: string): boolean {
 
 /**
  * Whether a number that follows a letter is part of a word ("EC2", "Q3") rather than an amount
- * after a mark or a currency code: "R600", "Rs30", "RM8000" and "USD120k" are amounts.
+ * after a mark or a currency code: "R600", "Rs30", "RM8000" and "USD120k" are amounts. So is a
+ * number after a Han, kana, Hangul or Thai letter ("年収600万円"): those scripts put no space there.
  */
 function insideWord(t: string, start: number, marks: Map<string, Mark>): boolean {
+  if (UNSPACED_LETTER.test(Array.from(t.slice(Math.max(0, start - 2), start)).pop() ?? "")) {
+    return false;
+  }
   const code = ISO_CODE_AT_END.exec(t.slice(Math.max(0, start - 4), start))?.[1];
   if (code !== undefined && isCurrencyCode(code)) return false;
   const run = /\p{L}+$/u.exec(t.slice(0, start));
@@ -288,24 +370,66 @@ function followsDottedMark(t: string, start: number, { marks, longestMark }: Tab
   return false;
 }
 
+/**
+ * When AMOUNT joined a stray number to the amount after it across a space, where in `written`
+ * that amount starts; else 0. A number that is part of a word ("L5", "E6") never reaches across
+ * a space, and a space group never comes before a ",", "." or apostrophe group: "Grade 7 100,000"
+ * is 7 and 100,000, while "1 000 000" and "1 000,50" are one number each.
+ */
+function strayNumberEnd(
+  t: string,
+  start: number,
+  written: string,
+  marks: Map<string, Mark>,
+): number {
+  const space = written.search(GROUP_SPACE);
+  if (space === -1) return 0;
+  if (LETTER.test(t.charAt(start - 1)) && insideWord(t, start, marks)) return space + 1;
+  const grouping = written.search(GROUPING_MARK);
+  if (grouping < space) return 0;
+  let cut = grouping;
+  while (!GROUP_SPACE.test(written.charAt(cut - 1))) cut--;
+  return cut;
+}
+
+/** Whether an amount with this scale ends in a Han or Hangul scale ("500万", "5000만"). */
+const hasCjkScale = (amount: Amount | undefined): boolean =>
+  amount?.scale !== undefined && CJK_LETTER.test(amount.scale);
+
 function readAmounts(t: string, tab: Tables): Amount[] {
   const { marks, scales } = tab;
   const amounts: Amount[] = [];
-  for (const match of t.matchAll(AMOUNT)) {
+  AMOUNT.lastIndex = 0;
+  for (let match = AMOUNT.exec(t); match !== null; match = AMOUNT.exec(t)) {
     const start = match.index;
+    const stray = strayNumberEnd(t, start, match[0], marks);
+    if (stray > 0) {
+      // The stray number ("Grade 7", "L5") is no amount; read again from the one after it.
+      AMOUNT.lastIndex = start + stray;
+      continue;
+    }
     const numberEnd = start + match[0].length;
     const after = t.slice(numberEnd);
     if (/^\s?%/.test(after)) continue;
     if (t.charAt(start - 1) === "." && !followsDottedMark(t, start, tab)) continue;
     if (LETTER.test(t.charAt(start - 1)) && insideWord(t, start, marks)) continue;
 
-    const written = numberValue(match[0]);
-    if (written === null) continue;
+    // "1億2千万円", "1万5000元": a number written in parts, which this doesn't add up. Neither
+    // part is read.
+    const previous = amounts[amounts.length - 1];
+    if (
+      previous !== undefined &&
+      hasCjkScale(previous) &&
+      (start === previous.end || (start === previous.end + 1 && /\s/.test(t.charAt(previous.end))))
+    ) {
+      amounts.pop();
+      continue;
+    }
 
     let end = numberEnd;
     let multiplier = 1;
     let scale: string | undefined;
-    const word = SCALE_WORD.exec(after);
+    const word = tab.cjkScale.exec(after) ?? SCALE_WORD.exec(after);
     if (word) {
       const folded = foldText(word[1] ?? "");
       const found = scales.get(folded);
@@ -315,6 +439,14 @@ function readAmounts(t: string, tab: Tables): Amount[] {
         end = numberEnd + word[0].length;
       }
     }
+
+    // A Han, kana or Hangul letter straight after the amount that is no scale or currency mark
+    // makes it a count ("3年", "2名") or a number this doesn't read ("500千円"): no amount.
+    const next = String.fromCodePoint(t.codePointAt(end) ?? 0x20);
+    if (CJK_LETTER.test(next) && !marks.get(next)?.cjk) continue;
+
+    const written = numberValue(match[0], scale !== undefined && !DOT_GROUPED_SCALES.has(scale));
+    if (written === null) continue;
 
     // Rounding to 15 digits drops the float noise a scale adds (1.15 × 1e5). An unscaled amount is
     // exact already, and rounding would change a 16-digit one.
@@ -330,7 +462,7 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
 
   for (const match of t.matchAll(ISO_CODE)) {
     if (isCurrencyCode(match[0])) {
-      found.push({ start: match.index, end: match.index + 3, codes: [match[0]] });
+      found.push({ start: match.index, end: match.index + 3, codes: [match[0]], iso: true });
     }
   }
 
@@ -347,7 +479,9 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
       const mark = tab.marks.get(lower.slice(index, index + size));
       if (!mark) continue;
       const end = index + size;
-      if (mark.lettersOnly) {
+      if (mark.cjk) {
+        if (!directlyAfterAmount(index)) continue;
+      } else if (mark.lettersOnly) {
         if (!writtenAsMark(mark, t.slice(index, end))) continue;
         if (LETTER.test(t.charAt(index - 1)) || LETTER.test(t.charAt(end))) continue;
         if (amounts.some((amount) => index < amount.end && end > amount.start)) continue;
@@ -362,6 +496,7 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
         end,
         codes: mark.codes,
         ...(mark.primary ? { primary: mark.primary } : {}),
+        iso: false,
       };
     }
     return null;
@@ -389,41 +524,99 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
   return kept;
 }
 
+/** The marks and codes next to each amount: touching it, or one space away, before or after it. */
+function marksNextTo(
+  t: string,
+  amounts: readonly Amount[],
+  occurrences: readonly Occurrence[],
+): Map<Amount, Occurrence[]> {
+  const byStart = new Map(amounts.map((amount) => [amount.start, amount]));
+  const byEnd = new Map(amounts.map((amount) => [amount.end, amount]));
+  const next = new Map<Amount, Occurrence[]>();
+  const add = (amount: Amount | undefined, occurrence: Occurrence) => {
+    if (amount) next.set(amount, [...(next.get(amount) ?? []), occurrence]);
+  };
+  for (const occurrence of occurrences) {
+    const { start, end } = occurrence;
+    add(byStart.get(end) ?? (t.charAt(end) === " " ? byStart.get(end + 1) : undefined), occurrence);
+    add(
+      byEnd.get(start) ?? (t.charAt(start - 1) === " " ? byEnd.get(start - 1) : undefined),
+      occurrence,
+    );
+  }
+  return next;
+}
+
+/**
+ * ISO codes that are also English words ("ALL 50 states", "Senior PHP developer") count only next
+ * to an amount, and only while no amount has another mark or code next to it. When one does, they
+ * give way, and so do the amounts only they marked: "ALL 50 states, $100k" is $100k.
+ */
+function dropCodeWords(t: string, reading: Reading, codeWords: ReadonlySet<string>): Reading {
+  const { amounts, occurrences, next } = reading;
+  const isCodeWord = (occurrence: Occurrence) =>
+    occurrence.iso && codeWords.has(occurrence.codes[0] ?? "");
+  if (!occurrences.some(isCodeWord)) return reading;
+
+  const marked = (amount: Amount) => next.get(amount)?.some((o) => !isCodeWord(o)) ?? false;
+  const keptAmounts = amounts.some(marked)
+    ? amounts.filter((amount) => marked(amount) || !next.has(amount))
+    : amounts;
+  const nextToKept = new Set(keptAmounts.flatMap((amount) => next.get(amount) ?? []));
+  const keptOccurrences = occurrences.filter((o) => !isCodeWord(o) || nextToKept.has(o));
+  return {
+    amounts: keptAmounts,
+    occurrences: keptOccurrences,
+    next: marksNextTo(t, keptAmounts, keptOccurrences),
+  };
+}
+
 /** Steps shared by parseSalary and mentionsMoney: the amounts in the text and every currency mark. */
 function readMoney(t: string): Reading {
-  if (!/\d/.test(t)) return { amounts: [], occurrences: [] };
+  if (!/\d/.test(t)) return { amounts: [], occurrences: [], next: new Map() };
   const tab = getTables();
   const amounts = readAmounts(t, tab);
-  if (amounts.length === 0) return { amounts, occurrences: [] };
-  return { amounts, occurrences: readOccurrences(t, amounts, tab) };
+  if (amounts.length === 0) return { amounts, occurrences: [], next: new Map() };
+  const occurrences = readOccurrences(t, amounts, tab);
+  const reading = { amounts, occurrences, next: marksNextTo(t, amounts, occurrences) };
+  return dropCodeWords(t, reading, tab.codeWords);
 }
 
 function prepare(text: string): string {
   return text.normalize("NFKC").slice(0, MAX_TEXT_LENGTH);
 }
 
-/** The earliest mark decides: its only code, else the default or the mark's own code. */
+/**
+ * The currency of the amounts read. The earliest mark or code next to them decides, else the
+ * earliest anywhere: its only code; else a code next to them that it can stand for ("$120k CAD");
+ * else the default currency, when it is one of them; else the mark's own currency.
+ */
 function pickCurrency(
-  occurrences: readonly Occurrence[],
+  read: readonly Amount[],
+  { occurrences, next }: Reading,
   defaultCurrency: string | null | undefined,
 ): string | undefined {
   const fallback = isCurrencyCode(defaultCurrency) ? defaultCurrency : undefined;
-  const first = occurrences[0];
+  const nearby = new Set(read.flatMap((amount) => next.get(amount) ?? []));
+  const near = occurrences.filter((occurrence) => nearby.has(occurrence));
+  const first = near[0] ?? occurrences[0];
   if (!first) return fallback;
   if (first.codes.length === 1) return first.codes[0];
+  const named = near.find((o) => o.iso && first.codes.includes(o.codes[0] ?? ""));
+  if (named) return named.codes[0];
   if (fallback !== undefined && first.codes.includes(fallback)) return fallback;
   return first.primary;
 }
 
 /**
- * Whether an up-to word ("up to", "bis zu") comes right before the amount: nothing but spaces,
- * currency marks or a capital ISO code stands between them.
+ * Whether a word the pattern matches ("up to", "between") comes right before the amount: nothing
+ * but spaces, currency marks or a capital ISO code stands between them.
  */
-function followsUpTo(
+function precededBy(
   t: string,
   amount: Amount,
   occurrences: readonly Occurrence[],
-  upToLast: RegExp,
+  wordLast: RegExp,
 ): boolean {
   let end = amount.start;
   for (;;) {
@@ -432,16 +625,19 @@ function followsUpTo(
     if (!mark) break;
     end = mark.start;
   }
-  return upToLast.test(foldText(t.slice(0, end)));
+  return wordLast.test(foldText(t.slice(0, end)));
 }
 
-/** Whether the text between two amounts, marks and ISO codes aside, is a word for "to". */
+/**
+ * Whether the text between two amounts, marks and ISO codes aside, is a word for "to", or an
+ * "and" after a "between" word before the first ("between 100k and 120k").
+ */
 function joinsAsRange(
   t: string,
   first: Amount,
   second: Amount,
   occurrences: readonly Occurrence[],
-  ranges: ReadonlySet<string>,
+  tab: Tables,
 ): boolean {
   let between = "";
   let position = first.end;
@@ -451,23 +647,70 @@ function joinsAsRange(
     position = occurrence.end;
   }
   between += t.slice(position, second.start);
-  return ranges.has(foldText(between));
+  const word = foldText(between);
+  if (tab.ranges.has(word)) return true;
+  return tab.betweenAnd.has(word) && precededBy(t, first, occurrences, tab.betweenLast);
+}
+
+/**
+ * Whether two amounts' marks can name the same currency: "$120k-$150k CAD" can, "€60k – $70k"
+ * can't. An amount with no mark next to it goes with any.
+ */
+function sameCurrency(
+  first: readonly Occurrence[] | undefined,
+  second: readonly Occurrence[] | undefined,
+): boolean {
+  if (!first || !second) return true;
+  const codes = new Set(first.flatMap((occurrence) => occurrence.codes));
+  return second.some((occurrence) => occurrence.codes.some((code) => codes.has(code)));
+}
+
+/**
+ * The pay period the text states. A period word right after an amount read, its scale or its
+ * currency wins ("Pittsburgh, PA - $55/hr" is hourly). Else the first period word anywhere, but
+ * the ones that are also everyday text ("pa", "pm") count only right after.
+ */
+function readPeriod(
+  t: string,
+  { amounts, occurrences }: Reading,
+  read: readonly Amount[],
+  tab: Tables,
+): PayPeriod | undefined {
+  if (amounts.some((amount) => amount.scale === "lpa")) return "year";
+  for (const amount of read) {
+    let end = amount.end;
+    const mark = occurrences.find(
+      (o) => o.start === end || (o.start === end + 1 && t.charAt(end) === " "),
+    );
+    if (mark) end = mark.end;
+    const word = tab.periodRightAfter.exec(foldText(t.slice(end)))?.[1];
+    if (word !== undefined) return tab.periodOf.get(word);
+  }
+  const word = tab.periodAnywhere.exec(foldText(t))?.[0];
+  return word === undefined ? undefined : tab.periodOf.get(word);
 }
 
 /** Amounts, currency and period from salary text in any common style; null when it has no amount. */
 export function parseSalary(text: string, defaultCurrency?: string | null): Salary | null {
   if (typeof text !== "string") return null;
   const t = prepare(text);
-  const { amounts, occurrences } = readMoney(t);
+  const reading = readMoney(t);
+  const { amounts, occurrences, next } = reading;
   const first = amounts[0];
   if (!first) return null;
 
   const tab = getTables();
+  const read: Amount[] = [first];
   let min: number | undefined;
   let max: number | undefined;
 
   const second = amounts[1];
-  if (second && joinsAsRange(t, first, second, occurrences, tab.ranges)) {
+  if (
+    second &&
+    joinsAsRange(t, first, second, occurrences, tab) &&
+    sameCurrency(next.get(first), next.get(second))
+  ) {
+    read.push(second);
     // "60-70k" and "30 to 40 lakh": the scale written after the second amount is meant for both.
     const low =
       first.scale === undefined && second.scale !== undefined && first.written < 1000
@@ -475,7 +718,7 @@ export function parseSalary(text: string, defaultCurrency?: string | null): Sala
         : first.value;
     min = Math.min(low, second.value);
     max = Math.max(low, second.value);
-  } else if (followsUpTo(t, first, occurrences, tab.upToLast)) {
+  } else if (precededBy(t, first, occurrences, tab.upToLast)) {
     max = first.value;
   } else {
     min = first.value;
@@ -485,16 +728,10 @@ export function parseSalary(text: string, defaultCurrency?: string | null): Sala
   if (min !== undefined) salary.min = min;
   if (max !== undefined) salary.max = max;
 
-  const currency = pickCurrency(occurrences, defaultCurrency);
+  const currency = pickCurrency(read, reading, defaultCurrency);
   if (currency !== undefined) salary.currency = currency;
 
-  let period: PayPeriod | undefined;
-  if (amounts.some((amount) => amount.scale === "lpa")) {
-    period = "year";
-  } else {
-    const written = tab.periodPattern.exec(foldText(t));
-    if (written) period = tab.periodOf.get(written[0]);
-  }
+  const period = readPeriod(t, reading, read, tab);
   if (period !== undefined) salary.period = period;
   return salary;
 }

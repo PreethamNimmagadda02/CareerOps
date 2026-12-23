@@ -9,7 +9,7 @@
  * Pure: no I/O. `Compensation` comes in with `import type`, so a client bundle that imports this
  * file never pulls in the DynamoDB store.
  */
-import { currencyForCountry, isCurrencyCode } from "./geo/locale-data.js";
+import { CURRENCY_CODE_WORDS, currencyForCountry, isCurrencyCode } from "./geo/locale-data.js";
 import { PAY_PERIODS, type PayPeriod, type Salary } from "./money.js";
 import { validTimeZone } from "./dates.js";
 import type { Compensation } from "./profile-store.js";
@@ -29,15 +29,22 @@ export function profileCountry(profile: ProfileLocaleFields | null | undefined):
   return named.length === 1 ? (named[0] ?? null) : null;
 }
 
-/** The structured currency code, else the old free-text currency when it is a code, else the country's. */
+/**
+ * The structured currency code, else the old free-text currency when it is a code, else the
+ * country's. A free-text code that is also an English word ("All", "Top") counts only when it is
+ * written in capitals.
+ */
 export function profileCurrency(profile: ProfileLocaleFields | null | undefined): string | null {
   const compensation = profile?.compensation;
   const structured = compensation?.currency_code;
   if (isCurrencyCode(structured)) return structured;
   const text = compensation?.currency;
   if (typeof text === "string") {
-    const code = text.trim().toUpperCase();
-    if (isCurrencyCode(code)) return code;
+    const written = text.trim();
+    const code = written.toUpperCase();
+    if (isCurrencyCode(code) && (written === code || !CURRENCY_CODE_WORDS.includes(code))) {
+      return code;
+    }
   }
   return currencyForCountry(profileCountry(profile));
 }

@@ -8,8 +8,10 @@ export type PaperSize = "Letter" | "A4";
 
 /**
  * ISO 4217 code for every code in COUNTRY_CODES, keyed by ISO alpha-2, A–Z. null only for AQ.
- * A territory without a currency of its own uses its sovereign country's. Where two currencies
- * circulate, the one prices and salaries are quoted in wins (PA: USD, not the balboa).
+ * A territory without a currency of its own uses its sovereign country's. A country with a
+ * currency of its own maps to it, even where US dollars also circulate (KH: KHR, LB: LBP,
+ * LR: LRD, ZW: ZWG). The one exception is PA: USD, not the balboa, since the balboa exists only
+ * as coins and prices and salaries are quoted in dollars.
  */
 export const COUNTRY_CURRENCY: Readonly<Record<string, string | null>> = Object.freeze({
   AD: "EUR",
@@ -301,7 +303,42 @@ export const CURRENCY_MARK_EXTRAS: Readonly<Record<string, readonly string[]>> =
   rmb: Object.freeze(["CNY"]),
   "fr.": Object.freeze(["CHF"]),
   sfr: Object.freeze(["CHF"]),
+  // Written straight after the amount: "500万円", "2万元", "5000만원". Taiwan's dollar is also
+  // counted in 元, and North Korea's won in 원.
+  円: Object.freeze(["JPY"]),
+  元: Object.freeze(["CNY", "TWD"]),
+  원: Object.freeze(["KRW", "KPW"]),
 });
+
+/**
+ * The currency a CURRENCY_MARK_EXTRAS mark means by itself, as Intl's "¥" means JPY and "₩" KRW.
+ * A mark not listed here ("Rs", "kr") means none without a default currency.
+ */
+export const CURRENCY_MARK_EXTRA_PRIMARY: Readonly<Record<string, string>> = Object.freeze({
+  元: "CNY",
+  원: "KRW",
+});
+
+/**
+ * ISO codes that are also capitalised English words ("ALL 50 states", "Senior PHP developer",
+ * "TOP 10"). In salary text they count only next to an amount, and give way to any other mark or
+ * code that is next to one.
+ */
+export const CURRENCY_CODE_WORDS: readonly string[] = Object.freeze([
+  "ALL",
+  "BAM",
+  "BOB",
+  "CUP",
+  "GEL",
+  "MAD",
+  "MOP",
+  "NIO",
+  "PEN",
+  "PHP",
+  "SOS",
+  "TOP",
+  "TRY",
+]);
 
 /** Trimmed, upper-cased country code; "" for anything that isn't a string. */
 function code(cc: string | null | undefined): string {

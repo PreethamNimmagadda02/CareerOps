@@ -274,6 +274,13 @@ describe("parseComp", () => {
   it("skips lines that only have numbers", () => {
     expect(parseComp("## D) COMPENSATION\n- Top 5 perks.\n## E) NEXT")).toBeNull();
   });
+
+  // Ruling 8: ISO codes count only in capitals, so a lower-case code is no money mention.
+  it("reads a currency code only in capitals", () => {
+    const report = (lines: string) => `## D) COMPENSATION\n${lines}\n## E) NEXT`;
+    expect(parseComp(report("- usd 120,000 a year"))).toBeNull();
+    expect(parseComp(report("- USD 120,000 a year"))).toBe("USD 120,000 a year");
+  });
 });
 
 describe("parseGaps", () => {

@@ -4,6 +4,8 @@ import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { foldText } from "../src/lib/geo/fold.js";
 import {
   COUNTRY_CURRENCY,
+  CURRENCY_CODE_WORDS,
+  CURRENCY_MARK_EXTRA_PRIMARY,
   CURRENCY_MARK_EXTRAS,
   LETTER_COUNTRIES,
   RECENT_CURRENCIES,
@@ -161,5 +163,18 @@ describe("geo/locale-data", () => {
     }
     expect(CURRENCY_MARK_EXTRAS.rs).toContain("INR");
     expect(CURRENCY_MARK_EXTRAS.rs).toContain("PKR");
+  });
+
+  it("gives an extra mark a currency of its own only where it is one of the mark's", () => {
+    for (const [mark, code] of Object.entries(CURRENCY_MARK_EXTRA_PRIMARY)) {
+      expect(CURRENCY_MARK_EXTRAS[mark], mark).toContain(code);
+    }
+    expect(Object.hasOwn(CURRENCY_MARK_EXTRA_PRIMARY, "rs")).toBe(false);
+  });
+
+  it("lists the currency codes that are also English words, all real codes", () => {
+    for (const code of CURRENCY_CODE_WORDS) expect(isCurrencyCode(code), code).toBe(true);
+    expect(CURRENCY_CODE_WORDS).toContain("PHP");
+    expect(CURRENCY_CODE_WORDS).toContain("ALL");
   });
 });

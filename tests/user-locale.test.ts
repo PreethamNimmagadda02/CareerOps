@@ -54,6 +54,16 @@ describe("profileCurrency", () => {
     expect(profileCurrency(null)).toBeNull();
     expect(profileCurrency(undefined)).toBeNull();
   });
+
+  it("reads a free-text code that is also an English word only in capitals", () => {
+    // "All" is a word, not the Albanian lek: the country's currency stands in.
+    expect(
+      profileCurrency({ compensation: { currency: "All" }, location: { country: "Germany" } }),
+    ).toBe("EUR");
+    expect(profileCurrency({ compensation: { currency: "top" } })).toBeNull();
+    expect(profileCurrency({ compensation: { currency: "PHP" } })).toBe("PHP");
+    expect(profileCurrency({ compensation: { currency: " TRY " } })).toBe("TRY");
+  });
 });
 
 describe("profileTimeZone", () => {
