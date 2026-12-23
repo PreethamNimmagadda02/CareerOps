@@ -13,8 +13,11 @@
  * imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`.
  */
 import { section } from "./evaluation.js";
-import { COUNTRY_CODES, countryName } from "./geo/countries.js";
-import { REGION_NAMES } from "./geo/regions.js";
+import { COUNTRY_CODES, countryFromName, countryName } from "./geo/countries.js";
+import { nameKey } from "./geo/fold.js";
+import { sovereignOf } from "./geo/free-movement.js";
+import { placeInfo } from "./geo/places.js";
+import { mentionsRegion, REGION_NAMES, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import {
   countryNoise,
@@ -22,8 +25,9 @@ import {
   PLACEHOLDER_COUNTRY,
   sponsorshipNeed,
   type SponsorshipNeed,
+  type WorkRights,
 } from "./work-rights.js";
-import { WORLDWIDE_WORDS } from "./world-words.js";
+import { TIME_ZONE_CODES, TIME_ZONE_WORDS, WORLDWIDE_WORDS } from "./world-words.js";
 
 // Moved to work-rights.ts; re-exported so existing imports keep working.
 export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
@@ -501,6 +505,169 @@ export function readEligibilityFacts(value: unknown): EligibilityFacts | null {
     return null;
   }
   return { sponsorship, workAuthorization, minYears, clearance, remoteScope, languages };
+}
+
+// --- where a job is ---------------------------------------------------------
+
+export interface JobPlaces {
+  /** Every country the job's location or remote limit names or implies, regions included. */
+  countries: string[];
+  /** Countries named outright or through a city or subdivision, never only through a region. */
+  pinned: string[];
+  /** The role is remote with no limit (REMOTE_SCOPE ANYWHERE, or a location reading remote-anywhere that names no country). */
+  anywhere: boolean;
+}
+
+export interface JobNeed {
+  need: SponsorshipNeed;
+  /** Whose employer sponsor data to show when the need is "needs": first pinned country, else the user's first home country; else null. */
+  country: string | null;
+}
+
+/** What one location or remote-limit entry says: its countries, and those it pins. */
+interface Places {
+  countries: readonly string[];
+  pinned: readonly string[];
+}
+
+const NO_PLACES: Places = { countries: [], pinned: [] };
+
+/** Where a location splits into segments: ";", "|", ",", brackets, "/", line breaks and a spaced dash. */
+const PLACE_SEGMENT_BREAK = /[;|,()[\]/\n\r]|\s[-–—]\s/gu;
+/** A run of letters or digits: the words a remote-limit entry is written in. */
+const ENTRY_WORD = /[\p{L}\p{N}]+/gu;
+
+let timeZoneCodeSet: ReadonlySet<string> | undefined;
+
+/** A segment that names only a region: a whole region ("NA", "Europe") or one mentioned in it ("EMEA hub"). */
+function isRegionSegment(segment: string): boolean {
+  return segment.trim() !== "" && (regionMembers(segment) !== null || mentionsRegion(segment));
+}
+
+/**
+ * The location with every segment that names a region blanked out, so what is left names only the
+ * places the job is pinned to. Blanking keeps the separators, so a town and its state code still
+ * read together ("Indianapolis, IN" is never India).
+ */
+function withoutRegionSegments(text: string): string {
+  let kept = "";
+  let from = 0;
+  let changed = false;
+  const keep = (segment: string): void => {
+    if (isRegionSegment(segment)) {
+      kept += " ".repeat(segment.length);
+      changed = true;
+    } else {
+      kept += segment;
+    }
+  };
+  for (const match of text.matchAll(PLACE_SEGMENT_BREAK)) {
+    keep(text.slice(from, match.index));
+    kept += match[0];
+    from = match.index + match[0].length;
+  }
+  keep(text.slice(from));
+  return changed ? kept : text;
+}
+
+/**
+ * A job location: a whole region gives its members, pinning none; otherwise the countries
+ * `placeInfo` reads, of which those still named once every region segment is blanked out are
+ * pinned. Never a whole-text country name: "Remote (PT)" is Pacific Time, not Portugal.
+ */
+function readPlace(text: string | null): Places {
+  if (text === null || text.trim() === "") return NO_PLACES;
+  const members = regionMembers(text);
+  if (members !== null) return { countries: members, pinned: [] };
+  const { countries } = placeInfo(text);
+  if (countries.length === 0) return NO_PLACES;
+  const named = placeInfo(withoutRegionSegments(text)).namedCountries;
+  return { countries, pinned: countries.filter((country) => named.includes(country)) };
+}
+
+/**
+ * A remote-limit entry that is a time zone ("US time zones", "EST", "Pacific Time", "Remote (PT)"):
+ * a band of hours, not a place. A time-zone code counts only where it reads as no place ("Lisbon,
+ * PT" is Portugal).
+ */
+function isTimeZoneEntry(entry: string): boolean {
+  if (TIME_ZONE.test(entry)) return true;
+  const key = ` ${nameKey(entry)} `;
+  if (TIME_ZONE_WORDS.some((phrase) => key.includes(` ${phrase} `))) return true;
+  timeZoneCodeSet ??= new Set(TIME_ZONE_CODES);
+  const codes = timeZoneCodeSet;
+  const words = entry.match(ENTRY_WORD) ?? [];
+  return words.some((word) => codes.has(word)) && placeInfo(entry).countries.length === 0;
+}
+
+/**
+ * One entry of a remote limit, read in this order: a whole region (its members, pinning none); a
+ * time zone (nothing); an entry that mentions a region (read as a location, so the region pins
+ * nothing: "Remote - NA" is never Namibia); a country name (pinned); else as a location.
+ */
+function readLimitEntry(entry: string): Places {
+  if (entry.trim() === "") return NO_PLACES;
+  const members = regionMembers(entry);
+  if (members !== null) return { countries: members, pinned: [] };
+  if (isTimeZoneEntry(entry)) return NO_PLACES;
+  if (mentionsRegion(entry)) return readPlace(entry);
+  const country = countryFromName(entry);
+  if (country !== null) return { countries: [country], pinned: [country] };
+  return readPlace(entry);
+}
+
+/** `items` without repeats, in order. */
+function distinct(items: readonly string[]): string[] {
+  return [...new Set(items)];
+}
+
+/**
+ * Where a job is: the countries its location and remote limit name or imply, the ones among them
+ * named outright (a region never pins a job), and whether it is remote with no limit.
+ */
+export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | null): JobPlaces {
+  const scope = facts?.remoteScope.value;
+  const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? scope.map(readLimitEntry) : [])];
+  const countries = distinct(read.flatMap((places) => places.countries));
+  const pinned = distinct(read.flatMap((places) => places.pinned));
+  const anywhere =
+    scope === "anywhere" ||
+    (countries.length === 0 &&
+      jobLocation !== null &&
+      placeInfo(jobLocation).remoteCountries === "anywhere");
+  return { countries, pinned, anywhere };
+}
+
+/**
+ * Whether this user needs a sponsor for this job. Unknown rights say nothing. A remote role with no
+ * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
+ * (or the sovereign of a territory, for Puerto Rico or Réunion) needs none. A user who can work
+ * nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned country, so a
+ * region or a job with no place stays unknown (Ruling 5).
+ */
+export function jobNeed(
+  facts: EligibilityFacts | null,
+  user: { rights: WorkRights; home: readonly string[] },
+  jobLocation: string | null,
+): JobNeed {
+  const { rights, home } = user;
+  if (!rights.known) return { need: "unknown", country: null };
+  const places = jobPlaces(facts, jobLocation);
+  const lives = places.anywhere ? (home.length > 0 ? home : rights.countries) : [];
+  const where = distinct([...places.countries, ...lives]);
+  const pinnedWhere = distinct([...places.pinned, ...lives]);
+  const workable = (country: string): boolean => {
+    const sovereign = sovereignOf(country);
+    return (
+      rights.countries.includes(country) ||
+      (sovereign !== null && rights.countries.includes(sovereign))
+    );
+  };
+  if (where.some(workable)) return { need: "no_need", country: null };
+  if (rights.countries.length === 0 || pinnedWhere.length > 0) {
+    return { need: "needs", country: pinnedWhere[0] ?? home[0] ?? null };
+  }
+  return { need: "unknown", country: null };
 }
 
 // --- judging ----------------------------------------------------------------

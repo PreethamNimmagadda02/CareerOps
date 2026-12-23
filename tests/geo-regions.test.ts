@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { nameKey } from "../src/lib/geo/fold.js";
-import { REGION_NAMES, REGIONS, regionMembers } from "../src/lib/geo/regions.js";
+import { mentionsRegion, REGION_NAMES, REGIONS, regionMembers } from "../src/lib/geo/regions.js";
 import {
   SUBDIVISIONS,
   subdivisionCountriesForCode,
@@ -299,5 +299,41 @@ describe("subdivisions", () => {
         expect(record.names, `${record.names[0]} spellings`).toEqual([...new Set(record.names)]);
       }
     }
+  });
+});
+
+describe("mentionsRegion", () => {
+  it.each([
+    "Remote (EMEA)",
+    "EMEA",
+    "Remote - Europe",
+    "APAC only",
+    "Latin America",
+    "Middle East and Africa",
+    "SEA",
+    "Remote - NA",
+    "emea",
+    "Remote (Asia-Pacific)",
+    "Remote - EU",
+  ])("finds a region named inside a longer text: %j", (text) => {
+    expect(mentionsRegion(text)).toBe(true);
+  });
+
+  it.each(["sea view", "Seattle", "Berlin", "", "Remote", "Remote - na", "European", "N/A"])(
+    "finds none in %j",
+    (text) => {
+      expect(mentionsRegion(text)).toBe(false);
+    },
+  );
+
+  it.each(["South Africa", "Cape Town, South Africa", "Caribbean Netherlands", "África do Sul"])(
+    "doesn't take a region word inside a country's name for a region: %j",
+    (text) => {
+      expect(mentionsRegion(text)).toBe(false);
+    },
+  );
+
+  it("still finds a region beside such a country", () => {
+    expect(mentionsRegion("South Africa or anywhere in Africa")).toBe(true);
   });
 });

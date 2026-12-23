@@ -2,13 +2,14 @@
  * World regions ("EMEA", "DACH", "Latin America") and the countries in each.
  * Pure and synchronous: web client components import this file. The region member lists and
  * REGION_NAMES are computed at import, as the exported constants in the brief's interface
- * require; the lookup map is built on first use.
+ * require; the lookup maps and the patterns `mentionsRegion` uses are built on first use.
  *
  * Membership is inclusive where it is debatable (Turkey in Europe, Egypt in the Middle East,
  * Russia in Asia): a wider region only adds matches, and never blocks someone who could get
  * the job.
  */
-import { nameKey } from "./fold.js";
+import { countryNameIndex } from "./countries.js";
+import { nameKey, unicodeWordPattern } from "./fold.js";
 
 export interface Region {
   /** English names and common spellings; matched in any case. */
@@ -192,6 +193,9 @@ export const REGION_NAMES: readonly string[] = Object.freeze([
 
 let regionIndex: ReadonlyMap<string, Region> | undefined;
 let capitalsIndex: ReadonlyMap<string, Region> | undefined;
+let regionNamePattern: RegExp | undefined;
+let regionHolderPattern: RegExp | undefined;
+let regionAcronymPattern: RegExp | undefined;
 
 /** The key a region name is looked up under: "&" read as "and", a leading "the" dropped. */
 function regionKey(text: string): string {
@@ -218,4 +222,52 @@ export function regionMembers(name: string): string[] | null {
   );
   const region = capitalsIndex.get(name.trim()) ?? regionIndex.get(regionKey(name));
   return region === undefined ? null : [...region.members];
+}
+
+/** Matches a region name, as a whole word, in text written as `nameKey` writes it. Built on first use. */
+function regionNames(): RegExp {
+  regionNamePattern ??= unicodeWordPattern(REGIONS.flatMap((region) => region.names.map(nameKey)));
+  return regionNamePattern;
+}
+
+/**
+ * Matches, globally, the country names that hold a region name ("south africa", "caribbean
+ * netherlands"): a region word there is part of a country, not a region. Built on first use.
+ */
+function regionHolders(): RegExp {
+  if (regionHolderPattern !== undefined) return regionHolderPattern;
+  const names = regionNames();
+  const holders = [...countryNameIndex().keys()].filter(
+    (key) => names.test(key) && regionMembers(key) === null,
+  );
+  regionHolderPattern = new RegExp(unicodeWordPattern(holders).source, "gu");
+  return regionHolderPattern;
+}
+
+/**
+ * Matches a region acronym written in capitals ("SEA", "EU", "NA") as a whole word, in the text as
+ * written: one fence pair around the group. Built on first use.
+ */
+function regionAcronyms(): RegExp {
+  if (regionAcronymPattern !== undefined) return regionAcronymPattern;
+  const acronyms = REGIONS.flatMap((region) => [
+    ...region.capitalsOnly,
+    ...(region.capitalsEverywhere ?? []),
+  ]).sort((a, b) => b.length - a.length);
+  regionAcronymPattern = new RegExp(
+    `(?<![\\p{L}\\p{M}\\p{N}])(?:${acronyms.join("|")})(?![\\p{L}\\p{M}\\p{N}])`,
+    "u",
+  );
+  return regionAcronymPattern;
+}
+
+/**
+ * True when the text holds, as whole words, a region name (any case) or a region acronym written in
+ * capitals. A region word inside a country's name is no region ("South Africa", "Caribbean
+ * Netherlands").
+ */
+export function mentionsRegion(text: string): boolean {
+  if (typeof text !== "string" || text.trim() === "") return false;
+  if (regionAcronyms().test(text)) return true;
+  return regionNames().test(nameKey(text).replace(regionHolders(), " "));
 }
