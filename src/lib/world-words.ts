@@ -372,10 +372,12 @@ export const TIME_ZONE_WORDS: readonly string[] = [
 
 /**
  * Job-title nouns in other languages, as whole words: entwickler, developpeur, ingeniero, desenvolvedor,
- * sviluppatore, ontwikkelaar, programista, разработчик, エンジニア, 工程师, 개발자, ky su, insinyur, … and
- * gender markers m/w/d, w/m/d, m/f/d, f/m/d, m/w/x, h/f, f/h, m/v, m/k.
+ * sviluppatore, ontwikkelaar, programista, разработчик, エンジニア, 工程师, 개발자, ky su, insinyur, …
+ * Gender markers (m/w/d and the like) are in `JOB_GENDER_MARKERS`.
  * Words that are also everyday English (chef, commercial, stage, contact, charge) are left out, and so
- * are the English titles the page reader already knows.
+ * are the English titles the page reader already knows. So are words that are also everyday in their
+ * own language: adjectives (tecnico, responsable), plurals that read like the singular (medarbetare,
+ * mitarbeiter), and words that mostly head non-job links (nhan vien, quan ly).
  */
 export const JOB_TITLE_WORDS: readonly string[] = [
   // German
@@ -394,9 +396,28 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "beraterin",
   "leiter",
   "leiterin",
+  "teamleiter",
+  "teamleiterin",
+  "projektleiter",
+  "projektleiterin",
+  "abteilungsleiter",
+  "abteilungsleiterin",
+  "bereichsleiter",
+  "bereichsleiterin",
+  "gruppenleiter",
+  "gruppenleiterin",
+  "filialleiter",
+  "filialleiterin",
+  "standortleiter",
+  "standortleiterin",
+  "vertriebsleiter",
+  "vertriebsleiterin",
+  "betriebsleiter",
+  "betriebsleiterin",
+  "produktionsleiter",
+  "produktionsleiterin",
   "sachbearbeiter",
   "sachbearbeiterin",
-  "mitarbeiter",
   "mitarbeiterin",
   "techniker",
   "technikerin",
@@ -427,12 +448,10 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "apprentie",
   "conseiller",
   "conseillere",
-  "responsable",
   "directeur",
   "directrice",
   "technicien",
   "technicienne",
-  "comptable",
   "infirmier",
   "infirmiere",
   "vendeur",
@@ -474,9 +493,6 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "contadora",
   "enfermero",
   "enfermera",
-  "tecnico",
-  "ejecutivo",
-  "ejecutiva",
   "jefe",
   "jefa",
   // Portuguese
@@ -565,7 +581,6 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "ingenior",
   "konsulent",
   "konsult",
-  "medarbetare",
   "medarbejder",
   "medarbeider",
   "radgivare",
@@ -591,9 +606,9 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "koordinaattori",
   // Turkish
   "gelistirici",
+  "gelistiricisi",
   "muhendis",
   "muhendisi",
-  "uzman",
   "uzmani",
   "yonetici",
   "yoneticisi",
@@ -646,9 +661,7 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "محلل",
   "مصمم",
   "מהנדס",
-  "מפתח",
   "מתכנת",
-  "מנהל",
   // Japanese
   "エンジニア",
   "プログラマー",
@@ -707,14 +720,11 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "โปรแกรมเมอร์",
   "ผู้จัดการ",
   "นักวิเคราะห์",
-  "เจ้าหน้าที่",
   // Vietnamese
   "ky su",
   "lap trinh vien",
   "chuyen vien",
-  "nhan vien",
   "thuc tap sinh",
-  "quan ly",
   "giam doc",
   "truong phong",
   // Indonesian
@@ -728,7 +738,15 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "teknisi",
   "asisten",
   "perancang",
-  // Gender markers
+];
+
+/**
+ * Gender markers that close a job title in other languages: m/w/d, w/m/d, m/f/d, f/m/d, m/w/x, h/f, f/h,
+ * m/v, m/k. A marker counts as a role word only inside brackets or as the title's last token, so
+ * "Chargé de recrutement (F/H)" and "Développeur Backend H/F" are titles, and "M/V Ever Given fleet" (a
+ * ship) is not.
+ */
+export const JOB_GENDER_MARKERS: readonly string[] = [
   "m/w/d",
   "w/m/d",
   "m/f/d",
@@ -742,9 +760,12 @@ export const JOB_TITLE_WORDS: readonly string[] = [
 
 /**
  * Endings of compound job titles (German, Dutch, Nordic, Finnish): entwickler, entwicklerin, ingenieur,
- * leiter, leiterin, berater, architekt, techniker, spezialist, referent, mitarbeiter, ontwikkelaar,
- * medewerker, utvecklare, udvikler, utvikler, kehittaja, asiantuntija, insinoori. Matched at a word's
- * end, so "Softwareentwickler" and "Systemutvecklare" count.
+ * teamleiter, projektleiter, abteilungsleiter, berater, architekt, techniker, spezialist, referent,
+ * mitarbeiter, ontwikkelaar, medewerker, utvecklare, udvikler, utvikler, kehittaja, asiantuntija,
+ * insinoori, 개발자, 엔지니어, … Matched at the end of a longer word, with at least one letter before it, so
+ * "Softwareentwickler", "Systemutvecklare" and "백엔드개발자" count, but "Unsere Mitarbeiter" and
+ * "Halbleiter" don't. Whole words belong in `JOB_TITLE_WORDS`. The bare "leiter" is not an ending
+ * ("Halbleiter" is a semiconductor), so only compounds that name a post are listed.
  */
 export const JOB_TITLE_ENDINGS: readonly string[] = [
   // German
@@ -752,8 +773,26 @@ export const JOB_TITLE_ENDINGS: readonly string[] = [
   "entwicklerin",
   "ingenieur",
   "ingenieurin",
-  "leiter",
-  "leiterin",
+  "teamleiter",
+  "teamleiterin",
+  "projektleiter",
+  "projektleiterin",
+  "abteilungsleiter",
+  "abteilungsleiterin",
+  "bereichsleiter",
+  "bereichsleiterin",
+  "gruppenleiter",
+  "gruppenleiterin",
+  "filialleiter",
+  "filialleiterin",
+  "standortleiter",
+  "standortleiterin",
+  "vertriebsleiter",
+  "vertriebsleiterin",
+  "betriebsleiter",
+  "betriebsleiterin",
+  "produktionsleiter",
+  "produktionsleiterin",
   "berater",
   "beraterin",
   "architekt",
@@ -800,14 +839,23 @@ export const JOB_TITLE_ENDINGS: readonly string[] = [
   "johtaja",
   "ohjelmoija",
   "harjoittelija",
+  // Korean
+  "개발자",
+  "엔지니어",
+  "디자이너",
+  "매니저",
+  "컨설턴트",
+  "프로그래머",
+  "분석가",
 ];
 
 /**
- * URL path words for job pages in other languages: karriere, stellenangebote, stellen, jobboerse,
- * vacatures, vacature, werken-bij, emploi, offres-emploi, recrutement, empleo, empleos, vacantes,
+ * URL path words for job pages in other languages: karriere, stellenangebote, jobboerse,
+ * vacatures, vacature, werken-bij, offres-emploi, recrutement, empleo, empleos, vacantes,
  * trabaja-con-nosotros, vagas, vaga, carreiras, trabalhe-conosco, lavora-con-noi, offerte-di-lavoro,
  * kariera, oferty-pracy, rekrutacja, jobb, lediga-jobb, ledige-stillinger, tyopaikat, kariyer,
- * is-ilanlari, vakansii. Matched as whole words in the folded path.
+ * is-ilanlari, vakansii. Matched as whole words in the folded path. The bare "stellen" and "emploi"
+ * are left out: "antrag-stellen" (to file a request) and "mode-d-emploi" (instructions) aren't job pages.
  */
 export const JOB_PATH_WORDS: readonly string[] = [
   // German
@@ -815,7 +863,7 @@ export const JOB_PATH_WORDS: readonly string[] = [
   "stellenangebote",
   "stellenangebot",
   "stellenanzeigen",
-  "stellen",
+  "offene-stellen",
   "jobboerse",
   // Dutch
   "vacatures",
@@ -823,7 +871,6 @@ export const JOB_PATH_WORDS: readonly string[] = [
   "werken-bij",
   "solliciteren",
   // French
-  "emploi",
   "emplois",
   "offres-emploi",
   "offres-d-emploi",
@@ -889,7 +936,9 @@ export const JOB_PATH_WORDS: readonly string[] = [
  * impressum, anmelden, politique de confidentialite, mentions legales, connexion, privacidad,
  * politica de privacidad, aviso legal, iniciar sesion, privacidade, politica de privacidade,
  * fazer login, informativa sulla privacy, accedi, privacybeleid, inloggen, polityka prywatnosci,
- * zaloguj sie. A title or a path with one of these is never a job, even on a job path.
+ * zaloguj sie. A title or a path with one of these is not a job, even on a job path, unless the title
+ * names a role ("Referent Datenschutz (m/w/d)" is a job). Matched against the title, folded, and
+ * against the path with its hyphens read as spaces ("/mentions-legales").
  */
 export const NOT_A_JOB_WORDS: readonly string[] = [
   // German
@@ -1046,7 +1095,6 @@ export const CTA_LABELS: readonly string[] = [
   "ung tuyen ngay",
   "xem them",
   // Indonesian
-  "lamar",
   "lamar sekarang",
   "selengkapnya",
   "lihat detail",

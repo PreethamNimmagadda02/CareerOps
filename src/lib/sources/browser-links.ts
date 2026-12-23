@@ -1,7 +1,8 @@
 import type { Job } from "../../types.js";
-import { escapeRegExp, foldText, unicodeWordPattern } from "../geo/fold.js";
+import { escapeRegExp, foldText, nameKey, unicodeWordPattern } from "../geo/fold.js";
 import {
   CTA_LABELS,
+  JOB_GENDER_MARKERS,
   JOB_PATH_WORDS,
   JOB_TITLE_ENDINGS,
   JOB_TITLE_WORDS,
@@ -55,10 +56,12 @@ const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
 
 /** What the word lists say about a folded label or path, built on first use. */
 interface OtherLanguages {
-  /** A job-title noun or a gender marker, as a whole word. */
+  /** A job-title noun, as a whole word. */
   titleWord: RegExp;
-  /** The end of a compound job title ("Softwareentwickler"). */
+  /** The end of a longer word that is a compound job title ("Softwareentwickler"). */
   titleEnding: RegExp;
+  /** A gender marker in brackets or as the title's last token ("(m/w/d)", "H/F"). */
+  genderMarker: RegExp;
   /** A job-page word in a folded URL path. */
   jobPath: RegExp;
   /** A legal or sign-in word. */
@@ -69,14 +72,28 @@ interface OtherLanguages {
 
 let otherLanguages: OtherLanguages | undefined;
 
+/** The words as one escaped alternation, longest first so a longer word wins over its own prefix. */
+function alternation(words: readonly string[]): string {
+  return [...words]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+}
+
 function languages(): OtherLanguages {
-  otherLanguages ??= {
+  if (otherLanguages) return otherLanguages;
+  const markers = alternation(JOB_GENDER_MARKERS);
+  otherLanguages = {
     titleWord: unicodeWordPattern(JOB_TITLE_WORDS),
+    // A letter must come right before the ending, so a whole word is left to titleWord: "Unsere
+    // Mitarbeiter" is not a title, "Vertriebsmitarbeiter" is.
     titleEnding: new RegExp(
-      `(?:${[...JOB_TITLE_ENDINGS]
-        .sort((a, b) => b.length - a.length)
-        .map(escapeRegExp)
-        .join("|")})(?![\\p{L}\\p{M}\\p{N}])`,
+      `(?<=[\\p{L}\\p{M}\\p{N}])(?:${alternation(JOB_TITLE_ENDINGS)})(?![\\p{L}\\p{M}\\p{N}])`,
+      "u",
+    ),
+    // After some text, in brackets or as the last token. "M/V Ever Given fleet" has it first: a ship.
+    genderMarker: new RegExp(
+      `[\\p{L}\\p{M}\\p{N}][\\s\\S]*?(?:[(\\[]\\s*(?:${markers})\\s*[)\\]]|(?<![\\p{L}\\p{M}\\p{N}/])(?:${markers})[\\s\\p{P}]*$)`,
       "u",
     ),
     jobPath: unicodeWordPattern(JOB_PATH_WORDS),
@@ -86,10 +103,10 @@ function languages(): OtherLanguages {
   return otherLanguages;
 }
 
-/** The folded text names a role: a job-title noun, a gender marker, or a compound ending. */
+/** The folded text names a role: a job-title noun, a compound ending, or a gender marker. */
 function roleWord(folded: string): boolean {
-  const { titleWord, titleEnding } = languages();
-  return titleWord.test(folded) || titleEnding.test(folded);
+  const { titleWord, titleEnding, genderMarker } = languages();
+  return titleWord.test(folded) || titleEnding.test(folded) || genderMarker.test(folded);
 }
 
 /** The label (any case, any accents) is an apply or read-more button in some language. */
@@ -150,15 +167,18 @@ export function pickJobLinks(
       if (isGenericLabel(titleStripped)) continue;
     }
     const foldedTitle = foldText(title);
-    const foldedPath = foldText(safeDecode(hrefPath));
+    const decodedPath = safeDecode(hrefPath);
     const { notAJob, jobPath } = languages();
-    if (bad.test(title) || bad.test(href) || notAJob.test(foldedTitle) || notAJob.test(foldedPath))
-      continue;
+    const namesRole = roleWord(foldedTitle);
+    // A legal or sign-in word only rules a link out when the title names no role: "Referent
+    // Datenschutz (m/w/d)" is a job. The path is read with its hyphens as spaces ("mentions-legales").
+    const legal = !namesRole && (notAJob.test(foldedTitle) || notAJob.test(nameKey(decodedPath)));
+    if (bad.test(title) || bad.test(href) || legal) continue;
     if (
       !strongWords.test(title) &&
       !/(job|career|greenhouse|ashby|lever|workable|workday|apply)/i.test(hrefPath) &&
-      !roleWord(foldedTitle) &&
-      !jobPath.test(foldedPath)
+      !namesRole &&
+      !jobPath.test(foldText(decodedPath))
     )
       continue;
 

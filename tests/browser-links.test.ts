@@ -367,3 +367,82 @@ describe("pins rules moved in Task 6", () => {
     expect(jobs[0]?.location).toBe(parentText.slice(140));
   });
 });
+
+describe("other languages: words that are everyday in their own language", () => {
+  it.each([
+    ["https://acme.com/x/1", "Referent Datenschutz (m/w/d)"],
+    ["https://acme.com/x/1", "Datenschutz-Koordinator (m/w/d)"],
+    ["https://acme.com/x/1", "Werkstudent Datenschutz (w/m/d)"],
+    ["https://acme.com/x/1", "Analista de Privacidade"],
+    ["https://acme.com/x/1", "Especialista en Privacidad"],
+    ["https://acme.com/x/1", "Abogado de privacidad"],
+    ["https://acme.de/jobs/referent-datenschutz-m-w-d-42", "Referent Datenschutz (m/w/d)"],
+    ["https://acme.br/vagas/analista-de-privacidade-123", "Analista de Privacidade"],
+  ])("keeps a data-protection job, by its title and by its URL: %s %s", (href, title) => {
+    const jobs = pickJobLinks([other(title, { href })], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it.each([
+    ["https://acme.fr/offres-emploi/mentions-legales", "Informations légales"],
+    ["https://acme.es/empleos/aviso-legal", "Información legal"],
+    ["https://acme.nl/vacatures/algemene-voorwaarden", "Leitfaden für Bewerber"],
+  ])("drops a legal page whose path joins its words with hyphens: %s", (href, title) => {
+    expect(pickJobLinks([other(title, { href })], ctx)).toEqual([]);
+  });
+
+  it.each([
+    "Servicio técnico",
+    "Resumen ejecutivo",
+    "Une entreprise responsable",
+    "Uzman görüşü",
+    "Quản lý tài khoản",
+    "Phúc lợi nhân viên",
+    "מילות מפתח",
+    "Våra medarbetare",
+    "ติดต่อเจ้าหน้าที่",
+    "Unsere Mitarbeiter",
+    "Halbleiter für Autos",
+    "M/V Ever Given fleet",
+  ])("drops a link that only uses a word that is everyday in its language: %s", (title) => {
+    expect(pickJobLinks([other(title)], ctx)).toEqual([]);
+  });
+
+  it("reads a gender marker only in brackets or as the last word", () => {
+    expect(pickJobLinks([other("Flotte M/V Ever Given")], ctx)).toEqual([]);
+    expect(pickJobLinks([other("Flotte Ever Given H/F")], ctx)).toHaveLength(1);
+    expect(pickJobLinks([other("Flotte Ever Given (m/w/d) Hamburg")], ctx)).toHaveLength(1);
+  });
+
+  it.each([
+    ["https://acme.com/service/antrag-stellen", "Antrag online stellen"],
+    ["https://acme.fr/aide/mode-d-emploi", "Mode d'emploi du site"],
+  ])("does not read a job into a path that only has a common word: %s", (href, title) => {
+    expect(pickJobLinks([other(title, { href })], ctx)).toEqual([]);
+  });
+
+  it.each([
+    "Vertriebsmitarbeiter (m/w/d)",
+    "Teamleiter Logistik",
+    "Projektleiterin Bau",
+    "Pflegeteamleiter Nord",
+    "Développeur Backend H/F",
+    "Kundenservice H/F",
+    "Sachbearbeitung Einkauf (m/w/d)",
+    "Yazılım Geliştiricisi",
+    "백엔드개발자",
+    "데이터엔지니어",
+  ])("still keeps a compound or marked title: %s", (title) => {
+    const jobs = pickJobLinks([other(title)], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it("keeps the town Lamar as a location, not a button", () => {
+    const jobs = pickJobLinks(
+      [a({ lines: ["Store Manager", "Lamar"], parentText: "Store Manager" })],
+      ctx,
+    );
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.location).toBe("Lamar");
+  });
+});
