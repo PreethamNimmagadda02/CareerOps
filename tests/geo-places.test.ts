@@ -1443,7 +1443,8 @@ describe("Part 2 Task 3: places.ts follow-ups from Part 1", () => {
     ["Macao, China", ["MO"]],
     ["Hong Kong (China)", ["HK"]],
     ["Macau - China", ["MO"]],
-    ["China, Hong Kong", ["HK"]],
+    // Fix round 1, Important 1: only the place-first order is an address ("China, Hong Kong" is two places).
+    ["China, Hong Kong", ["CN", "HK"]],
     ["Hong Kong, CN", ["HK"]],
     ["HK, China", ["HK"]],
     ["香港, 中国", ["HK"]],
@@ -1492,5 +1493,79 @@ describe("locationWithCountry beside a place with its own code (Part 2 Task 3)",
     expect(locationWithCountry("Shanghai", "CN")).toBe("Shanghai");
     expect(locationWithCountry("Hong Kong", "CN")).toBe("Hong Kong");
     expect(locationWithCountry("Shanghai", "HK")).toBe("Shanghai, Hong Kong SAR China");
+  });
+});
+
+describe("Part 2 Task 3 fix round 1: places.ts", () => {
+  // Important 1: the place with its own code wins only when it comes first.
+  it.each<CountriesRow>([
+    ["Shanghai, China, Hong Kong", ["CN", "HK"]],
+    ["Beijing, China, Hong Kong", ["CN", "HK"]],
+    ["Shenzhen, China, Hong Kong", ["CN", "HK"]],
+    ["Guangzhou, China, Hong Kong SAR", ["CN", "HK"]],
+    ["Beijing, China, Macau", ["CN", "MO"]],
+    ["Shanghai, China - Hong Kong", ["CN", "HK"]],
+    ["Hong Kong, China", ["HK"]],
+    ["Macau, China", ["MO"]],
+  ])("Important 1: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  // Important 2: a code that overrules the city or state before it is a guess. Its countries stay
+  // where they were, but it names none outright.
+  it.each<readonly [string, readonly string[]]>([
+    ["Milano (MI)", ["US"]],
+    ["20121 Milano MI", ["US"]],
+    ["Bologna (BO)", ["BO"]],
+    ["Genova (GE)", ["GE"]],
+    ["Geneva, GE", ["GE"]],
+    ["Basel, BS", ["BS"]],
+    ["Johannesburg, GP", ["GP"]],
+    ["Beijing, BJ", ["BJ"]],
+    ["Kuala Lumpur, KL", ["IN"]],
+    ["Bogota, DC", ["US"]],
+    ["Barcelona, CT", ["US"]],
+    ["Paris, TX", ["US"]],
+    ["Dublin OH", ["US"]],
+    // A bracketed code after a place the reader doesn't know is a guess too.
+    ["Cagliari (CA)", ["US"]],
+    ["Brescia (BS)", ["BS"]],
+    // A state followed by its country's code that is also a US state code: "Ontario, CA" may be
+    // Ontario, California.
+    ["Ontario, CA", ["CA"]],
+    ["Ontario, CA 91761", ["CA"]],
+  ])("Important 2: %j keeps %j but names nothing outright", (text, countries) => {
+    const info = placeInfo(text);
+    expect(info.countries).toEqual(countries);
+    expect(info.namedCountries).toEqual([]);
+  });
+
+  it.each<readonly [string, readonly string[]]>([
+    ["Austin, TX", ["US"]],
+    ["Cambridge, MA", ["US"]],
+    ["Bangalore, IN", ["IN"]],
+    ["Toronto, CA", ["CA"]],
+    ["Toronto, Ontario, CA", ["CA"]],
+    ["Ontario, CA, US", ["US"]],
+    ["Plano, TX", ["US"]],
+    ["Indiana, IN", ["US"]],
+    ["Berlin IT", ["DE"]],
+    ["Paris, TX | Berlin", ["DE"]],
+  ])("Important 2: %j still names %j", (text, named) => {
+    expect(placeInfo(text).namedCountries).toEqual(named);
+  });
+
+  it("Important 2: an excluded guess still excludes no country", () => {
+    expect(placeInfo("Remote - Worldwide except Paris, TX").remoteCountries).toBe("anywhere");
+  });
+
+  // Minor 5: a place named only beside unsure codes still names its country for the board.
+  it.each<readonly [string, string]>([
+    ["GA, AL, United States", "US"],
+    ["Remote in GA, AL, or Canada", "CA"],
+    ["Paris, TX", "US"],
+    ["Ontario, CA", "CA"],
+  ])("Minor 5: leaves %j unchanged on a %j board", (location, code) => {
+    expect(locationWithCountry(location, code)).toBe(location);
   });
 });

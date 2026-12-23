@@ -1,7 +1,7 @@
 import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
 import { countryFromName } from "./geo/countries.js";
 import { foldText, unicodeWordPattern } from "./geo/fold.js";
-import { placeInfo } from "./geo/places.js";
+import { placeInfo, unpinnedCountries } from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
 import type { MatchingPrefs } from "./profile-store.js";
 
@@ -137,7 +137,7 @@ function placesOf(list: string[]): ListedPlaces {
     }
     const info = placeInfo(entry);
     for (const city of info.cities) cities.add(city);
-    for (const named of info.namedCountries) implied.add(named);
+    for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
   }
   const places = { cities, countries, implied };
   placesByList.set(list, { snapshot: list.slice(), places });
@@ -378,8 +378,12 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
   const preferredPlaces = placesOf(prefs.preferred_locations);
 
   // A region only counts when the job names no place of its own: "Singapore (APAC)" is
-  // Singapore, not every country in APAC.
-  const jobCountries = job.namedCountries.length > 0 ? job.namedCountries : job.countries;
+  // Singapore, not every country in APAC. A place the reading leaves unpinned ("London, ON" in
+  // "London, ON | Berlin") still counts beside the named ones.
+  const jobCountries =
+    job.namedCountries.length > 0
+      ? [...job.namedCountries, ...unpinnedCountries(job)]
+      : job.countries;
   const preferred =
     (keywordRegex(prefs.preferred_locations)?.test(folded) ?? false) ||
     sharesAny(job.cities, preferredPlaces.cities) ||
