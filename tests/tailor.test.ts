@@ -1143,6 +1143,21 @@ describe("numbers written the way other countries write them (Part 3)", () => {
   });
 });
 
+describe("a line respelled to match the job description (rule 15)", () => {
+  const flagsAgainst = (sourceLine: string, text: string) =>
+    verifyLineIn(withFirstLine(sourceLine), text, "experience[0].highlights[0]").flags;
+
+  // Passes before and after the spelling rule: it pins that the verifier allows rule 15.
+  it("accepts a respelled line (rule 15)", () => {
+    expect(
+      flagsAgainst(
+        "Optimized the billing service and organized its on-call rota in the data center",
+        "Optimised the billing service and organised its on-call rota in the data centre",
+      ),
+    ).toEqual(["rewritten"]);
+  });
+});
+
 it("passes the VERIFIED fixture through unchanged", () => {
   expect(verifyTailoredCv(VERIFIED, CV_FIXTURE)).toEqual(VERIFIED);
 });

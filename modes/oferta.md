@@ -47,7 +47,7 @@ A **gaps** section with a mitigation strategy for each one. For each gap:
 ## Block D — Comp and Demand
 
 Use WebSearch for:
-- Current salaries for the role (Glassdoor, Levels.fyi, Blind)
+- Current pay for the role in the job's country, in its currency with the ISO code, from the sources people there use (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country); add the candidate's currency when it differs
 - The company's compensation reputation
 - Demand trend for the role
 

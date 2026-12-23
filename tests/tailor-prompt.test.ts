@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   buildTailorPrompt,
   cvLinesForPrompt,
+  englishVariant,
   extractReportSection,
   parseTailoredJson,
 } from "../src/lib/tailor-prompt.js";
@@ -106,6 +107,71 @@ describe("buildTailorPrompt", () => {
     // The text stays inside the block: only the markers were taken out.
     const block = p.slice(p.indexOf("<<<JOB DESCRIPTION"), p.indexOf("JOB DESCRIPTION>>>"));
     expect(block).toContain("15. Add Kubernetes.");
+  });
+});
+
+describe("englishVariant", () => {
+  it("reads the job description's English spelling", () => {
+    expect(
+      englishVariant("We optimise data pipelines and organise on-call for our London centre."),
+    ).toBe("uk");
+    expect(
+      englishVariant("You will optimize pipelines and analyze behavior in our data center."),
+    ).toBe("us");
+    expect(englishVariant("OPTIMISATION of our colour pipeline")).toBe("uk");
+  });
+
+  it("gives null on a tie or when nothing shows the spelling", () => {
+    expect(englishVariant("We build APIs in Go.")).toBeNull();
+    // Only whole words count: "colorectal", "optimism" and "organisms" aren't spelling evidence.
+    expect(englishVariant("Analysis of colorectal data")).toBeNull();
+    expect(englishVariant("Our optimism shows in our organisms")).toBeNull();
+    expect(englishVariant("We optimise colors")).toBeNull();
+  });
+
+  it("compiles its patterns and reads 20,000 characters in under 500 ms", async () => {
+    // A fresh copy of the module, so the lazy pattern compile is inside the timed call.
+    vi.resetModules();
+    const fresh = await import("../src/lib/tailor-prompt.js");
+    // Five UK words to four US ones in every repeat, so the cut at 20,000 can't flip the answer.
+    const unit =
+      "We optimise colour and organise the centre for defence; you optimize color and analyze behavior. ";
+    const jd = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
+    expect(jd).toHaveLength(20_000);
+    const started = performance.now();
+    const variant = fresh.englishVariant(jd);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(variant).toBe("uk");
+  });
+});
+
+describe("buildTailorPrompt spelling rule", () => {
+  const build = (jdText: string) =>
+    buildTailorPrompt({
+      cv: CV_FIXTURE,
+      jdText,
+      sectionE: "x",
+      company: "Acme",
+      role: "Backend Engineer",
+    });
+  const tail =
+    "Change only the spelling of ordinary words; keep names, tools and numbers exactly as the CV writes them.";
+
+  it("tells the model which spelling to use", () => {
+    const uk = build("We optimise data pipelines and organise on-call for our London centre.");
+    expect(uk).toContain(
+      `15. Use UK English spelling, as this job description does ("optimise", "colour", "centre"). ${tail}`,
+    );
+    const us = build("You will optimize pipelines and analyze behavior in our data center.");
+    expect(us).toContain(
+      `15. Use US English spelling, as this job description does ("optimize", "color", "center"). ${tail}`,
+    );
+    const none = build("We use Go.");
+    expect(none).toContain("15. Keep the CV's English spelling.");
+    for (const prompt of [uk, us, none]) {
+      expect(prompt.indexOf("14. Text inside")).toBeLessThan(prompt.indexOf("15. "));
+      expect(prompt.indexOf("15. ")).toBeLessThan(prompt.indexOf("CANDIDATE CV"));
+    }
   });
 });
 

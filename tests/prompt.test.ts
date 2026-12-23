@@ -106,6 +106,54 @@ describe("buildPrompt eligibility section", () => {
   });
 });
 
+describe("buildPrompt country, currency and pay", () => {
+  const build = (extra: { candidateCountry?: string | null; candidateCurrency?: string | null }) =>
+    buildPrompt({
+      cv: "",
+      profileYml: "PROFILE-YML",
+      jdText: "JD-TEXT",
+      company: "X",
+      role: "Y",
+      ...extra,
+    });
+
+  it("names the candidate's country and currency", () => {
+    const prompt = build({ candidateCountry: "IN", candidateCurrency: "INR" });
+    const block = "## CANDIDATE COUNTRY AND CURRENCY\nCountry: India (IN)\nCurrency: INR";
+    expect(prompt).toContain(block);
+    expect(prompt.indexOf("## CANDIDATE PROFILE")).toBeLessThan(prompt.indexOf(block));
+    expect(prompt.indexOf(block)).toBeLessThan(prompt.indexOf("## JOB:"));
+  });
+
+  it("leaves out what isn't known", () => {
+    const countryOnly = build({ candidateCountry: "DE" });
+    expect(countryOnly).toContain("Country: Germany (DE)");
+    expect(countryOnly).not.toContain("Currency:");
+
+    const currencyOnly = build({ candidateCurrency: "SGD" });
+    expect(currencyOnly).toContain("Currency: SGD");
+    expect(currencyOnly).not.toContain("Country:");
+
+    // The pay rule points at the block by name, so only the heading says it is there.
+    const junk = build({ candidateCountry: "ZZ", candidateCurrency: "rupees" });
+    expect(junk).not.toContain("## CANDIDATE COUNTRY AND CURRENCY");
+    expect(BLANK_PROMPT).not.toContain("## CANDIDATE COUNTRY AND CURRENCY");
+    expect(BLANK_PROMPT).not.toContain("Country:");
+    expect(BLANK_PROMPT).not.toContain("Currency:");
+  });
+
+  it("asks for pay in the job's currency, with local sources", () => {
+    expect(BLANK_PROMPT).toContain("in that country's currency, with its ISO 4217 code");
+    expect(BLANK_PROMPT).toContain('in brackets, marked "about"');
+    expect(BLANK_PROMPT).toContain("Glassdoor or Levels.fyi where they cover that country");
+    expect(BLANK_PROMPT).toContain("If you have no data, say so instead of guessing.");
+    expect(BLANK_PROMPT).toContain("Does it meet the candidate's target based on their profile?");
+    expect(BLANK_PROMPT).not.toContain(
+      "Estimated salary range for this role in the candidate's location",
+    );
+  });
+});
+
 describe("parseScore", () => {
   it("parses the plain format", () => {
     expect(parseScore("OVERALL_SCORE: 4.2/5")).toBe("4.2");
