@@ -9,7 +9,7 @@
  * operations O(1) regardless of total user count.
  */
 
-import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_PROFILE as TABLE, buildUpdateExpression } from "./dynamo.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -195,4 +195,12 @@ export async function patchProfile(
       ...params,
     }),
   );
+}
+
+/**
+ * Delete the user's profile. A user with no stored profile is not an error: DynamoDB
+ * deletes nothing and succeeds, so this is safe to repeat.
+ */
+export async function deleteProfile(userId: string): Promise<void> {
+  await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: pk(userId), SK } }));
 }

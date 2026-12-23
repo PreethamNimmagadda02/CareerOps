@@ -1,7 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-import { getCV, putCV, patchCV, type CV } from "../src/lib/cv-store.js";
-import { getProfile, putProfile, patchProfile, type Profile } from "../src/lib/profile-store.js";
+import { getCV, putCV, patchCV, deleteCV, type CV } from "../src/lib/cv-store.js";
+import {
+  getProfile,
+  putProfile,
+  patchProfile,
+  deleteProfile,
+  type Profile,
+} from "../src/lib/profile-store.js";
 
 // Single mocked DynamoDB document client shared by both stores.
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
@@ -117,6 +123,15 @@ describe("cv-store", () => {
     await patchCV("user-1", {});
     expect(sendMock).not.toHaveBeenCalled();
   });
+
+  it("deletes the user's CV item", async () => {
+    sendMock.mockResolvedValueOnce({});
+    await deleteCV("u1");
+    expect(sendMock.mock.calls[0][0].input).toEqual({
+      TableName: "CVs",
+      Key: { PK: "CV#u1", SK: "v1" },
+    });
+  });
 });
 
 describe("profile-store", () => {
@@ -179,5 +194,14 @@ describe("profile-store", () => {
   it("patchProfile is a no-op when no fields are supplied", async () => {
     await patchProfile("user-1", {});
     expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes the user's profile item", async () => {
+    sendMock.mockResolvedValueOnce({});
+    await deleteProfile("u1");
+    expect(sendMock.mock.calls[0][0].input).toEqual({
+      TableName: "Profiles",
+      Key: { PK: "PROFILE#u1", SK: "v1" },
+    });
   });
 });
