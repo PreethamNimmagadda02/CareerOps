@@ -32,6 +32,7 @@
  * domain's.
  */
 
+import { foldText, unicodeWordPattern } from "../../src/lib/geo/fold";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 
 /** Common trailing "role noun" words used to split a title into domain + noun. */
@@ -86,12 +87,16 @@ const SENIORITY_WORDS = new Set([
  * Seniority prefixes are dropped from the domain, so "Senior Backend Engineer"
  * and "Backend Engineer" both yield the domain "backend".
  * Returns `{}` when the title doesn't end in a recognized role noun (e.g.
- * "Founder", "CTO") — such titles still count via `include_titles`.
+ * "Founder", "CTO") — such titles still count via `include_titles`, which is
+ * also how noun-first and compound titles in other languages ("Ingeniero de
+ * Software", "Softwareentwickler") match, as one whole phrase. Letters in any
+ * script are kept and accents stay in the stored prefs; matching folds them.
  */
 function splitTitle(title: string): { domain?: string; noun?: string } {
   const words = title
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/[^\p{L}\p{N}\p{M}\s-]/gu, " ")
     .split(/\s+/)
     .map((w) => w.trim())
     .filter(Boolean);
@@ -119,10 +124,6 @@ function uniqueLower(values: (string | undefined)[]): string[] {
   return [...new Set(values.map((v) => (v ?? "").trim().toLowerCase()).filter(Boolean))];
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
  * Drop "avoid" keywords that also occur inside one of the candidate's own
  * target titles.
@@ -135,14 +136,16 @@ function escapeRegex(s: string): string {
  * exactly where that overlap shows up, so the two lists are reconciled here
  * rather than trusted to whatever produced them.
  *
- * Matching uses the same case-insensitive word-boundary test the scan matchers
- * compile, so a term is only dropped when it would really fire on that title.
+ * Matching folds both sides and uses the same Unicode word test the scan
+ * matchers compile, so a term is only dropped when it would really fire on
+ * that title: "développeur" collides with "Developpeur Backend".
  */
 function withoutSelfCollisions(avoid: string[], titles: string[]): string[] {
   if (avoid.length === 0 || titles.length === 0) return avoid;
+  const foldedTitles = titles.map(foldText);
   return avoid.filter((term) => {
-    const re = new RegExp(`\\b${escapeRegex(term)}\\b`, "i");
-    return !titles.some((title) => re.test(title));
+    const re = unicodeWordPattern([term]);
+    return !foldedTitles.some((title) => re.test(title));
   });
 }
 
