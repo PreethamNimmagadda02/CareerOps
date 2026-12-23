@@ -203,6 +203,14 @@ describe("inferWorkRights", () => {
       "no sponsorship required for ",
       "St. ",
       "~ ",
+      "not yet ",
+      "PR in progress ",
+      "authorized to work in my home country, ",
+      "authorized to work in both the ",
+      "citizen? ",
+      "citizen is not ",
+      "Skilled Worker visa: no ",
+      "UK or ",
     ]) {
       // A status is read up to 2,000 characters; sponsorshipNeed reads all of it.
       inferWorkRights(piece.repeat(20_000), "India");
@@ -774,5 +782,200 @@ describe("fix round 2", () => {
   it("N7: a capitalised place in brackets still leaves home out", () => {
     expect(inferWorkRights("Citizen (Narnia)", "India")).toEqual(UNKNOWN);
     expect(inferWorkRights("Authorized to work (Narnia)", "India")).toEqual(UNKNOWN);
+  });
+});
+
+describe("fix round 3", () => {
+  const US_USER = "United States";
+
+  // R1: a named permit answered "No" is read before "no visa needed", so the name isn't left behind as a held visa.
+  it.each<[string, string, string[]]>([
+    ["Skilled Worker visa: No", "United Kingdom", ["GB"]],
+    ["Tier 2 sponsorship: No", "United Kingdom", ["GB"]],
+    ["Tier 2 visa: No", "United Kingdom", ["GB"]],
+    ["Need Skilled Worker visa: No", "United Kingdom", ["GB"]],
+    ["Skilled Worker visa? No", "United Kingdom", ["GB"]],
+    ["TSS visa: No", "Australia", ["AU"]],
+    ["482 visa: No", "Australia", ["AU"]],
+    ["E-3 visa: No", US_USER, ["US"]],
+    ["O-1 visa: No", US_USER, ["US"]],
+    ["Blue Card visa: No", "Germany", ["DE"]],
+    ["Work permit visa: No", "Germany", ["DE"]],
+    ["British citizen, Skilled Worker visa: No", "United Kingdom", ["GB", "IE"]],
+  ])("R1: %j (living in %j) holds no visa", (visaStatus, country, countries) => {
+    expect(inferWorkRights(visaStatus, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, SponsorshipNeed]>([
+    ["Skilled Worker visa: No", "no_need"],
+    ["Tier 2 sponsorship: No", "no_need"],
+    ["TSS visa: No", "no_need"],
+    ["E-3 visa: No", "no_need"],
+    ["O-1 visa: No", "no_need"],
+    ["Blue Card visa: No", "no_need"],
+    ["Work permit visa: No", "no_need"],
+    ["H-1B: No", "no_need"],
+    ["OPT: no", "no_need"],
+    ["Visa: no", "no_need"],
+    // A bare "No" after a name outside the answered visa types says nothing, as at 1affb79.
+    ["Work permit: No", "unknown"],
+    ["Employment Pass: No", "unknown"],
+    ["Blue Card: No", "unknown"],
+    ["E-3: No", "unknown"],
+    // O1: the same answers in brackets.
+    ["Work permit (N/A)", "unknown"],
+    ["Work permit (No)", "unknown"],
+    ["Swiss citizen; work permit (n/a)", "unknown"],
+    ["Citizen, work visa (none)", "unknown"],
+    ["Employment Pass (N/A)", "unknown"],
+    ["Blue Card (none)", "unknown"],
+    // As "H-1B: N/A" (ruled in at Task 1): a visa type named with an empty answer is not held.
+    ["H-1B (N/A)", "unknown"],
+  ])("R1 and O1: sponsorshipNeed(%j) is %s", (visaStatus, expected) => {
+    expect(sponsorshipNeed(visaStatus)).toBe(expected);
+  });
+
+  it("R9: the answered visa types come from the permit table", async () => {
+    const { WORK_PERMITS } = await import("../src/lib/geo/work-permits.js");
+    const answered = WORK_PERMITS.filter((permit) => permit.answeredNo).flatMap(
+      (permit) => permit.names,
+    );
+    expect(answered).toEqual(expect.arrayContaining(["H-1B", "OPT", "CPT", "F-1", "J-1", "L-1"]));
+    expect(answered).not.toContain("Employment Pass");
+    expect(answered).not.toContain("work permit");
+    expect(answered).not.toContain("Blue Card");
+  });
+
+  // R2: after ":", "?", "-" or "is", home stands in only for a plain yes-type answer.
+  it.each<[string, string]>([
+    ["Citizenship: Prefer not to disclose", "Germany"],
+    ["Citizenship: Rather not say", "Germany"],
+    ["Citizenship: I'd rather not say", "Germany"],
+    ["Citizenship: Not specified", "Germany"],
+    ["Citizenship: Unspecified", "Germany"],
+    ["Citizenship: Withheld", "Germany"],
+    ["Citizenship: Redacted", "Germany"],
+    ["Citizenship: Available on request", "Germany"],
+    ["Citizenship: See resume", "Germany"],
+    ["Citizenship: Will discuss", "Germany"],
+    ["Citizen: World", "India"],
+    ["Citizen: Swizerland", "India"],
+    ["Citizen? Rather not say", "Germany"],
+    ["Citizen - not specified", "Germany"],
+    ["Citizen is classified", "Germany"],
+    ["Permanent resident: Rather not say", "Canada"],
+    ["PR: See resume", "Canada"],
+  ])(
+    "R2: an answer that is no yes and no country reads as nothing: %j in %j",
+    (status, country) => {
+      expect(inferWorkRights(status, country)).toEqual(UNKNOWN);
+    },
+  );
+
+  it.each<[string, string, string[]]>([
+    ["Citizenship: Yes", "India", ["IN"]],
+    ["Citizen: Y", "India", ["IN"]],
+    ["Citizen: true", "India", ["IN"]],
+    ["Citizen? Yes", "India", ["IN"]],
+    ["Citizen - yes", "India", ["IN"]],
+    ["Citizen: Holder", "India", ["IN"]],
+    ["Citizen: Approved", "India", ["IN"]],
+    ["Citizen: Valid", "India", ["IN"]],
+    ["Citizen: Granted", "India", ["IN"]],
+    ["Citizen: Confirmed", "India", ["IN"]],
+    ["Citizen: Here", "India", ["IN"]],
+    ["Citizen of this country", "India", ["IN"]],
+    ["Citizen of my country", "India", ["IN"]],
+    ["Citizen: my country", "India", ["IN"]],
+    ["Citizen: home country", "India", ["IN"]],
+    ["PR is approved", "Canada", ["CA"]],
+    ["Passport is valid", "India", ["IN"]],
+    // The need words N2 pinned stay plain answers.
+    ["Citizen is not an issue, no sponsorship needed", "Germany", EEA_AND_CH],
+    ["Citizen - no sponsorship needed", "Germany", EEA_AND_CH],
+    ["Citizen - no visa required", "United Kingdom", ["GB", "IE"]],
+  ])("R2: a plain yes-type answer stays home: %j in %j", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it("R2: a citizen who needs sponsorship abroad is still a citizen at home", () => {
+    expect(inferWorkRights("Citizen - need sponsorship abroad", "Germany")).toEqual({
+      countries: EEA_AND_CH,
+      known: true,
+    });
+    expect(inferWorkRights("Citizen: needs sponsorship for jobs abroad", "Germany")).toEqual({
+      countries: EEA_AND_CH,
+      known: true,
+    });
+  });
+
+  // R3: "my (home) country" before a named country is filler.
+  it.each([
+    "Eligible to work in my home country (India)",
+    "Eligible to work in my home country, India",
+    "Eligible to work in my home country: India",
+    "Eligible to work in my home country of India",
+    "Eligible to work in my home country India",
+    "Authorized to work in my country (India)",
+  ])("R3: %j for a user in the US is India", (status) => {
+    expect(inferWorkRights(status, US_USER)).toEqual({ countries: ["IN"], known: true });
+  });
+
+  // R4: places after "in" read better; a non-place still leaves home.
+  it.each<[string, string[]]>([
+    ["Authorized to work in the state of California", ["US"]],
+    ["Authorized to work in the province of Ontario", ["CA"]],
+    ["Authorized to work in new jersey", ["US"]],
+    ["Authorized to work in greater london", ["GB"]],
+    ["Authorized to work in new south wales", ["AU"]],
+    ["Authorized to work in Greater London", ["GB"]],
+    ["Authorized to work in the Bay Area", ["IN"]],
+    ["Authorized to work in the GTA", ["IN"]],
+  ])("R4: %j living in India", (status, countries) => {
+    expect(inferWorkRights(status, "India")).toEqual({ countries, known: true });
+  });
+
+  // R5: a dropped country takes the countries its free movement brought along.
+  it.each<[string, string, string[]]>([
+    ["London, UK, Indian citizen, Tier 2 visa", "United Kingdom", ["IN"]],
+    ["Sydney, Australia, Indian citizen, TSS visa", "Australia", ["IN"]],
+    ["Dublin, Ireland, Indian citizen, Critical Skills Employment Permit", "Ireland", ["IN"]],
+  ])("R5: %j living in %j", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  // R7: a "not yet" or "in progress" cancels only the status it names.
+  it.each<[string, string[]]>([
+    ["US citizen - clearance in progress", ["US"]],
+    ["US citizen - security clearance under review", ["US"]],
+    ["Green card holder but not yet a citizen", ["US"]],
+    ["Green card holder - not yet citizen", ["US"]],
+  ])("R7: %j", (status, countries) => {
+    expect(inferWorkRights(status, "India")).toEqual({ countries, known: true });
+  });
+
+  it.each(["PR in progress", "Green card in progress", "Citizenship under review"])(
+    "R7: %j says nothing",
+    (status) => {
+      expect(inferWorkRights(status, "Canada")).toEqual(UNKNOWN);
+    },
+  );
+
+  // O2: a multi-word place is read before a demonym.
+  it("O2: British Columbia is Canada", () => {
+    expect(inferWorkRights("Permanent resident in British Columbia", "India")).toEqual({
+      countries: ["CA"],
+      known: true,
+    });
+  });
+
+  // O3: an "or" list, and "both", after "in".
+  it.each<[string, string[]]>([
+    ["Authorized to work in the UK or Ireland", ["GB", "IE"]],
+    ["Authorized to work in the UK and Ireland", ["GB", "IE"]],
+    ["Authorized to work in both the US and Canada", ["US", "CA"]],
+    ["Authorized to work in the US or Canada", ["US", "CA"]],
+  ])("O3: %j", (status, countries) => {
+    expect(inferWorkRights(status, "India")).toEqual({ countries, known: true });
   });
 });

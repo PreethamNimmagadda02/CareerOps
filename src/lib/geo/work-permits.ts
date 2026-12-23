@@ -20,21 +20,32 @@ export interface WorkPermit {
   kind: "visa" | "residence";
   /** Counts only next to "visa", "status" or "holder", or after "on" ("TN visa", not "Nashville, TN"). */
   needsVisaWord?: boolean;
+  /**
+   * A bare "No" after the name ("H-1B: No") says the user needs no sponsorship. Set only for the visa
+   * types that answer has always been read for; a "No" after any other name ("Work permit: No",
+   * "Employment Pass: No") says only that the permit isn't held.
+   */
+  answeredNo?: boolean;
 }
 
 export const WORK_PERMITS: readonly WorkPermit[] = [
   // United States
-  { names: ["H-1B"], country: "US", kind: "visa" },
+  { names: ["H-1B"], country: "US", kind: "visa", answeredNo: true },
   { names: ["H-1B1"], country: "US", kind: "visa" },
   { names: ["H-2A", "H-2B"], country: "US", kind: "visa" },
-  { names: ["L-1", "L-1A", "L-1B"], country: "US", kind: "visa" },
+  { names: ["L-1", "L-1A", "L-1B"], country: "US", kind: "visa", answeredNo: true },
   { names: ["O-1", "O-1A", "O-1B"], country: "US", kind: "visa" },
   { names: ["E-1", "E-2"], country: "US", kind: "visa" },
   { names: ["E-3"], country: "US", kind: "visa" },
-  { names: ["F-1"], country: "US", kind: "visa" },
-  { names: ["J-1"], country: "US", kind: "visa" },
-  { names: ["OPT", "Optional Practical Training"], country: "US", kind: "visa" },
-  { names: ["CPT", "Curricular Practical Training"], country: "US", kind: "visa" },
+  { names: ["F-1"], country: "US", kind: "visa", answeredNo: true },
+  { names: ["J-1"], country: "US", kind: "visa", answeredNo: true },
+  { names: ["OPT", "Optional Practical Training"], country: "US", kind: "visa", answeredNo: true },
+  {
+    names: ["CPT", "Curricular Practical Training"],
+    country: "US",
+    kind: "visa",
+    answeredNo: true,
+  },
   { names: ["TN"], country: "US", kind: "visa", needsVisaWord: true },
   { names: ["Green card", "Lawful Permanent Resident"], country: "US", kind: "residence" },
   // Open: the holder may work for any employer.
