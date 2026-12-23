@@ -6,12 +6,15 @@ import { BellRing, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { showsAppliedLine, showsClosedNotice } from "@/lib/tracker-rules";
 import type { Application } from "@/lib/types";
-import { formatShortDate } from "@/lib/utils";
+import { formatDay, localTimeZone } from "../../src/lib/dates";
 import { followUpState } from "../../src/lib/follow-up";
+
+/** An ISO timestamp as a day ("9 Dec 2026") in the browser's time zone. */
+const day = (iso: string) => formatDay(new Date(iso), localTimeZone());
 
 /** Words for a posting the employer's board stopped listing. */
 function closedNotice(closedAt: string): string {
-  return `Taken down from the employer's site around ${formatShortDate(closedAt)}`;
+  return `Taken down from the employer's site around ${day(closedAt)}`;
 }
 
 /**
@@ -33,7 +36,7 @@ export function RowSignal({ app }: { app: Application }) {
   if (showsAppliedLine(app)) {
     return (
       <span className="mt-0.5 block text-xs text-muted-foreground/80">
-        Applied {formatShortDate(app.appliedAt)}
+        Applied {day(app.appliedAt)}
       </span>
     );
   }

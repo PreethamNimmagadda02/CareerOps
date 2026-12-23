@@ -1,4 +1,5 @@
 import { db } from "../../src/lib/db";
+import { isoDay } from "../../src/lib/dates";
 import { checkJobUrl } from "../../src/lib/job-url";
 import type { EligibilityContext } from "../../src/lib/eligibility";
 import { sponsorHistoryFor, type SponsorHistory } from "../../src/lib/sponsorship";
@@ -470,6 +471,8 @@ export async function addManualApplication(opts: {
   role?: string;
   location?: string;
   jdText?: string;
+  /** The user's zone, for the day the row is stamped with. UTC when missing or unknown. */
+  timeZone?: string;
 }): Promise<AddJobResult> {
   const link = await checkJobUrl(opts.url);
   if (!link.ok) return { ok: false, status: 400, error: link.error };
@@ -499,7 +502,7 @@ export async function addManualApplication(opts: {
     const row = await db.application.create({
       data: {
         userId: opts.userId,
-        date: new Date().toISOString().slice(0, 10),
+        date: isoDay(new Date(), opts.timeZone),
         company: company.slice(0, 200),
         role: role.slice(0, 300),
         url,

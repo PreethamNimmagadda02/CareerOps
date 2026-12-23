@@ -3,13 +3,14 @@ import { Clock } from "lucide-react";
 import type { Application } from "@/lib/types";
 import { trustLabel } from "@/lib/trust-view";
 import { cn } from "@/lib/utils";
+import { localTimeZone } from "../../src/lib/dates";
 
 /**
  * How long a listing has been up, and why it may be stale. Neutral for a fresh
  * listing, yellow for a low-trust one. Renders nothing for a job we haven't rated.
  */
 export function TrustLabel({ app, variant }: { app: Application; variant: "row" | "detail" }) {
-  const label = trustLabel(app, new Date());
+  const label = trustLabel(app, new Date(), localTimeZone());
   if (!label) return null;
 
   const row = variant === "row";

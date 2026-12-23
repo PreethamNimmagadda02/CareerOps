@@ -157,6 +157,30 @@ describe("addManualApplication", () => {
       }),
     );
   });
+
+  it("stamps the row with the day in the user's time zone", async () => {
+    // 20:00 UTC on 22 Dec is already 23 Dec in India (UTC+5:30).
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T20:00:00Z") });
+    try {
+      const add = (timeZone?: string) =>
+        addManualApplication({
+          userId: USER,
+          url: "https://jobs.example.com/3",
+          company: "Acme",
+          role: "Engineer",
+          timeZone,
+        });
+
+      await add("Asia/Kolkata");
+      await add();
+
+      const rows = vi.mocked(db.application.create).mock.calls;
+      expect(rows[0]?.[0].data).toMatchObject({ date: "2026-12-23" });
+      expect(rows[1]?.[0].data).toMatchObject({ date: "2026-12-22" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("notes and pasted descriptions", () => {

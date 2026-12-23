@@ -129,6 +129,18 @@ describe("the privacy notice", () => {
     for (const { name } of COOKIES) expect(name).toMatch(/^[\w.:-]+$/);
   });
 
+  it("lists the tz cookie, and no longer says every cookie is a sign-in cookie", () => {
+    // web/components/time-zone-cookie.tsx writes `tz` so dates show in the user's time zone.
+    expect(COOKIES).toContainEqual({
+      name: "tz",
+      purpose: "Your time zone, so dates show in your local time.",
+    });
+    const html = renderToStaticMarkup(createElement(PrivacyPage));
+    expect(html).toContain("CareerOps sets sign-in cookies and one cookie for your time zone.");
+    expect(html).not.toContain("sets only sign-in cookies");
+    expect(html).toContain("Your time zone, so dates show in your local time.");
+  });
+
   it("links the footer and the AI note to the privacy page", () => {
     expect(renderToStaticMarkup(createElement(SiteFooter))).toContain('href="/privacy"');
     const note = renderToStaticMarkup(createElement(AiNote));

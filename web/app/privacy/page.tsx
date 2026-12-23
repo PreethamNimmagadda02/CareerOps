@@ -90,8 +90,9 @@ export default function PrivacyPage() {
 
       <Section title="Cookies">
         <p>
-          CareerOps sets only sign-in cookies. On a secure connection their names start with{" "}
-          <code className={CODE}>__Secure-</code> or <code className={CODE}>__Host-</code>.
+          CareerOps sets sign-in cookies and one cookie for your time zone. On a secure connection
+          the sign-in cookies&apos; names start with <code className={CODE}>__Secure-</code> or{" "}
+          <code className={CODE}>__Host-</code>.
         </p>
         <NamedList items={COOKIES} />
         <p>Your browser also stores:</p>

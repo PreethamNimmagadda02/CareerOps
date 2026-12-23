@@ -34,6 +34,7 @@ import { useToast } from "@/components/ui/toast";
 import { YourData } from "@/components/your-data";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
 import { cn } from "@/lib/utils";
+import { formatDay, localTimeZone } from "../../src/lib/dates";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -160,7 +161,7 @@ const SECTION_ICONS: Record<string, React.ReactNode> = {
 
 function fmt(d: string | null | undefined) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  return formatDay(new Date(d), localTimeZone()) || "—";
 }
 
 const inputCls = "w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent placeholder:text-muted-foreground/50 disabled:opacity-50 disabled:cursor-not-allowed";

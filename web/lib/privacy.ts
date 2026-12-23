@@ -51,7 +51,7 @@ export const DB_BACKUP_DAYS = 1;
 /** Auth.js's default session length; `web/auth.config.ts` sets none. */
 export const SIGN_IN_DAYS = 30;
 
-/** The cookies the app sets: only Auth.js's. */
+/** The cookies the app sets: Auth.js's, and `tz`, which the browser writes. */
 export const COOKIES: readonly { name: string; purpose: string }[] = [
   {
     name: "authjs.session-token",
@@ -64,6 +64,7 @@ export const COOKIES: readonly { name: string; purpose: string }[] = [
     purpose:
       "Set, along with similar cookies, for a few minutes while you sign in with Google or GitHub.",
   },
+  { name: "tz", purpose: "Your time zone, so dates show in your local time." },
 ];
 
 /** What the app keeps in the browser's local storage. */
