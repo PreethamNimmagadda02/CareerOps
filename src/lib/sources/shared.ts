@@ -1,7 +1,10 @@
-import { COUNTRY_CODES, countryFromName } from "../geo/countries.js";
+import type { Job } from "../../types.js";
+import { COUNTRY_CODES, countryFromName, countryName } from "../geo/countries.js";
 import { foldText, unicodeWordPattern } from "../geo/fold.js";
-import { locationWithCountry } from "../geo/places.js";
-import { REMOTE_WORDS } from "../world-words.js";
+import { locationWithCountry, placeInfo } from "../geo/places.js";
+import { REGION_NAMES, regionMembers } from "../geo/regions.js";
+import { REMOTE_WORDS, WORLDWIDE_WORDS } from "../world-words.js";
+import type { BoardJobs } from "./types.js";
 
 /** Earliest believable publish date. Anything older is a unit or parsing mistake. */
 const EARLIEST_PUBLISH_MS = Date.UTC(2000, 0, 1);
@@ -106,17 +109,123 @@ export function joinDistinct(parts: readonly unknown[], separator = ", "): strin
   return distinctTexts(parts).join(separator);
 }
 
+/** The string trimmed, or "" for anything that isn't text (an array, a number, null). */
+export function plainText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Collects a board's postings one at a time: see `postingReader`. */
+export interface PostingReader {
+  /** Build one posting. One that throws, or that has no URL, is skipped. */
+  add(toJob: () => Job): void;
+  /** The postings read. Throws when there were some to read and none could be. */
+  done(): BoardJobs;
+}
+
+/**
+ * Read a board's postings one at a time, so one bad posting never hides the company.
+ * - A posting that throws, or that has no URL (it couldn't be stored), is skipped and the read
+ *   is then not complete: its absence says nothing about the posting being gone. A posting with
+ *   a URL but no title is kept.
+ * - When every posting was skipped there is nothing to use, so `done` throws and `settle()`
+ *   reports an error (the scan then tries the browser) instead of an empty, silent board.
+ */
+export function postingReader(): PostingReader {
+  const jobs: Job[] = [];
+  let skipped = 0;
+  return {
+    add(toJob) {
+      try {
+        const job = toJob();
+        if (typeof job.url !== "string" || job.url.trim() === "") skipped += 1;
+        else jobs.push(job);
+      } catch {
+        skipped += 1;
+      }
+    },
+    done() {
+      if (skipped > 0 && jobs.length === 0) {
+        throw new Error(`${skipped} ${skipped === 1 ? "posting" : "postings"} unreadable`);
+      }
+      return { jobs, complete: skipped === 0 };
+    },
+  };
+}
+
 /** One place a job board names: free text, and the board's own country field for it. */
 export interface BoardPlace {
   text?: unknown;
   country?: unknown;
 }
 
+const WORLDWIDE_PATTERN = unicodeWordPattern(WORLDWIDE_WORDS);
+const MAX_REGION_WORDS = Math.max(...REGION_NAMES.map((name) => name.split(" ").length));
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+const countryNamePatterns = new Map<string, RegExp>();
+
+/** The text cut at ";", "|" and line breaks that are outside "()" and "[]", as Part 1 reads places. */
+function splitPlaces(text: string): string[] {
+  const places: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const character of text) {
+    if (character === "(" || character === "[") depth += 1;
+    else if ((character === ")" || character === "]") && depth > 0) depth -= 1;
+    if (depth === 0 && (character === ";" || character === "|" || /[\r\n]/.test(character))) {
+      places.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  places.push(current);
+  return places;
+}
+
+/** Some run of words in the text is a region ("Europe", "EMEA", "Latin America"). */
+function namesRegion(text: string): boolean {
+  const words = text.match(WORD) ?? [];
+  for (let start = 0; start < words.length; start += 1) {
+    const last = Math.min(words.length, start + MAX_REGION_WORDS);
+    for (let end = start + 1; end <= last; end += 1) {
+      if (regionMembers(words.slice(start, end).join(" ")) !== null) return true;
+    }
+  }
+  return false;
+}
+
+/** The text already has the country's English name as words ("Georgia" with GE). */
+function namesCountryInEnglish(text: string, code: string): boolean {
+  let pattern = countryNamePatterns.get(code);
+  if (pattern === undefined) {
+    pattern = unicodeWordPattern([countryName(code)]);
+    countryNamePatterns.set(code, pattern);
+  }
+  return pattern.test(foldText(text));
+}
+
+/**
+ * `text` with the board's country added, only when that can't contradict it: the text isn't
+ * worldwide ("Remote - Worldwide", "Anywhere"), names no region ("Remote - Europe"), names no
+ * other country ("Toronto, Canada" with US), and doesn't already hold the country's English
+ * name ("Georgia" with GE). Otherwise the text stands as it is.
+ */
+function withBoardCountry(text: string, code: string): string {
+  if (WORLDWIDE_PATTERN.test(foldText(text)) || namesRegion(text)) return text;
+  if (namesCountryInEnglish(text, code)) return text;
+  const named = placeInfo(text).countries;
+  if (named.length > 0 && !named.includes(code)) return text;
+  return locationWithCountry(text, code);
+}
+
 /**
  * A job's location text from the places its board names, so every later reader (matching,
  * eligibility, trust) sees the board's country and remote flag.
- * - Each place becomes locationWithCountry(str(text), code) when countryCodeOf(country) knows
- *   the country, else str(text). Empty places are dropped, and so are places that fold the same.
+ * - A place whose text holds several places (cut at ";", "|" or a line break, outside brackets)
+ *   becomes one place each.
+ * - Each place gets the board's country when countryCodeOf(country) knows it and withBoardCountry
+ *   allows it, else it stays str(text). Empty places are dropped, and so are places that fold the
+ *   same.
  * - The places are joined with "; ". It is the only separator Part 1's `placeInfo` splits
  *   places on (with "|" and line breaks); in one part it drops places that disagree, so
  *   "Berlin / Portugal" would read as Portugal alone.
@@ -125,16 +234,21 @@ export interface BoardPlace {
  *   no place at all the location is "Remote".
  */
 export function boardLocation(places: readonly BoardPlace[], remote: boolean): string {
-  const named = distinctTexts(
-    places.map((place) => {
-      const text = str(place.text);
-      const code = countryCodeOf(place.country);
-      return code === null ? text : locationWithCountry(text, code);
-    }),
-  );
-  if (!remote) return named.join("; ");
-  if (named.length === 0) return "Remote";
-  return named
-    .map((place) => (REMOTE_PATTERN.test(foldText(place)) ? place : `${place} (Remote)`))
+  const named: string[] = [];
+  for (const place of places) {
+    const code = countryCodeOf(place.country);
+    const texts = (typeof place.text === "string" ? splitPlaces(place.text) : [place.text])
+      .map(str)
+      .filter((text) => text !== "");
+    // A place with no text of its own still carries its country: "" with DE is "Germany".
+    for (const text of texts.length > 0 ? texts : [""]) {
+      named.push(code === null ? text : withBoardCountry(text, code));
+    }
+  }
+  const distinct = distinctTexts(named);
+  if (!remote) return distinct.join("; ");
+  if (distinct.length === 0) return "Remote";
+  return distinct
+    .map((text) => (REMOTE_PATTERN.test(foldText(text)) ? text : `${text} (Remote)`))
     .join("; ");
 }

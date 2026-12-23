@@ -507,6 +507,44 @@ describe("a board's location with its country and remote flag", () => {
   });
 });
 
+describe("a board's country is never added against the text", () => {
+  it.each([
+    ["Remote - Worldwide", "US", true, "Remote - Worldwide"],
+    ["Anywhere", "US", true, "Anywhere"],
+    ["Global", "US", true, "Global (Remote)"],
+    ["Global", "US", false, "Global"],
+    ["Remote - Europe", "US", true, "Remote - Europe"],
+    ["Remote - Europe", "DE", true, "Remote - Europe"],
+    ["Remote - EMEA", "GB", true, "Remote - EMEA"],
+    ["Toronto, Canada", "US", false, "Toronto, Canada"],
+    ["Toronto", "US", false, "Toronto"],
+    ["Georgia", "GE", false, "Georgia"],
+    ["Georgia", "US", false, "Georgia, United States"],
+    ["Remote", "US", true, "Remote, United States"],
+    ["Kifisia", "GR", false, "Kifisia, Greece"],
+    ["Berlin", "DE", false, "Berlin"],
+    ["", "DE", true, "Germany (Remote)"],
+  ])("%j with %s (remote: %s) is %j", (text, country, remote, out) => {
+    expect(boardLocation([{ text, country }], remote)).toBe(out);
+  });
+});
+
+describe("a board location that names several places", () => {
+  it.each([
+    ["Berlin; Paris", "DE", true, "Berlin (Remote); Paris (Remote)"],
+    ["Berlin | Paris", "DE", true, "Berlin (Remote); Paris (Remote)"],
+    ["Berlin\nParis", "DE", true, "Berlin (Remote); Paris (Remote)"],
+    ["Berlin\r\nParis", "DE", false, "Berlin; Paris"],
+    ["Berlin;", "DE", true, "Berlin (Remote)"],
+    ["; ;", "DE", true, "Germany (Remote)"],
+    ["Berlin; berlin", "DE", false, "Berlin"],
+    ["Remote (US; Canada)", "US", true, "Remote (US; Canada)"],
+    ["Remote (US; Canada); Berlin", "US", true, "Remote (US; Canada); Berlin (Remote)"],
+  ])("splits %j with %s (remote: %s) into %j", (text, country, remote, out) => {
+    expect(boardLocation([{ text, country }], remote)).toBe(out);
+  });
+});
+
 describe("field mapping of the three boards", () => {
   const lever1 = "https://jobs.lever.co/acme/a1";
   const leverCompany: Company = { name: "Acme", careers_url: "https://jobs.lever.co/acme" };
@@ -681,16 +719,62 @@ describe("field mapping of the three boards", () => {
 });
 
 describe("one bad posting does not hide a company", () => {
-  it("skips a Lever posting that cannot be read, keeps the rest, and says the read is partial", async () => {
+  const leverApi = "https://api.lever.co/v0/postings/acme?mode=json";
+  const greenhouseApi = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+  const ashbyApi = "https://api.ashbyhq.com/posting-api/job-board/acme";
+  const leverCompany: Company = { name: "Acme", careers_url: "https://jobs.lever.co/acme" };
+  const greenhouseCompany: Company = {
+    name: "Acme",
+    careers_url: "https://boards.greenhouse.io/acme",
+  };
+  const ashbyCompany: Company = { name: "Acme", careers_url: "https://jobs.ashbyhq.com/acme" };
+
+  it("keeps a Lever posting whose location is not text, with an empty location", async () => {
     routeFetch({
-      "https://api.lever.co/v0/postings/acme?mode=json": {
+      [leverApi]: {
         body: [
           {
             text: "One",
             categories: { location: "Berlin" },
             hostedUrl: "https://jobs.lever.co/a/1",
           },
-          { text: "Bad", categories: { location: ["Berlin", "Paris"] }, hostedUrl: "x" },
+          {
+            text: "Odd",
+            categories: { location: ["Berlin", "Paris"] },
+            hostedUrl: "https://jobs.lever.co/a/2",
+          },
+          {
+            text: "Odd remote",
+            categories: { location: ["Berlin"] },
+            country: "DE",
+            workplaceType: "remote",
+            hostedUrl: "https://jobs.lever.co/a/3",
+          },
+        ],
+      },
+    });
+    const r = await scanCompany(leverCompany);
+    expect(r.jobs.map((j) => [j.title, j.location])).toEqual([
+      ["One", "Berlin"],
+      ["Odd", ""],
+      ["Odd remote", "Germany (Remote)"],
+    ]);
+    expect(r.error).toBe("");
+    expect(r.complete).toBeUndefined();
+  });
+
+  it("skips a Lever entry that is no usable posting, keeps the rest, and says the read is partial", async () => {
+    routeFetch({
+      [leverApi]: {
+        body: [
+          {
+            text: "One",
+            categories: { location: "Berlin" },
+            hostedUrl: "https://jobs.lever.co/a/1",
+          },
+          null,
+          7,
+          { text: "No link", categories: { location: "Berlin" } },
           {
             text: "Two",
             categories: { location: "Paris" },
@@ -699,50 +783,123 @@ describe("one bad posting does not hide a company", () => {
         ],
       },
     });
-    const r = await scanCompany({ name: "Acme", careers_url: "https://jobs.lever.co/acme" });
+    const r = await scanCompany(leverCompany);
     expect(r.jobs.map((j) => j.title)).toEqual(["One", "Two"]);
     expect(r.error).toBe("");
     expect(r.complete).toBe(false);
     expect(companiesSafeToRetire([r], [])).toEqual([]);
   });
 
-  it("skips a Greenhouse job that cannot be read", async () => {
+  it("keeps a Lever posting that has a link but no title", async () => {
     routeFetch({
-      "https://boards-api.greenhouse.io/v1/boards/acme/jobs": {
+      [leverApi]: {
+        body: [{ categories: { location: "Berlin" }, hostedUrl: "https://jobs.lever.co/a/9" }],
+      },
+    });
+    const r = await scanCompany(leverCompany);
+    expect(r.jobs).toHaveLength(1);
+    expect(r.jobs[0]?.url).toBe("https://jobs.lever.co/a/9");
+    expect(r.jobs[0]?.title).toBeUndefined();
+    expect(r.complete).toBeUndefined();
+  });
+
+  it("keeps a Greenhouse job whose location is not text, and skips what is no usable job", async () => {
+    routeFetch({
+      [greenhouseApi]: {
         body: {
           jobs: [
             { title: "One", absolute_url: "https://acme.test/1", location: { name: "Berlin" } },
-            { title: "Bad", absolute_url: "https://acme.test/2", location: { name: ["Berlin"] } },
+            { title: "Odd", absolute_url: "https://acme.test/2", location: { name: ["Berlin"] } },
+            null,
+            { title: "No link", location: { name: "Berlin" } },
             { title: "Two", absolute_url: "https://acme.test/3", location: { name: "Paris" } },
+            { absolute_url: "https://acme.test/4" },
           ],
         },
       },
     });
-    const r = await scanCompany({ name: "Acme", careers_url: "https://boards.greenhouse.io/acme" });
-    expect(r.jobs.map((j) => j.title)).toEqual(["One", "Two"]);
+    const r = await scanCompany(greenhouseCompany);
+    expect(r.jobs.map((j) => [j.title, j.location])).toEqual([
+      ["One", "Berlin"],
+      ["Odd", ""],
+      ["Two", "Paris"],
+      [undefined, ""],
+    ]);
     expect(r.error).toBe("");
     expect(r.complete).toBe(false);
     expect(companiesSafeToRetire([r], [])).toEqual([]);
   });
 
-  it("skips an Ashby job that cannot be read", async () => {
+  it("keeps an Ashby job whose location is not text, and skips what is no usable job", async () => {
     routeFetch({
-      "https://api.ashbyhq.com/posting-api/job-board/acme": {
+      [ashbyApi]: {
         body: {
           jobs: [
             { id: "1", title: "One", location: "Berlin", jobUrl: "https://jobs.ashbyhq.com/a/1" },
+            { id: "2", title: "Odd", location: ["Berlin"], jobUrl: "https://jobs.ashbyhq.com/a/2" },
+            {
+              id: "3",
+              title: "Odd with name",
+              location: ["Berlin"],
+              locationName: "Paris",
+              jobUrl: "https://jobs.ashbyhq.com/a/3",
+            },
             null,
-            { id: "3", title: "Bad", location: ["Berlin"], jobUrl: "https://jobs.ashbyhq.com/a/3" },
-            { id: "2", title: "Two", location: "Paris", jobUrl: "https://jobs.ashbyhq.com/a/2" },
+            { title: "No link, no id", location: "Berlin" },
+            { id: "4", title: "Two", location: "Paris" },
+            { id: "5", location: "Rome", jobUrl: "https://jobs.ashbyhq.com/a/5" },
           ],
         },
       },
     });
-    const r = await scanCompany({ name: "Acme", careers_url: "https://jobs.ashbyhq.com/acme" });
-    expect(r.jobs.map((j) => j.title)).toEqual(["One", "Two"]);
+    const r = await scanCompany(ashbyCompany);
+    expect(r.jobs.map((j) => [j.title, j.location, j.url])).toEqual([
+      ["One", "Berlin", "https://jobs.ashbyhq.com/a/1"],
+      ["Odd", "", "https://jobs.ashbyhq.com/a/2"],
+      ["Odd with name", "Paris", "https://jobs.ashbyhq.com/a/3"],
+      ["Two", "Paris", "https://jobs.ashbyhq.com/acme/4"],
+      [undefined, "Rome", "https://jobs.ashbyhq.com/a/5"],
+    ]);
     expect(r.error).toBe("");
     expect(r.complete).toBe(false);
     expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it.each([
+    ["Lever", leverCompany, leverApi, [null, { text: "No link" }]],
+    ["Greenhouse", greenhouseCompany, greenhouseApi, { jobs: [null, { title: "No link" }] }],
+    ["Ashby", ashbyCompany, ashbyApi, { jobs: [null, { title: "No link" }] }],
+  ])(
+    "a %s board whose postings all fail is an error, so the browser fallback runs",
+    async (_name, company, api, body) => {
+      routeFetch({ [api]: { body } });
+      const r = await scanCompany(company);
+      expect(r.jobs).toEqual([]);
+      expect(r.error).toBe("2 postings unreadable");
+      expect(companiesSafeToRetire([r], [])).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["Lever", leverCompany, leverApi, [null]],
+    ["Greenhouse", greenhouseCompany, greenhouseApi, { jobs: [null] }],
+    ["Ashby", ashbyCompany, ashbyApi, { jobs: [null] }],
+  ])("says so in the singular for one posting: %s", async (_name, company, api, body) => {
+    routeFetch({ [api]: { body } });
+    expect((await scanCompany(company)).error).toBe("1 posting unreadable");
+  });
+
+  it.each([
+    ["Lever", leverCompany, leverApi, []],
+    ["Greenhouse", greenhouseCompany, greenhouseApi, { jobs: [] }],
+    ["Ashby", ashbyCompany, ashbyApi, { jobs: [] }],
+  ])("an empty %s board is still a full read", async (_name, company, api, body) => {
+    routeFetch({ [api]: { body } });
+    const r = await scanCompany(company);
+    expect(r.jobs).toEqual([]);
+    expect(r.error).toBe("");
+    expect(r.complete).toBeUndefined();
+    expect(companiesSafeToRetire([r], [])).toEqual([company.name]);
   });
 
   it("an error is never empty: a throw with no message is still an error", async () => {

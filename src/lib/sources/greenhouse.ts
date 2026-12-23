@@ -1,36 +1,32 @@
-import type { Company, Job } from "../../types.js";
+import type { Company } from "../../types.js";
 import { HttpError, fetchJson } from "./http.js";
-import { parsePublishDate, slugMatch } from "./shared.js";
+import { parsePublishDate, plainText, postingReader, slugMatch } from "./shared.js";
 import type { BoardJobs, JobSource } from "./types.js";
 
 /** Keys of boards on Greenhouse's EU host start with this: "eu:acme". */
 const EU_PREFIX = "eu:";
 
 /**
- * Read the jobs of a Greenhouse board from its API URL. A job that can't be read is skipped,
- * and the read is then not complete: its absence says nothing about the job being gone.
+ * Read the jobs of a Greenhouse board from its API URL. A job that can't be read is skipped
+ * and the read is then not complete (see postingReader).
  */
 export async function fetchGreenhouseJobs(apiUrl: string, company: Company): Promise<BoardJobs> {
   // The shape varies per provider; we defensively access optional fields.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data = (await fetchJson(apiUrl)) as any;
-  const jobs: Job[] = [];
-  let skipped = 0;
+  const read = postingReader();
   for (const job of data.jobs || []) {
-    try {
-      jobs.push({
-        company: company.name,
-        title: job.title,
-        url: job.absolute_url || job.url,
-        location: (job.location?.name || "").trim(),
-        source: apiUrl,
-        postedAt: parsePublishDate(job.first_published),
-      });
-    } catch {
-      skipped += 1;
-    }
+    read.add(() => ({
+      company: company.name,
+      title: job.title,
+      url: job.absolute_url || job.url,
+      // A location that isn't text reads as empty: the job is kept, its location unknown.
+      location: plainText(job.location?.name),
+      source: apiUrl,
+      postedAt: parsePublishDate(job.first_published),
+    }));
   }
-  return { jobs, complete: skipped === 0 };
+  return read.done();
 }
 
 export const greenhouse: JobSource = {

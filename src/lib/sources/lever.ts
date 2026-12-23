@@ -1,6 +1,5 @@
-import type { Job } from "../../types.js";
 import { fetchJson } from "./http.js";
-import { boardLocation, parsePublishDate, slugMatch } from "./shared.js";
+import { boardLocation, parsePublishDate, plainText, postingReader, slugMatch } from "./shared.js";
 import type { JobSource } from "./types.js";
 
 /** Keys of boards on Lever's EU host start with this: "eu:acme". */
@@ -17,32 +16,27 @@ export const lever: JobSource = {
     slug.startsWith(EU_PREFIX)
       ? `https://api.eu.lever.co/v0/postings/${slug.slice(EU_PREFIX.length)}?mode=json`
       : `https://api.lever.co/v0/postings/${slug}?mode=json`,
-  /** A posting that can't be read is skipped, and the read is then not complete. */
+  /** A posting that can't be read is skipped, and the read is then not complete (see postingReader). */
   async fetchJobs(slug, company) {
     const source = lever.apiUrl(slug);
     // The shape varies per provider; we defensively access optional fields.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = (await fetchJson(source)) as any;
-    const jobs: Job[] = [];
-    let skipped = 0;
+    const read = postingReader();
     for (const job of data || []) {
-      try {
-        jobs.push({
-          company: company.name,
-          title: job.text,
-          url: job.hostedUrl || job.applyUrl,
-          // `.trim()` throws on a location that isn't text: that posting is skipped.
-          location: boardLocation(
-            [{ text: (job.categories?.location || "").trim(), country: job.country }],
-            job.workplaceType === "remote",
-          ),
-          source,
-          postedAt: parsePublishDate(job.createdAt),
-        });
-      } catch {
-        skipped += 1;
-      }
+      read.add(() => ({
+        company: company.name,
+        title: job.text,
+        url: job.hostedUrl || job.applyUrl,
+        // A location that isn't text reads as empty: the posting is kept, its location unknown.
+        location: boardLocation(
+          [{ text: plainText(job.categories?.location), country: job.country }],
+          job.workplaceType === "remote",
+        ),
+        source,
+        postedAt: parsePublishDate(job.createdAt),
+      }));
     }
-    return { jobs, complete: skipped === 0 };
+    return read.done();
   },
 };
