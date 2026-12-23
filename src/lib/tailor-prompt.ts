@@ -11,7 +11,7 @@ import type { CV } from "./cv-store.js";
 import { section } from "./evaluation.js";
 import { escapeRegExp, foldText } from "./geo/fold.js";
 import { TAILOR_ERRORS, TAILOR_MAX_SKILLS } from "./tailor.js";
-import { IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
+import { ISE_ENDINGS, IZE_ENDINGS, IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
 
 // ─── The CV, as the model sees it ─────────────────────────────────────────────
 
@@ -83,14 +83,12 @@ function jobDescriptionBlock(jdText: string): string {
 
 // ─── The job description's English spelling ───────────────────────────────────
 
-const US_ENDINGS = ["izations", "ization", "izers", "izer", "izing", "ized", "izes", "ize"];
-const UK_ENDINGS = ["isations", "isation", "isers", "iser", "ising", "ised", "ises", "ise"];
-
 /**
  * One pattern for a spelling: the -ize/-ise stems with their endings, or the pair words, in a
- * single group with one Unicode word fence on each side. (A fence on every alternative made a
- * pattern this size take seconds to compile.) Longer words come first, so a word is never cut
- * short by one it starts with.
+ * single group with one Unicode word fence on each side. Fences are costly to compile: on Node 22,
+ * for text with an accent in it, a fence on each of these alternatives took about 25 ms, and on
+ * each spelled-out word about 280 ms, against about 1 ms for one shared pair. Longer words come
+ * first, so a word is never cut short by one it starts with.
  */
 function spellingPattern(endings: readonly string[], words: readonly string[]): RegExp {
   const stems = IZE_ISE_STEMS.map(escapeRegExp).join("|");
@@ -105,11 +103,11 @@ let spellingPatterns: { us: RegExp; uk: RegExp } | undefined;
 function patterns(): { us: RegExp; uk: RegExp } {
   spellingPatterns ??= {
     us: spellingPattern(
-      US_ENDINGS,
+      IZE_ENDINGS,
       US_UK_SPELLINGS.map(([us]) => us),
     ),
     uk: spellingPattern(
-      UK_ENDINGS,
+      ISE_ENDINGS,
       US_UK_SPELLINGS.map(([, uk]) => uk),
     ),
   };

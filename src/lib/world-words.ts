@@ -737,6 +737,30 @@ export const IZE_ISE_STEMS: readonly string[] = [
   "local",
 ];
 
+/** The US endings of IZE_ISE_STEMS, longest first; ISE_ENDINGS has the UK one at the same index. */
+export const IZE_ENDINGS: readonly string[] = [
+  "izations",
+  "ization",
+  "izers",
+  "izer",
+  "izing",
+  "ized",
+  "izes",
+  "ize",
+];
+
+/** The UK endings of IZE_ISE_STEMS, in IZE_ENDINGS' order. */
+export const ISE_ENDINGS: readonly string[] = [
+  "isations",
+  "isation",
+  "isers",
+  "iser",
+  "ising",
+  "ised",
+  "ises",
+  "ise",
+];
+
 /** Other [US, UK] spelling pairs, whole words. */
 export const US_UK_SPELLINGS: readonly (readonly [string, string])[] = [
   ["color", "colour"],

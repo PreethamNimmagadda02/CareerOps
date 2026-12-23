@@ -19,6 +19,7 @@ import {
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "./skill-lexicon.js";
+import { ISE_ENDINGS, IZE_ENDINGS, IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
 
 // ─── Types and constants ──────────────────────────────────────────────────────
 
@@ -144,10 +145,10 @@ function fold(s: string): string {
 }
 
 /**
- * `fold` for the number check. An apostrophe, or a no-break, narrow no-break or thin space, between
- * two digits is a grouping mark ("CHF 120'000", "kr 600" and "000" with a no-break space between),
- * so each becomes "'" first: NFKC would turn the spaces into plain ones. A plain space never joins
- * digits. The name check keeps calling `fold`.
+ * `fold` for the number check. Between two digits, an apostrophe (' or ’) or a no-break, narrow
+ * no-break or thin space is a grouping mark ("CHF 120'000", or "kr 600 000" written with a
+ * no-break space). Each becomes "'" before NFKC runs, since NFKC would turn those spaces into
+ * plain ones, and a plain space never joins digits. The name check calls `fold` instead.
  */
 function numberText(s: string): string {
   return fold(s.replace(/(?<=\p{Nd})[\u00a0\u202f\u2009\u2019'](?=\p{Nd})/gu, "'"));
@@ -162,7 +163,8 @@ const NUMBER_RE = /(?<![A-Za-z])\d+(?:[.,']\d+)*/g; // "EC2", "Q3", "b2b" are no
  * or one followed by exactly three digits, are grouping ("1,20,000", "10,000"); otherwise it is
  * the decimal mark ("2,5" is 2.5). Dots only: two or more with three-digit groups are grouping
  * ("1.200.000"); one followed by exactly three digits reads both ways ("70.000" is 70.000 and
- * 70000). Numbers are compared as written, never by value across scales.
+ * 70000), unless a scale or unit follows, which numberTokens checks: then it is a decimal point
+ * ("$1.250M" is 1.25 million). Numbers are compared as written, never by value across scales.
  */
 function numberReadings(raw: string): [string] | [string, string] {
   const s = raw.replace(/'/g, "");
@@ -309,12 +311,14 @@ function numberTokens(s: string): NumberToken[] {
       unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? unit?.[4] ?? unitWord ?? unit?.[6] ?? "",
     );
     const written = oneLine(text + (unit?.[0] ?? ""));
+    const unitOf = UNIT_OF[unitName] ?? "";
     tokens.push({
       at,
       digits,
-      alt,
+      // With a scale or unit, "1.250" is only the decimal: "$1.250M" isn't $1,250M.
+      alt: unitOf ? "" : alt,
       word,
-      unit: UNIT_OF[unitName] ?? "",
+      unit: unitOf,
       name: word || digits,
       written,
     });
@@ -342,8 +346,9 @@ function numberTokens(s: string): NumberToken[] {
  *   carries ("10M" against "10k", "30x" against "30%"), is new too; the flag is the number as
  *   written, lower-cased ("10m"). A number with no scale or unit needs only the digits.
  * - Numbers are read the way the writer's country writes them: "2,5" is 2.5, "1.200.000",
- *   "1,20,000" and "CHF 120'000" are grouped, and "70.000" is 70.000 or 70000. They are compared
- *   as written, never converted: "€2M" against "€2,000,000" is new.
+ *   "1,20,000" and "CHF 120'000" are grouped, and "70.000" is 70.000 or 70000, but "1.250M" is
+ *   only 1.25 million. They are compared as written, never converted: "€2M" against "€2,000,000"
+ *   is new.
  */
 export function findNewNumbers(text: string, sourceText: string): string[] {
   const source = numberTokens(numberText(sourceText));
@@ -548,6 +553,36 @@ function cvHas(cvText: string, word: string): boolean {
   return forms.some((f) => hasWholeWord(cvText, f, false));
 }
 
+/** [US, UK] spelling pairs, both ways round, built on first use. */
+let pairedSpellings: Map<string, string> | undefined;
+
+/**
+ * The lower-case word in the other English spelling when the spelling tables know it, else null:
+ * "organisation" → "organization", "behaviour" → "behavior". Prompt rule 15 respells the CV to
+ * match the job description, so a respelled name is still the CV's.
+ */
+function otherSpelling(lower: string): string | null {
+  if (!pairedSpellings) {
+    pairedSpellings = new Map();
+    for (const [us, uk] of US_UK_SPELLINGS) {
+      pairedSpellings.set(us, uk);
+      pairedSpellings.set(uk, us);
+    }
+  }
+  const paired = pairedSpellings.get(lower);
+  if (paired !== undefined) return paired;
+  for (const [from, to] of [
+    [IZE_ENDINGS, ISE_ENDINGS],
+    [ISE_ENDINGS, IZE_ENDINGS],
+  ] as const) {
+    const index = from.findIndex((ending) => lower.endsWith(ending));
+    if (index === -1) continue;
+    const stem = lower.slice(0, lower.length - (from[index] ?? "").length);
+    if (IZE_ISE_STEMS.includes(stem)) return stem + (to[index] ?? "");
+  }
+  return null;
+}
+
 /** The same spelling, case-sensitive, as a whole word: "go-to-market" has no "Go". */
 function cvHasExactly(cvCasedText: string, word: string): boolean {
   return hasWholeWord(cvCasedText, word, true);
@@ -579,7 +614,13 @@ export function findUnknownTerms(
   const isInCv = (word: string) => {
     let found = inCv.get(word);
     if (found === undefined) {
-      found = isAmbiguousSkill(word) ? cvHasExactly(cvCased, word) : cvHas(cvLower, word);
+      if (isAmbiguousSkill(word)) {
+        found = cvHasExactly(cvCased, word);
+      } else {
+        // "Organisation" mid-sentence is the CV's "Organization", respelled under rule 15.
+        const respelled = otherSpelling(word.toLowerCase());
+        found = cvHas(cvLower, word) || (respelled !== null && cvHas(cvLower, respelled));
+      }
       inCv.set(word, found);
     }
     return found;
