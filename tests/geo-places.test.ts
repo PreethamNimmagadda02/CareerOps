@@ -989,7 +989,21 @@ describe("remote", () => {
       `Remote - Worldwide ${"excluding applicants from Russia, ".repeat(6_000)}`,
       `Remote ${"US East ".repeat(16_000)}`,
       `REMOTE ${"IN THE US OR ".repeat(8_000)}`,
-      // Code runs, city codes, list siblings and exclusion lead words (the final fix wave).
+    ];
+    // Every slow input is listed, not just the first.
+    const slow = hostile.flatMap((text) => {
+      const start = performance.now();
+      placeInfo(text);
+      const took = performance.now() - start;
+      return took < 750 ? [] : [`${text.slice(0, 30)}… (${Math.round(took)} ms)`];
+    });
+    expect(slow).toEqual([]);
+  });
+
+  // Their own test, so neither test nears the 5 s limit on a slow machine.
+  it("reads long code runs, city codes, list siblings and exclusion lead words in linear time", () => {
+    placeInfo("Berlin");
+    const hostile = [
       `Remote - ${"GA/PA/".repeat(16_000)}`,
       `Remote - ${"IN, IL, OH, ".repeat(8_000)}`,
       `${"US, CA, ".repeat(12_000)}`,
@@ -1004,7 +1018,6 @@ describe("remote", () => {
       `Remote - Worldwide except ${"the ".repeat(25_000)}remote Russia`,
       `Remote ${"US / CA & ".repeat(10_000)}`,
     ];
-    // Every slow input is listed, not just the first.
     const slow = hostile.flatMap((text) => {
       const start = performance.now();
       placeInfo(text);
