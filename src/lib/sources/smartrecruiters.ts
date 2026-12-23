@@ -63,16 +63,14 @@ export const smartrecruiters: JobSource = {
   },
 };
 
-/** One posting as a Job. Throws for one with no title; one with no id has no link and is skipped. */
+/** One posting as a Job. One with no title is kept (the title is ""); one with no id has no link, and postingReader skips it. */
 function toJob(item: unknown, id: string, company: string, source: string): Job {
   const posting = rec(item);
-  const title = str(posting.name);
-  if (title === "") throw new Error("posting has no title");
   const postingId = str(posting.id);
   const location = rec(posting.location);
   return {
     company,
-    title,
+    title: str(posting.name),
     url: postingId === "" ? "" : `https://jobs.smartrecruiters.com/${id}/${postingId}`,
     location: boardLocation(
       [

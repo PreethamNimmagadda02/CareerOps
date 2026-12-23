@@ -268,34 +268,61 @@ describe("reading a SmartRecruiters board", () => {
     expect(companiesSafeToRetire([r], [])).toEqual(["Delivery Hero"]);
   });
 
-  it("skips a posting with no title, no id or no shape, and says the read is partial", async () => {
+  it("keeps a posting that has a link but no title, and skips one with no link or no shape", async () => {
     routeFetch({
       [`${srApi}?limit=100&offset=0`]: {
         body: {
           offset: 0,
           limit: 100,
-          totalFound: 5,
+          totalFound: 6,
           content: [
             { id: "1", name: "Good", location: { city: "Berlin" } },
             { id: "2", location: { city: "Berlin" } },
+            { id: "3", name: "   ", location: { city: "Paris" } },
             { name: "No id", location: { city: "Berlin" } },
             null,
-            { id: "5", name: "Also good", location: { city: "Paris" } },
+            { id: "6", name: "Also good", location: { city: "Paris" } },
           ],
         },
       },
     });
     const r = await scanCompany(srCompany);
     expect(r.error).toBe("");
-    expect(r.jobs.map((j) => j.title)).toEqual(["Good", "Also good"]);
+    expect(r.jobs.map((j) => [j.url, j.title])).toEqual([
+      ["https://jobs.smartrecruiters.com/DeliveryHero/1", "Good"],
+      ["https://jobs.smartrecruiters.com/DeliveryHero/2", ""],
+      ["https://jobs.smartrecruiters.com/DeliveryHero/3", ""],
+      ["https://jobs.smartrecruiters.com/DeliveryHero/6", "Also good"],
+    ]);
+    // The posting with no id and the one that is no posting are skipped: the read is partial.
     expect(r.complete).toBe(false);
     expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("a board whose postings all have links is read in full even when some have no title", async () => {
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: {
+        body: {
+          offset: 0,
+          limit: 100,
+          totalFound: 2,
+          content: [
+            { id: "1", name: "Good", location: { city: "Berlin" } },
+            { id: "2", location: { city: "Berlin" } },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany(srCompany);
+    expect(r.jobs.map((j) => j.title)).toEqual(["Good", ""]);
+    expect("complete" in r).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual(["Delivery Hero"]);
   });
 
   it("is an error when no posting can be read", async () => {
     routeFetch({
       [`${srApi}?limit=100&offset=0`]: {
-        body: { offset: 0, limit: 100, totalFound: 2, content: [{ id: "1" }, null] },
+        body: { offset: 0, limit: 100, totalFound: 2, content: [{ name: "No id" }, null] },
       },
     });
     const r = await scanCompany(srCompany);
@@ -446,7 +473,7 @@ describe("reading a Workable board", () => {
     expect(r.complete).toBe(false);
   });
 
-  it("skips a job with no title or no link, and says the read is partial", async () => {
+  it("keeps a job that has a link but no title, and skips one with no link or no shape", async () => {
     routeFetch({
       [wkApi]: {
         body: {
@@ -463,9 +490,25 @@ describe("reading a Workable board", () => {
     });
     const r = await scanCompany(wkCompany);
     expect(r.error).toBe("");
-    expect(r.jobs.map((j) => j.title)).toEqual(["Good", "Also good"]);
+    expect(r.jobs.map((j) => [j.url, j.title])).toEqual([
+      ["https://apply.workable.com/qdrant/j/G1/", "Good"],
+      ["https://apply.workable.com/qdrant/j/NT/", ""],
+      ["https://apply.workable.com/qdrant/j/WS/", ""],
+      ["https://apply.workable.com/qdrant/j/G2/", "Also good"],
+    ]);
+    // The job with no link and the one that is no job are skipped: the read is partial.
     expect(r.complete).toBe(false);
     expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("a board whose jobs all have links is read in full even when some have no title", async () => {
+    routeFetch({
+      [wkApi]: { body: { jobs: [{ title: "Good", shortcode: "G1" }, { shortcode: "NT" }] } },
+    });
+    const r = await scanCompany(wkCompany);
+    expect(r.jobs.map((j) => j.title)).toEqual(["Good", ""]);
+    expect("complete" in r).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual(["Qdrant"]);
   });
 
   it("is an error when no job can be read, and an empty board is read in full", async () => {

@@ -71,15 +71,13 @@ export const workable: JobSource = {
   },
 };
 
-/** One job as a Job. Throws for one with no title; one with no link is skipped. */
+/** One job as a Job. One with no title is kept (the title is ""); one with no link is skipped by postingReader. */
 function toJob(item: unknown, account: string, company: string, source: string): Job {
   const job = rec(item);
-  const title = str(job.title);
-  if (title === "") throw new Error("job has no title");
   const shortcode = str(job.shortcode);
   return {
     company,
-    title,
+    title: str(job.title),
     // The careers-page form, as postings stored from the browser scan have it.
     url:
       shortcode !== ""
