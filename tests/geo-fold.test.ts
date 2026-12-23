@@ -20,11 +20,30 @@ const FOLD_CASES: ReadonlyArray<readonly [string, string]> = [
   ["soft\u00adware", "software"],
   ["東京都", "東京都"],
   ["서울", "서울"],
+  ["Zürich", "zurich"],
+  ["Ελλάδα", "ελλαδα"],
+  // Vowel signs, tone marks and voicing marks are part of the letter, not accents.
+  ["हिन्दी", "हिन्दी"],
+  ["กรุงเทพ", "กรุงเทพ"],
+  ["\u30AC", "\u30AC"],
 ];
 
 describe("foldText", () => {
   it.each(FOLD_CASES)("folds %j to %j", (input, folded) => {
     expect(foldText(input)).toBe(folded);
+  });
+
+  it("keeps the voicing mark on kana, however it was typed", () => {
+    // カ + combining voicing mark must recompose to ガ, not fold to a bare カ.
+    expect(foldText("\u30AB\u3099")).toBe("ガ".normalize("NFC"));
+    expect(foldText("ガ")).toBe("ガ".normalize("NFC"));
+    expect(foldText("ガ")).not.toBe(foldText("カ"));
+  });
+
+  it("keeps Hindi words that differ only by a vowel sign apart", () => {
+    // दिल (heart) and दल (party) differ only by the vowel sign ि.
+    expect(foldText("दिल")).not.toBe(foldText("दल"));
+    expect(nameKey("दिल")).not.toBe(nameKey("दल"));
   });
 
   it.each([
@@ -66,6 +85,11 @@ describe("nameKey", () => {
     expect(nameKey("東京都")).toBe("東京都");
     expect(nameKey("—")).toBe("");
   });
+
+  it("keeps the marks inside a word", () => {
+    expect(nameKey("हिन्दी भाषा")).toBe("हिन्दी भाषा");
+    expect(nameKey("กรุงเทพ, ประเทศไทย")).toBe("กรุงเทพ ประเทศไทย");
+  });
 });
 
 describe("unicodeWordPattern", () => {
@@ -94,6 +118,13 @@ describe("unicodeWordPattern", () => {
     [["กรุงเทพ"], "ทำงานที่กรุงเทพมหานคร"],
   ])("needs no boundary in Han, Kana and Thai: %j in %j", (words, text) => {
     expect(unicodeWordPattern(words).test(foldText(text))).toBe(true);
+  });
+
+  it("treats a vowel sign as part of the word it follows", () => {
+    // "ह" alone must not match inside "हिन्दी", where a vowel sign follows it.
+    expect(unicodeWordPattern(["ह"]).test(foldText("हिन्दी"))).toBe(false);
+    expect(unicodeWordPattern(["हिन्दी"]).test(foldText("हिन्दी भाषा"))).toBe(true);
+    expect(unicodeWordPattern(["दल"]).test(foldText("दिल"))).toBe(false);
   });
 
   it("tries the longest alternative first", () => {
