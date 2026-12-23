@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { freeMovementCountries } from "../src/lib/geo/free-movement.js";
+import { regionMembers } from "../src/lib/geo/regions.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import {
   cleanCountryCodes,
@@ -17,6 +18,8 @@ import {
 
 /** The 27 EU members, Iceland, Liechtenstein, Norway and Switzerland: what a German citizen can reach. */
 const EEA_AND_CH = freeMovementCountries("DE");
+/** The 27 EU members, in the order the region table lists them. */
+const EU_MEMBERS = regionMembers("EU") ?? [];
 
 /** A profile with only the fields work rights reads. */
 function profileWith(parts: {
@@ -977,5 +980,153 @@ describe("fix round 3", () => {
     ["Authorized to work in the US or Canada", ["US", "CA"]],
   ])("O3: %j", (status, countries) => {
     expect(inferWorkRights(status, "India")).toEqual({ countries, known: true });
+  });
+});
+
+describe("fix round 4", () => {
+  const US_USER = "United States";
+
+  // N1: after a yes-type word, the rest of the answer is read. A country there is the reading.
+  it.each<[string, string, string[]]>([
+    ["PR: Yes - Canada", US_USER, ["CA"]],
+    ["PR: Yes (Australia)", "India", ["AU"]],
+    ["Permanent resident: Yes (Australia)", "New Zealand", ["AU"]],
+    ["Citizenship: Yes (US)", "Germany", ["US"]],
+    ["Citizen: Yes - US", "India", ["US"]],
+    ["Citizen: Yes India", US_USER, ["IN"]],
+    ["Citizenship: Yes / India", US_USER, ["IN"]],
+    ["Citizenship: Holder - India", US_USER, ["IN"]],
+    ["Passport: Valid (India)", US_USER, ["IN"]],
+    // Already home at 047b299, for the same reason.
+    ["Citizenship: Yes (Indian)", US_USER, ["IN"]],
+    ["Nationality: Yes - Indian", US_USER, ["IN"]],
+    ["Citizen? Yes - UK", US_USER, ["GB", "IE"]],
+    ["PR: approved - Canada", "India", ["CA"]],
+    ["PR: granted in Canada", US_USER, ["CA"]],
+    // The same answer with a comma before the country.
+    ["Citizen: Yes, US", "India", ["US"]],
+    ["PR: Yes, Canada", US_USER, ["CA"]],
+    // The status word said again after its country is that status, not one held at home.
+    ["Citizen: Yes - Indian citizen", US_USER, ["IN"]],
+    ["Citizen: Indian citizen", US_USER, ["IN"]],
+    ["PR: Canadian PR", US_USER, ["CA"]],
+  ])("N1: %j living in %j names its country", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, string, string[]]>([
+    ["Citizen: Yes I am", "India", ["IN"]],
+    ["Citizen: Yes.", "India", ["IN"]],
+    ["PR: Yes - approved", "Canada", ["CA"]],
+    ["Citizen: Yes - my country", "India", ["IN"]],
+    ["Citizen: Yes - no restrictions", "India", ["IN"]],
+    ["Citizen: Yes - no sponsorship needed", "India", ["IN"]],
+    ["Citizen: needs sponsorship for jobs in Canada", "India", ["IN"]],
+  ])("N1: %j living in %j, with only more yes after it, is home", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, string]>([
+    ["Citizen: Yes - see resume", "India"],
+    ["Citizen: Yes - Narnia", "India"],
+    ["PR: Yes - other", "Canada"],
+    ["Citizen: Yes - dual", "India"],
+    ["Citizen: Yes / No", "India"],
+    ["Citizen: Yes - California", "India"],
+    // A birthplace is no claim to that country's citizenship.
+    ["Citizen: Yes born in India", US_USER],
+    ["Citizen: born in India", US_USER],
+  ])("N1: %j living in %j, with something else after the yes, says nothing", (status, country) => {
+    expect(inferWorkRights(status, country)).toEqual(UNKNOWN);
+  });
+
+  // N2: "and" after the user's own country adds to it; "(X)", ": X", "of X", "is X" and a lone ", X" rename it.
+  it.each<[string, string, string[]]>([
+    ["Authorized to work in this country and Canada", US_USER, ["CA", "US"]],
+    ["Authorized to work in this country and the UK", US_USER, ["GB", "US"]],
+    ["Authorized to work in this country, Canada and Mexico", US_USER, ["CA", "MX", "US"]],
+    ["Authorized to work in this country, Canada, Mexico", US_USER, ["CA", "MX", "US"]],
+    ["Authorized to work in my home country and Canada", "India", ["CA", "IN"]],
+    ["Authorized to work in my home country and the EU", "India", [...EU_MEMBERS, "IN"]],
+    ["Citizen of this country and India", US_USER, ["IN", "US"]],
+  ])("N2: %j living in %j keeps the home country", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, string[]]>([
+    ["Authorized to work in this country (Canada)", ["CA"]],
+    ["Authorized to work in this country: Canada", ["CA"]],
+    ["Authorized to work in this country, Canada", ["CA"]],
+    ["Citizen of this country (India)", ["IN"]],
+    ["Citizen of my country, India", ["IN"]],
+  ])("N2: %j for a user in the US renames the home country", (status, countries) => {
+    expect(inferWorkRights(status, US_USER)).toEqual({ countries, known: true });
+  });
+
+  // N4: on a clash, only the list item that brought the visa's country is left out.
+  it.each<[string, string[]]>([
+    ["Citizen of India, Canada, USA (H-1B)", ["IN", "CA"]],
+    ["Citizenship: India, Canada, US (H-1B)", ["IN", "CA"]],
+    ["Citizen of India, UK, USA (H-1B)", ["IN", "GB", "IE"]],
+    ["Citizen of India, Germany, US (H-1B)", ["IN", ...EEA_AND_CH]],
+  ])("N4: %j for a user in the US keeps the other citizenships", (status, countries) => {
+    expect(inferWorkRights(status, US_USER)).toEqual({ countries, known: true });
+  });
+
+  // N8: a held status with a detail after it is still held at home.
+  it.each([
+    "Permanent resident: since 2019",
+    "Permanent Resident: Active",
+    "Permanent resident - 10 years",
+    "Permanent resident: Lawful",
+    "Permanent resident: conditional",
+    "Permanent resident: 2019",
+    "Permanent resident: valid until 2030",
+    "Citizen is fine",
+    "Citizen - full work rights",
+    "Citizen: Full",
+    "Citizen: unrestricted",
+    "Citizen: OK",
+    "Citizen: naturalized",
+    "Citizen: naturalised",
+    "Citizen: by birth",
+    "Citizen: birth",
+    "Citizen: born",
+    "Citizen: native",
+    "Citizen: birthright",
+    "Citizen: since birth",
+  ])("N8: %j for a user in the US is the US", (status) => {
+    expect(inferWorkRights(status, US_USER)).toEqual({ countries: ["US"], known: true });
+  });
+
+  it.each(["Citizen: US-born", "Citizen: Natural-born US"])(
+    "N8: %j names the US for a user in India",
+    (status) => {
+      expect(inferWorkRights(status, "India")).toEqual({ countries: ["US"], known: true });
+    },
+  );
+
+  it("reads hostile answers in linear time", () => {
+    const started = performance.now();
+    for (const piece of [
+      "citizen: yes ",
+      "citizen: yes - ",
+      "citizen: yes and ",
+      "citizen: yes, us, ",
+      "pr: granted in ",
+      "citizen: naturalborn ",
+      "citizen: full work rights ",
+      "in this country and ",
+      "authorized to work in this country, ",
+      "citizen of india, canada, ",
+      "(h-1b) citizen of us, ",
+    ]) {
+      inferWorkRights(piece.repeat(20_000), "India");
+    }
+    inferWorkRights(`Citizen: Yes${" ".repeat(1990)}x`, "India");
+    inferWorkRights(`Citizen: Yes${" -".repeat(995)}x`, "India");
+    inferWorkRights(`Citizen: ${"a".repeat(1980)}born`, "India");
+    inferWorkRights(`Citizen: ${"1".repeat(1990)} years`, "India");
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
