@@ -2046,7 +2046,21 @@ function withoutTrailingSeparators(text: string): string {
   return text.slice(0, end);
 }
 
-/** `location` plus ", <English country name>" unless it already names that country (by country, code, city or subdivision; a region doesn't count). */
+/**
+ * A part that says outright that it is open to anywhere: a worldwide word ("Remote
+ * (Worldwide)") or an exclusion ("Remote (outside the EU)"), not just a remote word.
+ */
+function saysOpenToAnywhere(part: string): boolean {
+  return hasWorldwideWord(foldText(part)) || exclusionRanges(tokenize(part)) !== null;
+}
+
+/**
+ * `location` plus ", <English country name>" unless it already names that country (by country,
+ * code, city or subdivision; a region doesn't count). A remote location that says it is open to
+ * anywhere comes back unchanged: the board's country would narrow it to that one country
+ * ("Remote (Worldwide)" on a US board is still open to everyone). A bare remote word ("Remote")
+ * still takes the board's country.
+ */
 export function locationWithCountry(location: string | null | undefined, code: string): string {
   const text = location ?? "";
   const upper = code.toUpperCase();
@@ -2054,8 +2068,11 @@ export function locationWithCountry(location: string | null | undefined, code: s
   const name = countryName(upper);
   const trimmed = withoutTrailingSeparators(text).trimStart();
   if (trimmed === "") return name;
-  const named = splitParts(trimmed).some((part) =>
+  const parts = splitParts(trimmed);
+  const named = parts.some((part) =>
     readPart(part).readings.some((reading) => reading.countries.includes(upper)),
   );
-  return named ? text : `${trimmed}, ${name}`;
+  if (named) return text;
+  const open = parts.some(saysOpenToAnywhere) && placeInfo(trimmed).remoteCountries === "anywhere";
+  return open ? text : `${trimmed}, ${name}`;
 }

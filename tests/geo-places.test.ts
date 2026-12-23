@@ -1374,3 +1374,16 @@ describe("everywhere (Ruling final minors)", () => {
     expect(placeInfo("Remote (Everywhere)")).toEqual(remotePlace("anywhere"));
   });
 });
+
+describe("locationWithCountry on a role open to anywhere (Ruling final minors, M2)", () => {
+  it.each<readonly [string, string]>([
+    ["Remote (Worldwide)", "US"],
+    ["Remote, Worldwide", "GB"],
+    ["Remote (outside the EU)", "DE"],
+    ["Remote - everywhere but Canada", "US"],
+    ["Remote - Worldwide except Russia", "US"],
+  ])("leaves %j unchanged on a %j board", (location, code) => {
+    expect(locationWithCountry(location, code)).toBe(location);
+    expect(placeInfo(locationWithCountry(location, code)).remoteCountries).toBe("anywhere");
+  });
+});
