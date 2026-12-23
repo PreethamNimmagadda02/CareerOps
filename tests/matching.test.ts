@@ -594,6 +594,50 @@ describe("an exclusion's clause", () => {
   });
 });
 
+describe("a user whose lists name only cities or states (Ruling final I1)", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const lists = (preferred: string[], eligible: string[] = []) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  it("can take remote roles limited to the country its cities are in", () => {
+    for (const preferred of [["san francisco", "ca"], ["Austin", "Texas"], ["California"]]) {
+      for (const text of [
+        "United States, Remote",
+        "New York, NY or Remote",
+        "US, Remote",
+        "Work from Home - US",
+        "Texas, USA, Remote",
+      ]) {
+        expect(locationMatch(text, lists(preferred)).eligible, `${preferred} / ${text}`).toBe(true);
+      }
+      expect(locationMatch("Germany, Remote", lists(preferred)).eligible, `${preferred}`).toBe(
+        false,
+      );
+    }
+  });
+
+  it("takes the city's country for the remote limit only, not as a preferred place", () => {
+    const sf = lists(["san francisco", "ca"]);
+    expect(locationMatch("United States, Remote", sf).preferred).toBe(false);
+    expect(locationMatch("Seattle, WA", sf).eligible).toBe(false);
+    // A city abroad implies its own country in the same way.
+    expect(locationMatch("Remote - Canada", lists(["Toronto"])).eligible).toBe(true);
+    expect(locationMatch("Remote - US", lists(["Toronto"])).eligible).toBe(false);
+  });
+
+  it("leaves a limit to the old reading when the lists hold no country at all", () => {
+    // "Remote" is in no table, so no country is known; the legacy reading decides, as before.
+    const remoteOnly = lists(["Remote"]);
+    expect(locationMatch("United States, Remote", remoteOnly).eligible).toBe(true);
+    expect(locationMatch("Germany, Remote", remoteOnly).eligible).toBe(true);
+  });
+});
+
 describe("Latin words glued to Han, kana, Hangul or Thai (Ruling final I4)", () => {
   it("matches a title keyword beside another script", () => {
     const included = (include_titles: string[], title: string) =>

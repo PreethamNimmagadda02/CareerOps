@@ -101,6 +101,12 @@ interface ListedPlaces {
   readonly cities: ReadonlySet<string>;
   /** ISO alpha-2 codes. */
   readonly countries: ReadonlySet<string>;
+  /**
+   * The countries of the entries that are neither a country nor a region: "San Francisco" and
+   * "Texas" imply the US. They count only for a remote role's limit, where the question is
+   * whether the user can work in that country, never for `preferred`.
+   */
+  readonly implied: ReadonlySet<string>;
 }
 
 const placesByList = new WeakMap<string[], { snapshot: string[]; places: ListedPlaces }>();
@@ -108,7 +114,8 @@ const placesByList = new WeakMap<string[], { snapshot: string[]; places: ListedP
 /**
  * What a candidate's list of places means: a country name stands for the country, a region name
  * for every country in it, anything else for the cities it names. A city doesn't stand for its
- * country. Cached per list, as the keyword regexes are.
+ * country, though the country it implies is kept apart for remote limits. Cached per list, as
+ * the keyword regexes are.
  */
 function placesOf(list: string[]): ListedPlaces {
   const seen = placesByList.get(list);
@@ -116,6 +123,7 @@ function placesOf(list: string[]): ListedPlaces {
 
   const cities = new Set<string>();
   const countries = new Set<string>();
+  const implied = new Set<string>();
   for (const entry of list) {
     const country = countryFromName(entry);
     if (country !== null) {
@@ -127,11 +135,31 @@ function placesOf(list: string[]): ListedPlaces {
       for (const member of members) countries.add(member);
       continue;
     }
-    for (const city of placeInfo(entry).cities) cities.add(city);
+    const info = placeInfo(entry);
+    for (const city of info.cities) cities.add(city);
+    for (const named of info.namedCountries) implied.add(named);
   }
-  const places = { cities, countries };
+  const places = { cities, countries, implied };
   placesByList.set(list, { snapshot: list.slice(), places });
   return places;
+}
+
+/**
+ * The countries a user can work in, for a remote role's limit: the preferred and eligible
+ * countries, and the countries their other places imply.
+ */
+interface WorkCountries {
+  readonly has: (code: string) => boolean;
+  /** At least one such country is known. */
+  readonly any: boolean;
+}
+
+function workCountries(preferred: ListedPlaces, eligible: ListedPlaces): WorkCountries {
+  const sets = [preferred.countries, eligible.countries, preferred.implied, eligible.implied];
+  return {
+    has: (code) => sets.some((set) => set.has(code)),
+    any: sets.some((set) => set.size > 0),
+  };
 }
 
 /** True when the set holds any of the values. */
@@ -264,16 +292,16 @@ export function engineeringMatch(title: string, prefs: MatchingPrefs): Engineeri
  *
  * `text` is the folded location: the legacy patterns only read a-z, so on raw text an
  * accented limit ("Remote - Österreich") would parse as no limit at all.
- * `limitRead` says `placeInfo` already read the limit as a list of countries. The legacy
- * parse then can't call the role worldwide: it returns `[]` for a limit it can't read, such as
- * "Remote - 日本", and that must not override what the tables found.
+ * `limitRead` says `placeInfo` already read the limit as a list of countries and the user has a
+ * country to hold it against. The legacy parse then can't call the role worldwide: it returns
+ * `[]` for a limit it can't read, such as "Remote - 日本", and that must not override what the
+ * tables found. A user whose lists hold and imply no country is left to the legacy reading.
  */
 function legacyLimitOk(
   text: string,
   limitRead: boolean,
   prefs: MatchingPrefs,
-  preferredPlaces: ListedPlaces,
-  eligiblePlaces: ListedPlaces,
+  countries: WorkCountries,
 ): boolean {
   const limit = legacyRemoteLimit(text);
   if (limit === null) return false;
@@ -288,12 +316,12 @@ function legacyLimitOk(
   return limit.some((token) => {
     const folded = foldText(token);
     if ((preferredRe?.test(folded) ?? false) || (eligibleRe?.test(folded) ?? false)) return true;
-    return names(token, preferredPlaces.countries) || names(token, eligiblePlaces.countries);
+    return names(token, countries);
   });
 }
 
 /** Whether the whole token is the name of one of the countries. */
-function namesCountryExactly(token: string, countries: ReadonlySet<string>): boolean {
+function namesCountryExactly(token: string, countries: WorkCountries): boolean {
   const country = countryFromName(token);
   return country !== null && countries.has(country);
 }
@@ -310,8 +338,8 @@ const MAX_TOKEN_WORDS = 12;
  * takes every letter, space and slash after "remote", so a token can be as long as the location;
  * one over `MAX_TOKEN_WORDS` words is no short limit and is skipped, which keeps the cost small.
  */
-function namesCountryIn(token: string, countries: ReadonlySet<string>): boolean {
-  if (countries.size === 0) return false;
+function namesCountryIn(token: string, countries: WorkCountries): boolean {
+  if (!countries.any) return false;
   const words = token.split(/\s+/u).filter(Boolean);
   if (words.length > MAX_TOKEN_WORDS) return false;
   for (let start = 0; start < words.length; start += 1) {
@@ -360,24 +388,18 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
   if (preferred) return { eligible: true, preferred, remote };
   if (!prefs.remote_ok || !remote) return { eligible: false, preferred, remote };
 
-  // "Can work there" = a preferred OR an eligible location. Worldwide remote
-  // (no restriction) needs no visa; country-restricted remote only counts if
-  // the user can legally work in one of those countries.
+  // "Can work there" = a preferred OR an eligible location, or the country of one ("San
+  // Francisco" can work in the US). Worldwide remote (no restriction) needs no visa;
+  // country-restricted remote only counts if the user can legally work in one of those countries.
   const eligiblePlaces = placesOf(prefs.eligible_locations ?? NO_LOCATIONS);
+  const countries = workCountries(preferredPlaces, eligiblePlaces);
   const limit = job.remoteCountries;
   const limitOk =
     limit === "anywhere" ||
-    (limit !== null &&
-      limit.some(
-        (code) => preferredPlaces.countries.has(code) || eligiblePlaces.countries.has(code),
-      )) ||
-    legacyLimitOk(
-      folded,
-      limit !== null && limit.length > 0,
-      prefs,
-      preferredPlaces,
-      eligiblePlaces,
-    );
+    (limit !== null && limit.some(countries.has)) ||
+    // With no country to hold the limit against, the legacy reading decides, as it did before
+    // the tables read limits.
+    legacyLimitOk(folded, limit !== null && limit.length > 0 && countries.any, prefs, countries);
   return { eligible: limitOk, preferred, remote };
 }
 
