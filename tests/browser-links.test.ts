@@ -395,7 +395,7 @@ describe("other languages: words that are everyday in their own language", () =>
     ["https://acme.com/products/agb-series", "Datenschutzerklärung"],
     ["https://acme.com/press/connexion-award", "Connexion"],
     ["https://acme.com/careers/datenschutz", "Datenschutzerklärung"],
-    ["https://acme.com/careers/connexion", "Connexion"],
+    ["https://acme.fr/emplois/connexion", "Connexion"],
   ])("still drops a legal title with no role word: %s %s", (href, title) => {
     expect(pickJobLinks([other(title, { href })], ctx)).toEqual([]);
   });
@@ -591,5 +591,30 @@ describe("other languages: fix round 2", () => {
     expect(pickJobLinks([samePage(180)], ctx).map((j) => j.title)).toEqual([line(180)]);
     expect(pickJobLinks([samePage(181)], ctx)).toEqual([]);
     expect(pickJobLinks([samePage(20_000)], ctx)).toEqual([]);
+  });
+});
+
+describe("final fix wave: connexion is a path word, not a title word", () => {
+  it.each(["Connexion Point Cashier", "Connexion Lounge Host"])(
+    "keeps the English job %s on a job path",
+    (title) => {
+      const jobs = pickJobLinks([a({ lines: [title], parentText: title })], ctx);
+      expect(jobs.map((j) => j.title)).toEqual([title]);
+    },
+  );
+
+  it.each([
+    ["https://acme.fr/emplois/connexion", "Connexion"],
+    ["https://acme.fr/emplois/connexion", "Espace candidat"],
+  ])("still drops a link whose legal path says connexion: %s %s", (href, title) => {
+    expect(pickJobLinks([other(title, { href })], ctx)).toEqual([]);
+  });
+
+  it("leaves a bare 'Connexion' on an English job path alone, as it was before the language words", () => {
+    const jobs = pickJobLinks(
+      [other("Connexion", { href: "https://acme.com/careers/connexion" })],
+      ctx,
+    );
+    expect(jobs.map((j) => j.title)).toEqual(["Connexion"]);
   });
 });

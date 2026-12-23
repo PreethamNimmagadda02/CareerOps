@@ -1157,7 +1157,6 @@ export const NOT_A_JOB_WORDS: readonly string[] = [
   // French
   "politique de confidentialite",
   "mentions legales",
-  "connexion",
   "se connecter",
   "se deconnecter",
   "conditions generales",
@@ -1202,6 +1201,7 @@ export const NOT_A_JOB_PATH_WORDS: readonly string[] = [
   // French
   "cgu",
   "cgv",
+  "connexion",
 ];
 
 /**
