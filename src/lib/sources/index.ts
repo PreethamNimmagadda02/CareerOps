@@ -2,12 +2,14 @@ import type { BoardType, Company, ScanResult } from "../../types.js";
 import { ashby } from "./ashby.js";
 import { fetchGreenhouseJobs, greenhouse } from "./greenhouse.js";
 import { lever } from "./lever.js";
+import { smartrecruiters } from "./smartrecruiters.js";
 import type { BoardJobs, JobSource } from "./types.js";
+import { workable } from "./workable.js";
 
 export type { BoardJobs, JobSource } from "./types.js";
 
-/** Order is discovery order: ashby, lever, greenhouse, then the boards later tasks add. */
-export const SOURCES: readonly JobSource[] = [ashby, lever, greenhouse];
+/** Order is discovery order: ashby, lever, greenhouse, smartrecruiters, workable, then the boards later tasks add. */
+export const SOURCES: readonly JobSource[] = [ashby, lever, greenhouse, smartrecruiters, workable];
 
 /** The board a careers or job URL belongs to, and its key; null when it isn't a known board. */
 export function boardFor(url: string | undefined): { source: JobSource; slug: string } | null {
