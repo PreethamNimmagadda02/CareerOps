@@ -1,0 +1,354 @@
+import { describe, expect, it } from "vitest";
+
+import { locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
+import { foldText } from "../src/lib/geo/fold.js";
+import {
+  LIST_JOINING_WORDS,
+  STREET_DIRECTION_WORDS,
+  STREET_PREFIX_WORDS,
+  STREET_WORDS,
+} from "../src/lib/world-words.js";
+
+type Row = readonly [text: string, countries: readonly string[], cities: readonly string[]];
+type CountriesRow = readonly [text: string, countries: readonly string[]];
+
+function place(countries: readonly string[], cities: readonly string[]) {
+  return { countries, cities, remote: false, remoteCountries: null };
+}
+
+const EMPTY = place([], []);
+
+describe("placeInfo", () => {
+  it.each<Row>([
+    ["Bangalore, IN", ["IN"], ["bengaluru|IN"]],
+    ["Bengaluru, Karnataka", ["IN"], ["bengaluru|IN"]],
+    ["München", ["DE"], ["munich|DE"]],
+    ["Munich, Germany", ["DE"], ["munich|DE"]],
+    ["Malmö", ["SE"], ["malmo|SE"]],
+    ["Malmo", ["SE"], ["malmo|SE"]],
+    ["東京都", ["JP"], ["tokyo|JP"]],
+    ["東京都港区", ["JP"], ["tokyo|JP"]],
+    ["Tokyo, Japan", ["JP"], ["tokyo|JP"]],
+  ])("reads a city however it is written: %j", (text, countries, cities) => {
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it("reads a country in any language", () => {
+    expect(placeInfo("Allemagne")).toEqual(place(["DE"], []));
+    expect(placeInfo("Deutschland").countries).toEqual(["DE"]);
+    expect(placeInfo("Köln")).toEqual(place(["DE"], ["cologne|DE"]));
+    expect(placeInfo("Berlin")).toEqual(place(["DE"], ["berlin|DE"]));
+    // "y" is never a country.
+    expect(placeInfo("España y Portugal").countries).toEqual(["ES", "PT"]);
+  });
+
+  it.each<CountriesRow>([
+    ["Austin, TX", ["US"]],
+    ["Toronto, CA", ["CA"]],
+    ["San Francisco, CA", ["US"]],
+    ["Bloomington, IN", ["US"]],
+    ["Wilmington, DE", ["US"]],
+    ["Berlin, DE", ["DE"]],
+    ["Berlin, DE 10115", ["DE"]],
+    ["Tel Aviv, IL", ["IL"]],
+    ["Munich, BY", ["DE"]],
+    ["Greater Toronto Area, ON", ["CA"]],
+    ["Bay Area, CA", ["US"]],
+    ["CA", ["CA"]],
+    ["US-CA", ["US"]],
+    ["US & CA", ["US", "CA"]],
+    ["Rouen, FR", ["FR"]],
+    ["Bengaluru, IND", ["IN"]],
+  ])("reads City, ST codes: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<Row>([
+    ["Paris, TX", ["US"], []],
+    ["Paris, Texas", ["US"], []],
+    ["London, ON", ["CA"], []],
+    ["Dublin, CA", ["US"], []],
+    // An unknown city; MH is the Marshall Islands and an Indian state.
+    ["Gotham, MH", [], []],
+    ["Cambridge, MA", ["US"], ["cambridge|US"]],
+    ["Cambridge, UK", ["GB"], ["cambridge|GB"]],
+    ["Cambridge", [], ["cambridge|GB", "cambridge|US"]],
+    ["San José, Costa Rica", ["CR"], ["san jose|CR"]],
+  ])(
+    "never invents a country from a contradicted or ambiguous code: %j",
+    (text, countries, cities) => {
+      expect(placeInfo(text)).toEqual(place(countries, cities));
+    },
+  );
+
+  it("settles a name that is both a country and a state from its neighbours", () => {
+    expect(placeInfo("Atlanta, Georgia").countries).toEqual(["US"]);
+    expect(placeInfo("Tbilisi, Georgia").countries).toEqual(["GE"]);
+    expect(placeInfo("Georgia").countries).toEqual([]);
+    expect(placeInfo("New York")).toEqual(place(["US"], ["new york|US"]));
+  });
+
+  it.each<CountriesRow>([
+    ["Work with us in Berlin", ["DE"]],
+    ["WORK IN BERLIN", ["DE"]],
+    ["IT Support, Berlin", ["DE"]],
+    // US from the city: TX shares its segment with Austin, so it isn't a code.
+    ["Austin TX", ["US"]],
+    ["in", []],
+    ["us", []],
+    ["Portland, OR", ["US"]],
+  ])("two-letter codes count only as a capital segment, never in prose: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it("reads regions, with word-like acronyms only in capitals", () => {
+    expect(placeInfo("DACH").countries).toEqual(["AT", "CH", "DE"]);
+    expect(placeInfo("dach").countries).toEqual([]);
+    expect(placeInfo("Europe").countries).toEqual(expect.arrayContaining(["DE", "FR", "GB"]));
+    expect(placeInfo("Asia: SEA").countries).toEqual(expect.arrayContaining(["SG", "VN"]));
+    expect(placeInfo("sea view office, Lisbon").countries).toEqual(["PT"]);
+  });
+
+  it("doesn't read English words as foreign country names", () => {
+    expect(placeInfo("Long Island City, NY").countries).toEqual(["US"]);
+    expect(placeInfo("Isle of Man").countries).toEqual(["IM"]);
+  });
+
+  it.each<readonly [string, readonly string[], readonly string[] | null]>([
+    ["Berlin / Munich", ["DE"], ["berlin|DE", "munich|DE"]],
+    ["London or Berlin", ["GB", "DE"], null],
+    ["San Francisco, CA; New York, NY", ["US"], ["san francisco|US", "new york|US"]],
+    ["Bengaluru\nHyderabad", ["IN"], null],
+    ["Toronto, CA / Austin, TX / Vancouver, BC", ["CA", "US"], null],
+  ])("reads every place in a multi-place string, in order, once: %j", (text, countries, cities) => {
+    const info = placeInfo(text);
+    expect(info.countries).toEqual(countries);
+    if (cities !== null) expect(info.cities).toEqual(cities);
+  });
+
+  it("returns an empty answer for junk, and never throws", () => {
+    for (const junk of ["", "   ", "N/A", "TBD", "🌍", "12345"]) {
+      expect(placeInfo(junk)).toEqual(EMPTY);
+    }
+    const lorem = "lorem ipsum ".repeat(417).slice(0, 5000);
+    expect(lorem).toHaveLength(5000);
+    placeInfo("Berlin"); // The index is built on the first call; time a call after that.
+    const started = performance.now();
+    expect(() => placeInfo(lorem)).not.toThrow();
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it("returns an empty answer for a missing value", () => {
+    expect(placeInfo(undefined as unknown as string)).toEqual(EMPTY);
+    expect(placeInfo(null as unknown as string)).toEqual(EMPTY);
+  });
+
+  // Hazards found while building the tables (Tasks 2–4).
+
+  it.each<Row>([
+    ["Porto Alegre", ["BR"], ["porto alegre|BR"]],
+    ["Porto", ["PT"], ["porto|PT"]],
+    ["Kingston upon Thames", ["GB"], ["kingston upon thames|GB"]],
+    ["Kingston", ["JM"], ["kingston|JM"]],
+    ["Santiago de Compostela", ["ES"], ["santiago de compostela|ES"]],
+    ["Santiago de Querétaro", ["MX"], ["queretaro|MX"]],
+    ["Santiago de los Caballeros", ["DO"], ["santiago de los caballeros|DO"]],
+    ["Santiago", ["CL"], ["santiago|CL"]],
+    ["Newcastle upon Tyne", ["GB"], ["newcastle upon tyne|GB"]],
+    ["京都", ["JP"], ["kyoto|JP"]],
+    ["東京都", ["JP"], ["tokyo|JP"]],
+    ["Navi Mumbai", ["IN"], ["navi mumbai|IN"]],
+    ["New Taipei", ["TW"], ["new taipei|TW"]],
+  ])("lets the longest name win: %j", (text, countries, cities) => {
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it.each<CountriesRow>([
+    ["Jersey City", ["US"]],
+    ["Port of Spain", ["TT"]],
+    ["El Salvador", ["SV"]],
+    ["San Salvador", ["SV"]],
+    ["Salvador, Bahia", ["BR"]],
+    ["Kuala Lumpur", ["MY"]],
+    ["Mexico City", ["MX"]],
+    ["New Jersey", ["US"]],
+    ["Papua New Guinea", ["PG"]],
+  ])("doesn't read a country inside a longer place name: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<Row>([
+    ["台北市南京東路", ["TW"], ["taipei|TW"]],
+    ["重慶南路, 台北", ["TW"], ["taipei|TW"]],
+    ["杭州南路一段, 臺北市", ["TW"], ["taipei|TW"]],
+    ["南京東路", [], []],
+    ["Nanjing E. Rd., Taipei", ["TW"], ["taipei|TW"]],
+    ["Nanjing Dong Lu, Shanghai", ["CN"], ["shanghai|CN"]],
+    ["Rue de Paris, Montréal", ["CA"], ["montreal|CA"]],
+    ["Avenue of the Americas, New York, NY", ["US"], ["new york|US"]],
+    ["Victoria Street, London", ["GB"], ["london|GB"]],
+    // A house number is not a linking word.
+    ["Calle 100 Bogotá", ["CO"], ["bogota|CO"]],
+  ])("doesn't read a place inside a street name: %j", (text, countries, cities) => {
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it.each<CountriesRow>([
+    ["DE OR NL", ["DE", "NL"]],
+    ["IN or US", ["IN", "US"]],
+    ["US / CA", ["US", "CA"]],
+    ["US, UK", ["US", "GB"]],
+    ["US or Canada", ["US", "CA"]],
+    ["Remote - US or Canada", ["US", "CA"]],
+    ["Work with us", []],
+    ["WORK AT HOME", []],
+    ["Remote OR Hybrid", []],
+    ["REMOTE OR HYBRID", []],
+    ["US Canada", ["CA"]],
+  ])("reads code lists itself, never a prose word as a code: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    // R4: a code after a country is another country, so lists of countries read whole.
+    // The cost: a US town named after a country ("Peru, Indiana") reads as two countries.
+    ["Canada, US", ["CA", "US"]],
+    ["Peru, IN", ["PE", "IN"]],
+  ])("reads a code after a country as another country: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    ["Mumbai, MH", ["IN"]],
+    ["Chennai, TN", ["IN"]],
+    ["Curitiba, PR", ["BR"]],
+    ["Adelaide, SA", ["AU"]],
+    ["Dresden, SN", ["DE"]],
+    ["Monterrey, NL", ["MX"]],
+    ["Recife, PE", ["BR"]],
+    ["Amsterdam, NL", ["NL"]],
+    ["Guadalajara, JAL", ["MX"]],
+    ["Sydney, NSW", ["AU"]],
+    // Unknown cities before a code that is a country code and another country's state code.
+    ["Patna, BR", []],
+    ["Charlottetown, PE", []],
+    ["St. John's, NL", []],
+    // "K-XX": a country code, a hyphen, one of its own subdivision codes.
+    ["DE-BY", ["DE"]],
+    ["IN-KA", ["IN"]],
+    ["CA-ON", ["CA"]],
+    ["USA-CA-San Jose", ["US"]],
+    // After a state name, a code reads against the state's country, as after a city.
+    ["Indiana, IN", ["US"]],
+    ["California, CA", ["US"]],
+    ["Ontario, CA", ["CA"]],
+    ["Bavaria, DE", ["DE"]],
+    ["Georgia, GA", ["US"]],
+    ["Punjab, PK", ["PK"]],
+  ])(
+    "settles a code that is also a country code from the place before it: %j",
+    (text, countries) => {
+      expect(placeInfo(text).countries).toEqual(countries);
+    },
+  );
+
+  it.each<CountriesRow>([
+    ["Pará", ["BR"]],
+    ["Belém, Pará", ["BR"]],
+    ["Trabajo remoto para México", ["MX"]],
+    ["Vaga remota para Portugal", ["PT"]],
+    ["Bahía Blanca, Argentina", ["AR"]],
+    ["Texas or Florida", ["US"]],
+    ["Remote in Texas", ["US"]],
+    ["Paris Texas", ["US"]],
+    ["Georgia Tech, Atlanta", ["US"]],
+  ])("reads a state name only as a whole location segment: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<Row>([
+    ["Lahore, Punjab, Pakistan", ["PK"], ["lahore|PK"]],
+    ["Victoria, BC", ["CA"], []],
+    ["Birmingham, Alabama", ["US"], []],
+    ["Perth, Scotland", ["GB"], []],
+    ["Hyderabad, Sindh, Pakistan", ["PK"], []],
+    ["London, Canada", ["CA"], []],
+  ])("drops a city or state the next place contradicts: %j", (text, countries, cities) => {
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it.each<Row>([
+    ["Plano Piloto, Brasília", ["BR"], ["brasilia|BR"]],
+    ["Essen", ["DE"], ["essen|DE"]],
+    ["Lima", ["PE"], ["lima|PE"]],
+    ["جدة", ["SA"], ["jeddah|SA"]],
+    ["대구", ["KR"], ["daegu|KR"]],
+    ["กรุงเทพมหานคร", ["TH"], ["bangkok|TH"]],
+  ])(
+    "reads a city that is also an everyday word only where it is a place: %j",
+    (text, countries, cities) => {
+      expect(placeInfo(text)).toEqual(place(countries, cities));
+    },
+  );
+
+  it("doesn't read a country inside a longer katakana word", () => {
+    // タイ (Thailand) sits inside フルタイム (full-time) and パートタイム (part-time).
+    expect(placeInfo("東京都 (フルタイム)")).toEqual(place(["JP"], ["tokyo|JP"]));
+    expect(placeInfo("パートタイム")).toEqual(EMPTY);
+    expect(placeInfo("タイ").countries).toEqual(["TH"]);
+  });
+
+  it("reads each part between ; | and newlines on its own, but not inside brackets", () => {
+    expect(placeInfo("Remote (US; Canada)").countries).toEqual(["US", "CA"]);
+    expect(placeInfo("London | Berlin | Remote").countries).toEqual(["GB", "DE"]);
+    expect(placeInfo("Berlin, DE\r\nParis, FR").countries).toEqual(["DE", "FR"]);
+  });
+});
+
+describe("locationWithCountry", () => {
+  it.each<readonly [string | null, string, string]>([
+    ["Berlin", "DE", "Berlin"],
+    ["Bangalore", "in", "Bangalore"],
+    ["Remote", "DE", "Remote, Germany"],
+    ["Remote (EMEA)", "DE", "Remote (EMEA), Germany"],
+    ["Springfield", "US", "Springfield, United States"],
+    ["", "IN", "India"],
+    [null, "IN", "India"],
+    ["Berlin", "ZZ", "Berlin"],
+  ])(
+    "adds the board's country only when the location doesn't name it: %j, %j",
+    (location, code, result) => {
+      expect(locationWithCountry(location, code)).toBe(result);
+    },
+  );
+
+  it("counts a country named by code, city or state, but not by a region", () => {
+    expect(locationWithCountry("Austin, TX", "US")).toBe("Austin, TX");
+    expect(locationWithCountry("Karnataka", "IN")).toBe("Karnataka");
+    expect(locationWithCountry("Remote - DE", "DE")).toBe("Remote - DE");
+    expect(locationWithCountry("DACH", "DE")).toBe("DACH, Germany");
+  });
+
+  it("adds the country when the location's own name is ambiguous", () => {
+    expect(locationWithCountry("Cambridge", "GB")).toBe("Cambridge, United Kingdom");
+    expect(placeInfo(locationWithCountry("Cambridge", "GB"))).toEqual(
+      place(["GB"], ["cambridge|GB"]),
+    );
+    expect(locationWithCountry("Georgia", "US")).toBe("Georgia, United States");
+  });
+});
+
+describe("street and list words", () => {
+  it.each([
+    ["STREET_WORDS", STREET_WORDS],
+    ["STREET_PREFIX_WORDS", STREET_PREFIX_WORDS],
+    ["STREET_DIRECTION_WORDS", STREET_DIRECTION_WORDS],
+    ["LIST_JOINING_WORDS", LIST_JOINING_WORDS],
+  ])("stores every word folded, once: %s", (_name, words) => {
+    for (const word of words) {
+      expect(word).not.toBe("");
+      expect(word).toBe(foldText(word));
+    }
+    expect(new Set(words).size).toBe(words.length);
+  });
+});

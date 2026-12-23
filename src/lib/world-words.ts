@@ -163,3 +163,105 @@ export const PLACE_FILLER_WORDS: readonly string[] = [
   "no",
   "na",
 ];
+
+/**
+ * Street words that come after the name: a place name directly followed by one, with only
+ * spaces, full stops or a compass word between ("Nanjing E. Rd.", 南京東路, "Victoria Street"),
+ * is part of a street name, not a place. Entries in Han or kana match the start of the text
+ * after a name; the others match a whole word.
+ */
+export const STREET_WORDS: readonly string[] = [
+  // Chinese and Japanese
+  "路",
+  "街",
+  "大道",
+  "大街",
+  "通り",
+  // Chinese in pinyin ("Nanjing Dong Lu")
+  "lu",
+  "jie",
+  // English
+  "road",
+  "rd",
+  "street",
+  "st",
+  "avenue",
+  "ave",
+  "boulevard",
+  "blvd",
+  "lane",
+  // German
+  "strasse",
+  "str",
+];
+
+/**
+ * Street words that come before the name: a place name right after one, with at most two
+ * filler words between ("Avenida Brasil", "Rue de Paris", "Avenue of the Americas"), is part of
+ * a street name, not a place. English "Ave" and "St" aren't here: "5th Ave New York" names the city.
+ */
+export const STREET_PREFIX_WORDS: readonly string[] = [
+  "calle",
+  "carrera",
+  "avenida",
+  "av",
+  "rua",
+  "rue",
+  "avenue",
+  "boulevard",
+  "via",
+  "viale",
+  "ulica",
+  "ul",
+  "jalan",
+  "jl",
+];
+
+/** Compass words that can sit between a place name and a street word (南京東路, "Nanjing E. Rd.", "Nanjing Dong Lu"). */
+export const STREET_DIRECTION_WORDS: readonly string[] = [
+  // Chinese and Japanese: east (traditional and simplified), west, south, north, middle
+  "東",
+  "东",
+  "西",
+  "南",
+  "北",
+  "中",
+  // English, abbreviated and whole
+  "e",
+  "w",
+  "n",
+  "s",
+  "east",
+  "west",
+  "north",
+  "south",
+  // Chinese in pinyin
+  "dong",
+  "xi",
+  "nan",
+  "bei",
+  "zhong",
+];
+
+/** Small words that join the items of a list ("DE or NL", "US y Canadá", "DE und AT"). */
+export const LIST_JOINING_WORDS: readonly string[] = [
+  "or",
+  "and",
+  "y",
+  "e",
+  "o",
+  "u",
+  "et",
+  "ou",
+  "und",
+  "oder",
+  "en",
+  "of",
+  "i",
+  "lub",
+  "och",
+  "og",
+  "eller",
+  "ve",
+  "veya",
+];

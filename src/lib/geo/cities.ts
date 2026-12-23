@@ -726,7 +726,8 @@ export const CITIES: readonly City[] = [
   { key: "sao paulo|BR", country: "BR", names: ["São Paulo"] },
   { key: "rio de janeiro|BR", country: "BR", names: ["Rio de Janeiro"] },
   { key: "belo horizonte|BR", country: "BR", names: ["Belo Horizonte"] },
-  { key: "brasilia|BR", country: "BR", names: ["Brasília"] },
+  // Plano Piloto is Brasília's planned centre; the name keeps "Plano" (a US city) from reading alone.
+  { key: "brasilia|BR", country: "BR", names: ["Brasília", "Plano Piloto"] },
   { key: "curitiba|BR", country: "BR", names: ["Curitiba"] },
   { key: "porto alegre|BR", country: "BR", names: ["Porto Alegre"] },
   { key: "recife|BR", country: "BR", names: ["Recife"] },

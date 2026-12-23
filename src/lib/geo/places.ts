@@ -1,0 +1,879 @@
+/**
+ * Reading places: a job or user location, in any language or script, → ISO country codes and
+ * city keys, offline.
+ * Pure and synchronous: web client components import this file. Only literal data exists at
+ * import; the name index is built on the first call.
+ *
+ * A location is split into parts at ";", "|" and line breaks outside brackets, and each part is
+ * read on its own:
+ * - Tokens are runs of letters, marks and digits. Every punctuation mark between two tokens
+ *   starts a new segment, so "Austin, TX" has two.
+ * - Mentions are found left to right: the longest run of tokens that is a country, region,
+ *   subdivision or city name; inside Han, kana or Thai text, the longest name anywhere; else a
+ *   2–3 letter capitals code that has its segment to itself.
+ * - Rules R1–R6 (see `readPart`) turn mentions into countries. When a name or code could mean
+ *   two countries and nothing in the part settles it, it gives none: a wrong country is worse
+ *   than no country.
+ */
+import {
+  LIST_JOINING_WORDS,
+  PLACE_FILLER_WORDS,
+  REMOTE_WORDS,
+  STREET_DIRECTION_WORDS,
+  STREET_PREFIX_WORDS,
+  STREET_WORDS,
+  WORLDWIDE_WORDS,
+} from "../world-words.js";
+import { CITIES, type City } from "./cities.js";
+import { ALPHA3_CODES, COUNTRY_CODES, countryName, countryNameIndex } from "./countries.js";
+import { nameKey } from "./fold.js";
+import { REGIONS, type Region } from "./regions.js";
+import { SUBDIVISIONS, subdivisionCountriesForCode } from "./subdivisions.js";
+
+export interface PlaceInfo {
+  /** ISO alpha-2 codes of every country the text names or implies through a city, a subdivision or a region, de-duplicated, in order of appearance. */
+  countries: string[];
+  /** Keys of every city the text names. */
+  cities: string[];
+  /** True when the text marks the role remote, in any supported language. */
+  remote: boolean;
+  /** For a remote role: "anywhere" when unrestricted, else the ISO codes it is limited to ([] when the limit names nothing recognisable). null when not remote. */
+  remoteCountries: "anywhere" | string[] | null;
+}
+
+type Entry =
+  | { readonly kind: "country"; readonly country: string }
+  | { readonly kind: "region"; readonly region: Region; readonly capitalsOnly: boolean }
+  | { readonly kind: "subdivision"; readonly country: string }
+  | { readonly kind: "city"; readonly city: City };
+
+interface PlaceIndex {
+  /** nameKey → entries, for runs of tokens. A key may carry several entries ("georgia"). */
+  readonly names: ReadonlyMap<string, readonly Entry[]>;
+  /** The first word of every key, so a token no name starts with is skipped at once. */
+  readonly firstWords: ReadonlySet<string>;
+  /** The keys written wholly in Han, kana or Thai, searched for inside a run of those scripts. */
+  readonly unspaced: ReadonlyMap<string, readonly Entry[]>;
+  /** Every leading part of an unspaced key, so a search stops as soon as no key can match. */
+  readonly unspacedPrefixes: ReadonlySet<string>;
+  /** MAX_NAME_WORDS: the most words any key has. */
+  readonly maxNameWords: number;
+}
+
+interface StreetWords {
+  /** Whole words that come after a name ("Rd", "Street"). */
+  readonly after: ReadonlySet<string>;
+  /** Han and kana words that come after a name (路, 街); matched at the start of the rest. */
+  readonly afterUnspaced: readonly string[];
+  /** Words that come before a name ("Avenida", "Rue"). */
+  readonly before: ReadonlySet<string>;
+  readonly directions: ReadonlySet<string>;
+}
+
+interface Token {
+  /** The text as written (NFC). */
+  readonly raw: string;
+  /** nameKey of the text. */
+  readonly fold: string;
+  /** Goes up by one at every punctuation mark between tokens. */
+  readonly segment: number;
+  /** The text between the previous token and this one; "" when a change of script split them. */
+  readonly gap: string;
+  /** Written in Han, kana or Thai, which put no spaces between words. */
+  readonly unspaced: boolean;
+  /** A filler, remote or worldwide word, or only digits. */
+  readonly filler: boolean;
+}
+
+interface Mention {
+  /** First and last token, inclusive. */
+  readonly first: number;
+  readonly last: number;
+  /** Where a name found inside a run of Han, kana or Thai starts in its token; 0 otherwise. */
+  readonly offset: number;
+  /** The index entries of a name; [] for a code. */
+  readonly entries: readonly Entry[];
+  /** The capitals of a code; null for a name. */
+  readonly code: string | null;
+  /** Countries the name could mean, regions aside, in entry order. R2 and R5 narrow them. */
+  candidates: string[];
+  /** Members of the regions the name is, A–Z. */
+  readonly regionMembers: readonly string[];
+  /** Countries the mention resolved to; [] while unresolved or ambiguous. */
+  countries: string[];
+  /** A name with several candidate countries that nothing has settled. */
+  ambiguous: boolean;
+  dropped: boolean;
+}
+
+/** What one mention of a part adds to the answer. */
+interface Reading {
+  /** Countries named directly or through a city, code or subdivision. */
+  readonly countries: readonly string[];
+  /** Countries implied by a region, A–Z. */
+  readonly regionCountries: readonly string[];
+  readonly cities: readonly string[];
+}
+
+const TOKEN = /[\p{L}\p{N}\p{M}]+/gu;
+const UNSPACED_CHARACTER = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u;
+const UNSPACED_KEY = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]+$/u;
+const KATAKANA = /[\p{Script=Katakana}\u30FC]/u;
+const MARK = /^\p{M}$/u;
+const DIGITS = /^\p{N}+$/u;
+const CAPITALS_CODE = /^[A-Z]{2,3}$/;
+/** Joiners and soft hyphens sit inside words; zero-width spaces and BOMs separate them. */
+const INSIDE_WORD_INVISIBLES = /\u200C|\u200D|\u00AD/g;
+const INVISIBLE_SPACES = /[\u200B\uFEFF]/g;
+/** What may sit between a place name and a street word: spaces and full stops ("Nanjing E. Rd."). */
+const STREET_GAP = /^[\s.]*$/u;
+/** Filler words allowed between a street word and the name after it ("Avenue of the Americas"). */
+const MAX_LINKING_WORDS = 2;
+/** The country whose subdivision code is read first after an unknown place (R3, R4). */
+const FIRST_COUNTRY_FOR_CODE = "US";
+
+let index: PlaceIndex | undefined;
+let fillerWords: ReadonlySet<string> | undefined;
+let countryCodes: ReadonlySet<string> | undefined;
+let streets: StreetWords | undefined;
+let listJoiners: ReadonlySet<string> | undefined;
+
+// ——— Lazy data ———
+
+function sameEntry(a: Entry, b: Entry): boolean {
+  if (a.kind === "city" && b.kind === "city") return a.city === b.city;
+  if (a.kind === "region" && b.kind === "region") {
+    return a.region === b.region && a.capitalsOnly === b.capitalsOnly;
+  }
+  if (a.kind === "country" && b.kind === "country") return a.country === b.country;
+  if (a.kind === "subdivision" && b.kind === "subdivision") return a.country === b.country;
+  return false;
+}
+
+/** The keys a name is indexed under: "&" read as "and", and the same without "and". */
+function variantKeys(name: string): string[] {
+  const key = nameKey(name.replace(/&/g, " and "));
+  const withoutAnd = key
+    .split(" ")
+    .filter((word) => word !== "and")
+    .join(" ");
+  return [...new Set([key, withoutAnd])].filter((each) => each !== "");
+}
+
+function buildIndex(): PlaceIndex {
+  const names = new Map<string, Entry[]>();
+  const add = (key: string, entry: Entry): void => {
+    const entries = names.get(key);
+    if (entries === undefined) names.set(key, [entry]);
+    else if (!entries.some((each) => sameEntry(each, entry))) entries.push(entry);
+  };
+  for (const [key, country] of countryNameIndex()) add(key, { kind: "country", country });
+  for (const region of REGIONS) {
+    for (const name of region.names) {
+      for (const key of variantKeys(name)) {
+        add(key, { kind: "region", region, capitalsOnly: false });
+      }
+    }
+    for (const acronym of region.capitalsOnly) {
+      add(nameKey(acronym), { kind: "region", region, capitalsOnly: true });
+    }
+  }
+  for (const subdivision of SUBDIVISIONS) {
+    for (const name of subdivision.names) {
+      for (const key of variantKeys(name)) {
+        add(key, { kind: "subdivision", country: subdivision.country });
+      }
+    }
+  }
+  for (const city of CITIES) {
+    for (const name of city.names) {
+      for (const key of variantKeys(name)) add(key, { kind: "city", city });
+    }
+  }
+
+  const unspaced = new Map<string, readonly Entry[]>();
+  const unspacedPrefixes = new Set<string>();
+  let maxNameWords = 1;
+  for (const [key, entries] of names) {
+    maxNameWords = Math.max(maxNameWords, key.split(" ").length);
+    const characters = Array.from(key);
+    if (characters.length < 2 || !UNSPACED_KEY.test(key)) continue;
+    unspaced.set(key, entries);
+    for (let length = 1; length <= characters.length; length += 1) {
+      unspacedPrefixes.add(characters.slice(0, length).join(""));
+    }
+  }
+  const firstWords = new Set([...names.keys()].map((key) => key.split(" ")[0] ?? key));
+  return { names, firstWords, unspaced, unspacedPrefixes, maxNameWords };
+}
+
+function placeIndex(): PlaceIndex {
+  index ??= buildIndex();
+  return index;
+}
+
+/** Folded words that sit around a place without naming one: filler, remote and worldwide words. */
+function placeFillerWords(): ReadonlySet<string> {
+  fillerWords ??= new Set([
+    ...PLACE_FILLER_WORDS,
+    ...[...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => entry.match(TOKEN) ?? []),
+  ]);
+  return fillerWords;
+}
+
+function isCountryCode(code: string): boolean {
+  countryCodes ??= new Set(COUNTRY_CODES);
+  return countryCodes.has(code);
+}
+
+function streetWords(): StreetWords {
+  streets ??= {
+    after: new Set(STREET_WORDS.filter((word) => !UNSPACED_KEY.test(word))),
+    afterUnspaced: STREET_WORDS.filter((word) => UNSPACED_KEY.test(word)),
+    before: new Set(STREET_PREFIX_WORDS),
+    directions: new Set(STREET_DIRECTION_WORDS),
+  };
+  return streets;
+}
+
+function listJoiningWords(): ReadonlySet<string> {
+  listJoiners ??= new Set(LIST_JOINING_WORDS);
+  return listJoiners;
+}
+
+// ——— Tokens ———
+
+/** Splits a run where it changes between Han, kana or Thai and any other letters or digits. */
+function splitByScript(run: string): string[] {
+  const pieces: string[] = [];
+  let current = "";
+  let currentUnspaced: boolean | null = null;
+  for (const character of run) {
+    // A combining mark belongs to the letter before it, whatever its script.
+    const unspaced: boolean =
+      MARK.test(character) && currentUnspaced !== null
+        ? currentUnspaced
+        : UNSPACED_CHARACTER.test(character);
+    if (currentUnspaced !== null && unspaced !== currentUnspaced) {
+      pieces.push(current);
+      current = "";
+    }
+    current += character;
+    currentUnspaced = unspaced;
+  }
+  if (current !== "") pieces.push(current);
+  return pieces;
+}
+
+function tokenize(part: string): Token[] {
+  const text = part
+    .normalize("NFC")
+    .replace(INSIDE_WORD_INVISIBLES, "")
+    .replace(INVISIBLE_SPACES, " ");
+  const tokens: Token[] = [];
+  let segment = 0;
+  let previousEnd = 0;
+  for (const match of text.matchAll(TOKEN)) {
+    const gap = text.slice(previousEnd, match.index);
+    previousEnd = match.index + match[0].length;
+    if (tokens.length > 0 && /\S/u.test(gap)) segment += 1;
+    splitByScript(match[0]).forEach((raw, piece) => {
+      const fold = nameKey(raw);
+      tokens.push({
+        raw,
+        fold,
+        segment,
+        gap: piece === 0 ? gap : "",
+        unspaced: UNSPACED_CHARACTER.test(raw),
+        filler: fold === "" || placeFillerWords().has(fold) || DIGITS.test(raw),
+      });
+    });
+  }
+  return tokens;
+}
+
+function isCapitals(raw: string): boolean {
+  return raw === raw.toUpperCase() && raw !== raw.toLowerCase();
+}
+
+/** For each segment, its first and last token. Segments go up by one, so the ranges are contiguous. */
+function segmentRanges(tokens: readonly Token[]): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  tokens.forEach((token, at) => {
+    const range = ranges[token.segment];
+    if (range === undefined) ranges[token.segment] = [at, at];
+    else range[1] = at;
+  });
+  return ranges;
+}
+
+// ——— Street names ———
+
+/** Han or kana text that starts with a street word, maybe after a compass word (東路, 南路). */
+function startsWithStreetWord(text: string): boolean {
+  const { afterUnspaced, directions } = streetWords();
+  const [first = ""] = Array.from(text);
+  const rests = directions.has(first) ? [text, text.slice(first.length)] : [text];
+  return rests.some((rest) => afterUnspaced.some((word) => rest.startsWith(word)));
+}
+
+/** A street word, maybe after a compass word, starts at token `at` right after a name. */
+function streetWordAt(tokens: readonly Token[], at: number): boolean {
+  const { after, directions } = streetWords();
+  const isStreetWord = (token: Token): boolean =>
+    token.unspaced ? startsWithStreetWord(token.fold) : after.has(token.fold);
+  const token = tokens[at];
+  if (token === undefined || !STREET_GAP.test(token.gap)) return false;
+  if (isStreetWord(token)) return true;
+  const next = tokens[at + 1];
+  return (
+    directions.has(token.fold) &&
+    next !== undefined &&
+    STREET_GAP.test(next.gap) &&
+    isStreetWord(next)
+  );
+}
+
+/** A street word that comes before a name ("Avenida Brasil", "Rue de Paris") ends before token `first`. */
+function streetWordBefore(tokens: readonly Token[], first: number): boolean {
+  const { before } = streetWords();
+  let at = first;
+  for (let linking = 0; linking <= MAX_LINKING_WORDS; linking += 1) {
+    const previous = tokens[at - 1];
+    if (previous === undefined || !STREET_GAP.test(tokens[at]?.gap ?? "")) return false;
+    if (before.has(previous.fold)) return true;
+    // Linking words such as "de" or "of the" may sit between; a house number may not ("Calle 100 Bogotá").
+    if (!previous.filler || DIGITS.test(previous.raw)) return false;
+    at -= 1;
+  }
+  return false;
+}
+
+// ——— Mentions ———
+
+function nameMention(
+  first: number,
+  last: number,
+  offset: number,
+  entries: readonly Entry[],
+): Mention {
+  const candidates = [
+    ...new Set(
+      entries.flatMap((entry) => {
+        if (entry.kind === "region") return [];
+        return [entry.kind === "city" ? entry.city.country : entry.country];
+      }),
+    ),
+  ];
+  const regionMembers = [
+    ...new Set(entries.flatMap((entry) => (entry.kind === "region" ? entry.region.members : []))),
+  ].sort();
+  return {
+    first,
+    last,
+    offset,
+    entries,
+    code: null,
+    candidates,
+    regionMembers,
+    // R1: a name with one candidate country is certain.
+    countries: candidates.length === 1 ? candidates : [],
+    ambiguous: candidates.length > 1,
+    dropped: false,
+  };
+}
+
+function codeMention(at: number, code: string): Mention {
+  return {
+    first: at,
+    last: at,
+    offset: 0,
+    entries: [],
+    code,
+    candidates: [],
+    regionMembers: [],
+    countries: [],
+    ambiguous: false,
+    dropped: false,
+  };
+}
+
+function isCity(mention: Mention): boolean {
+  return mention.entries.some((entry) => entry.kind === "city");
+}
+
+/** A city or a name that can be a subdivision: a code right after it reads against its countries (R2). */
+function readsAgainstCode(mention: Mention): boolean {
+  return mention.entries.some((entry) => entry.kind === "city" || entry.kind === "subdivision");
+}
+
+function isPureSubdivision(mention: Mention): boolean {
+  return (
+    mention.entries.length > 0 && mention.entries.every((entry) => entry.kind === "subdivision")
+  );
+}
+
+/** The longest run of up to MAX_NAME_WORDS tokens from `start` that is a name, or null. */
+function longestName(
+  tokens: readonly Token[],
+  start: number,
+): { end: number; entries: readonly Entry[] } | null {
+  const { names, firstWords, maxNameWords } = placeIndex();
+  if (!firstWords.has(tokens[start]?.fold.split(" ")[0] ?? "")) return null;
+  for (let length = Math.min(maxNameWords, tokens.length - start); length >= 1; length -= 1) {
+    const run = tokens.slice(start, start + length);
+    const entries = names.get(run.map((token) => token.fold).join(" "));
+    if (entries === undefined) continue;
+    // Region acronyms that are words ("SEA", "DACH") count only in capitals.
+    const capitals = run.every((token) => isCapitals(token.raw));
+    const usable = entries.filter(
+      (entry) => entry.kind !== "region" || !entry.capitalsOnly || capitals,
+    );
+    if (usable.length > 0) return { end: start + length, entries: usable };
+  }
+  return null;
+}
+
+/** A katakana name with more katakana right before or after it is part of a longer word (タイ in フルタイム). */
+function insideKatakanaWord(characters: readonly string[], start: number, end: number): boolean {
+  const touches = (inside: string | undefined, outside: string | undefined): boolean =>
+    inside !== undefined &&
+    outside !== undefined &&
+    KATAKANA.test(inside) &&
+    KATAKANA.test(outside);
+  return (
+    touches(characters[start], characters[start - 1]) ||
+    touches(characters[end - 1], characters[end])
+  );
+}
+
+/**
+ * Names inside one run of Han, kana or Thai: the longest name of at least 2 characters, then the
+ * longest in what is left, and so on. A shorter name inside a longer one is not a separate
+ * mention (京都 inside 東京都).
+ */
+function namesInsideRun(tokens: readonly Token[], at: number): Mention[] {
+  const { unspaced, unspacedPrefixes } = placeIndex();
+  const characters = Array.from(tokens[at]?.fold ?? "");
+  const found: Array<{ start: number; end: number; entries: readonly Entry[] }> = [];
+  for (let start = 0; start < characters.length; start += 1) {
+    let key = "";
+    for (let end = start + 1; end <= characters.length; end += 1) {
+      key += characters[end - 1] ?? "";
+      if (!unspacedPrefixes.has(key)) break;
+      const entries = unspaced.get(key);
+      if (entries !== undefined && !insideKatakanaWord(characters, start, end)) {
+        found.push({ start, end, entries });
+      }
+    }
+  }
+  found.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
+  const used = new Array<boolean>(characters.length).fill(false);
+  const taken = found.filter((name) => {
+    if (used.slice(name.start, name.end).some(Boolean)) return false;
+    used.fill(true, name.start, name.end);
+    return true;
+  });
+  return taken
+    .sort((a, b) => a.start - b.start)
+    .filter((name) => {
+      if (name.end === characters.length) return !streetWordAt(tokens, at + 1);
+      // A compass word and a street word are a few characters at most.
+      return !startsWithStreetWord(characters.slice(name.end, name.end + 8).join(""));
+    })
+    .map((name) => nameMention(at, at, name.start, name.entries));
+}
+
+/** Every name mention, left to right, leaving out names that are part of a street name. */
+function findNames(tokens: readonly Token[]): Mention[] {
+  const mentions: Mention[] = [];
+  let at = 0;
+  while (at < tokens.length) {
+    const name = longestName(tokens, at);
+    if (name !== null) {
+      const inStreet = streetWordAt(tokens, name.end) || streetWordBefore(tokens, at);
+      if (!inStreet) mentions.push(nameMention(at, name.end - 1, 0, name.entries));
+      at = name.end;
+      continue;
+    }
+    if (tokens[at]?.unspaced) mentions.push(...namesInsideRun(tokens, at));
+    at += 1;
+  }
+  return mentions;
+}
+
+/** For each token, the mention that holds it. */
+function holders(tokenCount: number, mentions: readonly Mention[]): Array<Mention | undefined> {
+  const result = new Array<Mention | undefined>(tokenCount).fill(undefined);
+  for (const mention of mentions) {
+    for (let at = mention.first; at <= mention.last; at += 1) result[at] = mention;
+  }
+  return result;
+}
+
+/**
+ * A subdivision name is a weak hint ("Pará" is also "for" in Portuguese and Spanish), so a name
+ * that is only a subdivision counts only as a whole location segment. Filler words may sit
+ * around it, as may other subdivision names ("Texas or Florida") and a city right before it
+ * ("Paris Texas").
+ */
+function keepWholeSegmentSubdivisions(
+  tokens: readonly Token[],
+  names: readonly Mention[],
+): Mention[] {
+  const holder = holders(tokens.length, names);
+  const blocks = tokens.map(
+    (token, at) =>
+      !token.filler && !holder[at]?.entries.some((entry) => entry.kind === "subdivision"),
+  );
+  const blocking: number[] = [];
+  tokens.forEach((token, at) => {
+    blocking[token.segment] = (blocking[token.segment] ?? 0) + (blocks[at] ? 1 : 0);
+  });
+  return names.filter((mention, position) => {
+    if (!isPureSubdivision(mention)) return true;
+    const from = tokens[mention.first]?.segment ?? 0;
+    const to = tokens[mention.last]?.segment ?? 0;
+    let count = 0;
+    for (let segment = from; segment <= to; segment += 1) count += blocking[segment] ?? 0;
+    const before = names[position - 1];
+    if (before !== undefined && before.last === mention.first - 1 && isCity(before)) {
+      for (let at = before.first; at <= before.last; at += 1) {
+        const segment = tokens[at]?.segment ?? -1;
+        if (blocks[at] && segment >= from && segment <= to) count -= 1;
+      }
+    }
+    return count === 0;
+  });
+}
+
+/**
+ * The capitals tokens that are items of a list joined by "or", "and", … ("DE OR NL",
+ * "US or Canada"), or null when the segment is not such a list. A capitals joiner between two
+ * items ("OR") joins them rather than being a code.
+ */
+function codeListItems(
+  tokens: readonly Token[],
+  [first, last]: readonly [number, number],
+  holder: ReadonlyArray<Mention | undefined>,
+): Set<number> | null {
+  const units: Array<{ kind: "item" | "joiner" | "capitals"; at: number }> = [];
+  for (let at = first; at <= last; at += 1) {
+    const token = tokens[at];
+    const mention = holder[at];
+    if (token === undefined) continue;
+    if (mention !== undefined) {
+      if (mention !== holder[at - 1]) units.push({ kind: "item", at });
+    } else if (CAPITALS_CODE.test(token.raw)) {
+      units.push({ kind: "capitals", at });
+    } else if (listJoiningWords().has(token.fold)) {
+      units.push({ kind: "joiner", at });
+    } else if (!token.filler) {
+      return null;
+    }
+  }
+  for (let unit = 1; unit < units.length - 1; unit += 1) {
+    const current = units[unit];
+    if (
+      current?.kind === "capitals" &&
+      listJoiningWords().has(tokens[current.at]?.fold ?? "") &&
+      units[unit - 1]?.kind !== "joiner" &&
+      units[unit + 1]?.kind !== "joiner"
+    ) {
+      current.kind = "joiner";
+    }
+  }
+  if (units.length < 3 || units.length % 2 === 0) return null;
+  const alternates = units.every(
+    (unit, position) => (unit.kind === "joiner") === (position % 2 === 1),
+  );
+  if (!alternates) return null;
+  return new Set(units.filter((unit) => unit.kind === "capitals").map((unit) => unit.at));
+}
+
+/**
+ * A 2–3 letter capitals token that no name holds is a code when every other token in its
+ * segment is filler. A code that is also a filler word ("IN", "OR", "DE", "NO") must be alone
+ * in its segment, postal codes aside. Codes in a list ("DE OR NL") count too.
+ */
+function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention[] {
+  const holder = holders(tokens.length, names);
+  const codes: Mention[] = [];
+  for (const range of segmentRanges(tokens)) {
+    const [first, last] = range;
+    // Tokens that aren't only digits, and tokens that are neither filler nor free of a name.
+    let words = 0;
+    let blocking = 0;
+    for (let at = first; at <= last; at += 1) {
+      const token = tokens[at];
+      if (token !== undefined && !DIGITS.test(token.raw)) words += 1;
+      if (token !== undefined && (!token.filler || holder[at] !== undefined)) blocking += 1;
+    }
+    // Read on first need: undefined until then, null when the segment isn't a list.
+    let listItems: Set<number> | null | undefined;
+    for (let at = first; at <= last; at += 1) {
+      const token = tokens[at];
+      if (token === undefined || holder[at] !== undefined || !CAPITALS_CODE.test(token.raw)) {
+        continue;
+      }
+      // The token counts itself: in `words` always, in `blocking` when it isn't filler.
+      const alone = token.filler ? words === 1 : blocking === 1;
+      if (!alone && listItems === undefined) listItems = codeListItems(tokens, range, holder);
+      if (alone || listItems?.has(at)) codes.push(codeMention(at, token.raw));
+    }
+  }
+  return codes;
+}
+
+// ——— Rules ———
+
+/** The city takes its entries in these countries only. */
+function narrow(mention: Mention, countries: readonly string[]): void {
+  mention.candidates = [...countries];
+  mention.ambiguous = countries.length > 1;
+  mention.countries = mention.ambiguous ? [] : [...countries];
+}
+
+/** What reading one code needs to know about the mentions before it. */
+interface CodeContext {
+  readonly tokens: readonly Token[];
+  /** The nearest mention before the code that is still standing. */
+  readonly before: Mention | undefined;
+  /** An earlier segment holds a token that is neither filler nor part of a standing mention. */
+  readonly unknownPlaceBefore: () => boolean;
+  /** Drops the mention right before the code (R2). */
+  readonly dropBefore: () => void;
+}
+
+/** R1 for alpha-3 codes, the "K-XX" exception, then R2–R4. Returns the code's countries. */
+function readCode(mention: Mention, context: CodeContext): string[] {
+  const { tokens, before } = context;
+  const code = mention.code ?? "";
+  // R1: an alpha-3 code is certain.
+  if (code.length === 3 && Object.hasOwn(ALPHA3_CODES, code)) {
+    const alpha3 = ALPHA3_CODES[code];
+    return alpha3 === undefined ? [] : [alpha3];
+  }
+
+  const country = code.length === 2 && isCountryCode(code);
+  const withSubdivision = subdivisionCountriesForCode(code);
+
+  // "K-XX": a code, a hyphen with no spaces, then one of K's own subdivision codes ("US-CA").
+  const [k] = before?.countries ?? [];
+  if (
+    before !== undefined &&
+    k !== undefined &&
+    before.countries.length === 1 &&
+    before.first === before.last &&
+    before.last === mention.first - 1 &&
+    CAPITALS_CODE.test(tokens[before.first]?.raw ?? "") &&
+    tokens[mention.first]?.gap === "-" &&
+    withSubdivision.includes(k)
+  ) {
+    return [k];
+  }
+
+  // R2: a code after a city reads against the city's countries. A state name reads the same
+  // way ("Indiana, IN" is Indiana, not India; "Victoria, BC" is not in Australia).
+  if (before !== undefined && before.code === null && readsAgainstCode(before)) {
+    const matching = before.candidates.filter((each) => withSubdivision.includes(each));
+    if (matching.length > 0) {
+      narrow(before, matching);
+      return matching.length === 1 ? matching : [];
+    }
+    if (country && before.candidates.includes(code)) {
+      narrow(before, [code]);
+      return [code];
+    }
+    // The code contradicts the place: drop it and read the code after an unknown place.
+    context.dropBefore();
+  }
+
+  // R3: a code after an unknown place.
+  if (context.unknownPlaceBefore()) {
+    if (withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) return [FIRST_COUNTRY_FOR_CODE];
+    if (country && withSubdivision.length === 0) return [code];
+    if (!country && withSubdivision.length === 1) return withSubdivision;
+    return [];
+  }
+
+  // R4: nothing place-like before it, or it follows a country, region or subdivision.
+  if (country) return [code];
+  if (withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) return [FIRST_COUNTRY_FOR_CODE];
+  return withSubdivision.length === 1 ? withSubdivision : [];
+}
+
+/** R2–R4: reads every code, left to right. A code that names nothing is dropped. */
+function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void {
+  const standing: Mention[] = [];
+  // The first segment holding a token that is neither filler nor part of a standing mention.
+  let firstUnknownSegment = Number.POSITIVE_INFINITY;
+  const holder = holders(tokens.length, mentions);
+  const markUnknown = (first: number, last: number): void => {
+    for (let at = first; at <= last; at += 1) {
+      const token = tokens[at];
+      if (token !== undefined && !token.filler) {
+        firstUnknownSegment = Math.min(firstUnknownSegment, token.segment);
+      }
+    }
+  };
+  tokens.forEach((_token, at) => {
+    if (holder[at] === undefined) markUnknown(at, at);
+  });
+  const drop = (mention: Mention): void => {
+    mention.dropped = true;
+    markUnknown(mention.first, mention.last);
+  };
+
+  for (const mention of mentions) {
+    if (mention.code === null) {
+      standing.push(mention);
+      continue;
+    }
+    const segment = tokens[mention.first]?.segment ?? 0;
+    const before = standing.at(-1);
+    mention.countries = readCode(mention, {
+      tokens,
+      before,
+      unknownPlaceBefore: () => firstUnknownSegment < segment,
+      dropBefore: () => {
+        if (before !== undefined) drop(before);
+        standing.pop();
+      },
+    });
+    if (mention.countries.length === 0) drop(mention);
+    else standing.push(mention);
+  }
+}
+
+/** R5: a name with several candidates takes the ones other mentions resolved to. */
+function settleAmbiguousNames(mentions: readonly Mention[]): void {
+  const standing = mentions.filter((mention) => !mention.dropped);
+  const settled = new Set(standing.flatMap((mention) => mention.countries));
+  for (const name of standing) {
+    if (!name.ambiguous) continue;
+    const picked = name.candidates.filter((candidate) => settled.has(candidate));
+    if (picked.length === 0) continue;
+    name.candidates = picked;
+    name.countries = picked;
+    name.ambiguous = false;
+  }
+}
+
+/** A country, a subdivision or a code, as opposed to a city or a region. */
+function isCountryLike(mention: Mention): boolean {
+  if (mention.code !== null) return true;
+  if (isCity(mention)) return false;
+  return mention.entries.some((entry) => entry.kind === "country" || entry.kind === "subdivision");
+}
+
+/**
+ * R6: a city, or a name that is only a subdivision, directly followed by a country, subdivision
+ * or code that resolved to a country none of its candidates are in, is dropped ("Paris, Texas",
+ * "Victoria, BC"). Read right to left, so a dropped name never contradicts the one before it
+ * ("Lahore, Punjab, Pakistan").
+ */
+function dropContradicted(mentions: readonly Mention[]): void {
+  let next: Mention | undefined;
+  for (let position = mentions.length - 1; position >= 0; position -= 1) {
+    const mention = mentions[position];
+    if (mention === undefined || mention.dropped) continue;
+    const contradicted =
+      mention.code === null &&
+      (isCity(mention) || isPureSubdivision(mention)) &&
+      next !== undefined &&
+      isCountryLike(next) &&
+      next.countries.length > 0 &&
+      !next.countries.some((each) => mention.candidates.includes(each));
+    if (contradicted) mention.dropped = true;
+    else next = mention;
+  }
+}
+
+function cityKeys(mention: Mention): string[] {
+  const cities = mention.entries.flatMap((entry) => (entry.kind === "city" ? [entry.city] : []));
+  // An ambiguous city keeps every candidate key, A–Z.
+  if (mention.ambiguous) return cities.map((city) => city.key).sort();
+  return cities.filter((city) => mention.countries.includes(city.country)).map((city) => city.key);
+}
+
+/**
+ * One part, read with the rules applied in this order:
+ * - R1: a country name, alias or alpha-3 code gives its country; a region gives its members.
+ * - R2–R4, for codes left to right: after a city or a state name, the code reads against that
+ *   place's countries, and a place it contradicts is dropped (R2); after an unknown place, a US
+ *   state code, else an unambiguous country or state code (R3); otherwise a country code, else
+ *   a US state code, else the one country with that state code (R4). "US-CA" is one place.
+ * - R5: a name several countries share takes the one another mention resolved to, else none.
+ * - R6: a city or state that the next place contradicts is dropped.
+ */
+function readPart(part: string): Reading[] {
+  const tokens = tokenize(part);
+  if (tokens.length === 0) return [];
+  const names = keepWholeSegmentSubdivisions(tokens, findNames(tokens));
+  const mentions = [...names, ...findCodes(tokens, names)].sort(
+    (a, b) => a.first - b.first || a.offset - b.offset,
+  );
+  readCodes(tokens, mentions);
+  settleAmbiguousNames(mentions);
+  dropContradicted(mentions);
+  return mentions
+    .filter((mention) => !mention.dropped)
+    .map((mention) => ({
+      countries: mention.countries,
+      regionCountries: mention.regionMembers,
+      cities: cityKeys(mention),
+    }));
+}
+
+/** The text cut at ";", "|" and line breaks that are outside "()" and "[]". */
+function splitParts(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const character of text) {
+    if (character === "(" || character === "[") depth += 1;
+    else if ((character === ")" || character === "]") && depth > 0) depth -= 1;
+    const separator =
+      character === ";" || character === "|" || character === "\n" || character === "\r";
+    if (depth === 0 && separator) {
+      parts.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  parts.push(current);
+  return parts.filter((each) => each.trim() !== "");
+}
+
+/** The countries and cities a location names. Never throws; junk gives an empty answer. */
+export function placeInfo(text: string): PlaceInfo {
+  const countries = new Set<string>();
+  const cities = new Set<string>();
+  if (typeof text === "string") {
+    for (const part of splitParts(text)) {
+      for (const reading of readPart(part)) {
+        for (const country of [...reading.regionCountries, ...reading.countries]) {
+          countries.add(country);
+        }
+        for (const city of reading.cities) cities.add(city);
+      }
+    }
+  }
+  return { countries: [...countries], cities: [...cities], remote: false, remoteCountries: null };
+}
+
+/** `location` plus ", <English country name>" unless it already names that country (by country, code, city or subdivision; a region doesn't count). */
+export function locationWithCountry(location: string | null | undefined, code: string): string {
+  const text = location ?? "";
+  const upper = code.toUpperCase();
+  if (!isCountryCode(upper)) return text;
+  const name = countryName(upper);
+  const trimmed = text.trim().replace(/[\s,;]+$/u, "");
+  if (trimmed === "") return name;
+  const named = splitParts(trimmed).some((part) =>
+    readPart(part).some((reading) => reading.countries.includes(upper)),
+  );
+  return named ? text : `${trimmed}, ${name}`;
+}
