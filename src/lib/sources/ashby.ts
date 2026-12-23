@@ -25,7 +25,7 @@ export const ashby: JobSource = {
           [
             {
               text: plainText(job.location) || plainText(job.locationName),
-              country: job.address?.postalAddress?.addressCountry,
+              countryName: job.address?.postalAddress?.addressCountry,
             },
           ],
           job.workplaceType === "Remote",

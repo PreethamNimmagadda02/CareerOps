@@ -3,7 +3,7 @@ import { fetchJson } from "./http.js";
 import {
   arr,
   boardLocation,
-  countryCodeOf,
+  placeCountry,
   isSafeBoardKey,
   joinDistinct,
   parsePublishDate,
@@ -26,9 +26,9 @@ const NOT_A_COMPANY: ReadonlySet<string> = new Set([
   "blog",
 ]);
 
-/** The country an offer or one of its locations names: its code when it is one, else its country name. */
-function countryOf(entry: Record<string, unknown>): unknown {
-  return countryCodeOf(entry.country_code) ?? entry.country;
+/** The country an offer or one of its locations names: `country_code` holds a code, `country` a name. */
+function countriesOf(entry: Record<string, unknown>): Pick<BoardPlace, "country" | "countryName"> {
+  return { country: entry.country_code, countryName: entry.country };
 }
 
 /**
@@ -40,11 +40,11 @@ function placesOf(offer: Record<string, unknown>): BoardPlace[] {
     .map(rec)
     .map((entry) => ({
       text: joinDistinct([entry.city, entry.state]),
-      country: countryOf(entry),
+      ...countriesOf(entry),
     }))
-    .filter((place) => place.text !== "" || countryCodeOf(place.country) !== null);
+    .filter((place) => place.text !== "" || placeCountry(place) !== null);
   if (listed.length > 0) return listed;
-  return [{ text: str(offer.location), country: countryOf(offer) }];
+  return [{ text: str(offer.location), ...countriesOf(offer) }];
 }
 
 export const recruitee: JobSource = {

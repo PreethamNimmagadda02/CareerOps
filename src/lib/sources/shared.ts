@@ -83,9 +83,12 @@ const TWO_LETTERS = /^[A-Za-z]{2}$/;
 const REMOTE_PATTERN = unicodeWordPattern(REMOTE_WORDS);
 
 /**
- * The country a job board names, as an upper-case ISO code. "de"/"GB" → the code when it is in
- * COUNTRY_CODES; any other non-empty string → countryFromName ("USA", "Deutschland", "Greece").
- * Null for anything else: "ZZ", "XK", a number, null, "Remote".
+ * The country a job board names in a field that holds ISO codes (Lever `country`, SmartRecruiters
+ * `country`, Workable `countryCode`, Recruitee `country_code`), as an upper-case ISO code. "de"/"GB" →
+ * the code when it is in COUNTRY_CODES; any other non-empty string → countryFromName ("USA",
+ * "Deutschland", "Greece"). Null for anything else: "ZZ", "XK", a number, null, "Remote".
+ * For a field that holds names (Ashby `addressCountry`, Workable and Recruitee `country`) use
+ * countryCodeOfName, which never reads a two-letter value as a code.
  */
 export function countryCodeOf(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -93,6 +96,23 @@ export function countryCodeOf(value: unknown): string | null {
   if (text === "") return null;
   const code = text.toUpperCase();
   if (TWO_LETTERS.test(text) && COUNTRY_CODE_SET.has(code)) return code;
+  return countryFromName(text);
+}
+
+/** A standalone two-letter token in capitals: "NA", "IN", and the "NA" of "NA (Remote)". */
+const CAPITAL_CODE_TOKEN = /(?<![\p{L}\p{M}\p{N}])[A-Z]{2}(?![\p{L}\p{M}\p{N}])/u;
+
+/**
+ * The country a job board names in a field that holds names ("Germany", "USA", "Deutschland"), as an
+ * upper-case ISO code. Unlike countryCodeOf, a two-letter code is never read here: a name field that
+ * says "NA" (not available) or "IN" is not Namibia or India, and a wrong country would turn "Remote"
+ * into "Remote, Namibia". A value that is a two-letter word, or holds one in capitals, reads as
+ * unknown, which never blocks a job. Null for anything that is not a country name.
+ */
+export function countryCodeOfName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (text === "" || TWO_LETTERS.test(text) || CAPITAL_CODE_TOKEN.test(text)) return null;
   return countryFromName(text);
 }
 
@@ -162,7 +182,22 @@ export function postingReader(): PostingReader {
 /** One place a job board names: free text, and the board's own country field for it. */
 export interface BoardPlace {
   text?: unknown;
+  /**
+   * A country field that holds ISO codes (Lever, SmartRecruiters, Workable `countryCode`, Recruitee
+   * `country_code`): read with countryCodeOf.
+   */
   country?: unknown;
+  /**
+   * A country field that holds names (Ashby `addressCountry`, Workable and Recruitee `country`): read
+   * with countryCodeOfName, so a two-letter value such as "NA" is never taken for a code. Only used
+   * when `country` names none.
+   */
+  countryName?: unknown;
+}
+
+/** The ISO code of the country a place's country fields name, or null. */
+export function placeCountry(place: BoardPlace): string | null {
+  return countryCodeOf(place.country) ?? countryCodeOfName(place.countryName);
 }
 
 const WORLDWIDE_PATTERN = unicodeWordPattern(WORLDWIDE_WORDS);
@@ -259,7 +294,7 @@ function withBoardCountry(text: string, code: string): string {
 /**
  * A job's location text from the places its board names, so every later reader (matching,
  * eligibility, trust) sees the board's country and remote flag.
- * - A place gets the board's country when countryCodeOf(country) knows it and withBoardCountry
+ * - A place gets the board's country when placeCountry(place) knows it and withBoardCountry
  *   allows it. This reads the place's whole text, as Part 1 does: when any part of it names the
  *   country already, nothing is added.
  * - A place whose text holds several places (cut at ";", "|" or a line break, outside brackets)
@@ -274,7 +309,7 @@ function withBoardCountry(text: string, code: string): string {
 export function boardLocation(places: readonly BoardPlace[], remote: boolean): string {
   const named: string[] = [];
   for (const place of places) {
-    const code = countryCodeOf(place.country);
+    const code = placeCountry(place);
     const text = typeof place.text === "string" ? place.text : str(place.text);
     // A place with no text of its own still carries its country: "" with DE is "Germany".
     named.push(...splitPlaces(code === null ? text : withBoardCountry(text, code)));

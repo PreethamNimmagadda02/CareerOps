@@ -2,7 +2,7 @@ import type { Job } from "../../types.js";
 import { fetchJson } from "./http.js";
 import {
   boardLocation,
-  countryCodeOf,
+  placeCountry,
   isSafeBoardKey,
   joinDistinct,
   arr,
@@ -32,11 +32,12 @@ function placesOf(job: Record<string, unknown>): BoardPlace[] {
     .filter((entry) => entry.hidden !== true)
     .map((entry) => ({
       text: joinDistinct([entry.city, entry.region]),
-      country: countryCodeOf(entry.countryCode) ?? entry.country,
+      country: entry.countryCode,
+      countryName: entry.country,
     }))
-    .filter((place) => place.text !== "" || countryCodeOf(place.country) !== null);
+    .filter((place) => place.text !== "" || placeCountry(place) !== null);
   if (listed.length > 0) return listed;
-  return [{ text: joinDistinct([job.city, job.state]), country: job.country }];
+  return [{ text: joinDistinct([job.city, job.state]), countryName: job.country }];
 }
 
 export const workable: JobSource = {
