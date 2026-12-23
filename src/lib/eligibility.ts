@@ -16,7 +16,13 @@ import { section } from "./evaluation.js";
 import { COUNTRY_CODES, countryName } from "./geo/countries.js";
 import { REGION_NAMES } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
-import { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
+import {
+  countryNoise,
+  noCountry,
+  PLACEHOLDER_COUNTRY,
+  sponsorshipNeed,
+  type SponsorshipNeed,
+} from "./work-rights.js";
 import { WORLDWIDE_WORDS } from "./world-words.js";
 
 // Moved to work-rights.ts; re-exported so existing imports keep working.
@@ -537,18 +543,6 @@ const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
   ...["united arab emirates", "uae"].map((phrase): [string, string] => [phrase, "ae"]),
 ]);
 
-/** Words a posting or a profile puts around a country name. They say nothing about which country. */
-const COUNTRY_NOISE: ReadonlySet<string> = new Set([
-  "only",
-  "based",
-  "remote",
-  "resident",
-  "residents",
-  "within",
-  "in",
-  "the",
-]);
-
 /**
  * Areas, not countries ("EMEA", "Latin America", "Anywhere"), as `cleanCountryText` writes them.
  * A remote limit to one of these is never a reason to block. The names come from the shared
@@ -612,7 +606,7 @@ function readCountryName(name: string): CountryName {
       region = true;
     } else if (alias !== undefined) {
       tokens.add(COUNTRY_ALIASES.get(alias) ?? alias);
-    } else if (piece !== undefined && !COUNTRY_NOISE.has(piece)) {
+    } else if (piece !== undefined && !countryNoise().has(piece)) {
       tokens.add(piece);
     }
   }
@@ -649,24 +643,6 @@ function isRemoteEvidence(quote: string, places: string[]): boolean {
 /** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
 const TIME_ZONE = /\b(?:time\s*zones?|timezones?|est|pst|cet|ist|gmt|utc|hours?)\b/i;
 
-/** What a profile's country field holds when the user has no country to give. */
-const NO_COUNTRY: ReadonlySet<string> = new Set([
-  "na",
-  "none",
-  "other",
-  "unknown",
-  "anywhere",
-  "worldwide",
-  "global",
-]);
-
-/**
- * Placeholder words. A profile country holding any of them ("Not specified",
- * "TBD", "Anywhere in the world") names no country, so it counts as empty.
- */
-const PLACEHOLDER_COUNTRY =
-  /(?:^| )(?:not|tbd|unspecified|specified|applicable|n a|none|world|earth|anywhere|global|remote)(?= |$)/;
-
 /**
  * The user's country as tokens; none when the field holds a placeholder word
  * or nothing but "Other", "Unknown", "Worldwide" and the like.
@@ -674,14 +650,14 @@ const PLACEHOLDER_COUNTRY =
 function userCountryTokens(country: string): string[] {
   if (PLACEHOLDER_COUNTRY.test(cleanCountryText(country))) return [];
   const { tokens } = readCountryName(country);
-  return tokens.every((token) => NO_COUNTRY.has(token)) ? [] : tokens;
+  return tokens.every((token) => noCountry().has(token)) ? [] : tokens;
 }
 
 /** A country as `cleanCountryText` writes it, without the noise words: "the United States (remote)" is "united states". */
 function countryWords(name: string): string {
   return cleanCountryText(name)
     .split(" ")
-    .filter((word) => word !== "" && !COUNTRY_NOISE.has(word))
+    .filter((word) => word !== "" && !countryNoise().has(word))
     .join(" ");
 }
 
