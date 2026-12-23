@@ -182,12 +182,16 @@ export function planTrustUpdates(
   return updates;
 }
 
+/** The date itself, or null when it is missing or invalid: an invalid date is no date. */
+const validDate = (date: Date | null): Date | null =>
+  date !== null && !Number.isNaN(date.getTime()) ? date : null;
+
 /**
  * "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov 2026"; null when there is no
- * date. Days are calendar days in `timeZone` (UTC when missing or unknown), so a listing
- * posted late yesterday for the user reads "yesterday" even when under 24 hours old. A
- * publish date more than a day after we first saw the listing was re-stamped by the
- * board, so the first-seen date is used instead.
+ * date (an invalid date counts as none). Days are calendar days in `timeZone` (UTC when
+ * missing or unknown), so a listing posted late yesterday for the user reads "yesterday"
+ * even when under 24 hours old. A publish date more than a day after we first saw the
+ * listing was re-stamped by the board, so the first-seen date is used instead.
  */
 export function listingAgeLabel(
   postedAt: Date | null,
@@ -195,10 +199,13 @@ export function listingAgeLabel(
   now: Date,
   timeZone?: string | null,
 ): string | null {
+  if (validDate(now) === null) return null;
+  const postedOn = validDate(postedAt);
+  const firstSeenOn = validDate(firstSeenAt);
   const posted =
-    postedAt !== null &&
-    (firstSeenAt === null || postedAt.getTime() <= firstSeenAt.getTime() + DAY_MS);
-  const since = posted ? postedAt : firstSeenAt;
+    postedOn !== null &&
+    (firstSeenOn === null || postedOn.getTime() <= firstSeenOn.getTime() + DAY_MS);
+  const since = posted ? postedOn : firstSeenOn;
   if (!since) return null;
   const verb = posted ? "Posted" : "First seen";
   const days = calendarDaysAgo(since, now, timeZone);

@@ -239,6 +239,23 @@ describe("listingAgeLabel", () => {
     expect(listingAgeLabel(old, null, NOW, "Asia/Tokyo")).toBe("Posted 7 Nov 2026");
     expect(listingAgeLabel(old, null, NOW, "Mars/Base")).toBe("Posted 6 Nov 2026");
   });
+  it("counts the 25-hour fall-back day as one day", () => {
+    // 24 hours apart, but the same calendar day in New York (clocks went back on 1 Nov).
+    const posted = new Date("2026-11-01T04:30:00Z");
+    const now = new Date("2026-11-02T04:30:00Z");
+    expect(listingAgeLabel(posted, null, now, "America/New_York")).toBe("Posted today");
+    expect(listingAgeLabel(posted, null, now)).toBe("Posted yesterday");
+  });
+  it("treats an invalid date like a missing one", () => {
+    const bad = new Date("garbage");
+    expect(listingAgeLabel(bad, null, NOW)).toBeNull();
+    expect(listingAgeLabel(null, bad, NOW)).toBeNull();
+    expect(listingAgeLabel(bad, bad, NOW)).toBeNull();
+    expect(listingAgeLabel(bad, ago(1), NOW)).toBe("First seen yesterday");
+    expect(listingAgeLabel(ago(3), bad, NOW)).toBe("Posted 3 days ago");
+    expect(listingAgeLabel(ago(3), ago(1), bad)).toBeNull();
+    expect(listingAgeLabel(bad, null, NOW, "Asia/Kolkata")).toBeNull();
+  });
   it("uses the first-seen date when the board's date is more than a day later", () => {
     // A first-publish date can't be after we first saw the listing: the board re-stamped it.
     expect(listingAgeLabel(ago(9), ago(10), NOW)).toBe("Posted 9 days ago");

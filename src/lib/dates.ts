@@ -9,13 +9,35 @@ const MAX_ZONE_LENGTH = 64;
 const ONE_YEAR_S = 31_536_000;
 export const TIME_ZONE_COOKIE = "tz";
 
-/** Zones Intl accepted; only valid ones are kept, so the set stays small. */
-const knownZones = new Set<string>();
-/** One formatter per zone, built the first time the zone is used. */
+/** Most entries either zone cache keeps; a full cache is emptied, so the memory it can hold is fixed. */
+const MAX_CACHED_ZONES = 500;
+
+/**
+ * Every spelling of a zone Intl has been asked about, mapped to the zone's canonical name
+ * (null when Intl doesn't know it). Intl takes names in any case and as UTC offsets, so a
+ * zone has far more spellings than a cache can hold: a client can send any of them.
+ */
+const zoneNames = new Map<string, string | null>();
+/** One formatter per real zone, keyed by canonical name, so spellings of a zone share it. */
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** The zone as given when Intl knows it; null for anything else (blank, padded, over 64 characters). */
-export function validTimeZone(zone: unknown): string | null {
+function remember<V>(cache: Map<string, V>, key: string, value: V): V {
+  if (cache.size >= MAX_CACHED_ZONES) cache.clear();
+  cache.set(key, value);
+  return value;
+}
+
+function newDayFormat(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  });
+}
+
+/** The canonical name of a zone Intl knows, else null (a bad zone is remembered too). */
+function resolveZone(zone: unknown): string | null {
   if (
     typeof zone !== "string" ||
     zone === "" ||
@@ -24,19 +46,39 @@ export function validTimeZone(zone: unknown): string | null {
   ) {
     return null;
   }
-  if (knownZones.has(zone)) return zone;
+  const known = zoneNames.get(zone);
+  if (known !== undefined) return known;
+  let canonical: string | null;
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    const format = newDayFormat(zone);
+    canonical = format.resolvedOptions().timeZone || zone;
+    if (!dayFormats.has(canonical)) remember(dayFormats, canonical, format);
   } catch {
-    return null;
+    canonical = null;
   }
-  knownZones.add(zone);
-  return zone;
+  return remember(zoneNames, zone, canonical);
+}
+
+/** The zone as given when Intl knows it; null for anything else (blank, padded, over 64 characters). */
+export function validTimeZone(zone: unknown): string | null {
+  return resolveZone(zone) === null ? null : (zone as string);
 }
 
 /** This browser's (or server's) zone, else "UTC". */
 export function localTimeZone(): string {
   return validTimeZone(new Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "UTC";
+}
+
+/**
+ * How many entries each zone cache holds, and the most either keeps.
+ * @internal A hook for tests, not part of this module's API.
+ */
+export function zoneCacheStats(): { spellings: number; formatters: number; limit: number } {
+  return {
+    spellings: zoneNames.size,
+    formatters: dayFormats.size,
+    limit: MAX_CACHED_ZONES,
+  };
 }
 
 interface Day {
@@ -47,17 +89,8 @@ interface Day {
 
 function dayIn(date: Date, timeZone: string | null | undefined): Day | null {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
-  const zone = validTimeZone(timeZone) ?? "UTC";
-  let format = dayFormats.get(zone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-    });
-    dayFormats.set(zone, format);
-  }
+  const zone = resolveZone(timeZone) ?? "UTC";
+  const format = dayFormats.get(zone) ?? remember(dayFormats, zone, newDayFormat(zone));
   const parts = Object.fromEntries(format.formatToParts(date).map((p) => [p.type, p.value]));
   return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) };
 }

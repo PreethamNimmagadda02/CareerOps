@@ -40,6 +40,13 @@ describe("alerts view helpers", () => {
     expect(foundAgo(recent, NOW, "Asia/Tokyo")).toBe("found 5 hours ago");
   });
 
+  it("doesn't date a match whose time can't be read", () => {
+    const bad = new Date("garbage");
+    expect(foundAgo(bad, NOW)).toBe("found earlier");
+    expect(foundAgo(bad, NOW, "Asia/Tokyo")).toBe("found earlier");
+    expect(foundAgo(new Date("2026-11-21T20:00:00Z"), bad)).toBe("found earlier");
+  });
+
   it("hides the badge at zero and caps it at 99+", () => {
     expect(badgeText(0)).toBeNull();
     expect(badgeText(1)).toBe("1");

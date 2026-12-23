@@ -25,9 +25,11 @@ function plural(n: number, unit: string): string {
  * "found just now", "found 5 hours ago", "found 3 days ago"; "found 6 Nov 2026" from 30
  * days on, the same date format as the listing age, with the day taken in `timeZone` (UTC
  * when missing or unknown). A found time in the future (clock skew) reads "found just now".
+ * A time that isn't a valid date reads "found earlier".
  */
 export function foundAgo(foundAt: Date, now: Date, timeZone?: string | null): string {
   const gap = now.getTime() - foundAt.getTime();
+  if (Number.isNaN(gap)) return "found earlier";
   if (gap < MINUTE_MS) return "found just now";
   if (gap < HOUR_MS) return `found ${plural(Math.floor(gap / MINUTE_MS), "minute")} ago`;
   if (gap < DAY_MS) return `found ${plural(Math.floor(gap / HOUR_MS), "hour")} ago`;
