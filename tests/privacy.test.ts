@@ -29,6 +29,7 @@ vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));
 
+import { timeZoneCookie } from "../src/lib/dates.js";
 import { BUILTIN_PROVIDER_IDS } from "../src/lib/llm.js";
 import PrivacyPage from "../web/app/privacy/page.tsx";
 import { AiNote } from "../web/components/ai-note.tsx";
@@ -130,15 +131,26 @@ describe("the privacy notice", () => {
   });
 
   it("lists the tz cookie, and no longer says every cookie is a sign-in cookie", () => {
-    // web/components/time-zone-cookie.tsx writes `tz` so dates show in the user's time zone.
-    expect(COOKIES).toContainEqual({
-      name: "tz",
-      purpose: "Your time zone, so dates show in your local time.",
-    });
+    // web/components/time-zone-cookie.tsx writes `tz`; only POST /api/applications reads it, to
+    // date a job added by hand with the user's day. The browser shows dates in its own zone.
+    const purpose =
+      "Your time zone, sent with each request so a job you add by hand is dated with your day. Kept for a year.";
+    expect(COOKIES).toContainEqual({ name: "tz", purpose });
     const html = renderToStaticMarkup(createElement(PrivacyPage));
     expect(html).toContain("CareerOps sets sign-in cookies and one cookie for your time zone.");
     expect(html).not.toContain("sets only sign-in cookies");
-    expect(html).toContain("Your time zone, so dates show in your local time.");
+    expect(html).toContain(purpose);
+    expect(html).not.toContain("so dates show in your local time");
+  });
+
+  it("states the tz cookie's path and lifetime as the code sets them", () => {
+    // Path=/ sends it with every request; Max-Age is 365 days.
+    const cookie = timeZoneCookie("Asia/Kolkata", true);
+    expect(cookie).toContain("; Path=/;");
+    expect(cookie).toContain(`; Max-Age=${365 * 24 * 60 * 60};`);
+    expect(
+      readFileSync(new URL("../web/app/api/applications/route.ts", import.meta.url), "utf8"),
+    ).toContain('timeZoneFromCookies(request.headers.get("cookie"))');
   });
 
   it("links the footer and the AI note to the privacy page", () => {
