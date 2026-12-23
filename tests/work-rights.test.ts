@@ -1281,3 +1281,40 @@ describe("fix round 5", () => {
     },
   );
 });
+
+// S1 (Task 2 re-review 5, carried to Part 2 Task 3): a two-letter code after a yes that the reader
+// declines to count makes the answer unread, never home; a code is looked for only where the
+// reading starts.
+describe("S1: a country code after a yes", () => {
+  it.each<[string, string, string[]]>([
+    ["Citizen: Yes - US since 2010", "India", ["US"]],
+    ["Citizen: Yes - US since 2010", "Germany", ["US"]],
+    ["Citizen: Yes - Canada and US since 2010", "India", ["CA", "US"]],
+    ["Citizen: Yes - US by birth", "India", ["US"]],
+    ["Citizen: Yes - US and India by birth", "Germany", ["US", "IN"]],
+    ["Permanent resident: Yes - CA since 2019", "India", ["CA"]],
+  ])("%j living in %j names its country", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it("reads a code followed by any other detail as unread, not as home", () => {
+    expect(inferWorkRights("Citizen: Yes - US by naturalization", "India")).toEqual({
+      countries: [],
+      known: false,
+    });
+  });
+
+  it("reads a code that names home, followed by any other detail, as home", () => {
+    expect(inferWorkRights("Citizen: Yes - US by naturalization", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+  });
+
+  it("still reads a US state code as home for a user in the US", () => {
+    expect(inferWorkRights("Permanent resident: Yes - CA since 2019", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+  });
+});

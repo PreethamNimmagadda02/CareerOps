@@ -913,6 +913,8 @@ const WITHHOLDING =
   /(?<![\p{L}\p{N}])(?:no|not|n\/a|na|see|ask|(?:on|upon)\s+request|born\s+in)(?![\p{L}\p{N}])/iu;
 /** "resident", which an answer says again beside its status words ("Yes - CA resident"). Global: `matchAll` only. */
 const RESIDENT_WORD = /(?<![\p{L}\p{N}])residents?(?![\p{L}\p{N}])/gu;
+/** A conjunction at the start of the text, punctuation aside: "but need sponsorship", "& valid". */
+const CONJUNCTION_LEAD = /^[^\p{L}\p{N}&]*(?:and|plus|but|so|though|however|&)(?![\p{L}\p{N}])/iu;
 /** A two-letter word at the start of the text, punctuation aside: "CA", "(MA)". */
 const CODE_LEAD = /^[^\p{L}\p{N}]*(\p{L}{2})(?![\p{L}\p{N}])/u;
 /** "resident" at the start of the text. */
@@ -1031,11 +1033,28 @@ function withoutStatusWords(text: string): string {
   return rest;
 }
 
-/** True when `text` holds a two-letter word that is a country code: "US", "uk". */
-function hasCodeWord(text: string): boolean {
+/**
+ * The country code that starts `text` when the reading of `text` names it ("US since 2010" read
+ * as the US), else null. A code later in the reading ("Canada and US since 2010") doesn't count.
+ */
+function codeStartingReading(text: string, named: NamedCountries): string | null {
+  const code = CODE_LEAD.exec(text)?.[1]?.toUpperCase();
+  if (code === undefined) return null;
   countryCodeSet ??= new Set(COUNTRY_CODES);
-  const codes = countryCodeSet;
-  return lettersOf(text).some((word) => word.length === 2 && codes.has(word.toUpperCase()));
+  return countryCodeSet.has(code) && named.countries.includes(code) ? code : null;
+}
+
+/**
+ * True when what follows a country code in an answer leaves the code as the answer: nothing but
+ * yes-type words ("since 2010", "by birth", "(naturalized)"), or a conjunction or need words that
+ * end the answer and speak about the sponsorship ("but need sponsorship in Canada", "- no
+ * sponsorship needed").
+ */
+function leavesCodeStanding(text: string): boolean {
+  if (CONJUNCTION_LEAD.test(text) || NEED_WORD.test(text)) return true;
+  const detail = text.replace(/^[^\p{L}\p{N}]+/u, "");
+  const yes = yesAnswer().exec(detail);
+  return yes !== null && !/[\p{L}\p{N}]/u.test(detail.slice(yes[0].length));
 }
 
 /** A two-letter word that starts the rest of an answer, and how it stands there. */
@@ -1077,9 +1096,14 @@ function isUsStateAtHome(code: string, home: readonly string[]): boolean {
 /**
  * The rest of an answer after its yes-type words (`end`):
  * - a country there is the answer ("Yes - Canada", "granted in Canada"); after a conjunction it is
- *   named beside the user's own ("Yes and Canada"). A two-letter code counts only when it is all the
- *   rest holds ("Yes - CA") or stands before the status word ("Yes - US citizen since 2010"); for a
- *   user in the US, a state code there is home ("Yes - CA", "Yes - MA resident");
+ *   named beside the user's own ("Yes and Canada"). A two-letter code that starts the rest counts
+ *   only when it is all the rest holds ("Yes - CA"), stands before the status word ("Yes - US
+ *   citizen since 2010"), before nothing but yes-type words ("Yes - US since 2010", "Yes - US and
+ *   India by birth") or before a conjunction or need words ("Yes - US but need sponsorship in
+ *   Canada"); for a user in the US, a state code there is home ("Yes - CA", "Yes - MA resident",
+ *   "Yes - CA since 2019"). Any other code-led rest is unread ("Yes - US by naturalization" from a
+ *   user in India): the code may be the country, and home would be a confident wrong one (S1). When
+ *   the code is home, home stands;
  * - "<country>-born" reads as it does on its own (`readBornIn`): "Yes - US-born";
  * - the answer's own status word said again is filler ("Yes - PR card", "Yes - CA resident");
  * - a conjunction with no country after it ends the answer ("Yes but need sponsorship in the US"),
@@ -1091,6 +1115,7 @@ function isUsStateAtHome(code: string, home: readonly string[]): boolean {
  *   the answer at home.
  */
 function readAfterYes(body: string, end: number, options: TailOptions): Tail {
+  const home = options.home ?? [];
   const between = AFTER_YES.exec(body.slice(end));
   if (between?.[2]?.toLowerCase() === "in" && BORN_END.test(body.slice(0, end))) {
     return { kind: "unread" };
@@ -1107,7 +1132,6 @@ function readAfterYes(body: string, end: number, options: TailOptions): Tail {
   if (born !== null) return shiftTail(born, from + space);
   const code = leadingCode(raw, rest);
   if (code !== null) {
-    const home = options.home ?? [];
     if ((code.alone || code.beforeResident) && isUsStateAtHome(code.code, home)) {
       return { kind: "none" };
     }
@@ -1123,10 +1147,15 @@ function readAfterYes(body: string, end: number, options: TailOptions): Tail {
     home: options.home,
   });
   if (read.kind === "named") {
-    const whole = !/[\p{L}\p{N}]/u.test(rest.slice(read.end));
-    if (whole || !hasCodeWord(rest.slice(0, read.end))) {
+    const after = rest.slice(read.end);
+    const lead = /[\p{L}\p{N}]/u.test(after) ? codeStartingReading(rest, read.named) : null;
+    const stateAtHome = lead !== null && isUsStateAtHome(lead, home);
+    if (lead === null || (!stateAtHome && leavesCodeStanding(after))) {
       return { ...read, end: from + read.end, home: read.home === true || conjunction };
     }
+    // S1: a code it declines to count leaves the answer unread, unless home is what the code names
+    // or, for a user in the US, a state code: then home stands, as it is no wrong country.
+    if (!stateAtHome && lead !== null && !home.includes(lead)) return { kind: "unread" };
   }
   if (conjunction || NEED_WORD.test(rest)) return { kind: "none" };
   if (WITHHOLDING.test(rest) || read.kind === "unread") return { kind: "unread" };
