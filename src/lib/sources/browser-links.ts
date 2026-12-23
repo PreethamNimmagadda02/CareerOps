@@ -170,9 +170,13 @@ export function pickJobLinks(
     const decodedPath = safeDecode(hrefPath);
     const { notAJob, jobPath } = languages();
     const namesRole = roleWord(foldedTitle);
-    // A legal or sign-in word only rules a link out when the title names no role: "Referent
-    // Datenschutz (m/w/d)" is a job. The path is read with its hyphens as spaces ("mentions-legales").
-    const legal = !namesRole && (notAJob.test(foldedTitle) || notAJob.test(nameKey(decodedPath)));
+    // A legal or sign-in word only rules a link out when the title names no role, in any language:
+    // "Referent Datenschutz (m/w/d)" and "Software Engineer" are jobs whatever their path says. The
+    // path is read with its hyphens as spaces ("mentions-legales").
+    const legal =
+      !namesRole &&
+      !strongWords.test(title) &&
+      (notAJob.test(foldedTitle) || notAJob.test(nameKey(decodedPath)));
     if (bad.test(title) || bad.test(href) || legal) continue;
     if (
       !strongWords.test(title) &&

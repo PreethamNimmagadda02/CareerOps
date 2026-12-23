@@ -303,7 +303,7 @@ describe("other languages", () => {
       );
     });
 
-    it("drops a legal page by its path, whatever its title says", () => {
+    it("drops a legal page by its path when its title names no role", () => {
       expect(
         pickJobLinks(
           [other("Rechtliche Hinweise", { href: "https://acme.de/karriere/impressum" })],
@@ -381,6 +381,23 @@ describe("other languages: words that are everyday in their own language", () =>
   ])("keeps a data-protection job, by its title and by its URL: %s %s", (href, title) => {
     const jobs = pickJobLinks([other(title, { href })], ctx);
     expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it.each([
+    ["https://acme.com/products/agb-series", "Software Engineer"],
+    ["https://acme.com/press/connexion-award", "Data Scientist"],
+  ])("keeps an English job title whatever legal word its path has: %s %s", (href, title) => {
+    const jobs = pickJobLinks([other(title, { href })], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it.each([
+    ["https://acme.com/products/agb-series", "Datenschutzerklärung"],
+    ["https://acme.com/press/connexion-award", "Connexion"],
+    ["https://acme.com/careers/datenschutz", "Datenschutzerklärung"],
+    ["https://acme.com/careers/connexion", "Connexion"],
+  ])("still drops a legal title with no role word: %s %s", (href, title) => {
+    expect(pickJobLinks([other(title, { href })], ctx)).toEqual([]);
   });
 
   it.each([
