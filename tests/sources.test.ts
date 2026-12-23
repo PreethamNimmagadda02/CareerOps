@@ -6,9 +6,18 @@ import { greenhouse } from "../src/lib/sources/greenhouse.js";
 import { HttpError, fetchJson, fetchText } from "../src/lib/sources/http.js";
 import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "../src/lib/sources/index.js";
 import { lever } from "../src/lib/sources/lever.js";
-import { arr, rec, safeDecode, str } from "../src/lib/sources/shared.js";
+import {
+  arr,
+  boardLocation,
+  countryCodeOf,
+  joinDistinct,
+  rec,
+  safeDecode,
+  str,
+} from "../src/lib/sources/shared.js";
 import type { JobSource } from "../src/lib/sources/types.js";
 import type { Company, Job, ScanResult } from "../src/types.js";
+import { routeFetch } from "./helpers/fetch-routes.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -336,5 +345,426 @@ describe("shared readers", () => {
   it("safeDecode decodes, and returns malformed input unchanged", () => {
     expect(safeDecode("caf%C3%A9")).toBe("café");
     expect(safeDecode("%E0%A4%A")).toBe("%E0%A4%A");
+  });
+});
+
+describe("EU job boards", () => {
+  it.each([
+    ["https://job-boards.eu.greenhouse.io/bitpanda", "greenhouse", "eu:bitpanda"],
+    ["https://boards.eu.greenhouse.io/acme/jobs/9", "greenhouse", "eu:acme"],
+    ["https://jobs.eu.lever.co/acme/a1", "lever", "eu:acme"],
+  ])("finds the board and key in a careers URL: %s", (url, id, slug) => {
+    const board = boardFor(url);
+    expect(board && { id: board.source.id, slug: board.slug }).toEqual({ id, slug });
+  });
+
+  it("builds each EU board's API URL", () => {
+    expect(greenhouse.apiUrl("eu:x")).toBe("https://boards-api.eu.greenhouse.io/v1/boards/x/jobs");
+    expect(lever.apiUrl("eu:x")).toBe("https://api.eu.lever.co/v0/postings/x?mode=json");
+  });
+
+  const EU_API = "https://boards-api.eu.greenhouse.io/v1/boards/acme/jobs";
+  const US_API = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+  const euCompany: Company = {
+    name: "Acme",
+    careers_url: "https://job-boards.eu.greenhouse.io/acme",
+  };
+  const greenhouseJob = {
+    absolute_url: "https://stripe.com/jobs/search?gh_jid=8332467",
+    id: 8332467,
+    location: { name: "San Francisco, CA" },
+    title: "Account Executive, AI Sales",
+    first_published: "2026-11-06T10:32:55-05:00",
+  };
+
+  it("reads an EU Greenhouse board on the EU host, else the US host", async () => {
+    const onEu = routeFetch({ [EU_API]: { body: { jobs: [greenhouseJob] } } });
+    const eu = await scanCompany(euCompany);
+    expect(eu.method).toBe("greenhouse");
+    expect(eu.error).toBe("");
+    expect(eu.jobs.map((j) => j.source)).toEqual([EU_API]);
+    expect(onEu).toHaveBeenCalledTimes(1);
+
+    const onUs = routeFetch({ [US_API]: { body: { jobs: [greenhouseJob] } } });
+    const us = await scanCompany(euCompany);
+    expect(us.error).toBe("");
+    expect(us.jobs.map((j) => j.title)).toEqual(["Account Executive, AI Sales"]);
+    expect(us.jobs.map((j) => j.source)).toEqual([US_API]);
+    expect(onUs.mock.calls.map((call) => call[0])).toEqual([EU_API, US_API]);
+
+    routeFetch({});
+    const neither = await scanCompany(euCompany);
+    expect(neither.jobs).toEqual([]);
+    expect(neither.error).toMatch(/^404/);
+  });
+
+  it("retries the US host only on a 404 from an EU board", async () => {
+    const down = routeFetch({ [EU_API]: { status: 503, body: "down" } });
+    const r = await scanCompany(euCompany);
+    expect(r.error).toMatch(/^503/);
+    expect(down).toHaveBeenCalledTimes(1);
+
+    const us = routeFetch({});
+    await scanCompany({ name: "Acme", careers_url: "https://job-boards.greenhouse.io/acme" });
+    expect(us.mock.calls.map((call) => call[0])).toEqual([US_API]);
+  });
+
+  it("reads an EU Lever board", async () => {
+    const api = "https://api.eu.lever.co/v0/postings/acme?mode=json";
+    routeFetch({
+      [api]: {
+        body: [
+          {
+            text: "Backend Engineer",
+            categories: { location: "Berlin" },
+            country: "DE",
+            workplaceType: "hybrid",
+            hostedUrl: "https://jobs.eu.lever.co/acme/a1",
+          },
+        ],
+      },
+    });
+    const r = await scanCompany({ name: "Acme", careers_url: "https://jobs.eu.lever.co/acme" });
+    expect(r.method).toBe("lever");
+    expect(r.error).toBe("");
+    expect(r.jobs).toMatchObject([{ title: "Backend Engineer", location: "Berlin", source: api }]);
+  });
+});
+
+describe("a board's country", () => {
+  it.each([
+    ["de", "DE"],
+    ["GB", "GB"],
+    ["USA", "US"],
+    ["Deutschland", "DE"],
+    ["Greece", "GR"],
+    ["ZZ", null],
+    ["XK", null],
+    [49, null],
+    [null, null],
+    ["Remote", null],
+  ])("knows a board's country however it is written: %s", (value, code) => {
+    expect(countryCodeOf(value)).toBe(code);
+  });
+});
+
+describe("joinDistinct", () => {
+  it("joins the distinct non-empty values, in order, by folded text", () => {
+    expect(joinDistinct(["Berlin", " berlin ", "", null, "Paris", 7, {}])).toBe("Berlin, Paris, 7");
+    expect(joinDistinct(["Zürich", "zurich"])).toBe("Zürich");
+    expect(joinDistinct([])).toBe("");
+  });
+
+  it("joins with another separator when asked", () => {
+    expect(joinDistinct(["a", "b"], "; ")).toBe("a; b");
+  });
+});
+
+describe("a board's location with its country and remote flag", () => {
+  it.each([
+    [[{ text: "Berlin", country: "DE" }], false, "Berlin"],
+    [[{ text: "Bangalore", country: "in" }], false, "Bangalore"],
+    [[{ text: "Houston, TX", country: "USA" }], false, "Houston, TX"],
+    [[{ text: "Kifisia", country: "Greece" }], false, "Kifisia, Greece"],
+    [[{ text: "", country: "de" }], true, "Germany (Remote)"],
+    [[{ text: "Remote", country: "US" }], true, "Remote, United States"],
+    [[{ text: "Remoto", country: "MX" }], true, "Remoto, Mexico"],
+    [[{ text: "São Paulo", country: "BR" }], true, "São Paulo (Remote)"],
+    [
+      [
+        { text: "Lisbon", country: "PT" },
+        { text: "Berlin", country: "DE" },
+      ],
+      false,
+      "Lisbon; Berlin",
+    ],
+    [
+      [
+        { text: "Berlin", country: "DE" },
+        { text: "", country: "PT" },
+      ],
+      true,
+      "Berlin (Remote); Portugal (Remote)",
+    ],
+    [[{ text: "Berlin" }, { text: " berlin " }], false, "Berlin"],
+    [[{ text: "Springfield", country: "ZZ" }], false, "Springfield"],
+    [[], false, ""],
+    [[], true, "Remote"],
+  ])("adds the board's country and remote flag only when missing: %j %s", (places, remote, out) => {
+    expect(boardLocation(places, remote)).toBe(out);
+  });
+
+  it("marks each place of a remote job on its own, and never one that says remote", () => {
+    expect(
+      boardLocation(
+        [
+          { text: "Remote", country: "US" },
+          { text: "Berlin", country: "DE" },
+        ],
+        true,
+      ),
+    ).toBe("Remote, United States; Berlin (Remote)");
+  });
+});
+
+describe("field mapping of the three boards", () => {
+  const lever1 = "https://jobs.lever.co/acme/a1";
+  const leverCompany: Company = { name: "Acme", careers_url: "https://jobs.lever.co/acme" };
+  const leverApi = "https://api.lever.co/v0/postings/acme?mode=json";
+
+  it("adds Lever's country and remote flag", async () => {
+    routeFetch({
+      [leverApi]: {
+        body: [
+          {
+            text: "Senior Backend Engineer",
+            categories: { location: "Remote" },
+            country: "DE",
+            workplaceType: "remote",
+            hostedUrl: lever1,
+          },
+          {
+            text: "Account Executive",
+            categories: { location: "Toronto" },
+            country: "CA",
+            workplaceType: "on-site",
+            hostedUrl: "https://jobs.lever.co/acme/a2",
+          },
+          {
+            text: "Office Manager",
+            categories: { location: "Kifisia" },
+            country: null,
+            workplaceType: "unspecified",
+            hostedUrl: "https://jobs.lever.co/acme/a3",
+          },
+        ],
+      },
+    });
+    const r = await scanCompany(leverCompany);
+    expect(r.jobs.map((j) => j.location)).toEqual(["Remote, Germany", "Toronto", "Kifisia"]);
+    expect(r.complete).toBeUndefined();
+  });
+
+  it("maps a Lever posting: text, hostedUrl or applyUrl, categories.location", async () => {
+    routeFetch({
+      [leverApi]: {
+        body: [
+          {
+            text: "Engineer",
+            categories: { location: "  Austin, TX " },
+            hostedUrl: lever1,
+            applyUrl: `${lever1}/apply`,
+          },
+          { text: "Designer", categories: {}, applyUrl: "https://jobs.lever.co/acme/a2/apply" },
+        ],
+      },
+    });
+    const r = await scanCompany(leverCompany);
+    expect(r.jobs).toEqual([
+      {
+        company: "Acme",
+        title: "Engineer",
+        url: lever1,
+        location: "Austin, TX",
+        source: leverApi,
+        postedAt: null,
+      },
+      {
+        company: "Acme",
+        title: "Designer",
+        url: "https://jobs.lever.co/acme/a2/apply",
+        location: "",
+        source: leverApi,
+        postedAt: null,
+      },
+    ]);
+  });
+
+  const ashbyCompany: Company = { name: "Acme", careers_url: "https://jobs.ashbyhq.com/acme" };
+  const ashbyApi = "https://api.ashbyhq.com/posting-api/job-board/acme";
+
+  it("adds Ashby's address country and remote flag, never for hybrid", async () => {
+    routeFetch({
+      [ashbyApi]: {
+        body: {
+          jobs: [
+            {
+              id: "1",
+              title: "Platform Engineer",
+              location: "Remote",
+              workplaceType: "Remote",
+              isRemote: true,
+              address: { postalAddress: { addressCountry: "USA" } },
+              jobUrl: "https://jobs.ashbyhq.com/acme/1",
+            },
+            {
+              id: "2",
+              title: "Data Engineer",
+              location: "Berlin",
+              workplaceType: "Hybrid",
+              isRemote: true,
+              address: { postalAddress: { addressCountry: "Germany" } },
+              jobUrl: "https://jobs.ashbyhq.com/acme/2",
+            },
+            {
+              id: "3",
+              title: "Site Engineer",
+              location: "Kifisia",
+              workplaceType: "OnSite",
+              isRemote: false,
+              address: { postalAddress: { addressCountry: "Greece" } },
+              jobUrl: "https://jobs.ashbyhq.com/acme/3",
+            },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany(ashbyCompany);
+    expect(r.jobs.map((j) => j.location)).toEqual([
+      "Remote, United States",
+      "Berlin",
+      "Kifisia, Greece",
+    ]);
+  });
+
+  it("maps an Ashby job: jobUrl or applyUrl or the careers URL and id, location or locationName", async () => {
+    routeFetch({
+      [ashbyApi]: {
+        body: {
+          jobs: [
+            {
+              id: "1",
+              title: "One",
+              location: "Paris",
+              locationName: "Ignored",
+              jobUrl: "https://jobs.ashbyhq.com/acme/1",
+              applyUrl: "https://jobs.ashbyhq.com/acme/1/application",
+            },
+            {
+              id: "2",
+              title: "Two",
+              location: "",
+              locationName: "  Lyon ",
+              applyUrl: "https://jobs.ashbyhq.com/acme/2/application",
+            },
+            { id: "3", title: "Three" },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany(ashbyCompany);
+    expect(r.jobs.map((j) => [j.title, j.url, j.location, j.source])).toEqual([
+      ["One", "https://jobs.ashbyhq.com/acme/1", "Paris", ashbyApi],
+      ["Two", "https://jobs.ashbyhq.com/acme/2/application", "Lyon", ashbyApi],
+      ["Three", "https://jobs.ashbyhq.com/acme/3", "", ashbyApi],
+    ]);
+  });
+
+  it("maps a Greenhouse job: absolute_url or url, location.name", async () => {
+    const api = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+    routeFetch({
+      [api]: {
+        body: {
+          jobs: [
+            { title: "One", absolute_url: "https://acme.test/1", url: "https://x.test/1" },
+            { title: "Two", url: "https://acme.test/2", location: { name: " Remote " } },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany({ name: "Acme", careers_url: "https://boards.greenhouse.io/acme" });
+    expect(r.jobs.map((j) => [j.title, j.url, j.location])).toEqual([
+      ["One", "https://acme.test/1", ""],
+      ["Two", "https://acme.test/2", "Remote"],
+    ]);
+  });
+});
+
+describe("one bad posting does not hide a company", () => {
+  it("skips a Lever posting that cannot be read, keeps the rest, and says the read is partial", async () => {
+    routeFetch({
+      "https://api.lever.co/v0/postings/acme?mode=json": {
+        body: [
+          {
+            text: "One",
+            categories: { location: "Berlin" },
+            hostedUrl: "https://jobs.lever.co/a/1",
+          },
+          { text: "Bad", categories: { location: ["Berlin", "Paris"] }, hostedUrl: "x" },
+          {
+            text: "Two",
+            categories: { location: "Paris" },
+            hostedUrl: "https://jobs.lever.co/a/2",
+          },
+        ],
+      },
+    });
+    const r = await scanCompany({ name: "Acme", careers_url: "https://jobs.lever.co/acme" });
+    expect(r.jobs.map((j) => j.title)).toEqual(["One", "Two"]);
+    expect(r.error).toBe("");
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("skips a Greenhouse job that cannot be read", async () => {
+    routeFetch({
+      "https://boards-api.greenhouse.io/v1/boards/acme/jobs": {
+        body: {
+          jobs: [
+            { title: "One", absolute_url: "https://acme.test/1", location: { name: "Berlin" } },
+            { title: "Bad", absolute_url: "https://acme.test/2", location: { name: ["Berlin"] } },
+            { title: "Two", absolute_url: "https://acme.test/3", location: { name: "Paris" } },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany({ name: "Acme", careers_url: "https://boards.greenhouse.io/acme" });
+    expect(r.jobs.map((j) => j.title)).toEqual(["One", "Two"]);
+    expect(r.error).toBe("");
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("skips an Ashby job that cannot be read", async () => {
+    routeFetch({
+      "https://api.ashbyhq.com/posting-api/job-board/acme": {
+        body: {
+          jobs: [
+            { id: "1", title: "One", location: "Berlin", jobUrl: "https://jobs.ashbyhq.com/a/1" },
+            null,
+            { id: "3", title: "Bad", location: ["Berlin"], jobUrl: "https://jobs.ashbyhq.com/a/3" },
+            { id: "2", title: "Two", location: "Paris", jobUrl: "https://jobs.ashbyhq.com/a/2" },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany({ name: "Acme", careers_url: "https://jobs.ashbyhq.com/acme" });
+    expect(r.jobs.map((j) => j.title)).toEqual(["One", "Two"]);
+    expect(r.error).toBe("");
+    expect(r.complete).toBe(false);
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+
+  it("an error is never empty: a throw with no message is still an error", async () => {
+    const company: Company = { name: "Acme", careers_url: "https://jobs.lever.co/acme" };
+    const source: JobSource = {
+      id: "lever",
+      slugFrom: () => "acme",
+      apiUrl: (slug) => `https://api.example.test/${slug}`,
+      fetchJobs: async () => {
+        throw new Error();
+      },
+    };
+    const r = await readBoard(company, source, "acme");
+    expect(r.jobs).toEqual([]);
+    expect(r.error).toBe("board read failed");
+    expect(companiesSafeToRetire([r], [])).toEqual([]);
+
+    const blank = await readBoard(
+      company,
+      { ...source, fetchJobs: () => Promise.reject("") },
+      "acme",
+    );
+    expect(blank.error).toBe("board read failed");
   });
 });

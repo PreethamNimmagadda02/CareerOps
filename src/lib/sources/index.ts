@@ -18,7 +18,7 @@ export function boardFor(url: string | undefined): { source: JobSource; slug: st
   return null;
 }
 
-/** Run one read and turn its outcome into a ScanResult. Never throws. */
+/** Run one read and turn its outcome into a ScanResult. Never throws; the error is never empty. */
 async function settle(
   company: Company,
   method: BoardType,
@@ -31,7 +31,10 @@ async function settle(
       ? { company, method, jobs, error: "" }
       : { company, method, jobs, error: "", complete: false };
   } catch (err) {
-    return { company, method, jobs: [], error: err instanceof Error ? err.message : String(err) };
+    // An error is never empty: an empty one would read as a full read of no jobs, and put the
+    // company on the retire list.
+    const message = err instanceof Error ? err.message : String(err);
+    return { company, method, jobs: [], error: message || "board read failed" };
   }
 }
 
