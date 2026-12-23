@@ -10,6 +10,7 @@ import {
   NETWORK_ERROR,
   REQUEST_REFUSED,
   SIGNED_OUT,
+  SIGNED_OUT_ON_DELETE,
 } from "../web/lib/your-data.ts";
 
 describe("Your data tab helpers", () => {
@@ -134,20 +135,28 @@ describe("Your data tab helpers", () => {
   const refusal = (status: number, error: string) =>
     vi.fn(async () => Response.json({ error }, { status }));
 
-  it("says a 401 means signing in again, for both actions", async () => {
+  it("says a 401 on download means signing in again", async () => {
     expect(SIGNED_OUT).toBe("You've been signed out. Sign in again, then try once more.");
-    const signOut = vi.fn();
-    expect(await deleteMyAccount({ fetch: refusal(401, "Unauthorized"), signOut })).toEqual({
-      ok: false,
-      error: SIGNED_OUT,
-    });
-    expect(signOut).not.toHaveBeenCalled();
     const save = vi.fn();
     expect(await downloadMyData({ fetch: refusal(401, "Unauthorized"), save })).toEqual({
       ok: false,
       error: SIGNED_OUT,
     });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("says a 401 on delete may mean the account is already gone", async () => {
+    // A delete that succeeded but whose answer was lost (a gateway timeout, a dropped
+    // connection) meets a 401 on the retry. "Sign in again" would start a brand-new account.
+    expect(SIGNED_OUT_ON_DELETE).toBe(
+      "You're signed out. If you just deleted your account, it's already gone.",
+    );
+    const signOut = vi.fn();
+    expect(await deleteMyAccount({ fetch: refusal(401, "Unauthorized"), signOut })).toEqual({
+      ok: false,
+      error: SIGNED_OUT_ON_DELETE,
+    });
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("says a 403 means reloading the page", async () => {

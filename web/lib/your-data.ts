@@ -23,18 +23,25 @@ export function filenameFromDisposition(header: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-/** A 401: the session ended (or the account is already gone). */
+/** A 401 on a download: the session ended, so signing in again fixes it. */
 export const SIGNED_OUT = "You've been signed out. Sign in again, then try once more.";
+/**
+ * A 401 on a delete. If the delete went through but its answer was lost (a gateway timeout, a
+ * dropped connection), the retry lands here, and "sign in again" would only start a new account.
+ */
+export const SIGNED_OUT_ON_DELETE =
+  "You're signed out. If you just deleted your account, it's already gone.";
 /** A 403 or 415: the request didn't look like it came from this page, so a fresh page fixes it. */
 export const REQUEST_REFUSED = "That didn't go through. Reload the page and try again.";
 
 /**
  * What to tell the person about a failed response. The routes answer 401, 403 and 415 in terse
- * words ("Unauthorized"), so those get plain messages; other statuses carry the server's own
- * copy in `{ error }`, with the plain fallback when the body isn't JSON or names none.
+ * words ("Unauthorized"), so those get plain messages (`signedOut` is the one for a 401, which
+ * differs by action); other statuses carry the server's own copy in `{ error }`, with the plain
+ * fallback when the body isn't JSON or names none.
  */
-async function errorFrom(res: Response): Promise<string> {
-  if (res.status === 401) return SIGNED_OUT;
+async function errorFrom(res: Response, signedOut: string): Promise<string> {
+  if (res.status === 401) return signedOut;
   if (res.status === 403 || res.status === 415) return REQUEST_REFUSED;
   try {
     const body: unknown = await res.json();
@@ -57,7 +64,7 @@ export async function downloadMyData(deps: {
   } catch {
     return { ok: false, error: NETWORK_ERROR };
   }
-  if (!res.ok) return { ok: false, error: await errorFrom(res) };
+  if (!res.ok) return { ok: false, error: await errorFrom(res, SIGNED_OUT) };
 
   let blob: Blob;
   try {
@@ -90,7 +97,7 @@ export async function deleteMyAccount(deps: {
   } catch {
     return { ok: false, error: NETWORK_ERROR };
   }
-  if (!res.ok) return { ok: false, error: await errorFrom(res) };
+  if (!res.ok) return { ok: false, error: await errorFrom(res, SIGNED_OUT_ON_DELETE) };
 
   let confirmed = false;
   try {
