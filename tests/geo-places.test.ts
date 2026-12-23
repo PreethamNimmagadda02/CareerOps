@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { CITIES, CITY_CODES } from "../src/lib/geo/cities.js";
+import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY } from "../src/lib/geo/cities.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
 import { clearPlaceCache, locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
+  EXCLUSION_BUT_AFTER_WORDS,
+  EXCLUSION_LEAD_WORDS,
+  EXCLUSION_WORDS,
+  LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
+  NEGATION_WORDS,
   NEW_PREFIX_WORDS,
+  PLACE_QUALIFIER_WORDS,
+  PLACE_FILLER_WORDS,
+  PLACE_SIDE_WORDS,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
   STREET_WORDS,
@@ -19,7 +27,13 @@ type Row = readonly [text: string, countries: readonly string[], cities: readonl
 type CountriesRow = readonly [text: string, countries: readonly string[]];
 
 function place(countries: readonly string[], cities: readonly string[]) {
-  return { countries, cities, remote: false, remoteCountries: null };
+  return {
+    countries,
+    namedCountries: expect.any(Array),
+    cities,
+    remote: false,
+    remoteCountries: null,
+  };
 }
 
 const EMPTY = place([], []);
@@ -31,7 +45,7 @@ function remotePlace(
   countries: readonly string[] = [],
   cities: readonly string[] = [],
 ) {
-  return { countries, cities, remote: true, remoteCountries };
+  return { countries, namedCountries: expect.any(Array), cities, remote: true, remoteCountries };
 }
 
 describe("placeInfo", () => {
@@ -141,7 +155,6 @@ describe("placeInfo", () => {
   it.each<Row>([
     ["LA", ["US"], ["los angeles|US"]],
     ["LA, CA", ["US"], ["los angeles|US"]],
-    ["Remote - LA", ["US"], ["los angeles|US"]],
     ["Los Angeles, CA", ["US"], ["los angeles|US"]],
     // After a place, LA is Louisiana.
     ["New Orleans, LA", ["US"], ["new orleans|US"]],
@@ -150,7 +163,17 @@ describe("placeInfo", () => {
     // Not alone in its segment, so not a code at all.
     ["LA Fitness, Austin, TX", ["US"], ["austin|US"]],
   ])("reads LA as Los Angeles only when it leads its part: %j", (text, countries, cities) => {
-    expect(placeInfo(text)).toMatchObject({ countries, cities });
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it("reads LA as Los Angeles after a remote word, and the part is remote", () => {
+    expect(placeInfo("Remote - LA")).toEqual({
+      countries: ["US"],
+      namedCountries: ["US"],
+      cities: ["los angeles|US"],
+      remote: true,
+      remoteCountries: ["US"],
+    });
   });
 
   it("doesn't read English words as foreign country names", () => {
@@ -274,7 +297,8 @@ describe("placeInfo", () => {
     ["Remote - MA", []],
     ["Remote - CO", []],
     ["CA", []],
-    ["CA, US", ["CA", "US"]],
+    // Ruling final I3: "XX, K" with XX a subdivision of K reads K alone, as in an address.
+    ["CA, US", ["US"]],
     ["DE OR NL", ["DE", "NL"]],
     // A state code or a city next to it doesn't make it a country.
     ["GA, TX", ["US"]],
@@ -547,6 +571,15 @@ describe("place data", () => {
     }
   });
 
+  it("reads every code that needs a city beside it as a city in the city table", () => {
+    const keys = new Set(CITIES.map((city) => city.key));
+    for (const [code, key] of Object.entries(CITY_CODES_BESIDE_A_CITY)) {
+      expect(code).toMatch(/^[A-Z]{2,3}$/);
+      expect(keys.has(key), key).toBe(true);
+      expect(CITY_CODES[code]).toBeUndefined();
+    }
+  });
+
   it("shares only names a subdivision in the table has, with countries outside it", () => {
     const inTable = new Set(SUBDIVISIONS.map((record) => record.country));
     const names = new Set(SUBDIVISIONS.flatMap((record) => record.names));
@@ -564,8 +597,13 @@ describe("street and list words", () => {
     ["STREET_PREFIX_WORDS", STREET_PREFIX_WORDS],
     ["STREET_DIRECTION_WORDS", STREET_DIRECTION_WORDS],
     ["LIST_JOINING_WORDS", LIST_JOINING_WORDS],
+    ["LIST_ARTICLE_WORDS", LIST_ARTICLE_WORDS],
     ["NEW_PREFIX_WORDS", NEW_PREFIX_WORDS],
     ["TIME_ZONE_WORDS", TIME_ZONE_WORDS],
+    ["PLACE_QUALIFIER_WORDS", PLACE_QUALIFIER_WORDS],
+    ["NEGATION_WORDS", NEGATION_WORDS],
+    ["PLACE_FILLER_WORDS", PLACE_FILLER_WORDS],
+    ["EXCLUSION_LEAD_WORDS", EXCLUSION_LEAD_WORDS],
   ])("stores every word folded, once: %s", (_name, words) => {
     for (const word of words) {
       expect(word).not.toBe("");
@@ -692,6 +730,172 @@ describe("remote", () => {
     expect(placeInfo(text)).toEqual(remotePlace(limit, countries, cities));
   });
 
+  it.each<readonly [string]>([
+    ["Remote - Worldwide (US hours)"],
+    ["Remote - Global (US preferred)"],
+    ["Remote, anywhere (EU time zones)"],
+    ["Remote - Worldwide (Europe overlap)"],
+    ["Remote - Worldwide (US working hours)"],
+    ["Remote - International (UK business hours)"],
+    ["Remote - Worldwide (US Eastern Time)"],
+    ["Remote - Worldwide (US PT)"],
+  ])(
+    "a country that only qualifies hours or a time zone leaves a worldwide role open: %j",
+    (text) => {
+      expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+    },
+  );
+
+  it.each<readonly [string]>([
+    ["Remote (EU timezone)"],
+    ["Remote - US Eastern Time"],
+    ["Remote (UK hours)"],
+    ["Remote - US preferred"],
+    ["Remote - Germany working hours"],
+    ["Remote - US PT"],
+    ["Remote - Canada time zones"],
+    ["Remote (Deutschland Zeitzone)"],
+    // Something else the reader doesn't know keeps a worldwide role closed.
+    ["Remote - Worldwide (Bay Area, US hours)"],
+    // The qualifier names no limit, and a name that settles on nothing can't stand in for one.
+    ["Remote - Georgia (US hours)"],
+  ])("a country that only qualifies hours or a time zone is no limit: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace([]));
+  });
+
+  it("keeps the places beside a qualifying country, and a country that doesn't qualify", () => {
+    expect(placeInfo("Remote - Berlin (US hours)")).toEqual(
+      remotePlace(["DE"], ["DE"], ["berlin|DE"]),
+    );
+    expect(placeInfo("Remote - Worldwide (US hours), Germany")).toEqual(
+      remotePlace(["DE"], ["DE"]),
+    );
+    expect(placeInfo("Remote - US, Eastern Time")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - US (EST)")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - US (Pacific Time)")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - US only")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Anywhere in the US")).toEqual(remotePlace(["US"], ["US"]));
+    // "Full-time", "part time" and the like are not directly after the country.
+    expect(placeInfo("Remote US Full-time")).toEqual(remotePlace(["US"], ["US"]));
+  });
+
+  it.each<readonly [string, "anywhere" | readonly string[]]>([
+    // A list followed by hours or time zones qualifies every country in it.
+    ["Remote (Canada, US time zones)", []],
+    ["Remote - UK/Ireland time zone", []],
+    ["Remote - Germany or France hours", []],
+    ["Remote - US, Canada and Mexico working hours", []],
+    ["Remote - Worldwide (UK and Ireland hours)", "anywhere"],
+    // An article between the items doesn't break the list.
+    ["Remote - Germany and the US time zones", []],
+    ["Remote - Canada, the US time zones", []],
+    ["Remote - Worldwide (the UK and the US hours)", "anywhere"],
+    ["Remote - France or an EU time zone", []],
+    // A country with other words or a bracket between it and the hours is a place of its own.
+    ["Remote - US, Eastern Time", ["US"]],
+    ["Remote - US (UK hours)", ["US"]],
+    ["Remote - US, hours flexible", ["US"]],
+    ["Remote - US only, UK hours", ["US"]],
+  ])("reads the countries of a list as one qualifier: %j", (text, limit) => {
+    expect(placeInfo(text).remoteCountries).toEqual(limit);
+    expect(placeInfo(text).countries).toEqual(limit === "anywhere" ? [] : limit);
+  });
+
+  it("reads a qualifier in a part of its own", () => {
+    expect(placeInfo("Remote - Worldwide (US hours); Remote (Canada)")).toEqual(
+      remotePlace("anywhere", ["CA"]),
+    );
+    expect(placeInfo("Remote (US hours); Remote (Canada)")).toEqual(remotePlace(["CA"], ["CA"]));
+  });
+
+  it("adds the board's country when the only mention of it is a qualifier", () => {
+    expect(locationWithCountry("Remote (US hours)", "US")).toBe("Remote (US hours), United States");
+    expect(locationWithCountry("Remote (US)", "US")).toBe("Remote (US)");
+  });
+
+  it.each<readonly [string]>([
+    ["On-site, no remote"],
+    ["Not remote"],
+    ["Non-remote"],
+    ["non remote"],
+    ["Sin teletrabajo"],
+    ["Kein Homeoffice"],
+    ["Keine Remote-Arbeit"],
+    ["Pas de télétravail"],
+    ["Sem home office"],
+    ["Niet remote"],
+    ["NO REMOTE"],
+  ])("a negated remote word is not remote: %j", (text) => {
+    expect(placeInfo(text)).toEqual(place([], []));
+  });
+
+  it("reads NO and SIN written in capitals as codes, not as negations", () => {
+    expect(placeInfo("NO - Remote")).toEqual(remotePlace(["NO"], ["NO"]));
+    expect(placeInfo("Oslo, NO - Remote")).toEqual(remotePlace(["NO"], ["NO"], ["oslo|NO"]));
+    expect(placeInfo("SIN - Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Remote - NO")).toMatchObject({ remote: true, remoteCountries: ["NO"] });
+    // Written in capitals, a word that is also a code is the code before a remote word too.
+    expect(placeInfo("NO Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("SIN Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Oslo, NO Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Oslo, NO, Remote")).toMatchObject({ remote: true });
+    // Except when the part has no lowercase letters: then capitals say nothing, and a NO right
+    // before the remote word, with a space or a hyphen with no spaces, is a negation.
+    expect(placeInfo("NO REMOTE")).toEqual(place([], []));
+    expect(placeInfo("  NO   REMOTE ")).toEqual(place([], []));
+    expect(placeInfo("NO-REMOTE")).toMatchObject({ remote: false, remoteCountries: null });
+    expect(placeInfo("SIN TELETRABAJO")).toMatchObject({ remote: false });
+    expect(placeInfo("ONSITE, NO REMOTE")).toMatchObject({ remote: false, remoteCountries: null });
+    // A spaced hyphen or a comma still keeps NO a code, in capitals too.
+    expect(placeInfo("OSLO, NO - REMOTE")).toEqual(remotePlace(["NO"], ["NO"], ["oslo|NO"]));
+    expect(placeInfo("OSLO, NO, REMOTE")).toMatchObject({ remote: true });
+    expect(placeInfo("NO - REMOTE")).toMatchObject({ remote: true });
+    // Only a capitals word is a code.
+    expect(placeInfo("No Remote")).toEqual(place([], []));
+    expect(placeInfo("no remote")).toEqual(place([], []));
+    expect(placeInfo("Sin teletrabajo")).toEqual(place([], []));
+    expect(placeInfo("SEM TELETRABALHO")).toEqual(place([], []));
+    expect(placeInfo("NOT REMOTE")).toEqual(place([], []));
+    expect(placeInfo("NON-REMOTE")).toEqual(place([], []));
+  });
+
+  it("only a negation word directly before the remote word negates it", () => {
+    // Spaces around the hyphen: the hyphen is a separator, not a joiner.
+    expect(placeInfo("no - remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Not - Remote")).toMatchObject({ remote: true });
+    expect(placeInfo("non – remote")).toMatchObject({ remote: true });
+    expect(placeInfo("no -- remote")).toMatchObject({ remote: true });
+    expect(placeInfo("no, remote")).toMatchObject({ remote: true });
+    expect(placeInfo("no/remote")).toMatchObject({ remote: true });
+    // A hyphen with no spaces joins them, as does any run of spaces.
+    expect(placeInfo("non-remote")).toMatchObject({ remote: false });
+    expect(placeInfo("not-remote")).toMatchObject({ remote: false });
+    expect(placeInfo("no   remote")).toMatchObject({ remote: false });
+    expect(placeInfo("no\u00a0remote")).toMatchObject({ remote: false });
+    expect(placeInfo("Berlin (No Remote)")).toEqual(place(["DE"], ["berlin|DE"]));
+    expect(placeInfo("On-site, no remote")).toEqual(place([], []));
+  });
+
+  it("keeps the places of a part that is not remote", () => {
+    expect(placeInfo("Berlin (No Remote)")).toEqual(place(["DE"], ["berlin|DE"]));
+    expect(placeInfo("Non-remote - Austin, TX")).toEqual(place(["US"], ["austin|US"]));
+    expect(placeInfo("Austin, TX - Not Remote")).toEqual(place(["US"], ["austin|US"]));
+  });
+
+  it("is remote when a remote word is not negated", () => {
+    expect(placeInfo("Remote, no relocation")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote; no remote for interns")).toEqual(
+      expect.objectContaining({ remote: true, remoteCountries: "anywhere" }),
+    );
+    expect(placeInfo("No office, remote")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote, no remote for interns")).toMatchObject({ remote: true });
+    // Only a negation word directly before the remote word turns it off.
+    expect(placeInfo("No, remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Not hybrid, remote")).toMatchObject({ remote: true });
+    expect(placeInfo("Remote (unknown)")).toMatchObject({ remote: true });
+    expect(placeInfo("Nonremote")).toMatchObject({ remote: false });
+  });
+
   it("is not remote without a remote word", () => {
     expect(placeInfo("Hybrid - Berlin")).toMatchObject({ remote: false, remoteCountries: null });
     expect(placeInfo("Berlin")).toMatchObject({ remote: false, remoteCountries: null });
@@ -748,11 +952,465 @@ describe("remote", () => {
       `remote time${" ".repeat(50_000)},zone`,
       `${"remot".repeat(20_000)}e`,
       "远程".repeat(30_000),
+      "no remote ".repeat(10_000),
+      `no${" ".repeat(100_000)}remote`,
+      `${"non-".repeat(25_000)}remote`,
+      `Remote ${"US hours, ".repeat(10_000)}`,
+      `Remote ${"US ".repeat(30_000)}hours`,
+      `Remote ${"Eastern Time ".repeat(8_000)}`,
+      `Remote ${"US, ".repeat(25_000)}hours`,
+      `Worldwide remote ${"UK or ".repeat(16_000)}time zones`,
+      `Remote ${"Germany hours ".repeat(8_000)}`,
+      // Time-zone codes that are also country codes, in one long run.
+      `Remote ${"PT ".repeat(33_000)}`,
+      `Remote ${"MT ".repeat(33_000)}`,
+      `Remote ${"ET ".repeat(33_000)}`,
+      `Remote ${"PT PT ".repeat(16_000)}`,
+      `Remote ${"US hours ".repeat(12_000)}`,
+      `Remote ${"NO - Remote ".repeat(8_000)}`,
+      `${"NO REMOTE ".repeat(10_000)}`,
+      `${"SIN remote ".repeat(9_000)}`,
+      `Remote US${", the".repeat(20_000)} UK hours`,
+      `Remote ${"or ".repeat(30_000)}hours`,
+      `remote ${"-".repeat(50_000)} non${"-".repeat(50_000)}remote`,
+      // Exclusion words, side words and articles beside codes.
+      "except Russia ".repeat(8_000),
+      `Remote - Worldwide ${"except Russia ".repeat(8_000)}`,
+      `Remote ${"(except Russia) ".repeat(8_000)}`,
+      `Remote ${"all but ".repeat(20_000)}`,
+      `Remote ${"outside Sales ".repeat(10_000)}`,
+      `${"excluding sanctioned countries (Cuba) | ".repeat(6_000)}`,
+      `Remote ${"except the ".repeat(10_000)}Russia`,
+      `Remote ${"except Sales remote ".repeat(8_000)}`,
+      `Remote - Worldwide ${"excluding applicants from Russia, ".repeat(6_000)}`,
+      `Remote ${"US East ".repeat(16_000)}`,
+      `REMOTE ${"IN THE US OR ".repeat(8_000)}`,
     ];
-    for (const text of hostile) {
+    // Every slow input is listed, not just the first.
+    const slow = hostile.flatMap((text) => {
       const start = performance.now();
       placeInfo(text);
-      expect(performance.now() - start, text.slice(0, 30)).toBeLessThan(750);
+      const took = performance.now() - start;
+      return took < 750 ? [] : [`${text.slice(0, 30)}… (${Math.round(took)} ms)`];
+    });
+    expect(slow).toEqual([]);
+  });
+
+  // Their own test, so neither test nears the 5 s limit on a slow machine.
+  it("reads long code runs, city codes, list siblings and exclusion lead words in linear time", () => {
+    placeInfo("Berlin");
+    const hostile = [
+      `Remote - ${"GA/PA/".repeat(16_000)}`,
+      `Remote - ${"IN, IL, OH, ".repeat(8_000)}`,
+      `${"US, CA, ".repeat(12_000)}`,
+      `${"CA, US, ".repeat(12_000)}Remote`,
+      `${"ES, PT, ".repeat(12_000)}`,
+      `${"SF, NYC, SEA, CHI, ".repeat(5_000)}Remote`,
+      `Remote ${"SEA ".repeat(25_000)}`,
+      `${"US and Canada ".repeat(7_000)}Offices`,
+      `Remote ${"in the US or the UK ".repeat(5_000)}`,
+      `Join ${"the US ".repeat(14_000)}team`,
+      `Remote - Worldwide ${"except for remote ".repeat(6_000)}Russia`,
+      `Remote - Worldwide except ${"the ".repeat(25_000)}remote Russia`,
+      `Remote ${"US / CA & ".repeat(10_000)}`,
+    ];
+    const slow = hostile.flatMap((text) => {
+      const start = performance.now();
+      placeInfo(text);
+      const took = performance.now() - start;
+      return took < 750 ? [] : [`${text.slice(0, 30)}… (${Math.round(took)} ms)`];
+    });
+    expect(slow).toEqual([]);
+  });
+});
+
+describe("namedCountries", () => {
+  const named = (text: string) => [...placeInfo(text).namedCountries];
+
+  it("lists the countries a text names, never ones only a region implies", () => {
+    expect(named("Singapore (APAC)")).toEqual(["SG"]);
+    expect(named("Remote - EMEA")).toEqual([]);
+    expect(named("Bangalore, IN")).toEqual(["IN"]);
+    expect(named("London | Remote (EMEA)")).toEqual(["GB"]);
+    expect(named("Texas")).toEqual(["US"]);
+  });
+
+  it("leaves countries alone: a region's members still count there", () => {
+    const apac = placeInfo("Singapore (APAC)");
+    expect(apac.countries).toContain("SG");
+    expect(apac.countries).toContain("IN");
+    expect(placeInfo("Remote - EMEA").countries).toContain("GB");
+  });
+
+  it("is frozen and empty for junk", () => {
+    expect(Object.isFrozen(placeInfo("Singapore (APAC)").namedCountries)).toBe(true);
+    expect(placeInfo("").namedCountries).toEqual([]);
+    expect(placeInfo("N/A").namedCountries).toEqual([]);
+  });
+});
+
+describe("a capital country code beside a side of the country, or an article", () => {
+  it.each<readonly [string]>([
+    ["Remote - US East Coast"],
+    ["Remote (Continental US)"],
+    ["Remote (US East)"],
+    ["US East Coast - Remote"],
+    ["Remote - Eastern US"],
+    ["Remote (Northeast US)"],
+    ["Remote US East"],
+    ["Remote East Coast US"],
+    ["Remote - Midwest US"],
+    ["Remote - Southern US"],
+    ["Remote - Contiguous US"],
+    ["Remote - Central US"],
+    ["Remote - US Midwest"],
+    ["REMOTE US EAST COAST"],
+    ["Remote - US West Coast, US only"],
+  ])("limits the role to the country: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace(["US"], ["US"]));
+  });
+
+  it("reads a capital code after 'the' in an all-capitals list, and leaves IN unread", () => {
+    const info = placeInfo("REMOTE IN THE US OR CANADA");
+    expect(info.remoteCountries).toEqual(["US", "CA"]);
+    expect(info.countries).toEqual(["US", "CA"]);
+    expect(info.countries).not.toContain("IN");
+    expect(placeInfo("REMOTE IN THE US")).toEqual(remotePlace(["US"], ["US"]));
+    // The same list in lower case was already read.
+    expect(placeInfo("Remote in the US or Canada").remoteCountries).toEqual(["US", "CA"]);
+  });
+
+  it("still leaves a code that is also a word, and a side with no country, unread", () => {
+    expect(placeInfo("IT Support - Remote")).toEqual(remotePlace([]));
+    expect(placeInfo("Remote - East Coast")).toEqual(remotePlace([]));
+    expect(placeInfo("Remote - IN")).toEqual(remotePlace([]));
+    // A time-zone code stays a time zone beside a side word.
+    expect(placeInfo("Remote - PT East")).toEqual(remotePlace([]));
+  });
+
+  it("reads a US state code beside a side word as the US", () => {
+    expect(placeInfo("Remote - NY East")).toEqual(remotePlace(["US"], ["US"]));
+  });
+});
+
+describe("exclusion words", () => {
+  const americas = regionMembers("Americas") ?? [];
+  const europe = regionMembers("Europe") ?? [];
+
+  it.each<readonly [string]>([
+    ["Remote - Worldwide except Russia"],
+    ["Remote (Anywhere but India)"],
+    ["Remote - excluding China / Cuba / Russia and Belarus"],
+    ["Remote (outside the EU)"],
+    ["Remote - outside of the US"],
+    ["Remote not in the US"],
+    ["Remote - Anywhere, but India"],
+    ["Remote - global, excl. Russia"],
+    ["Remote - Worldwide (excluding China)"],
+    ["Remote - weltweit außer Russland"],
+    ["Remoto (excepto México)"],
+    ["Télétravail - sauf Russie"],
+  ])("leaves a role open to anywhere when an exclusion takes out the only places: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+  });
+
+  it("keeps the places the exclusion doesn't touch", () => {
+    expect(placeInfo("Remote (US only, except California)")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote (US or Canada, except Quebec)")).toEqual(
+      remotePlace(["US", "CA"], ["US", "CA"]),
+    );
+    expect(placeInfo("Remote, but US only")).toEqual(remotePlace(["US"], ["US"]));
+  });
+
+  it("takes an excluded country out of a region's members", () => {
+    expect(placeInfo("Remote - Americas except Brazil")).toEqual(
+      remotePlace(
+        americas.filter((code) => code !== "BR"),
+        americas.filter((code) => code !== "BR"),
+      ),
+    );
+    expect(placeInfo("Remote - Europe except UK").remoteCountries).toEqual(
+      europe.filter((code) => code !== "GB"),
+    );
+    expect(placeInfo("Remote - Europe except Germany, France").remoteCountries).toEqual(
+      europe.filter((code) => code !== "DE" && code !== "FR"),
+    );
+  });
+
+  it("ends an exclusion at its closing bracket or at the end of its part", () => {
+    expect(placeInfo("Remote (Worldwide except Russia) Germany")).toEqual(
+      remotePlace(["DE"], ["DE"]),
+    );
+    expect(placeInfo("Worldwide except Russia; Berlin")).toEqual({
+      countries: ["DE"],
+      namedCountries: ["DE"],
+      cities: ["berlin|DE"],
+      remote: false,
+      remoteCountries: null,
+    });
+    expect(placeInfo("Remote - Worldwide except Russia | Hybrid - Berlin")).toEqual(
+      remotePlace("anywhere", ["DE"], ["berlin|DE"]),
+    );
+  });
+
+  it("takes 'but' as an exclusion only right after anywhere, everywhere, worldwide or all", () => {
+    expect(placeInfo("Remote - worldwide but Canada")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - all but Canada")).toEqual(remotePlace("anywhere"));
+    // Ruling final minors: "everywhere" is a worldwide word, so the role is open.
+    expect(placeInfo("Remote - everywhere but Canada").remoteCountries).toEqual("anywhere");
+    expect(placeInfo("Remote - everywhere but Canada").countries).toEqual([]);
+    // Anywhere else, "but" is only a filler word.
+    expect(placeInfo("Remote, but US only").remoteCountries).toEqual(["US"]);
+  });
+
+  it("excludes no country for a city, a state or a code that isn't a country's own", () => {
+    expect(placeInfo("Remote - US except Texas").remoteCountries).toEqual(["US"]);
+    expect(placeInfo("Remote - US excluding Austin, TX").remoteCountries).toEqual(["US"]);
+  });
+
+  it("stores every exclusion word folded, once", () => {
+    for (const list of [EXCLUSION_WORDS, EXCLUSION_BUT_AFTER_WORDS, PLACE_SIDE_WORDS]) {
+      for (const word of list) {
+        expect(word).not.toBe("");
+        expect(word).toBe(nameKey(word));
+      }
+      expect(new Set(list).size).toBe(list.length);
     }
+  });
+});
+
+describe("exclusion words that are also places or other words", () => {
+  it("doesn't read 'poza' or 'salvo' as an exclusion", () => {
+    expect(placeInfo("Remote - Poza Rica, Mexico")).toEqual(remotePlace(["MX"], ["MX"]));
+    expect(placeInfo("Poza Rica, MX (Remote)")).toEqual(remotePlace(["MX"], ["MX"]));
+    expect(placeInfo("Poza Rica, Veracruz").countries).toEqual(["MX"]);
+    expect(placeInfo("Remote - Salvo, NC")).toEqual(remotePlace(["US"], ["US"]));
+    expect(EXCLUSION_WORDS).not.toContain("poza");
+    expect(EXCLUSION_WORDS).not.toContain("salvo");
+  });
+
+  it("opens an unbracketed exclusion only when a place follows it", () => {
+    expect(placeInfo("Outside IR35 - Remote UK")).toEqual(remotePlace(["GB"], ["GB"]));
+    expect(placeInfo("Outside Sales Representative - Remote US")).toEqual(
+      remotePlace(["US"], ["US"]),
+    );
+    expect(placeInfo("Remote UK - Outside IR35")).toEqual(remotePlace(["GB"], ["GB"]));
+    // Nothing else is left that says where, so the role is not open.
+    expect(placeInfo("Outside Sales - Remote")).toEqual(remotePlace([]));
+  });
+
+  it("still opens it when a country, region, code or worldwide word follows, past filler", () => {
+    expect(placeInfo("Remote - outside of the US")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote not in the EU")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except FR")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except Berlin")).toMatchObject({ remote: true });
+    expect(placeInfo("Remote - 日本以外")).toMatchObject({ remote: true });
+  });
+});
+
+describe("an unbracketed exclusion's clause", () => {
+  it.each<readonly [string]>([
+    ["Remote - Worldwide, excluding sanctioned countries (Cuba, Iran, North Korea, Syria)"],
+    ["Remote - anywhere except the following countries: Russia, Belarus"],
+    ["Remote - Worldwide, excluding applicants from Russia"],
+    ["Remote - Worldwide, except candidates in Russia and Belarus"],
+    ["Remote - Global, excluding OFAC-sanctioned countries such as Cuba and Iran"],
+    ["Remote - Anywhere except embargoed countries (Cuba, Iran, Syria)"],
+    ["Remote (Worldwide) - except sanctioned countries: Cuba, Iran"],
+    ["Remote - excluding sanctioned regions (Cuba, Iran)"],
+  ])("takes the places named anywhere after it out of the limit: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+  });
+
+  it("opens before a name that starts with a filler word, and before a script run", () => {
+    expect(placeInfo("Remote - Worldwide except Los Angeles")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except El Salvador")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote - except 日本")).toEqual(remotePlace("anywhere"));
+  });
+
+  it("ends at the next remote word or phrase, so the rest of the part is kept", () => {
+    expect(placeInfo("Outside IT - Remote UK")).toEqual(remotePlace(["GB"], ["GB"]));
+    expect(placeInfo("Worldwide except Russia, Remote - US")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - Worldwide except Russia - Remote US")).toEqual(
+      remotePlace(["US"], ["US"]),
+    );
+  });
+
+  it("is not ended by 'from', but is by 'work from home'", () => {
+    expect(placeInfo("Remote - Worldwide, excluding applicants from Russia")).toEqual(
+      remotePlace("anywhere"),
+    );
+    expect(placeInfo("Remote - Worldwide, excluding work from home Russia")).toEqual(
+      remotePlace(["RU"], ["RU"]),
+    );
+  });
+
+  it("stays ordinary words when no place starts in its clause", () => {
+    expect(placeInfo("Outside IR35 - Remote UK")).toEqual(remotePlace(["GB"], ["GB"]));
+    expect(placeInfo("Outside Sales Representative - Remote US")).toEqual(
+      remotePlace(["US"], ["US"]),
+    );
+    expect(placeInfo("Outside Sales - Remote")).toEqual(remotePlace([]));
+    expect(placeInfo("Remote UK - Outside IR35")).toEqual(remotePlace(["GB"], ["GB"]));
+    // Nothing is named after it, so the role is not read as open either.
+    expect(placeInfo("Remote - Worldwide, excluding sanctioned countries")).toEqual(
+      remotePlace([]),
+    );
+  });
+});
+
+describe("a capital code listed with a country named in words (Ruling final I2)", () => {
+  it.each<CountriesRow>([
+    ["US and Canada Offices", ["US", "CA"]],
+    ["Offices in the US and Canada", ["US", "CA"]],
+    ["USA and Canada Offices", ["US", "CA"]],
+    ["UK and Ireland Offices", ["GB", "IE"]],
+    ["Remote - hiring in US, Canada", ["US", "CA"]],
+    ["Remote - hiring in Canada, US", ["CA", "US"]],
+    ["US Remote", ["US"]],
+  ])("reads the code as a country, whatever else is in its segment: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    [
+      "This is a remote position that can be done from anywhere in the US or Canada, working PST or CST hours.",
+      ["US", "CA"],
+    ],
+    ["Remote - candidates must be located in the US or Canada", ["US", "CA"]],
+    ["REMOTE IN THE US OR THE UK", ["US", "GB"]],
+    ["Remote - hiring in US, Canada", ["US", "CA"]],
+    ["Remote - must reside in the US", ["US"]],
+  ])("limits the remote role to both countries: %j", (text, countries) => {
+    expect(placeInfo(text).remoteCountries).toEqual(countries);
+  });
+
+  it("needs a sibling named in words, so two codes in prose stay unread", () => {
+    expect(placeInfo("IT or HR department")).toEqual(EMPTY);
+  });
+
+  it("reads a code after 'the' only when English writes that code with 'the'", () => {
+    expect(placeInfo("the US and Canada Offices").countries).toEqual(["US", "CA"]);
+    expect(placeInfo("Offices in the UK").countries).toEqual(["GB"]);
+    expect(placeInfo("Based in the UAE").countries).toEqual(["AE"]);
+    expect(placeInfo("Join the IT team - Remote")).toEqual(remotePlace([]));
+    expect(placeInfo("the HR team")).toEqual(EMPTY);
+    expect(placeInfo("the PR agency")).toEqual(EMPTY);
+    expect(placeInfo("the QA lead")).toEqual(EMPTY);
+  });
+});
+
+describe("a run of capital codes reads as one list (Ruling final I3)", () => {
+  it.each<CountriesRow>([
+    // Every code is a US state code and one isn't a country's: the run is the US.
+    ["Remote - IN, IL, OH", ["US"]],
+    ["Remote: CO, UT, AZ", ["US"]],
+    ["Remote (AL, GA, FL)", ["US"]],
+    ["Remote - TX, CA", ["US"]],
+    ["Remote - DC, VA, MD", ["US"]],
+    // Every code is both a country's and a US state's: unknown, so it never blocks.
+    ["Remote - GA/PA", []],
+    ["Remote - IN, IL", []],
+    // "XX, K" with XX one of K's subdivision codes, after a comma: K alone, as in an address.
+    ["Remote, CA, US", ["US"]],
+    ["Lebanon, PA, US", ["US"]],
+    ["PE, CA", ["CA"]],
+    // "K, XX": K alone when XX is no country's own code; both when it is one, erring open.
+    ["US, TX", ["US"]],
+    ["US, LA", ["US", "LA"]],
+    ["USA, LA", ["US", "LA"]],
+    ["USA, CA", ["US", "CA"]],
+    ["IN, BR", ["IN", "BR"]],
+    ["CA, NL", ["CA", "NL"]],
+    ["AU, SA", ["AU", "SA"]],
+    // No code is a US state's: every code is a country, a time-zone look-alike too.
+    ["Remote - ES, PT", ["ES", "PT"]],
+    ["DE, NL", ["DE", "NL"]],
+    // Joined by "/" or "&", or listed with a country named in words, it is still a list.
+    ["US / CA", ["US", "CA"]],
+    ["US & CA", ["US", "CA"]],
+    ["US, CA and Mexico", ["US", "CA", "MX"]],
+    // Time zones on their own stay time zones.
+    ["PT, ET", []],
+  ])("%j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it("keeps a city beside the codes", () => {
+    expect(placeInfo("United States - Remote (LA, SF and Seattle)")).toEqual(
+      remotePlace(["US"], ["US"], ["san francisco|US", "seattle|US"]),
+    );
+    expect(placeInfo("Remote, CA, US")).toEqual(remotePlace(["US"], ["US"]));
+    expect(placeInfo("Remote - ES, PT")).toEqual(remotePlace(["ES", "PT"], ["ES", "PT"]));
+    expect(placeInfo("Remote - GA/PA")).toEqual(remotePlace([]));
+  });
+});
+
+describe("an exclusion's clause and remote words (Ruling final I5)", () => {
+  it.each<readonly [string]>([
+    ["Remote - Worldwide except for remote work from Russia or Belarus"],
+    ["Remote - Worldwide excluding remote hires in Russia and Belarus"],
+    ["Remote - Worldwide except remote workers in sanctioned countries such as Cuba and Iran"],
+    ["Remote - Worldwide except remote employees in Russia"],
+  ])("isn't ended by a remote word that only filler words part from it: %j", (text) => {
+    expect(placeInfo(text)).toEqual(remotePlace("anywhere"));
+  });
+
+  it("still ends at the part boundary", () => {
+    expect(placeInfo("Worldwide except Russia; Remote - US")).toEqual(remotePlace(["US"], ["US"]));
+  });
+});
+
+describe("US city codes (Ruling final I6)", () => {
+  it.each<readonly [string, readonly string[], readonly string[]]>([
+    ["SF, SEA, NYC, Remote", ["US"], ["san francisco|US", "seattle|US", "new york|US"]],
+    [
+      "NYC, SF, SEA, CHI, Remote",
+      ["US"],
+      ["new york|US", "san francisco|US", "seattle|US", "chicago|US"],
+    ],
+    ["New York, NYC", ["US"], ["new york|US"]],
+    ["Remote - NYC", ["US"], ["new york|US"]],
+    ["Remote (SF)", ["US"], ["san francisco|US"]],
+    ["SEA, Austin", ["US"], ["seattle|US", "austin|US"]],
+  ])("reads %j as US cities", (text, countries, cities) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+    expect(placeInfo(text).cities).toEqual(cities);
+  });
+
+  it("reads SEA as Southeast Asia when no other US city is in its part", () => {
+    const southeastAsia = regionMembers("Southeast Asia") ?? [];
+    expect(southeastAsia.length).toBeGreaterThan(0);
+    expect(placeInfo("Remote - SEA")).toEqual(remotePlace(southeastAsia, southeastAsia));
+  });
+});
+
+describe("AMER and NAMER (Ruling final minors, M6)", () => {
+  it("reads them as regions in capitals only", () => {
+    const americas = regionMembers("Americas") ?? [];
+    expect(americas).toContain("BR");
+    expect(placeInfo("Remote - AMER").remoteCountries).toEqual(americas);
+    expect(placeInfo("Remote (NAMER)").remoteCountries).toEqual(NORTH_AMERICA);
+    expect(placeInfo("Remote - amer").remoteCountries).toEqual([]);
+  });
+});
+
+describe("everywhere (Ruling final minors)", () => {
+  it("is a worldwide word", () => {
+    expect(placeInfo("Remote - Everywhere")).toEqual(remotePlace("anywhere"));
+    expect(placeInfo("Remote (Everywhere)")).toEqual(remotePlace("anywhere"));
+  });
+});
+
+describe("locationWithCountry on a role open to anywhere (Ruling final minors, M2)", () => {
+  it.each<readonly [string, string]>([
+    ["Remote (Worldwide)", "US"],
+    ["Remote, Worldwide", "GB"],
+    ["Remote (outside the EU)", "DE"],
+    ["Remote - everywhere but Canada", "US"],
+    ["Remote - Worldwide except Russia", "US"],
+  ])("leaves %j unchanged on a %j board", (location, code) => {
+    expect(locationWithCountry(location, code)).toBe(location);
+    expect(placeInfo(locationWithCountry(location, code)).remoteCountries).toBe("anywhere");
   });
 });

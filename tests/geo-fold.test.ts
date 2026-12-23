@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foldText, nameKey, unicodeWordPattern } from "../src/lib/geo/fold.js";
+import { foldText, foldTextKeepingCase, nameKey, unicodeWordPattern } from "../src/lib/geo/fold.js";
 import { PLACE_FILLER_WORDS, REMOTE_WORDS, WORLDWIDE_WORDS } from "../src/lib/world-words.js";
 
 const FOLD_CASES: ReadonlyArray<readonly [string, string]> = [
@@ -93,6 +93,18 @@ describe("foldText", () => {
   });
 });
 
+describe("foldTextKeepingCase", () => {
+  it("folds like foldText but leaves capitals, character for character", () => {
+    expect(foldTextKeepingCase("  NO\u00a0 Remote – Zürich ")).toBe("NO Remote - Zurich");
+    expect(foldTextKeepingCase("No remote")).toBe("No remote");
+    for (const [input] of FOLD_CASES) {
+      const kept = foldTextKeepingCase(input);
+      expect(kept.toLowerCase(), input).toBe(foldText(input));
+      expect(kept.length, input).toBe(foldText(input).length);
+    }
+  });
+});
+
 describe("nameKey", () => {
   it("builds name keys", () => {
     expect(nameKey("U.S.A.")).toBe("u s a");
@@ -134,6 +146,27 @@ describe("unicodeWordPattern", () => {
     [["กรุงเทพ"], "ทำงานที่กรุงเทพมหานคร"],
   ])("needs no boundary in Han, Kana and Thai: %j in %j", (words, text) => {
     expect(unicodeWordPattern(words).test(foldText(text))).toBe(true);
+  });
+
+  // Ruling final I4: a change to Han, kana, Thai or Hangul ends a word written in another script.
+  it.each([
+    [["java"], "Javaエンジニア", true],
+    [["python"], "Pythonエンジニア（リモート可）", true],
+    [["ai"], "AIエンジニア", true],
+    [["ai"], "AI工程师", true],
+    [["react"], "React開発者", true],
+    [["ios"], "iOSエンジニア", true],
+    [["java"], "Java개발자", true],
+    [["java"], "วิศวกรJava", true],
+    [["remote"], "東京remote勤務", true],
+    [["remote"], "Remote勤務可", true],
+    [["java"], "Javascript Developer", false],
+    [["ai"], "Kaiエンジニア", false],
+    // Hangul is spaced, so a Hangul word still needs its own end: a Latin neighbour fences it.
+    [["개발자"], "Java개발자", false],
+    [["서울"], "서울Office", false],
+  ])("ends a word where another script starts: %j in %j", (words, text, expected) => {
+    expect(unicodeWordPattern(words).test(foldText(text))).toBe(expected);
   });
 
   it("treats a vowel sign as part of the word it follows", () => {
@@ -241,8 +274,49 @@ describe("world word lists", () => {
 
   it("reads worldwide words", () => {
     const re = unicodeWordPattern(WORLDWIDE_WORDS);
-    for (const text of ["Remote, Worldwide", "Weltweit", "Global", "International"]) {
+    for (const text of ["Remote, Worldwide", "Weltweit", "Global", "International", "Everywhere"]) {
       expect(re.test(foldText(text)), text).toBe(true);
     }
+  });
+});
+
+describe("trade-mark signs", () => {
+  it.each([
+    ["Senior Engineer™", "senior engineer"],
+    ["Engineer℠ II", "engineer ii"],
+    ["Acme® Cloud©", "acme cloud"],
+    ["Engineer™Lead", "engineer lead"],
+  ])("separates %j like a space: %j", (input, folded) => {
+    expect(foldText(input)).toBe(folded);
+  });
+
+  it("keeps foldTextKeepingCase lined up with foldText", () => {
+    for (const input of ["Senior Engineer™", "ACME® Cloud©", "Engineer℠"]) {
+      expect(foldTextKeepingCase(input).toLowerCase()).toBe(foldText(input));
+      expect(foldTextKeepingCase(input).length).toBe(foldText(input).length);
+    }
+  });
+
+  it("leaves text without them as it was", () => {
+    // "tm" written out is still "tm"; only the sign itself is a separator.
+    expect(foldText("Tm Engineer")).toBe("tm engineer");
+    expect(foldText("ＴＭ")).toBe("tm");
+  });
+});
+
+describe("unicodeWordPattern with punctuation at an edge", () => {
+  it.each([
+    [[".net"], "ASP.NET Developer", true],
+    [[".net"], ".NET Developer", true],
+    [[".net"], "C#/.NET Developer", true],
+    [[".net"], "Senior Net Developer", false],
+    [["c++"], "C++ Engineer", true],
+    [["c#"], "C# Developer", true],
+    [["c#"], "Abc# Developer", false],
+    [["c++"], "ObjC++ Developer", false],
+    [["node.js"], "Node.js Engineer", true],
+    [["ai"], "Kai Engineer", false],
+  ])("fences only a letter or digit edge: %j in %j", (words, text, expected) => {
+    expect(unicodeWordPattern(words).test(foldText(text))).toBe(expected);
   });
 });

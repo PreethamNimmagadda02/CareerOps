@@ -7,6 +7,8 @@ import {
   normalizeMatchingPrefs,
 } from "../src/lib/matching.js";
 import type { MatchingPrefs } from "../src/lib/profile-store.js";
+import { clearPlaceCache } from "../src/lib/geo/places.js";
+import { LOCATION_SAMPLES } from "./helpers/location-samples.js";
 
 /**
  * A prefs fixture equivalent to what a candidate would enter in the
@@ -196,5 +198,477 @@ describe("normalizeMatchingPrefs", () => {
     expect(p.remote_ok).toBe(true);
     expect(p.preferred_locations).toEqual([]);
     expect(p.exclude_titles).toEqual([]);
+  });
+});
+
+describe("titles in any language", () => {
+  const roles = { role_domains: [], role_nouns: [], include_titles: [] };
+
+  it("matches title keywords in any script and accent", () => {
+    const included = (include_titles: string[], title: string) =>
+      engineeringMatch(title, normalizeMatchingPrefs({ ...roles, include_titles })).engineering;
+
+    expect(included(["ingeniero de software"], "Ingeniero de Software Senior")).toBe(true);
+    expect(included(["développeur backend"], "Developpeur Backend (H/F)")).toBe(true);
+    expect(
+      engineeringMatch(
+        "Software-Engineer (m/w/d)",
+        normalizeMatchingPrefs({ role_domains: ["software"], role_nouns: ["engineer"] }),
+      ).engineering,
+    ).toBe(true);
+    expect(included(["ソフトウェアエンジニア"], "シニアソフトウェアエンジニア")).toBe(true);
+    expect(included(["ai engineer"], "Kai Engineer")).toBe(false);
+  });
+});
+
+describe("locationMatch in any language", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const prefs = (preferred: string[], eligible: string[] = [], remote_ok = true) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok,
+    });
+
+  it("matches a city under any of its names", () => {
+    const cases: [string, string[]][] = [
+      ["Bangalore, IN", ["bengaluru"]],
+      ["Bengaluru, Karnataka", ["bangalore"]],
+      ["München", ["munich, germany"]],
+      ["Malmö", ["malmo"]],
+      ["東京都", ["tokyo"]],
+      ["Tokyo, Japan", ["東京"]],
+    ];
+    for (const [job, preferred] of cases) {
+      expect(locationMatch(job, prefs(preferred)).preferred, `${job} / ${preferred}`).toBe(true);
+    }
+  });
+
+  it("a preferred country takes every city in it, in any language", () => {
+    const germany = prefs(["germany"]);
+    for (const job of ["Köln", "Berlin", "Allemagne"]) {
+      expect(locationMatch(job, germany).preferred, job).toBe(true);
+    }
+    expect(locationMatch("Vienna, Austria", germany).preferred).toBe(false);
+  });
+
+  it("a preferred region takes its countries", () => {
+    const europe = prefs(["europe"]);
+    expect(locationMatch("Lisboa, Portugal", europe).preferred).toBe(true);
+    expect(locationMatch("Austin, TX", europe).preferred).toBe(false);
+
+    const dach = prefs(["DACH"]);
+    expect(locationMatch("Zürich", dach).preferred).toBe(true);
+    expect(locationMatch("Paris", dach).preferred).toBe(false);
+
+    const latam = prefs(["LATAM"]);
+    expect(locationMatch("Bogotá", latam).preferred).toBe(true);
+    expect(locationMatch("Toronto, CA", latam).preferred).toBe(false);
+  });
+
+  it("reads City, ST against a preferred country", () => {
+    const us = prefs(["united states"]);
+    expect(locationMatch("Austin, TX", us).preferred).toBe(true);
+    expect(locationMatch("San Francisco, CA", us).preferred).toBe(true);
+    expect(locationMatch("Toronto, CA", us).preferred).toBe(false);
+
+    const canada = prefs(["canada"]);
+    expect(locationMatch("Toronto, CA", canada).preferred).toBe(true);
+    expect(locationMatch("San Francisco, CA", canada).preferred).toBe(false);
+  });
+
+  it("a preferred city doesn't imply its country", () => {
+    const match = locationMatch("Mumbai, India", prefs(["bengaluru"]));
+    expect(match.preferred).toBe(false);
+    expect(match.eligible).toBe(false);
+  });
+
+  it("never reads 'in' or 'us' in prose as a country", () => {
+    const job = "Work with us in Berlin";
+    expect(locationMatch(job, prefs(["germany"])).preferred).toBe(true);
+    expect(locationMatch(job, prefs(["united states"])).preferred).toBe(false);
+    expect(locationMatch(job, prefs(["india"])).preferred).toBe(false);
+  });
+
+  it("remote limits in any language follow remote_ok and the user's countries", () => {
+    const cases: [string, string[], string[], boolean, boolean][] = [
+      ["Remoto - México", [], ["mexico"], true, true],
+      ["Remoto - México", [], ["india"], true, false],
+      ["Télétravail (France)", [], ["france"], true, true],
+      ["Homeoffice, Deutschland", [], ["germany"], true, true],
+      ["Homeoffice, Deutschland", [], ["india"], true, false],
+      ["Remote (EMEA)", [], ["germany"], true, true],
+      ["Remote (EMEA)", [], ["india"], true, false],
+      ["Remote (EMEA)", ["india"], ["united kingdom"], true, true],
+      ["Anywhere in the US", [], ["india"], true, false],
+      ["Anywhere in the US", [], ["usa"], true, true],
+      ["Remoto - México", [], ["mexico"], false, false],
+    ];
+    for (const [job, preferred, eligible, remoteOk, expected] of cases) {
+      expect(
+        locationMatch(job, prefs(preferred, eligible, remoteOk)).eligible,
+        `${job} / ${preferred} / ${eligible} / remote_ok=${remoteOk}`,
+      ).toBe(expected);
+    }
+  });
+
+  it("keyword matching still runs for places the tables don't know", () => {
+    const bayArea = prefs(["bay area"]);
+    expect(locationMatch("Bay Area, CA", bayArea).preferred).toBe(true);
+    expect(locationMatch("Remote - Bay Area", bayArea).eligible).toBe(true);
+    // As a place the candidate may work in, not a preferred one: the limit check alone passes it.
+    const limitOnly = locationMatch("Remote - Bay Area", prefs([], ["bay area"]));
+    expect(limitOnly.preferred).toBe(false);
+    expect(limitOnly.eligible).toBe(true);
+
+    expect(locationMatch("NYC", prefs(["nyc"])).preferred).toBe(true);
+    expect(locationMatch("SF Bay Area", prefs(["sf bay area"])).preferred).toBe(true);
+  });
+
+  it("copes with missing and junk locations", () => {
+    const none = { eligible: false, preferred: false, remote: false };
+    expect(locationMatch(undefined, PREFS)).toEqual(none);
+    expect(locationMatch("", PREFS)).toEqual(none);
+    expect(locationMatch("N/A", PREFS)).toEqual(none);
+    expect(locationMatch("qzx, ".repeat(1000), PREFS)).toEqual(none);
+  });
+
+  it("matches 10,000 locations fast", () => {
+    expect(LOCATION_SAMPLES).toHaveLength(200);
+    clearPlaceCache();
+    const start = performance.now();
+    for (let at = 0; at < 10_000; at += 1) {
+      locationMatch(LOCATION_SAMPLES[at % LOCATION_SAMPLES.length], PREFS);
+    }
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+});
+
+describe("a read limit and a named place win over a region and the legacy worldwide", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const prefs = (preferred: string[], eligible: string[] = [], remote_ok = true) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok,
+    });
+
+  it("a limit in a script the legacy reader can't parse is not worldwide", () => {
+    expect(locationMatch("Remote - 日本", prefs([], ["india"])).eligible).toBe(false);
+    expect(locationMatch("Remote, Россия", prefs([], ["india"])).eligible).toBe(false);
+    // Read the right way, the same limit still passes for someone who may work there.
+    expect(locationMatch("Remote - 日本", prefs([], ["japan"])).eligible).toBe(true);
+  });
+
+  it("a limit the tables can't read still matches by keyword", () => {
+    expect(locationMatch("Remote - Bay Area", prefs(["bay area"], ["india"])).eligible).toBe(true);
+    expect(locationMatch("Remote - Texas", prefs(["texas"], ["india"])).eligible).toBe(true);
+    // As places the candidate may work in, not preferred ones: only the keyword limit check passes.
+    expect(locationMatch("Remote - Bay Area", prefs([], ["bay area"])).eligible).toBe(true);
+    expect(locationMatch("Remote - Texas", prefs([], ["texas", "india"])).eligible).toBe(true);
+  });
+
+  it("a region counts as preferred only when the job names no place of its own", () => {
+    expect(locationMatch("Singapore (APAC)", prefs(["india"])).preferred).toBe(false);
+    expect(locationMatch("Remote - APAC", prefs(["india"])).preferred).toBe(true);
+    expect(locationMatch("Singapore (APAC)", prefs(["singapore"])).preferred).toBe(true);
+    expect(locationMatch("Singapore (APAC)", prefs(["india"], [], false)).eligible).toBe(false);
+  });
+});
+
+describe("titles with punctuation at a keyword's edge, and trade marks", () => {
+  const included = (include_titles: string[], title: string) =>
+    engineeringMatch(
+      title,
+      normalizeMatchingPrefs({ role_domains: [], role_nouns: [], include_titles }),
+    ).engineering;
+
+  it("matches .net, c++ and c# keywords", () => {
+    expect(included([".net"], "ASP.NET Developer")).toBe(true);
+    expect(included([".net"], ".NET Developer")).toBe(true);
+    expect(included(["c++"], "C++ Engineer")).toBe(true);
+    expect(included(["c#"], "C# Developer")).toBe(true);
+    expect(included([".net"], "Net Developer")).toBe(false);
+    expect(included(["c#"], "Abc# Developer")).toBe(false);
+  });
+
+  it("matches a title keyword before a trade-mark sign", () => {
+    expect(included(["engineer"], "Senior Engineer™")).toBe(true);
+    expect(included(["engineer"], "Engineer® II")).toBe(true);
+  });
+});
+
+describe("US remote limits and exclusions for a user in the US", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const eligibleIn = (eligible: string[], preferred: string[] = []) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  const US_LIMITS = [
+    "Remote - US East Coast",
+    "Remote (US East Coast)",
+    "Remote US East",
+    "Remote East Coast US",
+    "Remote - Eastern US",
+    "Remote (Northeast US)",
+    "Remote - Midwest US",
+    "Remote - Southern US",
+    "Remote (Continental US)",
+    "Remote - Contiguous US",
+    "Remote (US East)",
+    "US East Coast - Remote",
+    "Remote - US Eastern Time",
+    "Remote - US PT",
+    "Remote (US hours)",
+    "Remote - US business hours",
+    "REMOTE IN THE US OR CANADA",
+  ];
+
+  it.each([["united states"], ["usa"], ["united states of america"]])(
+    "reads every US limit as eligible with %j",
+    (country) => {
+      for (const text of US_LIMITS) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, text).toBe(true);
+      }
+    },
+  );
+
+  it("doesn't read a US limit as open to everyone", () => {
+    for (const text of US_LIMITS) {
+      expect(locationMatch(text, eligibleIn(["india"])).eligible, text).toBe(false);
+    }
+  });
+
+  it("reads a role worldwide except some places as open", () => {
+    const us = eligibleIn(["united states"]);
+    for (const text of [
+      "Remote - Worldwide except Russia",
+      "Remote (Anywhere but India)",
+      "Remote - excluding China / Cuba / Russia and Belarus",
+      "Remote (outside the EU)",
+    ]) {
+      expect(locationMatch(text, us).eligible, text).toBe(true);
+    }
+    // An accepted cost: "Anywhere but India" is open, so it stays open for an Indian user too.
+    expect(locationMatch("Remote (Anywhere but India)", eligibleIn(["india"])).eligible).toBe(true);
+  });
+
+  it("limits a region by what is left after the exclusion", () => {
+    expect(locationMatch("Remote - Americas except Brazil", eligibleIn(["mexico"])).eligible).toBe(
+      true,
+    );
+    expect(locationMatch("Remote - Americas except Brazil", eligibleIn(["india"])).eligible).toBe(
+      false,
+    );
+  });
+});
+
+describe("a limit the tables read isn't widened by a name inside a longer name", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const eligibleIn = (eligible: string[]) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: [],
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  it("doesn't read 'america' in Latin, South or Central America as the US", () => {
+    for (const country of ["united states", "usa", "united states of america"]) {
+      for (const text of [
+        "Remote - Latin America",
+        "Remote - South America",
+        "Remote (Central America)",
+        "Remote, Latin America",
+        "Latin America - Remote",
+      ]) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, `${text} / ${country}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("doesn't read 'england' in New England or 'wales' in New South Wales as the UK", () => {
+    for (const country of ["united kingdom", "uk", "great britain"]) {
+      for (const text of [
+        "Remote - New England",
+        "Remote - Northeast US / New England",
+        "Remote - New South Wales",
+      ]) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, `${text} / ${country}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("keeps an excluded country out of the user's reach", () => {
+    expect(locationMatch("Remote - EU except Germany", eligibleIn(["deutschland"])).eligible).toBe(
+      false,
+    );
+    expect(
+      locationMatch("Remote - Europe except UK", eligibleIn(["united kingdom"])).eligible,
+    ).toBe(false);
+    expect(locationMatch("Remote - Europe except UK", eligibleIn(["germany"])).eligible).toBe(true);
+  });
+
+  it("still reads the limits the tables leave as a note, as words", () => {
+    for (const country of ["united states", "usa", "united states of america"]) {
+      for (const text of [
+        "Remote - US Eastern Time",
+        "Remote - US PT",
+        "Remote (US hours)",
+        "Remote - US business hours",
+      ]) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, `${text} / ${country}`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it("reads a limit of many words in linear time", () => {
+    const user = eligibleIn(["united states", "germany", "india"]);
+    const text = `Remote - Japan ${"east coast ".repeat(4_000)}`;
+    const start = performance.now();
+    locationMatch(text, user);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe("an exclusion's clause", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const eligibleIn = (eligible: string[]) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: [],
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  const WORLDWIDE_EXCEPT = [
+    "Remote - Worldwide, excluding sanctioned countries (Cuba, Iran, North Korea, Syria)",
+    "Remote - anywhere except the following countries: Russia, Belarus",
+    "Remote - Worldwide, excluding applicants from Russia",
+    "Remote - Worldwide, except candidates in Russia and Belarus",
+    "Remote - Global, excluding OFAC-sanctioned countries such as Cuba and Iran",
+    "Remote - Anywhere except embargoed countries (Cuba, Iran, Syria)",
+    "Remote (Worldwide) - except sanctioned countries: Cuba, Iran",
+    "Remote - excluding sanctioned regions (Cuba, Iran)",
+  ];
+
+  it.each([["united states"], ["usa"], ["united states of america"]])(
+    "a worldwide role that excludes countries is open to a user in the US (%j)",
+    (country) => {
+      for (const text of WORLDWIDE_EXCEPT) {
+        expect(locationMatch(text, eligibleIn([country])).eligible, text).toBe(true);
+      }
+    },
+  );
+
+  it("and to a user outside the countries it excludes", () => {
+    expect(locationMatch(WORLDWIDE_EXCEPT[2] ?? "", eligibleIn(["india"])).eligible).toBe(true);
+  });
+
+  it("keeps a role limited to the places it names when the exclusion names nothing", () => {
+    expect(locationMatch("Outside IR35 - Remote UK", eligibleIn(["united kingdom"])).eligible).toBe(
+      true,
+    );
+    expect(locationMatch("Outside IR35 - Remote UK", eligibleIn(["united states"])).eligible).toBe(
+      false,
+    );
+    expect(
+      locationMatch("Outside Sales Representative - Remote US", eligibleIn(["united states"]))
+        .eligible,
+    ).toBe(true);
+    expect(
+      locationMatch("Outside Sales Representative - Remote US", eligibleIn(["india"])).eligible,
+    ).toBe(false);
+  });
+});
+
+describe("a user whose lists name only cities or states (Ruling final I1)", () => {
+  const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
+  const lists = (preferred: string[], eligible: string[] = []) =>
+    normalizeMatchingPrefs({
+      ...roles,
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  it("can take remote roles limited to the country its cities are in", () => {
+    for (const preferred of [["san francisco", "ca"], ["Austin", "Texas"], ["California"]]) {
+      for (const text of [
+        "United States, Remote",
+        "New York, NY or Remote",
+        "US, Remote",
+        "Work from Home - US",
+        "Texas, USA, Remote",
+      ]) {
+        expect(locationMatch(text, lists(preferred)).eligible, `${preferred} / ${text}`).toBe(true);
+      }
+      expect(locationMatch("Germany, Remote", lists(preferred)).eligible, `${preferred}`).toBe(
+        false,
+      );
+    }
+  });
+
+  it("takes the city's country for the remote limit only, not as a preferred place", () => {
+    const sf = lists(["san francisco", "ca"]);
+    expect(locationMatch("United States, Remote", sf).preferred).toBe(false);
+    expect(locationMatch("Seattle, WA", sf).eligible).toBe(false);
+    // A city abroad implies its own country in the same way.
+    expect(locationMatch("Remote - Canada", lists(["Toronto"])).eligible).toBe(true);
+    expect(locationMatch("Remote - US", lists(["Toronto"])).eligible).toBe(false);
+  });
+
+  it("leaves a limit to the old reading when the lists hold no country at all", () => {
+    // "Remote" is in no table, so no country is known; the legacy reading decides, as before.
+    const remoteOnly = lists(["Remote"]);
+    expect(locationMatch("United States, Remote", remoteOnly).eligible).toBe(true);
+    expect(locationMatch("Germany, Remote", remoteOnly).eligible).toBe(true);
+  });
+});
+
+describe("Latin words glued to Han, kana, Hangul or Thai (Ruling final I4)", () => {
+  it("matches a title keyword beside another script", () => {
+    const included = (include_titles: string[], title: string) =>
+      engineeringMatch(
+        title,
+        normalizeMatchingPrefs({ role_domains: [], role_nouns: [], include_titles }),
+      ).engineering;
+    for (const [keyword, title] of [
+      ["java", "Javaエンジニア"],
+      ["python", "Pythonエンジニア"],
+      ["ai", "AIエンジニア"],
+      ["ai", "AI工程师"],
+      ["react", "React開発者"],
+      ["ios", "iOSエンジニア"],
+      ["java", "Java개발자"],
+      ["java", "วิศวกรJava"],
+    ] as const) {
+      expect(included([keyword], title), title).toBe(true);
+    }
+    expect(included(["java"], "Javascript Developer")).toBe(false);
+  });
+
+  it("reads a remote word beside another script as remote", () => {
+    const us = normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: [],
+      eligible_locations: ["united states"],
+      remote_ok: true,
+    });
+    expect(locationMatch("東京remote勤務", us).remote).toBe(true);
+    expect(locationMatch("Remote勤務可", us).eligible).toBe(true);
   });
 });

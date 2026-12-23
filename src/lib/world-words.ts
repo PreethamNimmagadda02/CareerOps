@@ -38,6 +38,7 @@ export const WORLDWIDE_WORDS: readonly string[] = [
   "worldwide",
   "world wide",
   "anywhere",
+  "everywhere",
   "global",
   "globally",
   "international",
@@ -58,6 +59,7 @@ export const WORLDWIDE_WORDS: readonly string[] = [
 export const PLACE_FILLER_WORDS: readonly string[] = [
   // English
   "only",
+  "but",
   "based",
   "within",
   "from",
@@ -125,6 +127,7 @@ export const PLACE_FILLER_WORDS: readonly string[] = [
   "site",
   "team",
   "opportunity",
+  "relocation",
   // Other languages
   "solo",
   "solamente",
@@ -266,6 +269,9 @@ export const LIST_JOINING_WORDS: readonly string[] = [
   "veya",
 ];
 
+/** Articles that can sit in a list of places without ending it ("Germany and the US"). */
+export const LIST_ARTICLE_WORDS: readonly string[] = ["the", "a", "an"];
+
 /**
  * "New" in the languages job posts use. A country name right after one of these, capitalised
  * ("New Britain", "New Holland"), names another place, unless the whole phrase is a known name
@@ -366,6 +372,159 @@ export const TIME_ZONE_WORDS: readonly string[] = [
   "timezones",
   "gmt",
   "utc",
+];
+
+/**
+ * Words that, right after a country or region in the same part of a location ("US hours",
+ * "EU time zones", "UK preferred", "Germany working hours"), make it a note about working hours
+ * or a preference, not a place a remote role is limited to. A time-zone phrase or code right
+ * after the place does the same. Each entry is a word or a phrase, stored folded.
+ */
+export const PLACE_QUALIFIER_WORDS: readonly string[] = [
+  // English
+  "hour",
+  "hours",
+  "working hours",
+  "business hours",
+  "time",
+  "timezone",
+  "timezones",
+  "time zone",
+  "time zones",
+  "overlap",
+  "preferred",
+  "preference",
+  // German, French, Spanish and Portuguese for "time zone"
+  "zeitzone",
+  "zeitzonen",
+  "fuseau horaire",
+  "fuseaux horaires",
+  "zona horaria",
+  "zonas horarias",
+  "fuso horario",
+  "fusos horarios",
+];
+
+/**
+ * Words that, directly before a remote word ("no remote", "non-remote", "pas de télétravail"),
+ * say the role is not remote. Each entry is a word or a phrase, stored folded.
+ */
+export const NEGATION_WORDS: readonly string[] = [
+  "no",
+  "not",
+  "non",
+  "kein",
+  "keine",
+  "sin",
+  "sem",
+  "pas de",
+  "niet",
+];
+
+/**
+ * Words for a side or stretch of a country ("US East Coast", "Continental US", "Eastern US"):
+ * they sit beside a country code without naming a place of their own. Each is stored folded.
+ */
+export const PLACE_SIDE_WORDS: readonly string[] = [
+  "east",
+  "west",
+  "north",
+  "south",
+  "northeast",
+  "northwest",
+  "southeast",
+  "southwest",
+  "midwest",
+  "coast",
+  "coastal",
+  "eastern",
+  "western",
+  "northern",
+  "southern",
+  "central",
+  "continental",
+  "mainland",
+  "contiguous",
+];
+
+/**
+ * Words that, in a location, take the places after them out of it: "Worldwide except Russia",
+ * "Remote (outside the EU)". What follows one, up to the end of its bracket group or part, is
+ * excluded. Each entry is a word or a phrase, stored folded. "But" isn't here: it excludes only
+ * right after one of `EXCLUSION_BUT_AFTER_WORDS` ("Anywhere but India"), not in "Remote, but US only".
+ */
+export const EXCLUSION_WORDS: readonly string[] = [
+  // English
+  "except",
+  "excluding",
+  "exclude",
+  "excludes",
+  "excl",
+  "other than",
+  "not in",
+  "outside",
+  "apart from",
+  // German
+  "ausser",
+  "ausgenommen",
+  // French
+  "sauf",
+  "excepte",
+  "hors",
+  // Spanish and Portuguese ("salvo" is left out: it is also a place, Salvo NC)
+  "excepto",
+  "exceto",
+  "excluyendo",
+  "excluindo",
+  // Italian
+  "tranne",
+  "eccetto",
+  "escluso",
+  "escludendo",
+  // Dutch
+  "behalve",
+  "exclusief",
+  "uitgezonderd",
+  // Polish ("poza" is left out: it is also a place, Poza Rica)
+  "oprocz",
+  "z wyjatkiem",
+  // Indonesian
+  "kecuali",
+  "selain",
+  "di luar",
+];
+
+/**
+ * Words that may sit between an exclusion word and a remote word that still belongs to its clause
+ * ("except for remote work from Russia", "excluding remote hires in Belarus"): such a remote word
+ * names who is excluded, so it doesn't end the clause. Each is stored folded.
+ */
+export const EXCLUSION_LEAD_WORDS: readonly string[] = [
+  "for",
+  "of",
+  "the",
+  "a",
+  "an",
+  "work",
+  "hire",
+  "hires",
+  "worker",
+  "workers",
+  "employee",
+  "employees",
+  "candidate",
+  "candidates",
+  "applicant",
+  "applicants",
+  "staff",
+];
+
+/** The words "but" must directly follow to exclude ("Anywhere but India"). Each is stored folded. */
+export const EXCLUSION_BUT_AFTER_WORDS: readonly string[] = [
+  "anywhere",
+  "everywhere",
+  "worldwide",
+  "all",
 ];
 
 // ——— Job page words (Part 4) ———

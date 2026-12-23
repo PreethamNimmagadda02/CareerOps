@@ -6,6 +6,7 @@ import {
   relocationPlaces,
   withRelocationPlaces,
 } from "../web/lib/matching-defaults.ts";
+import { engineeringMatch } from "../src/lib/matching.js";
 
 describe("buildMatchingPrefs", () => {
   it("splits titles into role_domains/role_nouns and keeps include_titles verbatim", () => {
@@ -243,5 +244,39 @@ describe("relocation places", () => {
       "berlin",
       "amsterdam",
     ]);
+  });
+});
+
+describe("titles in any language", () => {
+  it("keeps accented letters in a title's domain", () => {
+    const m = buildMatchingPrefs({
+      titles: ["Sécurité Engineer"],
+      locations: [],
+      remoteOk: true,
+    });
+    expect(m.role_domains).toEqual(["sécurité"]);
+  });
+
+  it("noun-first and compound titles match through the whole-title phrase", () => {
+    const pairs = [
+      ["Ingeniero de Software", "Ingeniero de Software Senior"],
+      ["Développeur Backend", "Developpeur Backend (H/F)"],
+      ["Softwareentwickler", "Senior Softwareentwickler (m/w/d)"],
+      ["ソフトウェアエンジニア", "シニアソフトウェアエンジニア"],
+    ] as const;
+    for (const [target, job] of pairs) {
+      const prefs = buildMatchingPrefs({ titles: [target], locations: [], remoteOk: true });
+      expect(engineeringMatch(job, prefs).engineering, `${target} → ${job}`).toBe(true);
+    }
+  });
+
+  it("drops an avoid word that collides with a title after folding", () => {
+    const m = buildMatchingPrefs({
+      titles: ["Developpeur Backend"],
+      avoid: ["développeur", "intern"],
+      locations: [],
+      remoteOk: true,
+    });
+    expect(m.exclude_titles).toEqual(["intern"]);
   });
 });
