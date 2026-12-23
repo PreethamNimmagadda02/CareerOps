@@ -416,6 +416,24 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "betriebsleiterin",
   "produktionsleiter",
   "produktionsleiterin",
+  "bauleiter",
+  "bauleiterin",
+  "schichtleiter",
+  "schichtleiterin",
+  "lagerleiter",
+  "lagerleiterin",
+  "marktleiter",
+  "marktleiterin",
+  "niederlassungsleiter",
+  "niederlassungsleiterin",
+  "werkstattleiter",
+  "werkstattleiterin",
+  "kitaleiter",
+  "kitaleiterin",
+  "einrichtungsleiter",
+  "einrichtungsleiterin",
+  "objektleiter",
+  "objektleiterin",
   "sachbearbeiter",
   "sachbearbeiterin",
   "mitarbeiterin",
@@ -662,6 +680,9 @@ export const JOB_TITLE_WORDS: readonly string[] = [
   "مصمم",
   "מהנדס",
   "מתכנת",
+  "מפתח/ת",
+  "מנהל/ת",
+  "מתכנת/ת",
   // Japanese
   "エンジニア",
   "プログラマー",
@@ -742,9 +763,11 @@ export const JOB_TITLE_WORDS: readonly string[] = [
 
 /**
  * Gender markers that close a job title in other languages: m/w/d, w/m/d, m/f/d, f/m/d, m/w/x, h/f, f/h,
- * m/v, m/k. A marker counts as a role word only inside brackets or as the title's last token, so
- * "Chargé de recrutement (F/H)" and "Développeur Backend H/F" are titles, and "M/V Ever Given fleet" (a
- * ship) is not.
+ * m/v, m/k, m/w/div, d/m/w, (gn), (all genders). A marker counts as a role word only after some text
+ * and only inside brackets, as the title's last token, or before a separator (a dash, "|" or a comma),
+ * so "Chargé de recrutement (F/H)", "Développeur Backend H/F" and "Chargé d'affaires H/F - Nantes" are
+ * titles, and "M/V Ever Given fleet" (a ship) is not. An entry that starts with a bracket, such as
+ * "(gn)", brings its own brackets and counts wherever it stands after some text.
  */
 export const JOB_GENDER_MARKERS: readonly string[] = [
   "m/w/d",
@@ -756,6 +779,10 @@ export const JOB_GENDER_MARKERS: readonly string[] = [
   "f/h",
   "m/v",
   "m/k",
+  "m/w/div",
+  "d/m/w",
+  "(gn)",
+  "(all genders)",
 ];
 
 /**
@@ -793,6 +820,24 @@ export const JOB_TITLE_ENDINGS: readonly string[] = [
   "betriebsleiterin",
   "produktionsleiter",
   "produktionsleiterin",
+  "bauleiter",
+  "bauleiterin",
+  "schichtleiter",
+  "schichtleiterin",
+  "lagerleiter",
+  "lagerleiterin",
+  "marktleiter",
+  "marktleiterin",
+  "niederlassungsleiter",
+  "niederlassungsleiterin",
+  "werkstattleiter",
+  "werkstattleiterin",
+  "kitaleiter",
+  "kitaleiterin",
+  "einrichtungsleiter",
+  "einrichtungsleiterin",
+  "objektleiter",
+  "objektleiterin",
   "berater",
   "beraterin",
   "architekt",
@@ -936,9 +981,10 @@ export const JOB_PATH_WORDS: readonly string[] = [
  * impressum, anmelden, politique de confidentialite, mentions legales, connexion, privacidad,
  * politica de privacidad, aviso legal, iniciar sesion, privacidade, politica de privacidade,
  * fazer login, informativa sulla privacy, accedi, privacybeleid, inloggen, polityka prywatnosci,
- * zaloguj sie. A title or a path with one of these is not a job, even on a job path, unless the title
- * names a role ("Referent Datenschutz (m/w/d)" is a job). Matched against the title, folded, and
- * against the path with its hyphens read as spaces ("/mentions-legales").
+ * zaloguj sie. A title or a path with one of these is not a job, even on a job path in another language,
+ * unless the title names a role ("Referent Datenschutz (m/w/d)" is a job). Matched against the title,
+ * folded, and against the path with its hyphens read as spaces ("/mentions-legales"). A path that
+ * already holds an English job word (job, career, apply, …) is not checked: it was a job link before.
  */
 export const NOT_A_JOB_WORDS: readonly string[] = [
   // German
@@ -948,7 +994,6 @@ export const NOT_A_JOB_WORDS: readonly string[] = [
   "anmelden",
   "abmelden",
   "registrieren",
-  "agb",
   "nutzungsbedingungen",
   // French
   "politique de confidentialite",
@@ -957,8 +1002,6 @@ export const NOT_A_JOB_WORDS: readonly string[] = [
   "se connecter",
   "se deconnecter",
   "conditions generales",
-  "cgu",
-  "cgv",
   // Spanish
   "privacidad",
   "politica de privacidad",
@@ -988,6 +1031,18 @@ export const NOT_A_JOB_WORDS: readonly string[] = [
   "zaloguj sie",
   "wyloguj sie",
   "regulamin",
+];
+
+/**
+ * Legal acronyms that only count in a URL path: agb, cgu, cgv. In a title they are too often something
+ * else (CGV is a cinema chain, CGU a university), so they are never matched against one.
+ */
+export const NOT_A_JOB_PATH_WORDS: readonly string[] = [
+  // German
+  "agb",
+  // French
+  "cgu",
+  "cgv",
 ];
 
 /**

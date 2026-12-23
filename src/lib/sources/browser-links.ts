@@ -6,6 +6,7 @@ import {
   JOB_PATH_WORDS,
   JOB_TITLE_ENDINGS,
   JOB_TITLE_WORDS,
+  NOT_A_JOB_PATH_WORDS,
   NOT_A_JOB_WORDS,
 } from "../world-words.js";
 import { safeDecode } from "./shared.js";
@@ -46,6 +47,8 @@ const strongWords =
   /(engineer|architect|developer|scientist|researcher|specialist|manager|coordinator|recruiter|designer|director|counsel|attorney|representative|associate|technician|administrator|consultant|intern\b|lead\b|head of )/i;
 const bad =
   /(privacy|terms|cookie|linkedin|instagram|facebook|twitter|youtube|blog|about|contact|login|sign in)/i;
+// A job-looking URL path (or query): the English words every careers site's job links carry.
+const englishJobPath = /(job|career|greenhouse|ashby|lever|workable|workday|apply)/i;
 // Anchor labels that are never a job title: apply/nav/CTA chrome duplicated
 // next to the real title link, e.g. a separate "Apply Now" button that
 // shares the job's own URL.
@@ -60,12 +63,16 @@ interface OtherLanguages {
   titleWord: RegExp;
   /** The end of a longer word that is a compound job title ("Softwareentwickler"). */
   titleEnding: RegExp;
-  /** A gender marker in brackets or as the title's last token ("(m/w/d)", "H/F"). */
-  genderMarker: RegExp;
+  /** A gender marker word such as "m/w/d" or "h/f", on its own (not part of a longer word). */
+  plainMarker: RegExp;
+  /** A gender marker that brings its own brackets: "(gn)", "(all genders)". */
+  bracketedMarker: RegExp;
   /** A job-page word in a folded URL path. */
   jobPath: RegExp;
-  /** A legal or sign-in word. */
+  /** A legal or sign-in word, for a title. */
   notAJob: RegExp;
+  /** The same words plus the acronyms that only count in a path (agb, cgu, cgv). */
+  notAJobPath: RegExp;
   /** Whole labels that are buttons. */
   buttons: ReadonlySet<string>;
 }
@@ -82,31 +89,70 @@ function alternation(words: readonly string[]): string {
 
 function languages(): OtherLanguages {
   if (otherLanguages) return otherLanguages;
-  const markers = alternation(JOB_GENDER_MARKERS);
+  const bracketed = JOB_GENDER_MARKERS.filter((marker) => marker.startsWith("("));
+  const plain = JOB_GENDER_MARKERS.filter((marker) => !marker.startsWith("("));
   otherLanguages = {
     titleWord: unicodeWordPattern(JOB_TITLE_WORDS),
-    // A letter must come right before the ending, so a whole word is left to titleWord: "Unsere
-    // Mitarbeiter" is not a title, "Vertriebsmitarbeiter" is.
+    // A letter (or a letter and one hyphen) must come right before the ending, so a whole word is
+    // left to titleWord: "Unsere Mitarbeiter" is not a title, "Vertriebsmitarbeiter" and
+    // "Lager-Mitarbeiter" are.
     titleEnding: new RegExp(
-      `(?<=[\\p{L}\\p{M}\\p{N}])(?:${alternation(JOB_TITLE_ENDINGS)})(?![\\p{L}\\p{M}\\p{N}])`,
+      `(?<=[\\p{L}\\p{M}\\p{N}]-?)(?:${alternation(JOB_TITLE_ENDINGS)})(?![\\p{L}\\p{M}\\p{N}])`,
       "u",
     ),
-    // After some text, in brackets or as the last token. "M/V Ever Given fleet" has it first: a ship.
-    genderMarker: new RegExp(
-      `[\\p{L}\\p{M}\\p{N}][\\s\\S]*?(?:[(\\[]\\s*(?:${markers})\\s*[)\\]]|(?<![\\p{L}\\p{M}\\p{N}/])(?:${markers})[\\s\\p{P}]*$)`,
-      "u",
+    // The marker alone; where it stands in the title is judged by hasGenderMarker.
+    plainMarker: new RegExp(
+      `(?<![\\p{L}\\p{M}\\p{N}/])(?:${alternation(plain)})(?![\\p{L}\\p{M}\\p{N}/])`,
+      "gu",
     ),
+    bracketedMarker: new RegExp(bracketed.length ? alternation(bracketed) : "(?!)", "gu"),
     jobPath: unicodeWordPattern(JOB_PATH_WORDS),
     notAJob: unicodeWordPattern(NOT_A_JOB_WORDS),
+    notAJobPath: unicodeWordPattern([...NOT_A_JOB_WORDS, ...NOT_A_JOB_PATH_WORDS]),
     buttons: new Set(CTA_LABELS),
   };
   return otherLanguages;
 }
 
+const FIRST_LETTER = /[\p{L}\p{M}\p{N}]/u;
+// What may follow a marker that ends a title: only space and punctuation to the end, or a separator
+// (a dash, "|" or a comma) before more text. foldText has turned every dash into "-".
+const ENDS_TITLE = /^(?:[\s\p{P}]*$|\s*[-|,])/u;
+
+/**
+ * The folded text carries a gender marker, which names a role only after some text, and only in
+ * brackets, as the last word, or before a separator: "Fahrer (m/w/d)", "Développeur H/F",
+ * "Chargé d'affaires H/F - Nantes". "M/V Ever Given fleet" and "Flotte M/V Ever Given" don't count.
+ * Each marker is found once, and its place is read from its index: no pass over the text repeats.
+ */
+function hasGenderMarker(folded: string): boolean {
+  const first = folded.search(FIRST_LETTER);
+  if (first < 0) return false;
+  const { plainMarker, bracketedMarker } = languages();
+  for (const found of folded.matchAll(bracketedMarker)) {
+    if (found.index > first) return true;
+  }
+  for (const found of folded.matchAll(plainMarker)) {
+    if (found.index <= first) continue;
+    const end = found.index + found[0].length;
+    if (isBracketed(folded, found.index, end) || ENDS_TITLE.test(folded.slice(end))) return true;
+  }
+  return false;
+}
+
+/** The text between `start` and `end` has an opening bracket just before it and a closing one after. */
+function isBracketed(text: string, start: number, end: number): boolean {
+  let before = start - 1;
+  while (before >= 0 && /\s/.test(text.charAt(before))) before--;
+  let after = end;
+  while (after < text.length && /\s/.test(text.charAt(after))) after++;
+  return "([".includes(text.charAt(before)) && ")]".includes(text.charAt(after));
+}
+
 /** The folded text names a role: a job-title noun, a compound ending, or a gender marker. */
 function roleWord(folded: string): boolean {
-  const { titleWord, titleEnding, genderMarker } = languages();
-  return titleWord.test(folded) || titleEnding.test(folded) || genderMarker.test(folded);
+  const { titleWord, titleEnding } = languages();
+  return titleWord.test(folded) || titleEnding.test(folded) || hasGenderMarker(folded);
 }
 
 /** The label (any case, any accents) is an apply or read-more button in some language. */
@@ -168,19 +214,21 @@ export function pickJobLinks(
     }
     const foldedTitle = foldText(title);
     const decodedPath = safeDecode(hrefPath);
-    const { notAJob, jobPath } = languages();
+    const { notAJob, notAJobPath, jobPath } = languages();
     const namesRole = roleWord(foldedTitle);
+    const jobShapedPath = englishJobPath.test(hrefPath);
     // A legal or sign-in word only rules a link out when the title names no role, in any language:
-    // "Referent Datenschutz (m/w/d)" and "Software Engineer" are jobs whatever their path says. The
-    // path is read with its hyphens as spaces ("mentions-legales").
+    // "Referent Datenschutz (m/w/d)" and "Software Engineer" are jobs whatever their path says. A
+    // path that already holds an English job word is left alone, since it was a job link before; any
+    // other path is read with its hyphens as spaces ("mentions-legales").
     const legal =
       !namesRole &&
       !strongWords.test(title) &&
-      (notAJob.test(foldedTitle) || notAJob.test(nameKey(decodedPath)));
+      (notAJob.test(foldedTitle) || (!jobShapedPath && notAJobPath.test(nameKey(decodedPath))));
     if (bad.test(title) || bad.test(href) || legal) continue;
     if (
       !strongWords.test(title) &&
-      !/(job|career|greenhouse|ashby|lever|workable|workday|apply)/i.test(hrefPath) &&
+      !jobShapedPath &&
       !namesRole &&
       !jobPath.test(foldText(decodedPath))
     )

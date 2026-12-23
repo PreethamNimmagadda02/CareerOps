@@ -463,3 +463,118 @@ describe("other languages: words that are everyday in their own language", () =>
     expect(jobs[0]?.location).toBe("Lamar");
   });
 });
+
+describe("other languages: fix round 2", () => {
+  it.each([
+    ["https://acme.com/jobs/cgu-registrar-456", "Registered Nurse"],
+    ["https://acme.com/jobs/AGB-2024-17", "Truck Driver"],
+    ["https://acme.com/jobs/123?src=cgv", "Pharmacist"],
+    ["https://acme.com/careers/connexion/12", "Registered Nurse"],
+    ["https://acme.com/careers/accedi-team/9", "Registered Nurse"],
+    ["https://acme.com/jobs/impressum-printing-3", "Registered Nurse"],
+    ["https://acme.com/careers/regulamin/4", "Registered Nurse"],
+  ])(
+    "keeps an English job on an English job path, whatever legal word it has: %s %s",
+    (href, title) => {
+      const jobs = pickJobLinks([other(title, { href })], ctx);
+      expect(jobs.map((j) => j.title)).toEqual([title]);
+    },
+  );
+
+  it.each([
+    ["https://acme.com/jobs/1", "CGV Theater Usher"],
+    ["https://acme.com/jobs/2", "CGU Registrar Office Clerk"],
+    ["https://acme.com/careers/3", "AGB Warehouse Picker"],
+  ])("does not read AGB, CGU or CGV in a title as a legal link: %s %s", (href, title) => {
+    const jobs = pickJobLinks([other(title, { href })], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it("still drops AGB, CGU and CGV as a path word when nothing else makes it a job path", () => {
+    expect(
+      pickJobLinks([other("Rechtliche Hinweise", { href: "https://acme.de/karriere/agb" })], ctx),
+    ).toEqual([]);
+    expect(pickJobLinks([other("Mentions", { href: "https://acme.fr/emplois/cgv" })], ctx)).toEqual(
+      [],
+    );
+  });
+
+  it.each(["Kundenservice-Mitarbeiter", "Lager-Mitarbeiter", "Pflege-Teamleiter"])(
+    "reads a compound ending after a hyphen: %s",
+    (title) => {
+      const jobs = pickJobLinks([other(title)], ctx);
+      expect(jobs.map((j) => j.title)).toEqual([title]);
+    },
+  );
+
+  it("still needs the ending to touch a letter: a space before it is a whole word", () => {
+    expect(pickJobLinks([other("Unsere Mitarbeiter")], ctx)).toEqual([]);
+    expect(pickJobLinks([other("Karriere - Mitarbeiter")], ctx)).toEqual([]);
+  });
+
+  it.each([
+    "Bauleiter Hochbau",
+    "Schichtleiter Produktion",
+    "Lagerleiter",
+    "Marktleiter Nord",
+    "Niederlassungsleiter Wien",
+    "Werkstattleiter Kfz",
+    "Kitaleiterin",
+    "Einrichtungsleiterin Pflege",
+    "Objektleiter Sicherheit",
+  ])("keeps a post that ends in -leiter: %s", (title) => {
+    const jobs = pickJobLinks([other(title)], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it.each([
+    "Chargé d'affaires H/F - Nantes",
+    "Pflegefachkraft - m/w/d - Teilzeit",
+    "Pflegefachkraft m/w/d | Hamburg",
+    "Kellner m/w/d, Vollzeit",
+    "Kundenservice Berlin (m/w/div)",
+    "Kundenservice Berlin d/m/w",
+    "Kundenservice Berlin Mitte (gn)",
+    "Kundenservice Berlin Mitte (all genders)",
+  ])("reads a gender marker before a separator, and the other markers: %s", (title) => {
+    const jobs = pickJobLinks([other(title)], ctx);
+    expect(jobs.map((j) => j.title)).toEqual([title]);
+  });
+
+  it.each([
+    "M/V Ever Given fleet",
+    "Flotte M/V Ever Given",
+    "Restrooms for all genders",
+    "Kundenservice Berlin Mitte gn",
+  ])(
+    "does not read a marker that sits in the middle of a title, or a bracket word without brackets: %s",
+    (title) => {
+      expect(pickJobLinks([other(title)], ctx)).toEqual([]);
+    },
+  );
+
+  it("reads the Hebrew slash forms, and still drops 'keywords'", () => {
+    expect(pickJobLinks([other("מפתח/ת Backend")], ctx)).toHaveLength(1);
+    expect(pickJobLinks([other("מנהל/ת מוצר")], ctx)).toHaveLength(1);
+    expect(pickJobLinks([other("מתכנת/ת Python")], ctx)).toHaveLength(1);
+    expect(pickJobLinks([other("מילות מפתח")], ctx)).toEqual([]);
+  });
+
+  it("checks a same-page line of 20,000 characters in under 50 ms", () => {
+    const text = "Unsere Werte und Kultur bei Acme in Berlin ".repeat(500).slice(0, 20_000);
+    const anchor = a({
+      href: "https://acme.com/careers#values",
+      lines: [text],
+      parentText: text,
+      samePage: true,
+    });
+    expect(text).toHaveLength(20_000);
+    pickJobLinks([anchor], ctx); // builds the word patterns
+    const times = Array.from({ length: 3 }, () => {
+      const start = performance.now();
+      expect(pickJobLinks([anchor], ctx)).toEqual([]);
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(50);
+  });
+});

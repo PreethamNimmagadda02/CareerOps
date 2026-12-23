@@ -7,6 +7,7 @@ import {
   JOB_PATH_WORDS,
   JOB_TITLE_ENDINGS,
   JOB_TITLE_WORDS,
+  NOT_A_JOB_PATH_WORDS,
   NOT_A_JOB_WORDS,
 } from "../src/lib/world-words.js";
 
@@ -17,6 +18,7 @@ describe("job page word lists", () => {
     ["JOB_GENDER_MARKERS", JOB_GENDER_MARKERS],
     ["JOB_PATH_WORDS", JOB_PATH_WORDS],
     ["NOT_A_JOB_WORDS", NOT_A_JOB_WORDS],
+    ["NOT_A_JOB_PATH_WORDS", NOT_A_JOB_PATH_WORDS],
     ["CTA_LABELS", CTA_LABELS],
   ])("stores every word folded, once: %s", (_name, words) => {
     expect(words.length).toBeGreaterThan(0);
