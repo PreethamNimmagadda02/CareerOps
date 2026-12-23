@@ -36,6 +36,7 @@ import { SiteFooter } from "../web/components/site-footer.tsx";
 import {
   AI_PROVIDERS,
   CONTACT_PLACEHOLDER,
+  COOKIES,
   DB_BACKUP_DAYS,
   HOSTING,
   LOG_RETENTION_DAYS,
@@ -114,6 +115,20 @@ describe("the privacy notice", () => {
       expect(html).toContain(text);
   });
 
+  it("names OpenStreetMap and says the outside services keep data by their own rules", () => {
+    const html = renderToStaticMarkup(createElement(PrivacyPage));
+    // web/app/api/locations/route.ts sends a location box's text to nominatim.openstreetmap.org.
+    expect(html).toContain(
+      "OpenStreetMap, which gets the letters you type in a location box so it can suggest place names.",
+    );
+    expect(html).toContain("get your name or account.");
+    expect(html).toContain("The AI services and OpenStreetMap have their own rules");
+  });
+
+  it("lists each cookie by its name alone", () => {
+    for (const { name } of COOKIES) expect(name).toMatch(/^[\w.:-]+$/);
+  });
+
   it("links the footer and the AI note to the privacy page", () => {
     expect(renderToStaticMarkup(createElement(SiteFooter))).toContain('href="/privacy"');
     const note = renderToStaticMarkup(createElement(AiNote));
@@ -121,5 +136,7 @@ describe("the privacy notice", () => {
       "Your résumé is sent to an AI service (NVIDIA or OpenCode Zen) to fill in your profile.",
     );
     expect(note).toContain('href="/privacy"');
+    // The link opens a new tab, and says so to screen readers.
+    expect(note).toContain('<span class="sr-only"> (opens in a new tab)</span>');
   });
 });

@@ -80,6 +80,10 @@ export default function PrivacyPage() {
             Your profile picture is loaded from Google&apos;s or GitHub&apos;s servers, so your
             browser contacts them when it shows the picture.
           </li>
+          <li>
+            OpenStreetMap, which gets the letters you type in a location box so it can suggest place
+            names. It doesn&apos;t get your name or account.
+          </li>
           <li>No ads, analytics or tracking.</li>
         </ul>
       </Section>
@@ -108,6 +112,10 @@ export default function PrivacyPage() {
           <li>{`Database backups: ${days(DB_BACKUP_DAYS)}.`}</li>
         </ul>
         <p>Job listings are public and shared by everyone, so they stay when you leave.</p>
+        <p>
+          The AI services and OpenStreetMap have their own rules for how long they keep what they
+          get, which CareerOps doesn&apos;t control.
+        </p>
       </Section>
 
       <Section title="Download or delete your data">

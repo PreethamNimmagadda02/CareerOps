@@ -60,8 +60,9 @@ export const COOKIES: readonly { name: string; purpose: string }[] = [
   { name: "authjs.csrf-token", purpose: "Protects the sign-in and sign-out forms." },
   { name: "authjs.callback-url", purpose: "The page to go back to after you sign in." },
   {
-    name: "authjs.pkce.code_verifier and similar",
-    purpose: "Set for a few minutes while you sign in with Google or GitHub.",
+    name: "authjs.pkce.code_verifier",
+    purpose:
+      "Set, along with similar cookies, for a few minutes while you sign in with Google or GitHub.",
   },
 ];
 

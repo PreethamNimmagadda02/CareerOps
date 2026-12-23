@@ -18,6 +18,7 @@ export function AiNote({ className }: { className?: string }) {
         className="underline underline-offset-2 hover:text-foreground"
       >
         Privacy
+        <span className="sr-only">{" (opens in a new tab)"}</span>
       </Link>
     </p>
   );
