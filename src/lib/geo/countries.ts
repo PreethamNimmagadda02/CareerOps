@@ -144,7 +144,10 @@ export const COUNTRY_NAME_ALIASES: Readonly<Record<string, string>> = {
   "Congo, The Democratic Republic of the": "CD",
   "DR Congo": "CD",
   DRC: "CD",
+  "Democratic Republic of Congo": "CD",
+  "Congo (DRC)": "CD",
   "Republic of the Congo": "CG",
+  "Republic of Congo": "CG",
   // Americas
   "The Bahamas": "BS",
   "Venezuela, Bolivarian Republic of": "VE",
@@ -214,6 +217,14 @@ const OTHER_LANGUAGE_STOP_LIST: readonly string[] = [
   "san martin",
   "santa elena",
   "congo",
+  // English words: Polish and Czech "Indie" (India), French "Chili" (Chile), "Suède" (Sweden),
+  // "Grenade" (Grenada) and "Chine" (China), Swedish, Danish, Norwegian and Hungarian "Kina" (China).
+  "indie",
+  "chili",
+  "suede",
+  "grenade",
+  "chine",
+  "kina",
 ];
 
 /** Short forms read as a country, in any case, when nothing but filler words is left around them. */
@@ -231,11 +242,14 @@ const WHOLE_TEXT_SHORT_FORMS: Readonly<Record<string, string>> = {
  */
 const LATIN_CYRILLIC_OR_GREEK = /[\p{scx=Latin}\p{scx=Cyrillic}\p{scx=Greek}]/u;
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
+/** Zero-width and soft-hyphen characters, which nameKey deletes; Persian and Telugu names hold them. */
+const INVISIBLES = /[\u200B-\u200D\uFEFF\u00AD]/g;
 const ASCII_CAPITALS = /^[A-Z]{2,3}$/;
 
 let codeSet: ReadonlySet<string> | undefined;
 let englishNames: Intl.DisplayNames | undefined;
 let nameIndex: ReadonlyMap<string, string> | undefined;
+let longestNameWords: number | undefined;
 let noiseWords: ReadonlySet<string> | undefined;
 let demonymIndex: ReadonlyMap<string, string> | undefined;
 
@@ -332,25 +346,54 @@ function codeFromCapitals(token: string): string | null {
   return token === "UK" ? "GB" : null;
 }
 
+/**
+ * The longest run of tokens that is a country name, when every token outside it is noise.
+ * Noise inside the run stays, so "Remote - Isle of Man" and "Korea, Republic of (Remote)" read
+ * whole. The run must hold every token that isn't noise, and may take noise on either side.
+ */
+function countryInRun(tokens: readonly string[], noise: readonly boolean[]): string | null {
+  const first = noise.indexOf(false);
+  const last = noise.lastIndexOf(false);
+  if (first === -1) return null;
+  const index = countryNameIndex();
+  longestNameWords ??= Math.max(...[...index.keys()].map((key) => key.split(" ").length));
+  for (let length = Math.min(tokens.length, longestNameWords); length > last - first; length -= 1) {
+    const lastStart = Math.min(first, tokens.length - length);
+    for (let start = Math.max(0, last + 1 - length); start <= lastStart; start += 1) {
+      const code = index.get(nameKey(tokens.slice(start, start + length).join(" ")));
+      if (code !== undefined) return code;
+    }
+  }
+  return null;
+}
+
 /** The whole text is one country (filler words aside), else null. */
 export function countryFromName(text: string): string | null {
-  const index = countryNameIndex();
   // The whole text first, so names holding filler words resolve whole ("Isle of Man").
-  const whole = index.get(nameKey(text));
+  const whole = countryNameIndex().get(nameKey(text));
   if (whole !== undefined) return whole;
 
-  const tokens = (text.normalize("NFC").match(WORD) ?? []).filter(
-    (token) => ASCII_CAPITALS.test(token) || !placeNoiseWords().has(foldText(token)),
-  );
-  const [only] = tokens;
-  if (tokens.length === 1 && only !== undefined && ASCII_CAPITALS.test(only)) {
+  const tokens = text.normalize("NFC").replace(INVISIBLES, "").match(WORD) ?? [];
+  const noise = tokens.map((token) => placeNoiseWords().has(foldText(token)));
+  const named = countryInRun(tokens, noise);
+  if (named !== null) return named;
+
+  let remaining = tokens.filter((_, position) => !noise[position]);
+  // A code in capitals that is also a filler word ("IN", "DE", "NO") counts only on its own.
+  if (remaining.length === 0) {
+    const capitals = tokens.filter((token) => ASCII_CAPITALS.test(token));
+    if (capitals.length === 1) remaining = capitals;
+  }
+  const [only] = remaining;
+  if (remaining.length === 1 && only !== undefined && ASCII_CAPITALS.test(only)) {
     const code = codeFromCapitals(only);
     if (code !== null) return code;
   }
-  const key = nameKey(tokens.join(" "));
+  const key = nameKey(remaining.join(" "));
   if (key === "") return null;
   if (Object.hasOwn(WHOLE_TEXT_SHORT_FORMS, key)) return WHOLE_TEXT_SHORT_FORMS[key] ?? null;
-  return index.get(key) ?? null;
+  // Filler dropped from between the pieces of a name ("Saint Vincent and the Grenadines").
+  return countryNameIndex().get(key) ?? null;
 }
 
 /** The whole text is one demonym, else null. */

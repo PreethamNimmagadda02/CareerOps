@@ -89,6 +89,36 @@ const SHORT_NAMES_IN_OTHER_SCRIPTS: Array<[string, string]> = [
   ["قطر", "QA"],
 ];
 
+/** One country with filler or remote words around it, in capitals or with filler inside the name. */
+const COUNTRY_WITH_WORDS_AROUND: Array<[string, string]> = [
+  ["REMOTE IN INDIA", "IN"],
+  ["BASED IN THE UK", "GB"],
+  ["REMOTE IN THE US", "US"],
+  ["United States of America (Remote)", "US"],
+  ["Republic of Ireland (Remote)", "IE"],
+  ["Korea, Republic of (Remote)", "KR"],
+  ["Democratic Republic of the Congo (Remote)", "CD"],
+  ["U.A.E. (Remote)", "AE"],
+  ["Isle of Man", "IM"],
+  ["Remote - El Salvador", "SV"],
+  ["El Salvador only", "SV"],
+  ["Remote - Trinidad and Tobago", "TT"],
+  ["Remote (DE)", "DE"],
+  ["Democratic Republic of Congo", "CD"],
+  ["Congo (DRC)", "CD"],
+  ["Republic of Congo", "CG"],
+  // Filler between the pieces of a name is dropped when no run of words is a name.
+  ["Saint Vincent and the Grenadines", "VC"],
+  ["South Georgia and the South Sandwich Islands", "GS"],
+  // Persian names with a zero-width non-joiner inside a word.
+  ["Remote - سری\u200Cلانکا", "LK"],
+  ["مونته\u200Cنگرو (Remote)", "ME"],
+];
+
+function withWordsAround(name: string): string[] {
+  return [`${name} (Remote)`, `Remote - ${name}`, `${name} only`];
+}
+
 const NOT_ONE_COUNTRY = [
   "",
   "Remote",
@@ -226,6 +256,34 @@ describe("countryFromName", () => {
     },
   );
 
+  it.each(COUNTRY_WITH_WORDS_AROUND)(
+    "reads one country with words around it: %j is %s",
+    (text, code) => {
+      expect(countryFromName(text)).toBe(code);
+    },
+  );
+
+  it("reads every English name and alias with remote and filler words around it", () => {
+    const names: Array<[string, string]> = [
+      ...COUNTRY_CODES.map((code): [string, string] => [countryName(code), code]),
+      ...Object.entries(COUNTRY_NAME_ALIASES),
+    ];
+    const misread = names
+      .flatMap(([name, code]) =>
+        withWordsAround(name).map((text) => [text, code, countryFromName(text)]),
+      )
+      .filter(([, code, read]) => read !== code);
+    expect(misread).toEqual([]);
+  });
+
+  it("reads a code in capitals that is also a filler word only when it stands alone", () => {
+    expect(countryFromName("IN")).toBe("IN");
+    expect(countryFromName("DE")).toBe("DE");
+    expect(countryFromName("NO")).toBe("NO");
+    expect(countryFromName("REMOTE IN CANADA")).toBe("CA");
+    expect(countryFromName("REMOTE IN THE US OR CANADA")).toBeNull();
+  });
+
   it("returns null for anything that isn't exactly one country", () => {
     expect(NOT_ONE_COUNTRY.map((text) => [text, countryFromName(text)])).toEqual(
       NOT_ONE_COUNTRY.map((text) => [text, null]),
@@ -261,6 +319,13 @@ describe("countryFromName", () => {
       "san martin",
       "santa elena",
       "congo",
+      // Other languages' names for a country that are English words.
+      "indie",
+      "chili",
+      "suede",
+      "grenade",
+      "chine",
+      "kina",
     ];
     expect(words.filter((word) => index.has(word))).toEqual([]);
   });
