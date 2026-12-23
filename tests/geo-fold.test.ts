@@ -26,6 +26,9 @@ const FOLD_CASES: ReadonlyArray<readonly [string, string]> = [
   ["हिन्दी", "हिन्दी"],
   ["กรุงเทพ", "กรุงเทพ"],
   ["\u30AC", "\u30AC"],
+  // Vowel marks are optional and usually left out of place names, so pointed and plain text match.
+  ["مُحَمَّد", "محمد"],
+  ["יְרוּשָׁלַיִם", "ירושלים"],
 ];
 
 describe("foldText", () => {
@@ -38,6 +41,19 @@ describe("foldText", () => {
     expect(foldText("\u30AB\u3099")).toBe("ガ".normalize("NFC"));
     expect(foldText("ガ")).toBe("ガ".normalize("NFC"));
     expect(foldText("ガ")).not.toBe(foldText("カ"));
+  });
+
+  it("removes the Arabic superscript alef along with the other Arabic vowel marks", () => {
+    expect(foldText("\u0627\u0644\u0631\u062D\u0645\u0670\u0646")).toBe(
+      "\u0627\u0644\u0631\u062D\u0645\u0646",
+    );
+  });
+
+  it("keeps the Hebrew maqaf, which is punctuation and not a mark", () => {
+    // בית־שמש (Beit Shemesh): stripping the maqaf would glue the two words together.
+    const beitShemesh = "\u05D1\u05D9\u05EA\u05BE\u05E9\u05DE\u05E9";
+    expect(foldText(beitShemesh)).toBe(beitShemesh);
+    expect(nameKey(beitShemesh)).toBe("\u05D1\u05D9\u05EA \u05E9\u05DE\u05E9");
   });
 
   it("keeps Hindi words that differ only by a vowel sign apart", () => {
@@ -125,6 +141,11 @@ describe("unicodeWordPattern", () => {
     expect(unicodeWordPattern(["ह"]).test(foldText("हिन्दी"))).toBe(false);
     expect(unicodeWordPattern(["हिन्दी"]).test(foldText("हिन्दी भाषा"))).toBe(true);
     expect(unicodeWordPattern(["दल"]).test(foldText("दिल"))).toBe(false);
+    // Letters inside हिन्दी are fenced by marks on both sides, so neither guard alone is tested.
+    expect(unicodeWordPattern(["न"]).test(foldText("हिन्दी"))).toBe(false);
+    expect(unicodeWordPattern(["द"]).test(foldText("हिन्दी"))).toBe(false);
+    // "दी" ends the text, so only the guard before it (a mark before the word) rejects it.
+    expect(unicodeWordPattern(["दी"]).test(foldText("हिन्दी"))).toBe(false);
   });
 
   it("tries the longest alternative first", () => {

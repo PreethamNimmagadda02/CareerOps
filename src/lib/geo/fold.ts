@@ -28,22 +28,29 @@ const LETTER_MAP: Readonly<Record<string, string>> = {
 
 const UNMAPPED_LETTERS = /[ßẞæÆœŒøØłŁđĐðÐþÞħĦı]/g;
 /**
- * Accent marks only: the combining-diacritic blocks, plus zero-width and soft-hyphen characters.
+ * Accent and optional vowel marks: the combining-diacritic blocks, Arabic harakat (U+064B-065F,
+ * U+0670), Hebrew niqqud and cantillation marks, plus zero-width and soft-hyphen characters.
  * Other marks (Indic and Thai vowel signs, tone marks, kana voicing marks) are part of the letter.
+ * The Hebrew range skips the punctuation inside U+0591-05C7: maqaf (U+05BE, a hyphen), paseq
+ * (U+05C0), sof pasuq (U+05C3) and U+05C6.
+ * One range per class, joined by `|`: ESLint's no-misleading-character-class rejects a single
+ * class that lists combining characters.
  */
 const ACCENT_MARKS_AND_INVISIBLES =
-  /[\u0300-\u036F]|[\u1AB0-\u1AFF]|[\u1DC0-\u1DFF]|[\u20D0-\u20FF]|[\uFE20-\uFE2F]|[\u200B-\u200D\uFEFF\u00AD]/g;
+  /[\u0300-\u036F]|[\u1AB0-\u1AFF]|[\u1DC0-\u1DFF]|[\u20D0-\u20FF]|[\uFE20-\uFE2F]|[\u064B-\u065F]|[\u0670]|[\u0591-\u05BD]|[\u05BF]|[\u05C1-\u05C2]|[\u05C4-\u05C5]|[\u05C7]|[\u200B-\u200D\uFEFF\u00AD]/g;
 const DASHES = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
-const SINGLE_QUOTES = /[‘’‚‛′`´]/g;
-const DOUBLE_QUOTES = /[“”„‟″«»]/g;
+// NFKD runs first and already rewrites ´ (U+00B4) to a space and ″ (U+2033) to two ′,
+// so neither is listed here.
+const SINGLE_QUOTES = /[‘’‚‛′`]/g;
+const DOUBLE_QUOTES = /[“”„‟«»]/g;
 
 /** Scripts that put no spaces between words, so a word needs no boundary there. */
 const UNSPACED_SCRIPT = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u;
 
 /**
- * Fold text for matching: NFKD, extra letters and accent marks removed, lower case,
- * dashes and quotes made plain, spaces collapsed, then NFC so Hangul and kana recompose.
- * Folding twice changes nothing.
+ * Fold text for matching: NFKD, extra letters and accent or optional vowel marks removed,
+ * lower case, dashes and quotes made plain, spaces collapsed, then NFC so Hangul and kana
+ * recompose. Folding twice changes nothing.
  */
 export function foldText(text: string): string {
   return text
@@ -59,7 +66,11 @@ export function foldText(text: string): string {
     .normalize("NFC");
 }
 
-/** foldText, then every run of characters that aren't letters or digits → one space, trimmed. The key every table and lookup uses. */
+/**
+ * foldText, then every run of characters that aren't letters, marks or digits → one space,
+ * trimmed. Marks are kept because they belong to the letter before them. The key every table
+ * and lookup uses.
+ */
 export function nameKey(text: string): string {
   return foldText(text)
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
