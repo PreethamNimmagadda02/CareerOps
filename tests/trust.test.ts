@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { foldText } from "../src/lib/geo/fold.js";
 import {
   OPEN_ENDED_JD_PATTERN,
+  OPEN_ENDED_JD_WORLD_PATTERN,
   OPEN_ENDED_TITLE_PATTERN,
+  OPEN_ENDED_TITLE_WORLD_PATTERN,
   REPOST_RUN_GAP_DAYS,
+  SQL_FOLD_FROM,
+  SQL_FOLD_TO,
   assessTrust,
   ageInDays,
   groupKeyFor,
@@ -200,6 +205,66 @@ describe("open-ended wording", () => {
       "Evergreen Health is hiring a data engineer.",
     ])
       expect(jd.test(t), t).toBe(false);
+  });
+});
+
+describe("open-ended wording in other languages", () => {
+  const title = new RegExp(OPEN_ENDED_TITLE_WORLD_PATTERN, "i");
+  const jd = new RegExp(OPEN_ENDED_JD_WORLD_PATTERN, "i");
+
+  /** What Postgres `translate(text, SQL_FOLD_FROM, SQL_FOLD_TO)` does. */
+  const sqlFold = (text: string): string => {
+    const from = Array.from(SQL_FOLD_FROM);
+    const to = Array.from(SQL_FOLD_TO);
+    return Array.from(text, (char) => {
+      const at = from.indexOf(char);
+      return at === -1 ? char : to[at];
+    }).join("");
+  };
+
+  it("folds accents the way foldText does", () => {
+    const from = Array.from(SQL_FOLD_FROM);
+    const to = Array.from(SQL_FOLD_TO);
+    expect(to).toHaveLength(from.length);
+    expect(new Set(from).size).toBe(from.length);
+    from.forEach((letter, i) => {
+      expect(foldText(letter), letter).toBe(to[i]);
+    });
+  });
+
+  it("spots talent-pool titles in other languages, but not near misses", () => {
+    for (const t of [
+      "Initiativbewerbung (m/w/d)",
+      "Candidature spontanée",
+      "CANDIDATURES SPONTANÉES",
+      "Candidatura espontánea",
+      "Banco de Talentos – Tecnologia",
+      "Cadastro Reserva - Analista",
+      "Vivier de talents : Développeur",
+      "Candidatura spontanea",
+      "Open sollicitatie",
+      "Spontanansökan",
+      "Talentpool Vertrieb",
+    ])
+      expect(title.test(sqlFold(t)), t).toBe(true);
+    for (const t of [
+      "Développeur Backend H/F",
+      "Ingeniero de Datos",
+      "Banco de Dados Engineer",
+      "Talentmanager (m/w/d)",
+    ])
+      expect(title.test(sqlFold(t)), t).toBe(false);
+  });
+
+  it("spots a description that says the posting is open-ended", () => {
+    for (const t of [
+      "Esta vaga é para cadastro reserva.",
+      "Cette offre vise à constituer un vivier de candidats.",
+    ])
+      expect(jd.test(sqlFold(t)), t).toBe(true);
+    expect(
+      jd.test(sqlFold("Cadastre-se em nosso banco de talentos para futuras oportunidades.")),
+    ).toBe(false);
   });
 });
 

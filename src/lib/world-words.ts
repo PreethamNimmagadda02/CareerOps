@@ -1154,3 +1154,744 @@ export const CTA_LABELS: readonly string[] = [
   "selengkapnya",
   "lihat detail",
 ];
+
+/**
+ * Sign-in walls and bot checks in other languages: anmelden, einloggen, passwort vergessen, konto erstellen,
+ * se connecter, mot de passe oublie, creer un compte, iniciar sesion, olvidaste tu contrasena, crear cuenta,
+ * fazer login, esqueceu a senha, criar conta, accedi, password dimenticata, inloggen, wachtwoord vergeten,
+ * zaloguj sie, logga in, no soy un robot, nao sou um robo, … The English wording is in `jd.ts`.
+ * Words that also turn up in real job text (a bare "entrar", "registreren", a Chinese "注册" that is also
+ * "注册会计师", a Russian "войти в команду") are left out, so a real description is not taken for a wall.
+ */
+export const SIGN_IN_WALL_WORDS: readonly string[] = [
+  // German
+  "anmelden",
+  "einloggen",
+  "passwort vergessen",
+  "kennwort vergessen",
+  "passwort zurucksetzen",
+  "konto erstellen",
+  "konto anlegen",
+  "jetzt registrieren",
+  "ich bin kein roboter",
+  "zugriff verweigert",
+  // French
+  "se connecter",
+  "connectez-vous",
+  "mot de passe oublie",
+  "creer un compte",
+  "creer votre compte",
+  "inscrivez-vous",
+  "je ne suis pas un robot",
+  "acces refuse",
+  // Spanish
+  "iniciar sesion",
+  "inicia sesion",
+  "olvidaste tu contrasena",
+  "olvide mi contrasena",
+  "has olvidado tu contrasena",
+  "crear cuenta",
+  "crear una cuenta",
+  "registrate",
+  "no soy un robot",
+  "acceso denegado",
+  // Portuguese
+  "fazer login",
+  "esqueceu a senha",
+  "esqueci minha senha",
+  "criar conta",
+  "criar uma conta",
+  "cadastre-se",
+  "nao sou um robo",
+  "acesso negado",
+  // Italian
+  "accedi",
+  "registrati",
+  "password dimenticata",
+  "hai dimenticato la password",
+  "crea un account",
+  "crea account",
+  "non sono un robot",
+  "accesso negato",
+  // Dutch
+  "inloggen",
+  "wachtwoord vergeten",
+  "account aanmaken",
+  "ik ben geen robot",
+  "toegang geweigerd",
+  // Polish
+  "zaloguj sie",
+  "zapomniales hasla",
+  "zapomnialas hasla",
+  "zaloz konto",
+  "utworz konto",
+  "zarejestruj sie",
+  "nie jestem robotem",
+  // Swedish
+  "logga in",
+  "glomt losenord",
+  "glomt ditt losenord",
+  "skapa konto",
+  "skapa ett konto",
+  "registrera dig",
+  "jag ar inte en robot",
+  // Danish and Norwegian
+  "log ind",
+  "glemt adgangskode",
+  "opret konto",
+  "opret en konto",
+  "jeg er ikke en robot",
+  "logg inn",
+  "glemt passord",
+  "glemt passordet",
+  "opprett konto",
+  "opprett en konto",
+  // Finnish
+  "kirjaudu sisaan",
+  "unohdin salasanan",
+  "unohtuiko salasana",
+  "luo tili",
+  "rekisteroidy",
+  "en ole robotti",
+  // Turkish
+  "giris yap",
+  "oturum ac",
+  "sifremi unuttum",
+  "hesap olustur",
+  "uye ol",
+  "kayit ol",
+  "ben robot degilim",
+  // Russian
+  "забыли пароль",
+  "создать аккаунт",
+  "зарегистрироваться",
+  "авторизоваться",
+  "я не робот",
+  "доступ запрещен",
+  // Japanese
+  "ログイン",
+  "パスワードを忘れた",
+  "パスワードをお忘れ",
+  "新規登録",
+  "会員登録",
+  "アカウント作成",
+  "ロボットではありません",
+  // Chinese
+  "登录",
+  "登錄",
+  "登入",
+  "忘记密码",
+  "忘記密碼",
+  "立即注册",
+  "免费注册",
+  "立即註冊",
+  "我不是机器人",
+  "我不是機器人",
+  "验证码",
+  "驗證碼",
+  // Korean
+  "로그인",
+  "비밀번호 찾기",
+  "비밀번호를 잊으셨나요",
+  "회원가입",
+  "계정 만들기",
+  "로봇이 아닙니다",
+];
+
+/** The nine things a job description usually says. `jd.ts` counts how many of them a page has. */
+export type JobTextSignal =
+  | "responsibilities"
+  | "requirements"
+  | "qualifications"
+  | "experience"
+  | "skills"
+  | "whatYouWillDo"
+  | "aboutTheRole"
+  | "youWill"
+  | "benefits";
+
+/**
+ * Each of those in other languages (de, fr, es, pt, it, nl, pl, sv, da, no, fi, tr, ru, ja, zh, ko), as whole
+ * words in folded text. For example, responsibilities: aufgaben, vos missions, responsabilidades, funciones,
+ * mansioni, obowiazki, arbetsuppgifter; requirements: anforderungen, dein profil, profil recherche, requisitos,
+ * requisiti, vereisten, wymagania; experience: erfahrung, experience, experiencia, esperienza, ervaring,
+ * doswiadczenie; skills: kenntnisse, competences, habilidades, competenze, vaardigheden, umiejetnosci;
+ * benefits: wir bieten, avantages, ofrecemos, beneficios, offriamo, wij bieden, oferujemy.
+ * Words that are everyday English ("taken", "benefit", "missions") are left out or only kept in a longer
+ * phrase ("jouw taken", "vos missions"), so an English page doesn't pass as a job description. Korean words
+ * end at a space or mark, because a particle stuck to them would hide them.
+ */
+export const JOB_TEXT_WORDS: Readonly<Record<JobTextSignal, readonly string[]>> = {
+  responsibilities: [
+    // German
+    "aufgaben",
+    "aufgabengebiet",
+    "aufgabenbereich",
+    "verantwortlichkeiten",
+    "tatigkeiten",
+    "tatigkeitsbereich",
+    // French
+    "vos missions",
+    "votre mission",
+    "missions principales",
+    "principales missions",
+    "responsabilites",
+    // Spanish and Portuguese
+    "responsabilidades",
+    "funciones",
+    "tareas",
+    "atribuicoes",
+    "atividades",
+    // Italian
+    "mansioni",
+    "responsabilita",
+    "compiti",
+    // Dutch
+    "jouw taken",
+    "je taken",
+    "uw taken",
+    "verantwoordelijkheden",
+    "takenpakket",
+    // Polish
+    "obowiazki",
+    "zakres obowiazkow",
+    "zadania",
+    // Swedish
+    "arbetsuppgifter",
+    "ansvarsomraden",
+    "ansvarsomrade",
+    // Danish and Norwegian
+    "arbejdsopgaver",
+    "ansvarsomrader",
+    "opgaver",
+    "arbeidsoppgaver",
+    "oppgaver",
+    // Finnish
+    "tehtavat",
+    "tyotehtavat",
+    "tehtavasi",
+    // Turkish
+    "sorumluluklar",
+    "gorevler",
+    // Russian
+    "обязанности",
+    "задачи",
+    // Japanese
+    "業務内容",
+    "仕事内容",
+    "職務内容",
+    "担当業務",
+    // Chinese
+    "岗位职责",
+    "工作职责",
+    "工作内容",
+    "崗位職責",
+    "工作職責",
+    "工作內容",
+    // Korean
+    "담당업무",
+    "주요업무",
+    "주요 업무",
+  ],
+  requirements: [
+    // German
+    "anforderungen",
+    "anforderungsprofil",
+    "voraussetzungen",
+    "dein profil",
+    "ihr profil",
+    "was du mitbringst",
+    "was sie mitbringen",
+    "wir erwarten",
+    // French
+    "profil recherche",
+    "votre profil",
+    "prerequis",
+    "exigences",
+    "ce que nous recherchons",
+    // Spanish and Portuguese
+    "requisitos",
+    "requerimientos",
+    "perfil requerido",
+    "perfil buscado",
+    "tu perfil",
+    "lo que buscamos",
+    "pre-requisitos",
+    // Italian
+    "requisiti",
+    "profilo richiesto",
+    "profilo ricercato",
+    "il tuo profilo",
+    // Dutch
+    "vereisten",
+    "functie-eisen",
+    "jouw profiel",
+    "uw profiel",
+    "wij vragen",
+    // Polish
+    "wymagania",
+    "oczekiwania",
+    "twoj profil",
+    "czego oczekujemy",
+    // Swedish, Danish and Norwegian
+    "krav",
+    "kravprofil",
+    "din profil",
+    // Finnish
+    "vaatimukset",
+    "odotamme sinulta",
+    // Turkish
+    "gereksinimler",
+    "aranan nitelikler",
+    "is gereksinimleri",
+    // Russian
+    "требования",
+    // Japanese
+    "必須要件",
+    "必須条件",
+    "応募要件",
+    // Chinese
+    "任职要求",
+    "任職要求",
+    "岗位要求",
+    "崗位要求",
+    "职位要求",
+    "職位要求",
+    // Korean
+    "자격요건",
+    "자격 요건",
+  ],
+  qualifications: [
+    // German
+    "qualifikationen",
+    "qualifikation",
+    // French
+    "diplome",
+    "diplomes",
+    // Spanish
+    "formacion academica",
+    "titulacion",
+    // Portuguese
+    "qualificacoes",
+    "formacao academica",
+    "escolaridade",
+    // Italian
+    "qualifiche",
+    "titolo di studio",
+    "formazione",
+    // Dutch
+    "kwalificaties",
+    "opleiding",
+    "opleidingsniveau",
+    // Polish
+    "kwalifikacje",
+    "wyksztalcenie",
+    // Swedish, Danish and Norwegian
+    "kvalifikationer",
+    "utbildning",
+    "uddannelse",
+    "kvalifikasjoner",
+    "utdanning",
+    // Finnish
+    "koulutus",
+    "patevyys",
+    "kelpoisuusvaatimukset",
+    // Turkish
+    "nitelikler",
+    "egitim",
+    // Russian
+    "квалификация",
+    "образование",
+    // Japanese
+    "応募資格",
+    "応募条件",
+    "歓迎要件",
+    "歓迎条件",
+    // Chinese
+    "任职资格",
+    "任職資格",
+    "学历要求",
+    "學歷要求",
+    // Korean
+    "지원자격",
+    "우대사항",
+    "우대 사항",
+  ],
+  experience: [
+    // German
+    "erfahrung",
+    "erfahrungen",
+    "berufserfahrung",
+    // French
+    "experience",
+    "experiences",
+    // Spanish and Portuguese
+    "experiencia",
+    // Italian
+    "esperienza",
+    // Dutch
+    "ervaring",
+    "werkervaring",
+    // Polish
+    "doswiadczenie",
+    "doswiadczenia",
+    // Swedish
+    "erfarenhet",
+    "erfarenheter",
+    // Danish and Norwegian
+    "erfaring",
+    // Finnish
+    "kokemus",
+    "kokemusta",
+    "tyokokemus",
+    // Turkish
+    "deneyim",
+    "deneyimi",
+    "tecrube",
+    // Russian
+    "опыт",
+    // Japanese
+    "経験",
+    // Chinese
+    "工作经验",
+    "工作經驗",
+    "相关经验",
+    "相關經驗",
+    // Korean
+    "경력",
+    "경험",
+  ],
+  skills: [
+    // German
+    "kenntnisse",
+    "fahigkeiten",
+    "fertigkeiten",
+    "kompetenzen",
+    // French
+    "competences",
+    // Spanish and Portuguese
+    "habilidades",
+    "competencias",
+    "conocimientos",
+    "conhecimentos",
+    // Italian
+    "competenze",
+    "conoscenze",
+    "abilita",
+    // Dutch
+    "vaardigheden",
+    "competenties",
+    "kennis",
+    // Polish
+    "umiejetnosci",
+    "kompetencje",
+    "znajomosc",
+    // Swedish
+    "kompetens",
+    "kompetenser",
+    "fardigheter",
+    "kunskaper",
+    // Danish
+    "kompetencer",
+    "faerdigheder",
+    // Norwegian
+    "kompetanse",
+    "ferdigheter",
+    "kunnskaper",
+    // Finnish
+    "taidot",
+    "osaaminen",
+    // Turkish
+    "beceriler",
+    "yetkinlikler",
+    // Russian
+    "навыки",
+    "компетенции",
+    "знания",
+    "знание",
+    // Japanese
+    "スキル",
+    "知識",
+    // Chinese
+    "技能",
+    // Korean
+    "역량",
+    "스킬",
+  ],
+  whatYouWillDo: [
+    // German
+    "was dich erwartet",
+    "was sie erwartet",
+    "das erwartet dich",
+    "das erwartet sie",
+    "was du bei uns machst",
+    // French
+    "ce que vous ferez",
+    "ce que tu feras",
+    // Spanish
+    "que haras",
+    "tu dia a dia",
+    // Portuguese
+    "o que voce fara",
+    "seu dia a dia",
+    // Italian
+    "cosa farai",
+    "di cosa ti occuperai",
+    // Dutch
+    "wat ga je doen",
+    "wat ga jij doen",
+    // Polish
+    "czym sie zajmiesz",
+    // Danish and Norwegian
+    "det skal du lave",
+    "dette skal du gjore",
+    // Finnish
+    "mita teet",
+    // Russian
+    "что предстоит делать",
+    "чем предстоит заниматься",
+    "что нужно делать",
+  ],
+  aboutTheRole: [
+    // German
+    "stellenbeschreibung",
+    "deine rolle",
+    "ihre rolle",
+    "uber die stelle",
+    "uber die position",
+    // French
+    "description du poste",
+    "descriptif du poste",
+    "a propos du poste",
+    "presentation du poste",
+    // Spanish
+    "descripcion del puesto",
+    "descripcion del cargo",
+    "descripcion de la vacante",
+    "sobre el puesto",
+    "acerca del puesto",
+    "sobre el rol",
+    "sobre la vacante",
+    "acerca de la vacante",
+    // Portuguese
+    "descricao da vaga",
+    "descricao do cargo",
+    "sobre a vaga",
+    "sobre o cargo",
+    "sobre a oportunidade",
+    // Italian
+    "descrizione del ruolo",
+    "descrizione della posizione",
+    "informazioni sul ruolo",
+    // Dutch
+    "functieomschrijving",
+    "functiebeschrijving",
+    "over de functie",
+    "over de rol",
+    // Polish
+    "opis stanowiska",
+    "opis oferty",
+    "o stanowisku",
+    // Swedish, Danish and Norwegian
+    "om rollen",
+    "om tjansten",
+    "om jobbet",
+    "om stillingen",
+    "stillingsbeskrivelse",
+    // Finnish
+    "tehtavan kuvaus",
+    // Turkish
+    "is tanimi",
+    "pozisyon hakkinda",
+    "pozisyon tanimi",
+    // Russian
+    "о вакансии",
+    "описание вакансии",
+    // Japanese
+    "募集要項",
+    "求人概要",
+    "職務概要",
+    // Chinese
+    "职位描述",
+    "職位描述",
+    "岗位描述",
+    "崗位描述",
+    "职位介绍",
+    "職位介紹",
+    // Korean
+    "포지션 소개",
+    "직무 소개",
+    "모집요강",
+  ],
+  youWill: [
+    // German
+    "du wirst",
+    "sie werden",
+    // French
+    "vous serez",
+    "vous allez",
+    "tu seras",
+    "vous aurez",
+    "tu auras",
+    // Spanish
+    "tendras",
+    "seras",
+    "trabajaras",
+    "formaras parte",
+    "te encargaras",
+    // Portuguese
+    "voce vai",
+    "voce ira",
+    "voce sera",
+    "voce atuara",
+    // Italian
+    "sarai",
+    "lavorerai",
+    "avrai",
+    // Dutch
+    "je gaat",
+    "je zult",
+    "u zult",
+    // Polish
+    "bedziesz",
+    "zajmiesz sie",
+    // Swedish
+    "du kommer att",
+    // Danish
+    "du kommer til at",
+    // Norwegian
+    "du kommer til a",
+    // Finnish
+    "tulet tekemaan",
+    "tulet olemaan",
+    // Turkish
+    "yapacaksiniz",
+    "calisacaksiniz",
+    "sorumlu olacaksiniz",
+    // Russian
+    "вы будете",
+    "ты будешь",
+    "вам предстоит",
+    // Japanese
+    "お任せします",
+    "担当していただきます",
+    // Chinese
+    "你将",
+    "您将",
+    "你將",
+    "您將",
+    // Korean
+    "담당하게 됩니다",
+  ],
+  benefits: [
+    // German
+    "wir bieten",
+    "unser angebot",
+    "das bieten wir",
+    "deine vorteile",
+    "ihre vorteile",
+    "sozialleistungen",
+    "zusatzleistungen",
+    // French
+    "avantages",
+    "nous offrons",
+    "nous vous offrons",
+    "nous proposons",
+    "nous vous proposons",
+    // Spanish and Portuguese
+    "ofrecemos",
+    "beneficios",
+    "prestaciones",
+    "oferecemos",
+    // Italian
+    "offriamo",
+    "vantaggi",
+    // Dutch
+    "wij bieden",
+    "ons aanbod",
+    "arbeidsvoorwaarden",
+    "wat bieden wij",
+    // Polish
+    "oferujemy",
+    "benefity",
+    "nasza oferta",
+    "warunki zatrudnienia",
+    "zapewniamy",
+    // Swedish
+    "vi erbjuder",
+    "formaner",
+    // Danish and Norwegian
+    "vi tilbyder",
+    "fordele",
+    "goder",
+    "vi tilbyr",
+    "fordeler",
+    // Finnish
+    "tarjoamme",
+    "edut",
+    // Turkish
+    "yan haklar",
+    // Russian
+    "мы предлагаем",
+    "условия работы",
+    "преимущества",
+    // Japanese
+    "福利厚生",
+    "待遇",
+    // Chinese
+    "福利",
+    "我们提供",
+    "我們提供",
+    // Korean
+    "복리후생",
+  ],
+};
+
+/**
+ * Titles that ask for applicants for future openings, in other languages. Folded and plain ASCII,
+ * because Postgres matches them after `translate()` has removed the accents: initiativbewerbung,
+ * spontanbewerbung, blindbewerbung, talentpool, candidature spontanee, candidatures spontanees,
+ * vivier de talents, candidatura espontanea, candidaturas espontaneas, bolsa de talento, banco de talentos,
+ * cadastro reserva, cadastro de reserva, candidatura spontanea, autocandidatura, open sollicitatie,
+ * spontanansokan, uopfordret ansogning, apen soknad. Each is a phrase no real job title contains.
+ */
+export const OPEN_ENDED_TITLE_PHRASES: readonly string[] = [
+  // German
+  "initiativbewerbung",
+  "spontanbewerbung",
+  "blindbewerbung",
+  "talentpool",
+  // French
+  "candidature spontanee",
+  "candidatures spontanees",
+  "vivier de talents",
+  // Spanish
+  "candidatura espontanea",
+  "candidaturas espontaneas",
+  "bolsa de talento",
+  // Portuguese
+  "banco de talentos",
+  "cadastro reserva",
+  "cadastro de reserva",
+  // Italian
+  "candidatura spontanea",
+  "autocandidatura",
+  // Dutch
+  "open sollicitatie",
+  // Swedish, Danish and Norwegian
+  "spontanansokan",
+  "uopfordret ansogning",
+  "apen soknad",
+];
+
+/**
+ * Job-description wording that says the posting itself is open-ended, in other languages. Folded and
+ * plain ASCII, like the title phrases: cadastro reserva, cadastro de reserva, constituer un vivier.
+ * Talent-pool words in descriptions are mostly boilerplate, as in English ("cadastre-se em nosso banco
+ * de talentos"), so only phrases about the posting itself are here.
+ */
+export const OPEN_ENDED_JD_PHRASES: readonly string[] = [
+  "cadastro reserva",
+  "cadastro de reserva",
+  "constituer un vivier",
+];
