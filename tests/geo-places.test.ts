@@ -816,10 +816,18 @@ describe("remote", () => {
     expect(placeInfo("NO Remote")).toMatchObject({ remote: true });
     expect(placeInfo("SIN Remote")).toMatchObject({ remote: true });
     expect(placeInfo("Oslo, NO Remote")).toMatchObject({ remote: true });
-    expect(placeInfo("NO-REMOTE")).toMatchObject({ remote: true });
-    // Except when that is all there is.
+    expect(placeInfo("Oslo, NO, Remote")).toMatchObject({ remote: true });
+    // Except when the part has no lowercase letters: then capitals say nothing, and a NO right
+    // before the remote word, with a space or a hyphen with no spaces, is a negation.
     expect(placeInfo("NO REMOTE")).toEqual(place([], []));
     expect(placeInfo("  NO   REMOTE ")).toEqual(place([], []));
+    expect(placeInfo("NO-REMOTE")).toMatchObject({ remote: false, remoteCountries: null });
+    expect(placeInfo("SIN TELETRABAJO")).toMatchObject({ remote: false });
+    expect(placeInfo("ONSITE, NO REMOTE")).toMatchObject({ remote: false, remoteCountries: null });
+    // A spaced hyphen or a comma still keeps NO a code, in capitals too.
+    expect(placeInfo("OSLO, NO - REMOTE")).toEqual(remotePlace(["NO"], ["NO"], ["oslo|NO"]));
+    expect(placeInfo("OSLO, NO, REMOTE")).toMatchObject({ remote: true });
+    expect(placeInfo("NO - REMOTE")).toMatchObject({ remote: true });
     // Only a capitals word is a code.
     expect(placeInfo("No Remote")).toEqual(place([], []));
     expect(placeInfo("no remote")).toEqual(place([], []));

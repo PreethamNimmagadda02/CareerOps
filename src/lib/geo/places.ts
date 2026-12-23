@@ -179,6 +179,7 @@ const WORD_GAP = /^[\s-]+$/u;
 const STARTS_UPPERCASE = /^\p{Lu}/u;
 const TRAILING_SEPARATOR = /[\s,;]/u;
 const SINGLE_LETTER = /^\p{L}$/u;
+const HAS_LOWERCASE = /\p{Ll}/u;
 const BRACKET = /[()[\]（）［］【】]/u;
 /** The last character of a text is a letter, mark or digit. */
 const ENDS_IN_WORD_CHARACTER = /[\p{L}\p{M}\p{N}]$/u;
@@ -373,11 +374,18 @@ function qualifierPhraseWords(): PhraseIndex {
 }
 
 /** The pattern is global, so a text is read for every remote word, not just the first. */
-function isRemotePart(folded: string, written: string): boolean {
+function isRemotePart(part: string, folded: string): boolean {
   remotePattern ??= new RegExp(unicodeWordPattern(REMOTE_WORDS).source, "gu");
+  // Read on first need, once for the whole part.
+  let written: string | undefined;
+  let lowercase: boolean | undefined;
   for (const match of folded.matchAll(remotePattern)) {
     const negation = negationBefore(folded, match.index);
-    if (negation === null || writtenAsCode(negation, folded, written)) return true;
+    if (negation === null) return true;
+    if (!negationCodes().has(negation.word)) continue;
+    written ??= foldTextKeepingCase(part);
+    lowercase ??= HAS_LOWERCASE.test(part);
+    if (lowercase && writtenAsCode(negation, folded, written)) return true;
   }
   return false;
 }
@@ -409,9 +417,10 @@ function negationBefore(folded: string, index: number): { start: number; word: s
 }
 
 /**
- * "NO" and "SIN" in capitals are Norway and Singapore ("NO Remote"), not negations, unless that
- * is all the part says ("NO REMOTE"). `written` is the folded text with its capitals, which
- * lines up with `folded` character by character.
+ * "NO" and "SIN" in capitals are a code ("NO Remote"), not a negation. `written` is the folded
+ * text with its capitals, which lines up with `folded` character by character. The caller has
+ * checked that the part has a lowercase letter: in a part written wholly in capitals, capitals
+ * say nothing, and "NO REMOTE" is a negation.
  */
 function writtenAsCode(
   negation: { start: number; word: string },
@@ -420,10 +429,8 @@ function writtenAsCode(
 ): boolean {
   const { start, word } = negation;
   return (
-    negationCodes().has(word) &&
     written.length === folded.length &&
-    written.slice(start, start + word.length) === word.toUpperCase() &&
-    written !== "NO REMOTE"
+    written.slice(start, start + word.length) === word.toUpperCase()
   );
 }
 
@@ -1397,7 +1404,7 @@ function readText(text: string): PlaceInfo {
     }
     for (const country of named) countries.add(country);
     const folded = foldText(part);
-    if (!isRemotePart(folded, foldTextKeepingCase(part))) continue;
+    if (!isRemotePart(part, folded)) continue;
     remote = true;
     // Limited to the countries it names; else open to anywhere only when nothing else is left.
     // "Worldwide (US hours)" is open: the only countries it names are notes about hours.
