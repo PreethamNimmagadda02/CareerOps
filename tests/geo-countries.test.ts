@@ -13,7 +13,8 @@ import { nameKey } from "../src/lib/geo/fold.js";
 
 /** Codes Intl names that aren't officially assigned: user-assigned, grouping or exceptionally reserved. */
 const NOT_OFFICIALLY_ASSIGNED = /^(?:AA|Q[M-Z]|X[A-Z]|ZZ|EU|EZ|UN|AC|CP|CQ|DG|EA|IC|TA)$/;
-const HAN_OR_KANA = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]+$/u;
+/** Short names in these scripts can be English words ("Man", "Sec"), so they need 4 characters. */
+const LATIN_CYRILLIC_OR_GREEK = /[\p{scx=Latin}\p{scx=Cyrillic}\p{scx=Greek}]/u;
 
 function officiallyAssignedCodes(): string[] {
   const english = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
@@ -80,6 +81,14 @@ const COUNTRY_TEXTS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["CA", ["CAN"]],
 ];
 
+const SHORT_NAMES_IN_OTHER_SCRIPTS: Array<[string, string]> = [
+  ["독일", "DE"],
+  ["미국", "US"],
+  ["ไทย", "TH"],
+  ["مصر", "EG"],
+  ["قطر", "QA"],
+];
+
 const NOT_ONE_COUNTRY = [
   "",
   "Remote",
@@ -95,6 +104,8 @@ const NOT_ONE_COUNTRY = [
   "Island",
   "Long Island",
   "Man",
+  "Sec",
+  "Sip",
   "Granada",
 ];
 
@@ -208,6 +219,13 @@ describe("countryFromName", () => {
     expect(countryFromName(text)).toBe(code);
   });
 
+  it.each(SHORT_NAMES_IN_OTHER_SCRIPTS)(
+    "reads a short name in another script: %j is %s",
+    (text, code) => {
+      expect(countryFromName(text)).toBe(code);
+    },
+  );
+
   it("returns null for anything that isn't exactly one country", () => {
     expect(NOT_ONE_COUNTRY.map((text) => [text, countryFromName(text)])).toEqual(
       NOT_ONE_COUNTRY.map((text) => [text, null]),
@@ -224,7 +242,8 @@ describe("countryFromName", () => {
 
     const aliasKeys = new Set(Object.keys(COUNTRY_NAME_ALIASES).map(nameKey));
     const tooShort = [...index.keys()].filter(
-      (key) => !aliasKeys.has(key) && Array.from(key).length < (HAN_OR_KANA.test(key) ? 2 : 4),
+      (key) =>
+        !aliasKeys.has(key) && Array.from(key).length < (LATIN_CYRILLIC_OR_GREEK.test(key) ? 4 : 2),
     );
     expect(tooShort).toEqual([]);
 
@@ -241,6 +260,7 @@ describe("countryFromName", () => {
       "norfolk",
       "san martin",
       "santa elena",
+      "congo",
     ];
     expect(words.filter((word) => index.has(word))).toEqual([]);
   });

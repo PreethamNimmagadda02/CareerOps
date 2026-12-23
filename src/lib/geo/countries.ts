@@ -225,8 +225,11 @@ const WHOLE_TEXT_SHORT_FORMS: Readonly<Record<string, string>> = {
   ksa: "SA",
 };
 
-/** Han and kana names can be two characters long (日本, 中国), so they are kept from two. */
-const HAN_OR_KANA = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]+$/u;
+/**
+ * A short name in Latin, Cyrillic or Greek letters can read as an English word ("Man", "Sec",
+ * "Sip"), so those need 4 characters. Names in other scripts (독일, ไทย, مصر, 日本) need 2.
+ */
+const LATIN_CYRILLIC_OR_GREEK = /[\p{scx=Latin}\p{scx=Cyrillic}\p{scx=Greek}]/u;
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
 const ASCII_CAPITALS = /^[A-Z]{2,3}$/;
 
@@ -271,7 +274,7 @@ function nameVariantKeys(name: string, english: boolean): string[] {
 
 /** A name only another language gives is kept unless it is too short to trust or stop-listed. */
 function keepsOtherLanguageName(key: string): boolean {
-  const minimumLength = HAN_OR_KANA.test(key) ? 2 : 4;
+  const minimumLength = LATIN_CYRILLIC_OR_GREEK.test(key) ? 4 : 2;
   return Array.from(key).length >= minimumLength && !OTHER_LANGUAGE_STOP_LIST.includes(key);
 }
 
