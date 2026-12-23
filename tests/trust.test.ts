@@ -210,9 +210,34 @@ describe("listingAgeLabel", () => {
     expect(listingAgeLabel(ago(3), ago(1), NOW)).toBe("Posted 3 days ago");
     expect(listingAgeLabel(ago(0.5), null, NOW)).toBe("Posted today");
     expect(listingAgeLabel(ago(1.5), null, NOW)).toBe("Posted yesterday");
-    expect(listingAgeLabel(new Date("2026-11-06T15:32:55Z"), null, NOW)).toBe("Posted 6 Nov");
+    expect(listingAgeLabel(new Date("2026-11-06T15:32:55Z"), null, NOW)).toBe("Posted 6 Nov 2026");
     expect(listingAgeLabel(null, ago(1), NOW)).toBe("First seen yesterday");
     expect(listingAgeLabel(null, null, NOW)).toBeNull();
+  });
+  it("counts days in the user's time zone", () => {
+    const posted = new Date("2026-12-21T20:00:00Z");
+    expect(listingAgeLabel(posted, null, NOW, "Asia/Kolkata")).toBe("Posted today");
+    expect(listingAgeLabel(posted, null, NOW, "America/Los_Angeles")).toBe("Posted yesterday");
+    expect(listingAgeLabel(posted, null, NOW)).toBe("Posted yesterday");
+
+    const late = new Date("2026-12-21T18:00:00Z");
+    const soon = new Date("2026-12-21T18:40:00Z");
+    expect(listingAgeLabel(late, null, soon, "Asia/Kolkata")).toBe("Posted yesterday");
+    expect(listingAgeLabel(late, null, soon)).toBe("Posted today");
+
+    // Spring forward: 23 hours apart, but across midnight.
+    expect(
+      listingAgeLabel(
+        new Date("2026-03-08T04:30:00Z"),
+        null,
+        new Date("2026-03-09T03:30:00Z"),
+        "America/New_York",
+      ),
+    ).toBe("Posted yesterday");
+
+    const old = new Date("2026-11-06T20:00:00Z");
+    expect(listingAgeLabel(old, null, NOW, "Asia/Tokyo")).toBe("Posted 7 Nov 2026");
+    expect(listingAgeLabel(old, null, NOW, "Mars/Base")).toBe("Posted 6 Nov 2026");
   });
   it("uses the first-seen date when the board's date is more than a day later", () => {
     // A first-publish date can't be after we first saw the listing: the board re-stamped it.

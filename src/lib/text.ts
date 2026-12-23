@@ -1,3 +1,5 @@
+import { isoDay } from "./dates.js";
+
 /** Strip surrounding single/double quotes and trim whitespace. */
 export function unquote(value: string): string {
   return value.trim().replace(/^["']|["']$/g, "");
@@ -44,7 +46,7 @@ export function slugify(value: string): string {
     .replace(/^-|-$/g, "");
 }
 
-/** Today's date as an ISO `YYYY-MM-DD` string. */
-export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+/** Today's date as an ISO `YYYY-MM-DD` string, in `timeZone` (UTC when missing or unknown). */
+export function today(timeZone?: string | null): string {
+  return isoDay(new Date(), timeZone);
 }

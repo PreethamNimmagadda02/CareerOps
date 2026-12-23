@@ -1,4 +1,6 @@
-// Pure listing-trust helpers. No imports: the web client imports this module too.
+// Pure listing-trust helpers. Imports only the pure `./dates.js`: the web client imports this module too.
+
+import { calendarDaysAgo, formatDay } from "./dates.js";
 
 const TECH_NAMES: Array<[RegExp, string]> = [
   [/\bc\+\+/g, " cplusplus "],
@@ -181,14 +183,17 @@ export function planTrustUpdates(
 }
 
 /**
- * "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov"; null when there is no date.
- * A publish date more than a day after we first saw the listing was re-stamped by the
+ * "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov 2026"; null when there is no
+ * date. Days are calendar days in `timeZone` (UTC when missing or unknown), so a listing
+ * posted late yesterday for the user reads "yesterday" even when under 24 hours old. A
+ * publish date more than a day after we first saw the listing was re-stamped by the
  * board, so the first-seen date is used instead.
  */
 export function listingAgeLabel(
   postedAt: Date | null,
   firstSeenAt: Date | null,
   now: Date,
+  timeZone?: string | null,
 ): string | null {
   const posted =
     postedAt !== null &&
@@ -196,14 +201,9 @@ export function listingAgeLabel(
   const since = posted ? postedAt : firstSeenAt;
   if (!since) return null;
   const verb = posted ? "Posted" : "First seen";
-  const days = ageInDays(since, now);
+  const days = calendarDaysAgo(since, now, timeZone);
   if (days === 0) return `${verb} today`;
   if (days === 1) return `${verb} yesterday`;
   if (days < 30) return `${verb} ${days} days ago`;
-  const date = since.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-  return `${verb} ${date}`;
+  return `${verb} ${formatDay(since, timeZone)}`;
 }

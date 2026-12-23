@@ -92,6 +92,17 @@ describe("trustLabel", () => {
     );
   });
 
+  it("labels the age in the zone it is given", () => {
+    const rated = {
+      trustLevel: "high" as const,
+      trustReasons: [],
+      postingPostedAt: "2026-12-21T20:00:00Z",
+      postingFirstSeenAt: null,
+    };
+    expect(trustLabel(rated, NOW, "Asia/Kolkata")?.text).toBe("Posted today");
+    expect(trustLabel(rated, NOW)?.text).toBe("Posted yesterday");
+  });
+
   it("shows nothing for a job with no rated listing", () => {
     expect(
       trustLabel(

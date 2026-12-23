@@ -19,12 +19,14 @@ const toDate = (iso: string | null): Date | null => (iso ? new Date(iso) : null)
 export function trustLabel(
   app: TrustFields,
   now: Date,
+  timeZone?: string | null,
 ): { text: string; tone: "neutral" | "caution" } | null {
   if (app.trustLevel == null) return null;
   const reasons = app.trustReasons ?? [];
   const ageReason = reasons.find(isAgeReason);
   const lead =
-    ageReason ?? listingAgeLabel(toDate(app.postingPostedAt), toDate(app.postingFirstSeenAt), now);
+    ageReason ??
+    listingAgeLabel(toDate(app.postingPostedAt), toDate(app.postingFirstSeenAt), now, timeZone);
   const parts = [lead, ...reasons.filter((r) => r !== ageReason)].filter((p): p is string =>
     Boolean(p),
   );
