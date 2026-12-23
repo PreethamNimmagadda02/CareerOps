@@ -1,8 +1,8 @@
 import type { Job } from "../../types.js";
 import { COUNTRY_CODES, countryFromName, countryName } from "../geo/countries.js";
-import { foldText, unicodeWordPattern } from "../geo/fold.js";
+import { foldText, nameKey, unicodeWordPattern } from "../geo/fold.js";
 import { locationWithCountry, placeInfo } from "../geo/places.js";
-import { REGION_NAMES, regionMembers } from "../geo/regions.js";
+import { REGIONS, REGION_NAMES, regionMembers } from "../geo/regions.js";
 import { REMOTE_WORDS, WORLDWIDE_WORDS } from "../world-words.js";
 import type { BoardJobs } from "./types.js";
 
@@ -161,6 +161,15 @@ export interface BoardPlace {
 const WORLDWIDE_PATTERN = unicodeWordPattern(WORLDWIDE_WORDS);
 const MAX_REGION_WORDS = Math.max(...REGION_NAMES.map((name) => name.split(" ").length));
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+/** Where a text is cut to read each place it names on its own: commas, ";", "|", "/", brackets, line breaks. */
+const SEGMENT_SEPARATORS = /[,;|/()[\]\r\n]+/;
+/** Region acronyms that are also words ("sea", "eu"), by nameKey. Inside text they count only in capitals. */
+const ACRONYM_ONLY_KEYS: ReadonlySet<string> = (() => {
+  const named = new Set(REGIONS.flatMap((region) => region.names.map(nameKey)));
+  return new Set(
+    REGIONS.flatMap((region) => region.capitalsOnly.map(nameKey)).filter((key) => !named.has(key)),
+  );
+})();
 const countryNamePatterns = new Map<string, RegExp>();
 
 /** The text cut at ";", "|" and line breaks that are outside "()" and "[]", as Part 1 reads places. */
@@ -182,16 +191,37 @@ function splitPlaces(text: string): string[] {
   return places;
 }
 
-/** Some run of words in the text is a region ("Europe", "EMEA", "Latin America"). */
+/**
+ * Some run of words in the text is a region ("Europe", "EMEA", "Latin America"). An acronym that
+ * is also a word counts only in capitals: "Remote - SEA" names a region, "Sea Point" doesn't.
+ */
 function namesRegion(text: string): boolean {
   const words = text.match(WORD) ?? [];
   for (let start = 0; start < words.length; start += 1) {
     const last = Math.min(words.length, start + MAX_REGION_WORDS);
     for (let end = start + 1; end <= last; end += 1) {
-      if (regionMembers(words.slice(start, end).join(" ")) !== null) return true;
+      const run = words.slice(start, end).join(" ");
+      if (ACRONYM_ONLY_KEYS.has(nameKey(run)) && run !== run.toUpperCase()) continue;
+      if (regionMembers(run) !== null) return true;
     }
   }
   return false;
+}
+
+/**
+ * The countries the text names outright, by name, alias or code ("Canada", "TX"): each segment
+ * of the text is read on its own, and a segment that names a city is left out, because a city
+ * name can mean places in several countries ("Birmingham", "London").
+ */
+function explicitCountries(text: string): ReadonlySet<string> {
+  const named = new Set<string>();
+  for (const segment of text.split(SEGMENT_SEPARATORS)) {
+    if (segment.trim() === "") continue;
+    const info = placeInfo(segment);
+    if (info.cities.length > 0) continue;
+    for (const country of info.countries) named.add(country);
+  }
+  return named;
 }
 
 /** The text already has the country's English name as words ("Georgia" with GE). */
@@ -206,26 +236,27 @@ function namesCountryInEnglish(text: string, code: string): boolean {
 
 /**
  * `text` with the board's country added, only when that can't contradict it: the text isn't
- * worldwide ("Remote - Worldwide", "Anywhere"), names no region ("Remote - Europe"), names no
- * other country ("Toronto, Canada" with US), and doesn't already hold the country's English
+ * worldwide ("Remote - Worldwide", "Anywhere"), names no region ("Remote - Europe"), doesn't
+ * name another country outright ("Toronto, Canada" with US; a country that only a city
+ * implies doesn't count: "Birmingham" with US), and doesn't already hold the country's English
  * name ("Georgia" with GE). Otherwise the text stands as it is.
  */
 function withBoardCountry(text: string, code: string): string {
   if (WORLDWIDE_PATTERN.test(foldText(text)) || namesRegion(text)) return text;
   if (namesCountryInEnglish(text, code)) return text;
-  const named = placeInfo(text).countries;
-  if (named.length > 0 && !named.includes(code)) return text;
+  const named = explicitCountries(text);
+  if (named.size > 0 && !named.has(code)) return text;
   return locationWithCountry(text, code);
 }
 
 /**
  * A job's location text from the places its board names, so every later reader (matching,
  * eligibility, trust) sees the board's country and remote flag.
+ * - A place gets the board's country when countryCodeOf(country) knows it and withBoardCountry
+ *   allows it. This reads the place's whole text, as Part 1 does: when any part of it names the
+ *   country already, nothing is added.
  * - A place whose text holds several places (cut at ";", "|" or a line break, outside brackets)
- *   becomes one place each.
- * - Each place gets the board's country when countryCodeOf(country) knows it and withBoardCountry
- *   allows it, else it stays str(text). Empty places are dropped, and so are places that fold the
- *   same.
+ *   then becomes one place each. Empty places are dropped, and so are places that fold the same.
  * - The places are joined with "; ". It is the only separator Part 1's `placeInfo` splits
  *   places on (with "|" and line breaks); in one part it drops places that disagree, so
  *   "Berlin / Portugal" would read as Portugal alone.
@@ -237,13 +268,9 @@ export function boardLocation(places: readonly BoardPlace[], remote: boolean): s
   const named: string[] = [];
   for (const place of places) {
     const code = countryCodeOf(place.country);
-    const texts = (typeof place.text === "string" ? splitPlaces(place.text) : [place.text])
-      .map(str)
-      .filter((text) => text !== "");
+    const text = typeof place.text === "string" ? place.text : str(place.text);
     // A place with no text of its own still carries its country: "" with DE is "Germany".
-    for (const text of texts.length > 0 ? texts : [""]) {
-      named.push(code === null ? text : withBoardCountry(text, code));
-    }
+    named.push(...splitPlaces(code === null ? text : withBoardCountry(text, code)));
   }
   const distinct = distinctTexts(named);
   if (!remote) return distinct.join("; ");

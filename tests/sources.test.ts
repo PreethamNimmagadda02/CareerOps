@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { placeInfo } from "../src/lib/geo/places.js";
 import { companiesSafeToRetire, scanCompany } from "../src/lib/scanner.js";
 import { ashby } from "../src/lib/sources/ashby.js";
 import { greenhouse } from "../src/lib/sources/greenhouse.js";
@@ -517,15 +518,52 @@ describe("a board's country is never added against the text", () => {
     ["Remote - Europe", "DE", true, "Remote - Europe"],
     ["Remote - EMEA", "GB", true, "Remote - EMEA"],
     ["Toronto, Canada", "US", false, "Toronto, Canada"],
-    ["Toronto", "US", false, "Toronto"],
+    ["Remote (Canada)", "US", true, "Remote (Canada)"],
+    ["Remote - SEA", "SG", true, "Remote - SEA"],
+    ["Remote - EU", "DE", true, "Remote - EU"],
     ["Georgia", "GE", false, "Georgia"],
     ["Georgia", "US", false, "Georgia, United States"],
+    ["Sea Point", "ZA", false, "Sea Point, South Africa"],
     ["Remote", "US", true, "Remote, United States"],
     ["Kifisia", "GR", false, "Kifisia, Greece"],
     ["Berlin", "DE", false, "Berlin"],
     ["", "DE", true, "Germany (Remote)"],
   ])("%j with %s (remote: %s) is %j", (text, country, remote, out) => {
     expect(boardLocation([{ text, country }], remote)).toBe(out);
+  });
+});
+
+describe("a city alone does not block the board's country", () => {
+  it.each([
+    ["Birmingham", "US", "Birmingham, United States", "US"],
+    ["London", "CA", "London, Canada", "CA"],
+    ["East London", "ZA", "East London, South Africa", "ZA"],
+    ["Valencia", "VE", "Valencia, Venezuela", "VE"],
+    ["Toronto", "US", "Toronto, United States", "US"],
+  ])("%j with %s is %j, and reads as %s", (text, country, out, read) => {
+    const location = boardLocation([{ text, country }], false);
+    expect(location).toBe(out);
+    expect(placeInfo(location).countries).toEqual([read]);
+  });
+
+  it("still leaves the text alone when it names another country outright", () => {
+    expect(boardLocation([{ text: "Toronto, Canada", country: "US" }], false)).toBe(
+      "Toronto, Canada",
+    );
+    expect(boardLocation([{ text: "London (Canada)", country: "US" }], false)).toBe(
+      "London (Canada)",
+    );
+    expect(boardLocation([{ text: "Paris / Canada", country: "US" }], false)).toBe(
+      "Paris / Canada",
+    );
+    expect(boardLocation([{ text: "Dallas, TX", country: "CA" }], false)).toBe("Dallas, TX");
+  });
+
+  it("counts a country the text names in any segment", () => {
+    expect(boardLocation([{ text: "London, Canada; Berlin", country: "US" }], false)).toBe(
+      "London, Canada; Berlin",
+    );
+    expect(boardLocation([{ text: "Austin, TX", country: "US" }], false)).toBe("Austin, TX");
   });
 });
 
