@@ -47,6 +47,11 @@ export default function PrivacyPage() {
           <li>
             Your name, email address and picture from Google or GitHub, which you sign in with.
           </li>
+          <li>
+            The sign-in tokens Google or GitHub issue when you sign in. They are stored with your
+            account and used only for signing in. They are deleted with your account and never
+            included in your download.
+          </li>
           <li>Your résumé file, and the profile and CV made from it, with your edits.</li>
           <li>
             The jobs we find for you or you add, with their scores, AI reports, your notes and
@@ -71,6 +76,10 @@ export default function PrivacyPage() {
             {otherProviders && ` CareerOps can also be set to use ${otherProviders}.`}
           </li>
           <li>Google or GitHub, only to sign you in.</li>
+          <li>
+            Your profile picture is loaded from Google&apos;s or GitHub&apos;s servers, so your
+            browser contacts them when it shows the picture.
+          </li>
           <li>No ads, analytics or tracking.</li>
         </ul>
       </Section>
@@ -87,7 +96,10 @@ export default function PrivacyPage() {
 
       <Section title="How long we keep it">
         <ul className={LIST}>
-          <li>Your data: until you delete your account.</li>
+          <li>
+            Your data: until you delete your account, at the longest. A suggested job you never
+            acted on is taken off your list after its listing closes.
+          </li>
           <li>
             A résumé or tailored PDF you replace or remove: the old copy is kept until you delete
             your account.
@@ -105,8 +117,9 @@ export default function PrivacyPage() {
             <Link href={DATA_LINK} className={LINK}>
               Profile → Your data
             </Link>{" "}
-            → Download my data. You get one file with everything above. Files like your résumé are
-            listed by name; download them in CareerOps.
+            → Download my data. You get one file with everything above, except sign-in tokens and
+            the logs of your runs. Files like your résumé are listed by name; download them in
+            CareerOps.
           </li>
           <li>
             Delete:{" "}

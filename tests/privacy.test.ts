@@ -98,6 +98,22 @@ describe("the privacy notice", () => {
     expect(html).toContain(PRIVACY_CONTACT ?? CONTACT_PLACEHOLDER);
   });
 
+  it("names the sign-in tokens, the picture requests and the pruned jobs", () => {
+    const html = renderToStaticMarkup(createElement(PrivacyPage));
+    for (const text of [
+      // Account rows hold the OAuth tokens; the export reads only provider, type and id.
+      "The sign-in tokens Google or GitHub issue when you sign in.",
+      "never included in your download",
+      "everything above, except sign-in tokens and the logs of your runs",
+      // user.image is a Google or GitHub URL, shown with a plain <img>.
+      "so your browser contacts them when it shows the picture",
+      // The scan prunes untouched suggested jobs once their posting is inactive.
+      "until you delete your account, at the longest",
+      "A suggested job you never acted on is taken off your list after its listing closes.",
+    ])
+      expect(html).toContain(text);
+  });
+
   it("links the footer and the AI note to the privacy page", () => {
     expect(renderToStaticMarkup(createElement(SiteFooter))).toContain('href="/privacy"');
     const note = renderToStaticMarkup(createElement(AiNote));
