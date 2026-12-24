@@ -280,6 +280,7 @@ describe("subdivisions", () => {
       BR: 27,
       MX: 32,
       DE: 16,
+      PK: 2,
       GB: 4,
     });
 

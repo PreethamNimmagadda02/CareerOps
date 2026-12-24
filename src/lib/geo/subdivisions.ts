@@ -244,6 +244,12 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
     [["SH"], ["Schleswig-Holstein"]],
     [["TH"], ["Thuringia", "Thüringen"]],
   ]),
+  // Pakistan: 2 provinces, by name only. Sindh, so "Hyderabad, Sindh" is in Pakistan; Punjab is
+  // also a state of India, so on its own it gives no country.
+  ...inCountry("PK", [
+    [[], ["Punjab"]],
+    [[], ["Sindh"]],
+  ]),
   // United Kingdom: the 4 nations.
   ...inCountry("GB", [
     [["ENG"], ["England"]],
@@ -258,8 +264,6 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
  * it. Names only, no codes: they exist so that such a name on its own gives no single country.
  */
 export const SHARED_SUBDIVISION_NAMES: readonly Subdivision[] = [
-  // Punjab is a state of India and a province of Pakistan.
-  { country: "PK", codes: [], names: ["Punjab"] },
   // Amazonas is a state of Brazil and of Venezuela, and a department of Colombia and of Peru.
   { country: "CO", codes: [], names: ["Amazonas"] },
   { country: "PE", codes: [], names: ["Amazonas"] },

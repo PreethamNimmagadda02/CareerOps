@@ -11,6 +11,7 @@ import {
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
 import { freeMovementCountries } from "../src/lib/geo/free-movement.js";
+import { SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import type { WorkRights } from "../src/lib/work-rights.js";
 
@@ -420,5 +421,163 @@ describe("judgeEligibility, worldwide limits and time zones written with a count
     });
     // A second time zone in another country still opens it.
     expect(jobNeed(limitedTo(["US time zones", "UK time zones"]), IN, LONDON).need).toBe("unknown");
+  });
+});
+
+describe("judgeEligibility, a state in a limit, an exclusion, twin towns (fix round 1)", () => {
+  const FOUND = "Remote within these places only";
+  const DE_CITIZEN = ctx(EU, ["DE"]);
+  const BR_CITIZEN = ctx({ countries: ["BR"], known: true }, ["BR"]);
+  const GREEN_CARD = eligibilityContext({
+    location: { country: "United States", visa_status: "Green card holder" },
+  } as unknown as Profile);
+  const stateCodes = SUBDIVISIONS.filter((s) => s.country === "US").flatMap((s) => s.codes);
+  const limited = (value: string[], quote: string | null, sponsorship = CANT_SPONSOR) =>
+    quiet({ sponsorship, remoteScope: { value, quote } });
+  const SPONSORS = { value: "yes" as const, quote: "We sponsor visas" };
+
+  it("reads every US state code as a US state code", () => {
+    expect(stateCodes).toContain("CA");
+    expect(stateCodes).toContain("GA");
+    expect(stateCodes.length).toBeGreaterThanOrEqual(51);
+  });
+
+  it("a US state name or code in a remote limit never blocks a US citizen or green-card holder", () => {
+    const entries = ["Georgia", "Remote (CA)", "Remote - CA", "Remote (GA)", ...stateCodes];
+    for (const entry of entries) {
+      for (const user of [USC, GREEN_CARD]) {
+        for (const quote of [FOUND, null]) {
+          for (const sponsorship of [CANT_SPONSOR, SPONSORS]) {
+            for (const location of [null, "Atlanta, GA"]) {
+              const out = judgeEligibility(limited([entry], quote, sponsorship), user, location);
+              expect(out.status, `${entry} ${quote} ${sponsorship.value} ${location}`).not.toBe(
+                "blocked",
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("a US state name or code in a remote limit never blocks an Indian, German or Brazilian user", () => {
+    for (const entry of [
+      "Georgia",
+      "CA",
+      "Remote (CA)",
+      "GA",
+      "PA",
+      "DE",
+      "IL",
+      "MA",
+      "TN",
+      "VA",
+    ]) {
+      for (const user of [IN, DE_CITIZEN, BR_CITIZEN]) {
+        for (const sponsorship of [CANT_SPONSOR, SPONSORS]) {
+          const out = judgeEligibility(limited([entry], FOUND, sponsorship), user, null);
+          expect(out.status, `${entry} ${sponsorship.value}`).not.toBe("blocked");
+        }
+      }
+    }
+  });
+
+  it("a guessed country in a limit pins nothing", () => {
+    for (const entry of ["Georgia", "CA", "Remote (CA)", "GA", "us"]) {
+      expect(jobPlaces(limited([entry], FOUND), null).pinned, entry).toEqual([]);
+    }
+    // A country written out still pins, as before.
+    expect(jobPlaces(limited(["Canada"], FOUND), null).pinned).toEqual(["CA"]);
+    expect(jobPlaces(limited(["UK"], FOUND), null).pinned).toEqual(["GB"]);
+    // A posting that sponsors, limited to "Georgia": a check for a US citizen, as at ba91700.
+    expect(judgeEligibility(limited(["Georgia"], FOUND, SPONSORS), USC, null).status).toBe("check");
+    expect(judgeEligibility(limited(["Georgia"], FOUND, SPONSORS), USC, "Atlanta, GA").status).toBe(
+      "check",
+    );
+  });
+
+  const EXCLUSIONS = [
+    "Remote (Anywhere but India)",
+    "Anywhere but India",
+    "LATAM (not Brazil)",
+    "Remote (not available in Brazil)",
+    "Remote (Non-US)",
+    "International (non-US)",
+    "Remote, ex-US",
+    "Remote (no US)",
+    "Remote - Non-USA",
+    "Remote (Non-Canada)",
+    "Remote, not available in Germany",
+    "Remote (outside the US)",
+    "Remote, excluding Brazil",
+    "Remote - LATAM (excluding Brazil)",
+  ];
+
+  it.each(EXCLUSIONS)("an exclusion never blocks anyone, as a location or a limit: %j", (text) => {
+    for (const user of [USC, GREEN_CARD, DE_CITIZEN, BR_CITIZEN, IN]) {
+      for (const sponsorship of [CANT_SPONSOR, SPONSORS]) {
+        const asLocation = judgeEligibility(quiet({ sponsorship }), user, text);
+        expect(asLocation.status, `location, ${sponsorship.value}`).not.toBe("blocked");
+        const asLimit = judgeEligibility(limited([text], FOUND, sponsorship), user, null);
+        expect(asLimit.status, `limit, ${sponsorship.value}`).not.toBe("blocked");
+      }
+    }
+  });
+
+  it.each([
+    ["Remote (Anywhere but India)", "IN"],
+    ["LATAM (not Brazil)", "BR"],
+    ["Remote (not available in Brazil)", "BR"],
+    ["Remote (Non-US)", "US"],
+    ["International (non-US)", "US"],
+    ["Remote, ex-US", "US"],
+    ["Remote (no US)", "US"],
+    ["Remote - Non-USA", "US"],
+    ["Remote (Non-Canada)", "CA"],
+    ["Remote, not available in Germany", "DE"],
+    ["Remote (outside the US)", "US"],
+  ])("an exclusion is never read as the excluded country: %j", (text, excluded) => {
+    expect(jobPlaces(null, text).pinned).not.toContain(excluded);
+    expect(jobPlaces(limited([text], FOUND), null).pinned).not.toContain(excluded);
+    expect(jobPlaces(limited([text], FOUND), null).countries).not.toContain(excluded);
+  });
+
+  it("a remote job not available in one country is ok for a US citizen", () => {
+    for (const sponsorship of [CANT_SPONSOR, SPONSORS]) {
+      expect(
+        judgeEligibility(quiet({ sponsorship }), USC, "Remote (not available in Brazil)"),
+      ).toEqual({ status: "ok", reasons: [] });
+    }
+  });
+
+  it("'not' before a word that names no place is no exclusion", () => {
+    expect(jobPlaces(null, "Not remote - Austin, TX").pinned).toEqual(["US"]);
+    expect(jobPlaces(null, "Austin, TX (no relocation)").pinned).toEqual(["US"]);
+  });
+
+  it("a twin town on its own pins no country, so its own citizens aren't blocked", () => {
+    const canadian = ctx({ countries: ["CA"], known: true }, ["CA"]);
+    const pakistani = ctx({ countries: ["PK"], known: true }, ["PK"]);
+    const british = ctx({ countries: ["GB"], known: true }, ["GB"]);
+    const cant = quiet({ sponsorship: CANT_SPONSOR });
+    expect(judgeEligibility(cant, canadian, "Kingston").status).not.toBe("blocked");
+    expect(judgeEligibility(cant, canadian, "Victoria").status).not.toBe("blocked");
+    expect(judgeEligibility(cant, british, "Perth").status).not.toBe("blocked");
+    expect(judgeEligibility(cant, pakistani, "Hyderabad").status).not.toBe("blocked");
+    expect(judgeEligibility(cant, pakistani, "Hyderabad, Sindh")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+    expect(jobPlaces(null, "Hyderabad, Telangana").pinned).toEqual(["IN"]);
+    expect(jobPlaces(null, "Kingston, ON").pinned).toEqual(["CA"]);
+    expect(jobPlaces(null, "Victoria, BC").pinned).toEqual(["CA"]);
+    expect(jobPlaces(null, "Perth, WA").pinned).toEqual(["AU"]);
+  });
+
+  it("a limit to 'IN' is India, not the filler word 'in'", () => {
+    const india = limited(["IN"], FOUND, SPONSORS);
+    expect(jobPlaces(india, null).anywhere).toBe(false);
+    expect(judgeEligibility(india, USC, null).status).toBe("check");
+    expect(judgeEligibility(india, IN, null)).toEqual({ status: "ok", reasons: [] });
   });
 });

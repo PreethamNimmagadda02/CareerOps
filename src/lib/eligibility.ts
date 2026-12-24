@@ -27,7 +27,14 @@ import { placeInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
-import { REMOTE_WORDS, TIME_ZONE_CODES, TIME_ZONE_WORDS, WORLDWIDE_WORDS } from "./world-words.js";
+import {
+  EXCLUSION_BUT_AFTER_WORDS,
+  EXCLUSION_WORDS,
+  REMOTE_WORDS,
+  TIME_ZONE_CODES,
+  TIME_ZONE_WORDS,
+  WORLDWIDE_WORDS,
+} from "./world-words.js";
 
 // Moved to work-rights.ts; re-exported so existing imports keep working.
 export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
@@ -591,12 +598,53 @@ function withoutRegionSegments(text: string): string {
 }
 
 /**
+ * Exclusion wording `placeInfo` doesn't read itself, before a place: "non-US", "Non-USA", "ex-US",
+ * "not Brazil", "not available in Germany".
+ */
+const NEGATED_PLACE =
+  /\b(?:non(?:-|\s+)|ex-|not\s+(?:(?:available|open|eligible)\s+)?(?:(?:in|to|for)\s+)?)/giu;
+/** "no" before a code in capitals ("Remote (no US)"); never before a name, as "no Brasil" is Portuguese for "in Brazil". */
+const NO_BEFORE_CODE = /\b[Nn]o\s+(?=[A-Z]{2,3}\b)/gu;
+
+/**
+ * The text with each exclusion `placeInfo` doesn't read (`NEGATED_PLACE`, `NO_BEFORE_CODE`)
+ * written as "except", which it does: "Remote (Non-US)" reads as "Remote (except US)", anywhere
+ * but the US. Only where a place follows in the same segment, so "Not remote" stays as it is.
+ */
+function withExclusionsSpelledOut(text: string): string {
+  const spell = (match: string, offset: number, whole: string): string => {
+    const rest = whole.slice(offset + match.length);
+    const end = rest.search(PLACE_SEGMENT_BREAK);
+    const following = end === -1 ? rest : rest.slice(0, end);
+    return placeInfo(following).countries.length > 0 ? "except " : match;
+  };
+  return text.replace(NEGATED_PLACE, spell).replace(NO_BEFORE_CODE, spell);
+}
+
+let exclusionPattern: RegExp | undefined;
+
+/**
+ * True when the text takes a place out: an exclusion `placeInfo` reads ("except", "outside",
+ * "excl.", "anywhere but") or one `withExclusionsSpelledOut` writes out.
+ */
+function excludesPlace(text: string): boolean {
+  exclusionPattern ??= unicodeWordPattern([
+    ...EXCLUSION_WORDS,
+    ...EXCLUSION_BUT_AFTER_WORDS.map((word) => `${word} but`),
+  ]);
+  return exclusionPattern.test(nameKey(text)) || withExclusionsSpelledOut(text) !== text;
+}
+
+/**
  * A job location: a whole region gives its members, pinning none; otherwise the countries
  * `placeInfo` reads, of which those still named once every region segment is blanked out are
- * pinned. Never a whole-text country name: "Remote (PT)" is Pacific Time, not Portugal.
+ * pinned. Never a whole-text country name: "Remote (PT)" is Pacific Time, not Portugal. An
+ * excluded place is never read (`withExclusionsSpelledOut`): "LATAM (not Brazil)" is Latin
+ * America without Brazil, and "Remote (Non-US)" names no country.
  */
-function readPlace(text: string | null): Places {
-  if (text === null || text.trim() === "") return NO_PLACES;
+function readPlace(location: string | null): Places {
+  if (location === null || location.trim() === "") return NO_PLACES;
+  const text = withExclusionsSpelledOut(location);
   const members = regionMembers(text);
   if (members !== null) return { ...NO_PLACES, countries: members };
   const { countries } = placeInfo(text);
@@ -647,36 +695,47 @@ function timeZoneCountries(entry: string): readonly string[] {
 
 /**
  * One entry of a remote limit, read in this order: a whole region (its members, pinning none); a
- * time zone (no countries, only the ones it is written with); an entry that mentions a region
- * (read as a location, so the region pins nothing: "Remote - NA" is never Namibia); a country
- * name (pinned); else as a location.
+ * time zone (no countries, only the ones it is written with); else as a location (`readPlace`),
+ * so a region in it pins nothing ("Remote - NA" is never Namibia) and a US state is no country
+ * ("Georgia", "CA" and "Remote (CA)" read as nothing). Only when that reads nothing, and the entry
+ * excludes no place, is the whole entry tried as a country name, and then only as a guess that
+ * pins nothing (`Places.unpinned`): "IN" or "Georgia" fits someone who can work in India or
+ * Georgia, and blocks no one.
  */
 function readLimitEntry(entry: string): Places {
   if (entry.trim() === "") return NO_PLACES;
   const members = regionMembers(entry);
   if (members !== null) return { ...NO_PLACES, countries: members };
   if (isTimeZoneEntry(entry)) return { ...NO_PLACES, zoned: timeZoneCountries(entry) };
-  if (mentionsRegion(entry)) return readPlace(entry);
-  const country = countryFromName(entry);
-  if (country !== null) return { ...NO_PLACES, countries: [country], pinned: [country] };
-  return readPlace(entry);
+  const place = readPlace(entry);
+  if (place.countries.length > 0 || excludesPlace(entry)) return place;
+  const guess = countryFromName(entry);
+  return guess === null ? NO_PLACES : { ...NO_PLACES, countries: [guess], unpinned: [guess] };
 }
 
 let anywherePhrasePattern: RegExp | undefined;
 
 /**
  * A remote-limit entry made only of remote or worldwide words, or of nothing: "Worldwide",
- * "Global", "International", "Remote", "(remote)", "". It limits the role to no place.
+ * "Global", "International", "Remote", "(remote)", "". It limits the role to no place. Filler
+ * words count only beside such a word ("Remote only"), and never one written as a code in
+ * capitals: "IN" is India, not the word "in".
  */
 function isAnywhereEntry(entry: string): boolean {
   anywherePhrasePattern ??= new RegExp(
     unicodeWordPattern([...REMOTE_WORDS, ...WORLDWIDE_WORDS]).source,
     "gu",
   );
-  return nameKey(entry)
-    .replace(anywherePhrasePattern, " ")
+  const key = nameKey(entry);
+  const rest = key.replace(anywherePhrasePattern, " ");
+  if (rest.trim() === "") return true;
+  if (rest === key) return false;
+  const codes = (entry.match(ENTRY_WORD) ?? [])
+    .filter((word) => /^[A-Z]{2}$/.test(word))
+    .map((word) => word.toLowerCase());
+  return rest
     .split(" ")
-    .every((word) => word === "" || ENTRY_FILLER_WORDS.includes(word));
+    .every((word) => word === "" || (ENTRY_FILLER_WORDS.includes(word) && !codes.includes(word)));
 }
 
 /** REMOTE_SCOPE ANYWHERE, or a list made only of entries that limit the role to no place. */
@@ -708,7 +767,7 @@ function readJobPlaces(
     isAnywhereScope(scope) ||
     (countries.length === 0 &&
       jobLocation !== null &&
-      placeInfo(jobLocation).remoteCountries === "anywhere");
+      placeInfo(withExclusionsSpelledOut(jobLocation)).remoteCountries === "anywhere");
   return { countries, pinned, anywhere, unpinned, zoned };
 }
 

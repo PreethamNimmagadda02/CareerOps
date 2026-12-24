@@ -221,7 +221,7 @@ describe("placeInfo", () => {
     ["Porto Alegre", ["BR"], ["porto alegre|BR"]],
     ["Porto", ["PT"], ["porto|PT"]],
     ["Kingston upon Thames", ["GB"], ["kingston upon thames|GB"]],
-    ["Kingston", ["JM"], ["kingston|JM"]],
+    ["Kingston, Jamaica", ["JM"], ["kingston|JM"]],
     ["Santiago de Compostela", ["ES"], ["santiago de compostela|ES"]],
     ["Santiago de Querétaro", ["MX"], ["queretaro|MX"]],
     ["Santiago de los Caballeros", ["DO"], ["santiago de los caballeros|DO"]],
@@ -460,13 +460,32 @@ describe("placeInfo", () => {
 
   it.each<Row>([
     ["Lahore, Punjab, Pakistan", ["PK"], ["lahore|PK"]],
-    ["Victoria, BC", ["CA"], []],
+    ["Victoria, BC", ["CA"], ["victoria|CA"]],
     ["Birmingham, Alabama", ["US"], []],
-    ["Perth, Scotland", ["GB"], []],
-    ["Hyderabad, Sindh, Pakistan", ["PK"], []],
+    ["Perth, Scotland", ["GB"], ["perth|GB"]],
+    ["Hyderabad, Sindh, Pakistan", ["PK"], ["hyderabad|PK"]],
     ["London, Canada", ["CA"], []],
   ])("drops a city or state the next place contradicts: %j", (text, countries, cities) => {
     expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it.each<CountriesRow>([
+    // Twin towns: on its own the name gives no country; beside its state or country, that one.
+    ["Kingston", []],
+    ["Kingston, ON", ["CA"]],
+    ["Kingston, Jamaica", ["JM"]],
+    ["Perth", []],
+    ["Perth, WA", ["AU"]],
+    ["Perth, Scotland", ["GB"]],
+    ["Victoria", []],
+    ["Victoria, BC", ["CA"]],
+    ["Hyderabad", []],
+    ["Hyderabad, Telangana", ["IN"]],
+    ["Hyderabad, India", ["IN"]],
+    ["Hyderabad, Sindh", ["PK"]],
+    ["Karachi, Sindh", ["PK"]],
+  ])("a name two countries' towns share gives neither on its own: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
   });
 
   it.each<Row>([
