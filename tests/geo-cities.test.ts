@@ -16,6 +16,7 @@ const SAMPLE: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["kolkata|IN", ["Calcutta"]],
   ["pune|IN", ["Poona"]],
   ["delhi|IN", ["New Delhi"]],
+  ["hyderabad|IN", ["Hyderabad"]],
   ["tokyo|JP", ["東京", "東京都"]],
   ["osaka|JP", ["大阪"]],
   ["seoul|KR", ["서울"]],
@@ -139,9 +140,7 @@ describe("citiesNamed", () => {
     expect(keysNamed("San José")).toEqual(["san jose|CR", "san jose|US"]);
     expect(keysNamed("Newcastle")).toEqual(["newcastle upon tyne|GB", "newcastle|AU"]);
     expect(keysNamed("Alexandria")).toEqual(["alexandria|EG", "alexandria|US"]);
-    expect(keysNamed("Hyderabad")).toEqual(["hyderabad|IN", "hyderabad|PK"]);
     expect(keysNamed("Kingston")).toEqual(["kingston|CA", "kingston|JM"]);
-    expect(keysNamed("Perth")).toEqual(["perth|AU", "perth|GB"]);
   });
 
   it("shares no other name across countries", () => {
@@ -155,15 +154,7 @@ describe("citiesNamed", () => {
       .filter(([, countries]) => countries.size > 1)
       .map(([name]) => name)
       .sort();
-    expect(shared).toEqual([
-      "alexandria",
-      "cambridge",
-      "hyderabad",
-      "kingston",
-      "newcastle",
-      "perth",
-      "san jose",
-    ]);
+    expect(shared).toEqual(["alexandria", "cambridge", "kingston", "newcastle", "san jose"]);
   });
 
   // Kept on purpose: everyday English words, but real hiring hubs and rarely anything else in a location field.

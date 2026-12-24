@@ -555,15 +555,19 @@ describe("judgeEligibility, a state in a limit, an exclusion, twin towns (fix ro
     expect(jobPlaces(null, "Austin, TX (no relocation)").pinned).toEqual(["US"]);
   });
 
-  it("a twin town on its own pins no country, so its own citizens aren't blocked", () => {
+  it("a twin town on its own pins no country, and a hub's name pins the hub", () => {
     const canadian = ctx({ countries: ["CA"], known: true }, ["CA"]);
     const pakistani = ctx({ countries: ["PK"], known: true }, ["PK"]);
     const british = ctx({ countries: ["GB"], known: true }, ["GB"]);
     const cant = quiet({ sponsorship: CANT_SPONSOR });
     expect(judgeEligibility(cant, canadian, "Kingston").status).not.toBe("blocked");
     expect(judgeEligibility(cant, canadian, "Victoria").status).not.toBe("blocked");
-    expect(judgeEligibility(cant, british, "Perth").status).not.toBe("blocked");
-    expect(judgeEligibility(cant, pakistani, "Hyderabad").status).not.toBe("blocked");
+    // Bare "Perth" and "Hyderabad" are the hubs, Australia's and India's.
+    expect(judgeEligibility(cant, british, "Perth").status).toBe("blocked");
+    expect(judgeEligibility(cant, pakistani, "Hyderabad").status).toBe("blocked");
+    expect(jobPlaces(null, "Perth").pinned).toEqual(["AU"]);
+    expect(jobPlaces(null, "Hyderabad").pinned).toEqual(["IN"]);
+    expect(judgeEligibility(cant, IN, "Hyderabad")).toEqual({ status: "ok", reasons: [] });
     expect(judgeEligibility(cant, pakistani, "Hyderabad, Sindh")).toEqual({
       status: "ok",
       reasons: [],

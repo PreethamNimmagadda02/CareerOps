@@ -462,8 +462,8 @@ describe("placeInfo", () => {
     ["Lahore, Punjab, Pakistan", ["PK"], ["lahore|PK"]],
     ["Victoria, BC", ["CA"], ["victoria|CA"]],
     ["Birmingham, Alabama", ["US"], []],
-    ["Perth, Scotland", ["GB"], ["perth|GB"]],
-    ["Hyderabad, Sindh, Pakistan", ["PK"], ["hyderabad|PK"]],
+    ["Perth, Scotland", ["GB"], []],
+    ["Hyderabad, Sindh, Pakistan", ["PK"], []],
     ["London, Canada", ["CA"], []],
   ])("drops a city or state the next place contradicts: %j", (text, countries, cities) => {
     expect(placeInfo(text)).toEqual(place(countries, cities));
@@ -474,17 +474,24 @@ describe("placeInfo", () => {
     ["Kingston", []],
     ["Kingston, ON", ["CA"]],
     ["Kingston, Jamaica", ["JM"]],
-    ["Perth", []],
-    ["Perth, WA", ["AU"]],
-    ["Perth, Scotland", ["GB"]],
     ["Victoria", []],
     ["Victoria, BC", ["CA"]],
-    ["Hyderabad", []],
+  ])("a name two countries' towns share gives neither on its own: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    // A name shared with a smaller place keeps only the hub on its own; beside a state or country
+    // that contradicts it, the hub is dropped.
+    ["Perth", ["AU"]],
+    ["Perth, WA", ["AU"]],
+    ["Perth, Scotland", ["GB"]],
+    ["Hyderabad", ["IN"]],
     ["Hyderabad, Telangana", ["IN"]],
     ["Hyderabad, India", ["IN"]],
     ["Hyderabad, Sindh", ["PK"]],
     ["Karachi, Sindh", ["PK"]],
-  ])("a name two countries' towns share gives neither on its own: %j", (text, countries) => {
+  ])("a hub name reads as the hub unless its state says otherwise: %j", (text, countries) => {
     expect(placeInfo(text).countries).toEqual(countries);
   });
 

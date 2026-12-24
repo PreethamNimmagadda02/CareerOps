@@ -158,7 +158,6 @@ export const CITIES: readonly City[] = [
   { key: "islamabad|PK", country: "PK", names: ["Islamabad"] },
   { key: "rawalpindi|PK", country: "PK", names: ["Rawalpindi"] },
   { key: "faisalabad|PK", country: "PK", names: ["Faisalabad"] },
-  { key: "hyderabad|PK", country: "PK", names: ["Hyderabad"] },
   { key: "peshawar|PK", country: "PK", names: ["Peshawar"] },
   // Bangladesh
   { key: "dhaka|BD", country: "BD", names: ["Dhaka"] },
@@ -261,7 +260,6 @@ export const CITIES: readonly City[] = [
   { key: "cambridge|GB", country: "GB", names: ["Cambridge"] },
   { key: "oxford|GB", country: "GB", names: ["Oxford"] },
   { key: "belfast|GB", country: "GB", names: ["Belfast"] },
-  { key: "perth|GB", country: "GB", names: ["Perth"] },
   { key: "cardiff|GB", country: "GB", names: ["Cardiff", "Caerdydd"] },
   { key: "newcastle upon tyne|GB", country: "GB", names: ["Newcastle upon Tyne", "Newcastle"] },
   { key: "sheffield|GB", country: "GB", names: ["Sheffield"] },
