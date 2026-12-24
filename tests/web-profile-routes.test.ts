@@ -25,6 +25,11 @@ import { setAlertsEnabled } from "../src/lib/alerts.js";
 import { cancelBackgroundJobs } from "../src/lib/jobs.js";
 import { getCV, patchCV } from "../src/lib/cv-store.js";
 import { getProfile, patchProfile } from "../src/lib/profile-store.js";
+import {
+  eligibilityContext,
+  judgeEligibility,
+  type EligibilityFacts,
+} from "../src/lib/eligibility.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
@@ -351,8 +356,17 @@ describe("POST /api/profile/resume/extract", () => {
       expect(savedCountries()).toEqual(["IN"]);
     });
 
-    it("adds the country they live in when there is no visa status", async () => {
+    it("saves no countries for someone with no visa status when the résumé names none of theirs", async () => {
       resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({ location: { country: "Brazil" } } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toBeUndefined();
+    });
+
+    it("saves the résumé's countries as they are when one is where they live", async () => {
+      resumeSays(["Brazilian", "Indian"]);
       vi.mocked(getProfile).mockResolvedValue({ location: { country: "Brazil" } } as never);
 
       await extractResume();
@@ -360,7 +374,60 @@ describe("POST /api/profile/resume/extract", () => {
       expect(savedCountries()).toEqual(["BR", "IN"]);
     });
 
-    it("adds only the résumé's countries when there is no profile yet", async () => {
+    describe("a US user who never stated a visa", () => {
+      const BLANK_STATUS = { country: "United States", visa_status: "" };
+      /** Onsite in Austin; the posting can't sponsor. */
+      const CANT_SPONSOR: EligibilityFacts = {
+        sponsorship: { value: "no", quote: "We cannot sponsor visas" },
+        workAuthorization: { value: [], quote: null },
+        minYears: { value: null, quote: null },
+        clearance: { value: false, quote: null },
+        remoteScope: { value: "not_remote", quote: null },
+        languages: { value: [], quote: null },
+      };
+      /** How that posting reads for the profile as it is after the save. */
+      const statusAfterSave = () => {
+        const saved = vi.mocked(patchProfile).mock.calls[0]?.[1] as { location?: object };
+        const profile = { location: { ...BLANK_STATUS, ...saved.location } };
+        return judgeEligibility(CANT_SPONSOR, eligibilityContext(profile as never), "Austin, TX")
+          .status;
+      };
+
+      it("saves no countries when the résumé names none of the places they live, so the job still reads check", async () => {
+        resumeSays(["Indian"]);
+        vi.mocked(getProfile).mockResolvedValue({ location: BLANK_STATUS } as never);
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+        expect(statusAfterSave()).toBe("check");
+      });
+
+      it("saves no countries for a status the reader can't use, either", async () => {
+        resumeSays(["Indian citizen"]);
+        vi.mocked(getProfile).mockResolvedValue({
+          location: { ...BLANK_STATUS, visa_status: "Other" },
+        } as never);
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+      });
+
+      it.each([["American"], ["US citizen"]])(
+        "saves the résumé's countries, and nothing more, when it says %j",
+        async (citizenship) => {
+          resumeSays([citizenship]);
+          vi.mocked(getProfile).mockResolvedValue({ location: BLANK_STATUS } as never);
+
+          await extractResume();
+
+          expect(savedCountries()).toEqual(["US"]);
+        },
+      );
+    });
+
+    it("saves no countries when there is no profile yet: nothing says where they live", async () => {
       resumeSays(["Indian"]);
       vi.mocked(getProfile)
         .mockResolvedValueOnce(null)
@@ -368,7 +435,7 @@ describe("POST /api/profile/resume/extract", () => {
 
       await extractResume();
 
-      expect(savedCountries()).toEqual(["IN"]);
+      expect(savedCountries()).toBeUndefined();
     });
 
     it("never touches a list the user already saved", async () => {

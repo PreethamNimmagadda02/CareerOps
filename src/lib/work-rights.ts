@@ -1994,11 +1994,16 @@ export function workRights(profile: Profile | null): WorkRights {
 }
 
 /**
- * The countries the profile already grants, as a list that can be saved: the saved
+ * The countries the profile already grants, as a list to offer to the user: the saved
  * `location.work_countries` when it names any; else, when `workRights` knows where the visa status
  * puts the user, those countries (a work visa is known and reaches none: `[]`); else the countries
- * `location.country` names, since someone who says nothing about a visa is read as living and
- * working at home. No profile gives `[]`. A new list every time.
+ * `location.country` names. No profile gives `[]`. A new list every time.
+ *
+ * The last step is a guess: someone who says nothing about a visa is read as living and working at
+ * home. That is fine for a form that fills the list in and has the user confirm it by hand (the
+ * onboarding prefill), but nothing saved without that step may rely on it. The résumé merge in
+ * `web/app/api/profile/resume/extract/route.ts` doesn't use this function: a saved right to work
+ * at home would turn "unknown" into "ok" for a user who never stated a visa.
  */
 export function impliedWorkCountries(profile: Profile | null): string[] {
   if (!profile) return [];
