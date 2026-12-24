@@ -315,10 +315,10 @@ describe("POST /api/profile/resume/extract", () => {
      * What the model would read from a résumé that states this citizenship, as the route gets it,
      * merged with the real fill-empty, so a list the résumé fills is the one the route sees.
      */
-    const resumeSays = (citizenship: string[]) => {
+    const resumeSays = (citizenship: string[], location: Record<string, string> = {}) => {
       vi.mocked(fillEmpty).mockImplementation(realFillEmpty as never);
       vi.mocked(structureResume).mockResolvedValue(
-        normalizeExtraction({ profile: { location: { citizenship } } }),
+        normalizeExtraction({ profile: { location: { ...location, citizenship } } }),
       );
     };
     const savedCountries = () =>
@@ -427,11 +427,46 @@ describe("POST /api/profile/resume/extract", () => {
       );
     });
 
-    it("saves no countries when there is no profile yet: nothing says where they live", async () => {
-      resumeSays(["Indian"]);
-      vi.mocked(getProfile)
-        .mockResolvedValueOnce(null)
-        .mockResolvedValue(US_CITIZEN as never);
+    describe("with no profile yet, where they live is what the résumé says", () => {
+      beforeEach(() => {
+        vi.mocked(getProfile)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValue(US_CITIZEN as never);
+      });
+
+      it.each([["India"], ["Bengaluru, India"]])(
+        "saves the résumé's countries when its location is %j",
+        async (country) => {
+          resumeSays(["Indian"], { country });
+
+          await extractResume();
+
+          expect(savedCountries()).toEqual(["IN"]);
+        },
+      );
+
+      it("saves no countries when its location is another country and it states no visa", async () => {
+        resumeSays(["Indian"], { country: "United States" });
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+      });
+
+      it("saves no countries when it says nothing about where they live", async () => {
+        resumeSays(["Indian"]);
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+      });
+    });
+
+    it("lets the country they saved win over the résumé's, and so saves no countries", async () => {
+      resumeSays(["Indian"], { country: "India" });
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "" },
+      } as never);
 
       await extractResume();
 

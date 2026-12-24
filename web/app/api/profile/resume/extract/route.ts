@@ -62,7 +62,8 @@ export async function POST() {
 
     const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile) as Record<string, unknown>;
     // A résumé never narrows what the profile already grants, and never grants more than it says.
-    // When it supplies countries and none are saved yet:
+    // When it supplies countries and none are saved yet, read the profile about to be saved (what
+    // they saved wins, and the résumé fills the blanks, its own list of countries aside):
     //  - the visa status is known (a green card holder in the US who is also an Indian citizen):
     //    save the résumé's countries with the ones the status reaches, so the US is kept;
     //  - it isn't known: save the résumé's countries only when one is where they live, as they are.
@@ -73,16 +74,16 @@ export async function POST() {
     const alreadySaved = cleanCountryCodes(currentProfile?.location?.work_countries);
     let profileToSave = mergedProfile;
     if (fromResume.length > 0 && alreadySaved.length === 0) {
-      const rights = workRights(currentProfile);
-      const home = homeCountries(currentProfile?.location?.country ?? "");
+      const location = { ...(mergedProfile.location as Record<string, unknown> | undefined) };
+      delete location.work_countries;
+      const rights = workRights({ ...mergedProfile, location } as unknown as Parameters<typeof workRights>[0]);
+      const home = homeCountries(typeof location.country === "string" ? location.country : "");
       const countries = rights.known
         ? [...new Set([...fromResume, ...rights.countries])].sort()
         : fromResume.some((code) => home.includes(code))
           ? fromResume
           : null;
-      const location = { ...(mergedProfile.location as Record<string, unknown> | undefined) };
       if (countries) location.work_countries = countries;
-      else delete location.work_countries;
       profileToSave = { ...mergedProfile, location };
     }
     const mergedCv = fillEmpty(currentCv ?? {}, extracted.cv);
