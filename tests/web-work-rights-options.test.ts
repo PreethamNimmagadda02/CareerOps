@@ -8,6 +8,7 @@ import {
   addAllEea,
   addCountry,
   areaOffers,
+  keptAreas,
   addLanguage,
   countryOptions,
   EEA_SHORTCUT_LABEL,
@@ -295,6 +296,39 @@ describe("final review I5: free-movement partners", () => {
   it("never offers the UK for an Ireland that came with the whole EU/EEA", () => {
     expect(areaOffers(["IN", ...EEA_AND_CH])).toEqual([]);
     expect(areaOffers(addAllEea(["DE"]))).toEqual([]);
+  });
+
+  it("never offers the rest of the EU/EEA for an Ireland that came with the UK", () => {
+    // A British citizen who took the offer of Ireland can't work across the EU/EEA.
+    expect(areaOffers(["GB", "IE"])).toEqual([]);
+  });
+
+  it("keeps an area already offered while it is still part listed, so an Irish citizen sees both", () => {
+    // Ireland alone offers both areas; taking one mustn't hide the other.
+    expect(areaOffers(addAllEea(["IE"]), ["Common Travel Area"])).toEqual([
+      { key: "Common Travel Area", label: "Also add United Kingdom", codes: ["GB"] },
+    ]);
+    expect(areaOffers(["IE", "GB"], ["EEA and Switzerland"]).map((offer) => offer.key)).toEqual([
+      "EEA and Switzerland",
+    ]);
+    // Kept only while a member is listed and one is missing.
+    expect(areaOffers(["US"], ["Common Travel Area"])).toEqual([]);
+    expect(areaOffers(["GB", "IE"], ["Common Travel Area"])).toEqual([]);
+  });
+
+  it("keeps the areas offered now, and those offered before that still have a member listed", () => {
+    expect(keptAreas(["IE"], [])).toEqual(["EEA and Switzerland", "Common Travel Area"]);
+    // After taking the EU/EEA offer, both stay kept: the UK is still on offer.
+    expect(keptAreas(addAllEea(["IE"]), ["EEA and Switzerland", "Common Travel Area"])).toEqual([
+      "EEA and Switzerland",
+      "Common Travel Area",
+    ]);
+    // Ireland removed again: nothing of the UK's area is listed, so a later EU/EEA list offers no UK.
+    expect(keptAreas(["DE"], ["EEA and Switzerland", "Common Travel Area"])).toEqual([
+      "EEA and Switzerland",
+    ]);
+    expect(areaOffers(addAllEea(["DE"]), keptAreas(["DE"], ["Common Travel Area"]))).toEqual([]);
+    expect(keptAreas([], ["Trans-Tasman"])).toEqual([]);
   });
 
   it("offers each area an Irish citizen's country is in", () => {

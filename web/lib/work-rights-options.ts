@@ -115,26 +115,44 @@ function offerLabel(area: FreeMovementArea, missing: readonly string[]): string 
 /**
  * For each free-movement area (`FREE_MOVEMENT_AREAS`) the list has some members of but not all,
  * an offer to add the rest, in the table's order. Citizens of one member can work in all of them;
- * a permit or residence holder can't, so the rest is offered, never added on its own. A member
- * that another area listed whole brings along doesn't count: Ireland in a full EU/EEA list offers
- * no UK.
+ * a permit or residence holder can't, so the rest is offered, never added on its own.
+ *
+ * A member that another area listed whole brings along doesn't count: Ireland in a full EU/EEA
+ * list offers no UK, and Ireland beside the UK offers no EU/EEA, since a German or a British
+ * citizen may have added it so. Areas in `kept` (the offers the field has already shown) skip that
+ * rule, so an Irish citizen who takes one of Ireland's two offers still sees the other.
  */
-export function areaOffers(codes: string[]): AreaOffer[] {
+export function areaOffers(codes: string[], kept: readonly string[] = []): AreaOffer[] {
   const listed = cleanCountryCodes(codes);
   const whole = FREE_MOVEMENT_AREAS.filter((area) =>
     area.members.every((code) => listed.includes(code)),
   );
   return FREE_MOVEMENT_AREAS.flatMap((area) => {
     const missing = area.members.filter((code) => !listed.includes(code));
-    const own = area.members.filter(
+    const counted = area.members.filter(
       (code) =>
         listed.includes(code) &&
-        !whole.some((other) => other !== area && other.members.includes(code)),
+        (kept.includes(area.name) ||
+          !whole.some((other) => other !== area && other.members.includes(code))),
     );
-    return own.length > 0 && missing.length > 0
+    return counted.length > 0 && missing.length > 0
       ? [{ key: area.name, label: offerLabel(area, missing), codes: [...missing] }]
       : [];
   });
+}
+
+/**
+ * The areas a field keeps offering (`areaOffers`' `kept`): those it offers now, and those it
+ * offered before that still have a member listed. An area whose members are all removed drops out.
+ */
+export function keptAreas(codes: string[], kept: readonly string[]): string[] {
+  const listed = cleanCountryCodes(codes);
+  const still = kept.filter((name) =>
+    FREE_MOVEMENT_AREAS.some(
+      (area) => area.name === name && area.members.some((code) => listed.includes(code)),
+    ),
+  );
+  return [...new Set([...still, ...areaOffers(codes, kept).map((offer) => offer.key)])];
 }
 
 /** One chip for the shortcut when all 31 of its countries are present, then one per other country, A–Z. */

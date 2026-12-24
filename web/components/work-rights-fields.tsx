@@ -11,6 +11,7 @@ import {
   addLanguage,
   areaOffers,
   countryOptions,
+  keptAreas,
   removeChip,
   withCodes,
   workCountryChips,
@@ -202,7 +203,15 @@ export function WorkCountriesField({
   const options = React.useMemo(() => countryOptions().map((country) => country.name), []);
   const chips = workCountryChips(value);
   const wholeEea = chips.some((chip) => chip.key === "EEA");
-  const offers = areaOffers(value);
+  // The areas offered while editing: taking one of Ireland's two offers keeps the other.
+  const [kept, setKept] = React.useState<string[]>([]);
+  const offers = areaOffers(value, kept);
+  const nextKept = keptAreas(value, kept).join("\n");
+
+  React.useEffect(() => {
+    const next = editing && nextKept !== "" ? nextKept.split("\n") : [];
+    setKept((before) => (before.join("\n") === next.join("\n") ? before : next));
+  }, [editing, nextKept]);
 
   return (
     <ChipPicker
