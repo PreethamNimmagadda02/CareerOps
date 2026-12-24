@@ -4,30 +4,30 @@
  * doesn't contain is dropped, and a `SPONSORSHIP: NO` that loses its evidence
  * falls back to UNKNOWN, so nothing downstream rests on an invented sentence.
  *
- * The rules at the end read the user's visa status and judge each job's facts
- * ok / check / blocked. "Blocked" only ever rests on a quote that was found in
- * the posting.
+ * The rules at the end judge each job's facts ok / check / blocked for one user:
+ * where they can work and where they live, against where the job is. "Blocked"
+ * only ever rests on a quote that was found in the posting, and never on what
+ * isn't known.
  *
- * Pure and dependency-free (apart from the report-section helper and a
- * type-only import). The CLIs use it, and on the web only server-side code
- * imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`.
+ * Pure and synchronous: it reads places through `geo/` and the profile through
+ * `work-rights.ts`, with no I/O. The CLIs use it, and on the web only server-side
+ * code imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`.
  */
 import { section } from "./evaluation.js";
-import { COUNTRY_CODES, countryFromName, countryName } from "./geo/countries.js";
-import { nameKey } from "./geo/fold.js";
-import { sovereignOf } from "./geo/free-movement.js";
-import { placeInfo, unpinnedCountries } from "./geo/places.js";
-import { mentionsRegion, REGION_NAMES, regionMembers } from "./geo/regions.js";
-import type { Profile } from "./profile-store.js";
 import {
-  countryNoise,
-  noCountry,
-  PLACEHOLDER_COUNTRY,
-  sponsorshipNeed,
-  type SponsorshipNeed,
-  type WorkRights,
-} from "./work-rights.js";
-import { TIME_ZONE_CODES, TIME_ZONE_WORDS, WORLDWIDE_WORDS } from "./world-words.js";
+  COUNTRY_CODES,
+  COUNTRY_NAME_ALIASES,
+  countryFromName,
+  countryName,
+} from "./geo/countries.js";
+import { nameKey, unicodeWordPattern } from "./geo/fold.js";
+import { sovereignOf } from "./geo/free-movement.js";
+import { languageCode } from "./geo/languages.js";
+import { placeInfo, unpinnedCountries } from "./geo/places.js";
+import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
+import type { Profile } from "./profile-store.js";
+import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
+import { TIME_ZONE_CODES, TIME_ZONE_WORDS } from "./world-words.js";
 
 // Moved to work-rights.ts; re-exported so existing imports keep working.
 export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
@@ -611,6 +611,25 @@ function isTimeZoneEntry(entry: string): boolean {
   return words.some((word) => codes.has(word)) && placeInfo(entry).countries.length === 0;
 }
 
+let timeZonePhrasePattern: RegExp | undefined;
+
+/**
+ * The countries a time-zone entry is written with, once its time-zone words and codes are left
+ * out: "US time zones" and "UK hours" name a country; "EST" and "Remote (PT)" name none. Only
+ * for telling whether the entry fits the user: a time zone never places or pins a job.
+ */
+function timeZoneCountries(entry: string): readonly string[] {
+  timeZoneCodeSet ??= new Set(TIME_ZONE_CODES);
+  timeZonePhrasePattern ??= new RegExp(unicodeWordPattern(TIME_ZONE_WORDS).source, "giu");
+  const codes = timeZoneCodeSet;
+  const rest = entry
+    .replace(timeZonePhrasePattern, " ")
+    .replace(new RegExp(TIME_ZONE.source, "gi"), " ")
+    .replace(ENTRY_WORD, (word) => (codes.has(word) ? " " : word));
+  const country = countryFromName(rest);
+  return country !== null ? [country] : placeInfo(rest).countries;
+}
+
 /**
  * One entry of a remote limit, read in this order: a whole region (its members, pinning none); a
  * time zone (nothing); an entry that mentions a region (read as a location, so the region pins
@@ -700,13 +719,20 @@ export function jobNeed(
 export type EligibilityStatus = "ok" | "check" | "blocked";
 
 export interface EligibilityContext {
-  need: SponsorshipNeed;
-  /** The user's country as written in their profile; "" when they haven't said. */
-  country: string;
+  rights: WorkRights;
+  /** ISO 639-1 codes of candidate.languages; [] when not stated. */
+  languages: string[];
+  /** homeCountries(location.country): where the user lives; [] when unknown. */
+  home: string[];
+}
+
+/** A fresh context that knows nothing: no profile, or a profile that can't be read. */
+export function unknownEligibilityContext(): EligibilityContext {
+  return { rights: { countries: [], known: false }, languages: [], home: [] };
 }
 
 export interface EligibilityReason {
-  kind: "sponsorship" | "remote" | "clearance" | "min_years" | "languages";
+  kind: "sponsorship" | "remote" | "work_authorization" | "clearance" | "min_years" | "languages";
   level: "blocked" | "check";
   text: string;
   quote: string | null;
@@ -717,175 +743,109 @@ export interface EligibilityJudgement {
   reasons: EligibilityReason[];
 }
 
-const COUNTRY_ALIASES: ReadonlyMap<string, string> = new Map([
-  ...["united states of america", "united states", "u s a", "u s", "usa", "america", "us"].map(
-    (phrase): [string, string] => [phrase, "us"],
-  ),
-  ...[
-    "united kingdom",
-    "great britain",
-    "britain",
-    "england",
-    "scotland",
-    "wales",
-    "northern ireland",
-    "gb",
-    "uk",
-  ].map((phrase): [string, string] => [phrase, "uk"]),
-  ...["united arab emirates", "uae"].map((phrase): [string, string] => [phrase, "ae"]),
-]);
+/** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
+const TIME_ZONE = /\b(?:time\s*zones?|timezones?|est|pst|cet|ist|gmt|utc|hours?)\b/i;
+
+/** Words a remote-limit entry puts around its place ("US only", "based in the UK"): they name nothing. */
+const ENTRY_FILLER_WORDS: readonly string[] = [
+  "only",
+  "based",
+  "remote",
+  "residents",
+  "within",
+  "in",
+  "the",
+];
+
+/** Where a place name lists other places: a comma, "&" or "and" ("Europe, Middle East and Africa"). */
+const LIST_ITEM_BREAK = /,|&|\band\b/i;
+
+/** A place name as the evidence check compares it: dots deleted ("U.S." is "us"), then `nameKey`. */
+function evidenceKey(text: string): string {
+  return nameKey(text.replace(/\./g, ""));
+}
+
+/** A longer place name, and the places it lists ("Australia and New Zealand": Australia, New Zealand). */
+interface PlaceName {
+  key: string;
+  items: readonly string[];
+}
+
+let placeNameList: readonly PlaceName[] | undefined;
 
 /**
- * Areas, not countries ("EMEA", "Latin America", "Anywhere"), as `cleanCountryText` writes them.
- * A remote limit to one of these is never a reason to block. The names come from the shared
- * region and worldwide-word tables; a name that cleans to nothing is dropped.
+ * Every region name, English country name and country alias, each with the places it lists. A
+ * comma splits a list like "and" does, so "Europe, Middle East and Africa" lists Europe, Middle
+ * East and Africa. Built on first use.
  */
-const REGION_PHRASES: ReadonlySet<string> = new Set(
-  [...REGION_NAMES, ...WORLDWIDE_WORDS].map(cleanCountryText).filter(Boolean),
-);
-
-/** The longest phrase first, so "united states of america" isn't read as "united states". */
-function phraseAlternatives(phrases: Iterable<string>): string {
-  return [...phrases].sort((a, b) => b.length - a.length).join("|");
+function placeNames(): readonly PlaceName[] {
+  placeNameList ??= [
+    ...REGIONS.flatMap((region) => region.names),
+    ...COUNTRY_CODES.map(countryName),
+    ...Object.keys(COUNTRY_NAME_ALIASES),
+  ].map((name) => ({
+    key: evidenceKey(name),
+    items: name
+      .split(LIST_ITEM_BREAK)
+      .map((item) => evidenceKey(item).replace(/^the /, ""))
+      .filter((item) => item !== ""),
+  }));
+  return placeNameList;
 }
 
 /**
- * One piece of a country name: a region phrase (group 1), an alias phrase
- * (group 2), or any other word. Regions are tried first, so "North America" is
- * one region and never the "america" alias.
+ * The names a quote may use for one remote-limit entry: the entry itself without its filler words
+ * ("US only" is "us"), and the English name and aliases of each country it names outright or as a
+ * guess (never through a region): "UK" is also "united kingdom" and "great britain".
  */
-const COUNTRY_PIECE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:(${phraseAlternatives(REGION_PHRASES)})|(${phraseAlternatives(COUNTRY_ALIASES.keys())}))(?![\\p{L}\\p{N}])|[\\p{L}\\p{N}]+`,
-  "gu",
-);
-
-interface CountryName {
-  /** Canonical keys and the other words left once the noise is dropped. */
-  tokens: string[];
-  /** The name holds a region such as "EMEA" or "Latin America". */
-  region: boolean;
+function entryNames(entry: string): string[] {
+  const words = evidenceKey(entry)
+    .split(" ")
+    .filter((word) => word !== "" && !ENTRY_FILLER_WORDS.includes(word));
+  const places = readLimitEntry(entry);
+  const codes = distinct([...places.pinned, ...places.unpinned]);
+  const aliases = Object.entries(COUNTRY_NAME_ALIASES)
+    .filter(([, code]) => codes.includes(code))
+    .map(([alias]) => alias);
+  const names = [...codes.map(countryName), ...aliases].map(evidenceKey);
+  return distinct([words.join(" "), ...names].filter((name) => name !== ""));
 }
 
 /**
- * A country as written, cleaned up: drop accents ("México" is "mexico"),
- * lower-case, drop dots and apostrophes, and turn every other non-letter
- * (commas, slashes, brackets, hyphens) into a space.
+ * True when `text` (an `evidenceKey`) names the entry as whole words. A name inside a longer place
+ * name doesn't count ("America" isn't in "North America", nor "Ireland" in "Northern Ireland"),
+ * unless that longer name lists it, or lists each place it lists itself: "Australia" is in
+ * "Australia and New Zealand", and "Middle East and Africa" is in "Europe, Middle East and Africa".
  */
-function cleanCountryText(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[.'‘’`´]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-/**
- * Break a country as written into comparable tokens. Clean it up
- * (`cleanCountryText`), map alias phrases to one key ("USA", "U.S." and
- * "United States of America" are all "us"), and drop the noise words.
- * "USA-based" and "United States (remote)" both come out as just "us".
- */
-function readCountryName(name: string): CountryName {
-  const text = cleanCountryText(name);
-  const tokens = new Set<string>();
-  let region = false;
-  for (const match of text.matchAll(COUNTRY_PIECE)) {
-    const [piece, regionPhrase, alias] = match;
-    if (regionPhrase !== undefined) {
-      tokens.add(regionPhrase);
-      region = true;
-    } else if (alias !== undefined) {
-      tokens.add(COUNTRY_ALIASES.get(alias) ?? alias);
-    } else if (piece !== undefined && !countryNoise().has(piece)) {
-      tokens.add(piece);
-    }
+function namesEntry(text: string, entry: string): boolean {
+  const names = entryNames(entry);
+  if (names.length === 0) return false;
+  const listedIn = (name: string, items: readonly string[]): boolean =>
+    name.split(" and ").every((item) => items.includes(item));
+  const longer = placeNames()
+    .filter(
+      ({ key, items }) =>
+        !names.includes(key) &&
+        names.some((name) => ` ${key} `.includes(` ${name} `) && !listedIn(name, items)),
+    )
+    .map(({ key }) => key);
+  let rest = text;
+  if (longer.length > 0) {
+    const pattern = unicodeWordPattern(longer);
+    rest = text.replace(new RegExp(pattern.source, `${pattern.flags}g`), " ");
   }
-  return { tokens: [...tokens], region };
+  return unicodeWordPattern(names).test(rest);
 }
 
 /**
  * True when a remote limit's quote is about where the work happens: it uses
  * remote, location or residence wording, or names one of the listed places.
  * The pronoun "us" never names the US; only "US" or "U.S." do.
- *
- * A region phrase reads as one token, so "Australia and New Zealand" holds
- * neither "australia" nor "new zealand". A place is therefore also found as one
- * of the items such a phrase lists ("australia", "new zealand"), but never as a
- * word inside a longer name: "America" isn't in "North America", nor "Ireland"
- * in "Northern Ireland".
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
-  const written = quote.replace(/\bus\b/g, " ");
-  const named = readCountryName(written).tokens;
-  const listed = new Set(
-    named.filter((token) => REGION_PHRASES.has(token)).flatMap((phrase) => phrase.split(" and ")),
-  );
-  return places.some((place) => {
-    const placeWords = countryWords(place);
-    return (
-      readCountryName(place).tokens.some((token) => named.includes(token)) ||
-      (placeWords !== "" && listed.has(placeWords))
-    );
-  });
-}
-
-/** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
-const TIME_ZONE = /\b(?:time\s*zones?|timezones?|est|pst|cet|ist|gmt|utc|hours?)\b/i;
-
-/**
- * The user's country as tokens; none when the field holds a placeholder word
- * or nothing but "Other", "Unknown", "Worldwide" and the like.
- */
-function userCountryTokens(country: string): string[] {
-  if (PLACEHOLDER_COUNTRY.test(cleanCountryText(country))) return [];
-  const { tokens } = readCountryName(country);
-  return tokens.every((token) => noCountry().has(token)) ? [] : tokens;
-}
-
-/** A country as `cleanCountryText` writes it, without the noise words: "the United States (remote)" is "united states". */
-function countryWords(name: string): string {
-  return cleanCountryText(name)
-    .split(" ")
-    .filter((word) => word !== "" && !countryNoise().has(word))
-    .join(" ");
-}
-
-let knownCountries: ReadonlySet<string> | null = null;
-
-/**
- * Every country name as `countryWords` writes it: the English name of each
- * code in `COUNTRY_CODES` (also with "&" as "and" and without a bracketed
- * part, so "Bosnia and Herzegovina" and "Myanmar" count), plus the aliases.
- */
-function knownCountryNames(): ReadonlySet<string> {
-  if (knownCountries) return knownCountries;
-  const names = new Set<string>(COUNTRY_ALIASES.keys());
-  for (const code of COUNTRY_CODES) {
-    const name = countryName(code);
-    if (name === code) continue;
-    for (const variant of [name, name.replace(/&/g, "and"), name.replace(/\([^)]*\)/g, "")]) {
-      names.add(countryWords(variant));
-    }
-  }
-  knownCountries = names;
-  return names;
-}
-
-/**
- * True when the user's country, cleaned up, is exactly one known country name
- * or alias. "India", "USA" and "the UK" are; "California", "Bay Area" and
- * "San Francisco, CA" aren't, and neither is "United States, California".
- */
-function isRecognisedCountry(country: string): boolean {
-  return knownCountryNames().has(countryWords(country));
-}
-
-/** A country name as one comparable key: "USA", "U.S." and "United States of America" are all "us". */
-export function countryKey(name: string): string {
-  return readCountryName(name).tokens.join(" ");
+  const text = evidenceKey(quote.replace(/\bus\b/g, " "));
+  return places.some((place) => namesEntry(text, place));
 }
 
 /** "US", "US or Canada", "US, Canada or Mexico". */
@@ -895,60 +855,123 @@ function orList(items: string[]): string {
 }
 
 /**
- * The reason a remote role limited to some countries doesn't fit the user, or
- * null when it fits (or isn't limited). An entry fits when it shares a name part
- * with the user's country ("US only" fits "United States, California"). It
- * blocks only when the user needs sponsorship, their country is a recognised
- * country (not empty, not a placeholder, not a city or state), every entry is a
- * real country (no region, no time zone, nothing left but filler), and the
- * limit's quote was found in the posting; otherwise the user is asked to check.
+ * True when one entry (read as `places`) fits the user. Its countries hold one of `theirs`, their
+ * work and home countries, a region holding one included. Or it names a territory, outright or as
+ * a guess but never through a region, whose sovereign they can work in, as `jobNeed` reads it: a
+ * US citizen fits "Puerto Rico". Or it is a time zone written with one of `theirs` ("US time
+ * zones" fits someone in the US); a time zone still never pins the entry.
+ */
+function fitsEntry(
+  entry: string,
+  places: Places,
+  rights: WorkRights,
+  theirs: ReadonlySet<string>,
+): boolean {
+  const fits = places.countries.some((country) => {
+    if (theirs.has(country)) return true;
+    if (!places.pinned.includes(country) && !places.unpinned.includes(country)) return false;
+    const sovereign = sovereignOf(country);
+    return sovereign !== null && rights.countries.includes(sovereign);
+  });
+  if (fits || places.countries.length > 0 || !isTimeZoneEntry(entry)) return fits;
+  return timeZoneCountries(entry).some((country) => theirs.has(country));
+}
+
+/** Every country the entry reads is pinned: not empty, no region, no time zone, no guess. */
+function onlyPinned(places: Places): boolean {
+  return (
+    places.pinned.length > 0 && places.countries.every((country) => places.pinned.includes(country))
+  );
+}
+
+/**
+ * A list of places the posting limits the role to (a remote limit, a required work
+ * authorization), read entry by entry: whether it fits the user, because any one entry does
+ * (`fitsEntry`); and, when it doesn't, whether it can block them. It blocks only when their
+ * rights and home are both known, the quote was found in the posting, and every entry is a pinned
+ * country (Rulings 5 and 6).
+ */
+function judgePlaces(
+  entries: readonly string[],
+  quote: string | null,
+  ctx: EligibilityContext,
+): { read: Places[]; fits: boolean; blocks: boolean } {
+  const read = entries.map(readLimitEntry);
+  const theirs = new Set([...ctx.rights.countries, ...ctx.home]);
+  const fits = read.some((places, i) =>
+    fitsEntry(entries[i] as string, places, ctx.rights, theirs),
+  );
+  const blocks =
+    !fits && ctx.rights.known && ctx.home.length > 0 && quote !== null && read.every(onlyPinned);
+  return { read, fits, blocks };
+}
+
+/**
+ * The reason a remote role limited to some places doesn't fit the user, or null
+ * when it fits (or isn't limited). An entry fits when it holds one of the user's
+ * work or home countries, a region holding one included. It blocks only as
+ * `judgePlaces` says; otherwise the user is asked to check.
  */
 function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
-  const countries = scope.value;
-  if (!Array.isArray(countries) || countries.length === 0) return null;
-  const entries = countries.map(readCountryName);
-  const user = userCountryTokens(ctx.country);
-  if (entries.some((entry) => entry.tokens.some((token) => user.includes(token)))) return null;
-  // An entry with nothing left but filler ("Remote"), or naming a time zone, counts like a region.
-  const onlyCountries = entries.every(
-    (entry, i) =>
-      entry.tokens.length > 0 && !entry.region && !TIME_ZONE.test(countries[i] as string),
-  );
-  const blocked =
-    ctx.need === "needs" &&
-    user.length > 0 &&
-    isRecognisedCountry(ctx.country) &&
-    onlyCountries &&
-    scope.quote !== null;
-  const shown = countries.map((country) => country.trim().replace(/\s+only$/i, ""));
+  const entries = scope.value;
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const { fits, blocks } = judgePlaces(entries, scope.quote, ctx);
+  if (fits) return null;
+  const shown = entries.map((entry) => entry.trim().replace(/\s+only$/i, ""));
   return {
     kind: "remote",
-    level: blocked ? "blocked" : "check",
+    level: blocks ? "blocked" : "check",
     text: `Remote, ${orList(shown)} only`,
     quote: scope.quote,
   };
 }
 
 /**
- * Judge a job's facts for one user. The user needs sponsorship and the posting
- * can't give it (with a quote), or a remote role is limited away from them: blocked.
- * A clearance, a minimum number of years, a language, or sponsorship the posting
- * doesn't mention: check. Otherwise ok. Blocked reasons come first.
+ * The block for a posting that requires an existing right to work in countries the user can't
+ * work in or doesn't live in, or null. Any one listed country fits ("authorized to work in the US
+ * or Canada"), and it blocks only as `judgePlaces` says; it is never a check.
+ */
+function workAuthorizationReason(
+  fact: Fact<string[]>,
+  ctx: EligibilityContext,
+): EligibilityReason | null {
+  if (fact.value.length === 0) return null;
+  const { read, blocks } = judgePlaces(fact.value, fact.quote, ctx);
+  if (!blocks) return null;
+  const countries = distinct(read.flatMap((places) => places.pinned)).map(countryName);
+  return {
+    kind: "work_authorization",
+    level: "blocked",
+    text: `Needs existing right to work in ${orList(countries)}`,
+    quote: fact.quote,
+  };
+}
+
+/**
+ * Judge a job's facts for one user, where the job is (`jobLocation`, else its
+ * remote limit). The user needs a sponsor for this job and the posting can't
+ * give one (with a quote), a remote role is limited away from them, or the
+ * posting requires a right to work they don't have: blocked. A clearance, a
+ * minimum number of years, a language, or sponsorship the posting doesn't
+ * mention: check. Otherwise ok. Blocked reasons come first.
  *
- * Nothing blocks without a quote, and nothing blocks when the user's need isn't
- * known. A posting that can't sponsor, read for a user whose need isn't known,
- * is a "check": calling it ok would reassure someone it may not suit.
+ * Nothing blocks without a quote, and nothing blocks when the user's need for
+ * this job isn't known. A posting that can't sponsor, read for a user whose
+ * need isn't known, is a "check": calling it ok would reassure someone it may
+ * not suit.
  */
 export function judgeEligibility(
   facts: EligibilityFacts,
   ctx: EligibilityContext,
+  jobLocation: string | null,
 ): EligibilityJudgement {
   const reasons: EligibilityReason[] = [];
   const { sponsorship } = facts;
   // A stored "no" without a quote is as good as unknown.
   const cannotSponsor = sponsorship.value === "no" && sponsorship.quote !== null;
+  const { need } = jobNeed(facts, ctx, jobLocation);
 
-  if (cannotSponsor && ctx.need === "needs") {
+  if (cannotSponsor && need === "needs") {
     reasons.push({
       kind: "sponsorship",
       level: "blocked",
@@ -960,14 +983,17 @@ export function judgeEligibility(
   const remote = remoteReason(facts.remoteScope, ctx);
   if (remote) reasons.push(remote);
 
-  if (cannotSponsor && ctx.need === "unknown") {
+  const authorization = workAuthorizationReason(facts.workAuthorization, ctx);
+  if (authorization) reasons.push(authorization);
+
+  if (cannotSponsor && need === "unknown") {
     reasons.push({
       kind: "sponsorship",
       level: "check",
       text: "Can't sponsor visas",
       quote: sponsorship.quote,
     });
-  } else if (ctx.need === "needs" && sponsorship.value !== "yes" && !cannotSponsor) {
+  } else if (need === "needs" && sponsorship.value !== "yes" && !cannotSponsor) {
     reasons.push({
       kind: "sponsorship",
       level: "check",
@@ -1018,14 +1044,28 @@ function profileText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** The ISO 639-1 codes of the languages the candidate lists, in order; names it can't read dropped. */
+function candidateLanguages(profile: Profile): string[] {
+  const listed: unknown = profile.candidate?.languages;
+  if (!Array.isArray(listed)) return [];
+  const codes = listed.map((language: unknown) => {
+    const name = isRecord(language) ? language.name : undefined;
+    return typeof name === "string" ? languageCode(name) : null;
+  });
+  return distinct(codes.filter((code): code is string => code !== null));
+}
+
 /**
- * What the rules need to know about the user: whether they need sponsorship
- * (from `location.visa_status`, else `matching.visa_status`) and their country.
- * No profile, or a profile that says nothing, gives an unknown need.
+ * What the rules need to know about the user: where they can work without a
+ * sponsor (`workRights`), the languages they speak, and where they live
+ * (`homeCountries` of `location.country`). No profile gives a context that
+ * knows nothing.
  */
 export function eligibilityContext(profile: Profile | null): EligibilityContext {
-  if (!profile) return { need: "unknown", country: "" };
-  const visaStatus =
-    profileText(profile.location?.visa_status) || profileText(profile.matching?.visa_status);
-  return { need: sponsorshipNeed(visaStatus), country: profileText(profile.location?.country) };
+  if (!profile) return unknownEligibilityContext();
+  return {
+    rights: workRights(profile),
+    languages: candidateLanguages(profile),
+    home: homeCountries(profileText(profile.location?.country)),
+  };
 }

@@ -23,7 +23,7 @@ vi.mock("../src/lib/sponsorship.js", async (importOriginal) => ({
 import { lookup } from "node:dns/promises";
 import { Prisma } from "@prisma/client";
 import { db } from "../src/lib/db.js";
-import type { EligibilityFacts } from "../src/lib/eligibility.js";
+import { unknownEligibilityContext, type EligibilityFacts } from "../src/lib/eligibility.js";
 import {
   sponsorHistoryFor,
   sponsorHistoryLine,
@@ -842,7 +842,7 @@ describe("readApplications: dates and the taken-down notice", () => {
       initialApprovals: 140,
       continuingApprovals: 300,
     };
-    const NEEDS = { need: "needs", country: "India" } as const;
+    const NEEDS = { rights: { countries: [], known: true }, languages: [], home: ["US"] };
 
     afterEach(() => {
       vi.restoreAllMocks();
@@ -859,8 +859,8 @@ describe("readApplications: dates and the taken-down notice", () => {
 
       expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
       expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"]);
-      expect(applications[0]?.eligibility).toEqual(toEligibilityView(FACTS, NEEDS, STRIPE));
-      expect(applications[1]?.eligibility).toEqual(toEligibilityView(null, NEEDS, null));
+      expect(applications[0]?.eligibility).toEqual(toEligibilityView(FACTS, NEEDS, null, STRIPE));
+      expect(applications[1]?.eligibility).toEqual(toEligibilityView(null, NEEDS, null, null));
       expect(applications[0]?.eligibility).toMatchObject({
         status: "blocked",
         sponsorHistory: sponsorHistoryLine(STRIPE),
@@ -872,10 +872,10 @@ describe("readApplications: dates and the taken-down notice", () => {
       pageIs([row("a1", null, { company: "Stripe", eligibility: FACTS })]);
 
       const noNeed = await readApplications(USER, {
-        eligibility: { need: "no_need", country: "India" },
+        eligibility: { rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] },
       });
       const unknown = await readApplications(USER, {
-        eligibility: { need: "unknown", country: "" },
+        eligibility: unknownEligibilityContext(),
       });
       const unspecified = await readApplications(USER);
 
@@ -884,6 +884,26 @@ describe("readApplications: dates and the taken-down notice", () => {
       expect(noNeed.applications[0]?.eligibility).toMatchObject({ status: "ok" });
       expect(unknown.applications[0]?.eligibility).toMatchObject({ status: "check" });
       expect(unspecified.applications[0]?.eligibility).toMatchObject({ status: "check" });
+    });
+
+    it("looks up USCIS only for the jobs the candidate needs a sponsor for", async () => {
+      const onsite = { ...FACTS, remoteScope: { value: "not_remote", quote: null } };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: onsite, location: "Austin, TX" }),
+        row("a2", null, { company: "Infosys", eligibility: onsite, location: "Bengaluru" }),
+      ]);
+      vi.mocked(sponsorHistoryFor).mockResolvedValue(new Map([["Stripe", STRIPE]]));
+      const indian = { rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] };
+
+      const { applications } = await readApplications(USER, { eligibility: indian });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe"]);
+      expect(applications[0]?.eligibility).toMatchObject({
+        status: "blocked",
+        sponsorHistory: sponsorHistoryLine(STRIPE),
+      });
+      expect(applications[1]?.eligibility).toMatchObject({ status: "ok", sponsorHistory: null });
     });
 
     it("still lists jobs when the USCIS lookup fails", async () => {

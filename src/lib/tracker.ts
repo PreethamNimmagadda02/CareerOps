@@ -34,6 +34,7 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
     url: app.url,
     jdText: app.jdText,
     jdError: app.jdError,
+    location: app.location ?? null,
   }));
 }
 
@@ -271,21 +272,22 @@ export async function updateTracker(
 
 /**
  * Judge every stored job's eligibility facts again for the user's current
- * profile, and rewrite `eligibilityStatus` where it changed. No LLM call: the
- * facts and their verified quotes are already stored. Rows whose stored facts
- * don't read back as valid facts are left alone. Returns how many rows changed.
+ * profile, each where its job is, and rewrite `eligibilityStatus` where it
+ * changed. No LLM call: the facts and their verified quotes are already stored.
+ * Rows whose stored facts don't read back as valid facts are left alone.
+ * Returns how many rows changed.
  */
 export async function rejudgeEligibility(userId: string, ctx: EligibilityContext): Promise<number> {
   const rows = await db.application.findMany({
     where: { userId, eligibilityStatus: { not: null } },
-    select: { id: true, eligibility: true, eligibilityStatus: true },
+    select: { id: true, eligibility: true, eligibilityStatus: true, location: true },
   });
 
   const idsByStatus = new Map<EligibilityStatus, string[]>();
   for (const row of rows) {
     const facts = readEligibilityFacts(row.eligibility);
     if (!facts) continue;
-    const { status } = judgeEligibility(facts, ctx);
+    const { status } = judgeEligibility(facts, ctx, row.location ?? null);
     if (status === row.eligibilityStatus) continue;
     idsByStatus.set(status, [...(idsByStatus.get(status) ?? []), row.id]);
   }

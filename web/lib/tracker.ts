@@ -1,6 +1,11 @@
 import { db } from "../../src/lib/db";
 import { checkJobUrl } from "../../src/lib/job-url";
-import type { EligibilityContext } from "../../src/lib/eligibility";
+import {
+  jobNeed,
+  readEligibilityFacts,
+  unknownEligibilityContext,
+  type EligibilityContext,
+} from "../../src/lib/eligibility";
 import { sponsorHistoryFor, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
 import { toEligibilityView } from "./eligibility-view";
@@ -20,8 +25,9 @@ export interface ReadApplicationsOptions {
   /** Opaque cursor — the `id` of the last row from the previous page. */
   cursor?: string | null;
   /**
-   * The candidate's sponsorship need and country, for judging each job's stored
-   * eligibility facts. Defaults to an unknown need, which shows no USCIS line.
+   * Where the candidate can work and where they live, for judging each job's
+   * stored eligibility facts where the job is. Defaults to a context that knows
+   * nothing, which blocks nothing and shows no USCIS line.
    */
   eligibility?: EligibilityContext;
 }
@@ -120,13 +126,18 @@ export async function readApplications(
       : [];
   const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
 
-  // One USCIS lookup for the whole page, and only for a candidate who needs
-  // sponsorship. A failure is logged and the jobs list without the USCIS line.
-  const eligibility = opts.eligibility ?? { need: "unknown", country: "" };
+  // One USCIS lookup for the whole page, and only for the jobs the candidate
+  // needs a sponsor for. A failure is logged and the jobs list without the USCIS line.
+  const eligibility = opts.eligibility ?? unknownEligibilityContext();
+  const needsSponsor = pageRows.filter(
+    (app) =>
+      jobNeed(readEligibilityFacts(app.eligibility), eligibility, app.location ?? null).need ===
+      "needs",
+  );
   let sponsors = new Map<string, SponsorHistory>();
-  if (eligibility.need === "needs") {
+  if (needsSponsor.length > 0) {
     try {
-      sponsors = await sponsorHistoryFor(pageRows.map((app) => app.company ?? ""));
+      sponsors = await sponsorHistoryFor(needsSponsor.map((app) => app.company ?? ""));
     } catch (err) {
       console.error(
         `[tracker] USCIS lookup failed for user ${userId}:`,
@@ -184,6 +195,7 @@ export async function readApplications(
       eligibility: toEligibilityView(
         app.eligibility,
         eligibility,
+        app.location ?? null,
         sponsors.get(app.company ?? "") ?? null,
       ),
       // Insights persisted at evaluate time (or by the backfill script).

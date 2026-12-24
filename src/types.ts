@@ -108,6 +108,8 @@ export interface ApplicationRow {
   jdText?: string | null;
   /** Why the page couldn't be read when it was last scored; cleared once scored or pasted. */
   jdError?: string | null;
+  /** Where the job is, as the posting or the user wrote it; eligibility is judged there. */
+  location?: string | null;
 }
 
 /** A resolved LLM provider configuration. */
