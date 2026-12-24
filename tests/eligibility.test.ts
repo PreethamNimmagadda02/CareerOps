@@ -448,6 +448,31 @@ describe("parseEligibility", () => {
       expect(facts(["LANGUAGES: NONE"]).languages.value).toEqual([]);
     });
 
+    it("LANGUAGES keeps a note in brackets whole", () => {
+      expect(facts(["LANGUAGES: English (C1 or higher)"]).languages.value).toEqual([
+        "English (C1 or higher)",
+      ]);
+      expect(facts(["LANGUAGES: German (B2 or above), English"]).languages.value).toEqual([
+        "German (B2 or above)",
+        "English",
+      ]);
+      expect(facts(["LANGUAGES: Spanish (Latin America or Spain)"]).languages.value).toEqual([
+        "Spanish (Latin America or Spain)",
+      ]);
+      expect(facts(["LANGUAGES: Japanese [JLPT N2 or above] and English"]).languages.value).toEqual(
+        ["Japanese [JLPT N2 or above]", "English"],
+      );
+      expect(facts(["LANGUAGES: English（C1 or higher）, 中文"]).languages.value).toEqual([
+        "English（C1 or higher）",
+        "中文",
+      ]);
+      // A bracket that never closes protects nothing.
+      expect(facts(["LANGUAGES: German (B2, French"]).languages.value).toEqual([
+        "German (B2",
+        "French",
+      ]);
+    });
+
     it("REMOTE_SCOPE", () => {
       expect(facts(["REMOTE_SCOPE: US, Canada"]).remoteScope.value).toEqual(["US", "Canada"]);
       expect(facts(["REMOTE_SCOPE: US or Canada"]).remoteScope.value).toEqual(["US", "Canada"]);

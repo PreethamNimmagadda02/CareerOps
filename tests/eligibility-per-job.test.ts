@@ -1074,6 +1074,21 @@ describe("judgeEligibility, an exclusion in any dash or language never pins (fix
     },
   );
 
+  // Fix round 1: 外 alone is part of many place names, and 除 already catches 除…外.
+  it.each([
+    ["上海外滩", "CN"],
+    ["上海市浦东新区外高桥", "CN"],
+    ["北京 外企", "CN"],
+    ["東京都千代田区外神田", "JP"],
+    ["東京（海外出張あり）", "JP"],
+  ])("%j, with 外 and no exclusion, still pins %s", (text, country) => {
+    expect(jobPlaces(null, text).pinned).toEqual([country]);
+    expect(jobPlaces(stored([text], true), null).pinned).toEqual([country]);
+    const cant = quiet({ sponsorship: CANT_SPONSOR });
+    expect(judgeEligibility(cant, USC, text).status).toBe("blocked");
+    expect(judgeEligibility(cant, IN, text).status).toBe("blocked");
+  });
+
   it("keeps 'w/out' whole when a limit parses", () => {
     expect(parse("Remote w/out India", true).remoteScope.value).toEqual(["Remote w/out India"]);
     expect(jobPlaces(stored(["Remote w", "out India"], true), null).pinned).toEqual([]);
@@ -1165,6 +1180,42 @@ describe("judgeEligibility, required languages", () => {
       // Facts stored before English was kept judge as they did.
       [[], ["German", "French"], needs("Needs German and French")],
     ]);
+  });
+
+  // Fix round 1: "or" inside a bracketed note splits nothing.
+  it("never splits a note in brackets into a language", () => {
+    judgedAll([
+      [["en"], ["English (C1 or higher)"], []],
+      [[], ["English (B2 or above)"], []],
+      [["en"], ["German (B2 or above)", "English"], needs("Needs German")],
+      [["en"], ["German (B2 or above), English"], needs("Needs German")],
+      [["es"], ["Spanish (Latin America or Spain)"], []],
+      [["en"], ["Fluent English (IELTS 7.0 or equivalent)"], []],
+      [["ja", "en"], ["Japanese [JLPT N2 or above], English"], []],
+      [["en"], ["Japanese [JLPT N2 or above], English"], needs("Needs Japanese")],
+      [["en"], ["English（C1 or higher）"], []],
+      [["en"], ["中文（普通话或粤语）, English"], needs("Needs 中文")],
+      // Facts stored before this fix, split inside the bracket, are read whole again.
+      [[], ["English (C1", "higher)"], []],
+      [["en"], ["German (B2", "above)", "English"], needs("Needs German")],
+      // A bracket that never closes is no note, and isn't shown.
+      [["en"], ["German (B2", "French"], needs("Needs German and French")],
+    ]);
+    const report = (value: string) =>
+      parseEligibility(
+        `## ELIGIBILITY\n- LANGUAGES: ${value} — "${LANGUAGE_QUOTE}"\n`,
+        LANGUAGE_QUOTE,
+      ) as EligibilityFacts;
+    expect(judgeEligibility(report("English (C1 or higher)"), USC, "Austin, TX")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+    expect(
+      judgeEligibility(report("German (B2 or above), English"), speaking(["en"]), "Bengaluru"),
+    ).toEqual({ status: "check", reasons: needs("Needs German") });
+    expect(
+      judgeEligibility(report("Spanish (Latin America or Spain)"), speaking(["es"]), "Bengaluru"),
+    ).toEqual({ status: "ok", reasons: [] });
   });
 
   it("reads each listed language on its own, so a list never reads as its last language", () => {

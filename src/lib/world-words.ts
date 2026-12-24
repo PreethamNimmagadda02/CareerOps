@@ -533,9 +533,10 @@ export const EXCLUSION_BUT_AFTER_WORDS: readonly string[] = [
  * its side pins no country, so no reading of the exclusion can ever block. `before` words take out
  * the place after them, as `EXCLUSION_WORDS` (which count too) do; `after` words the place before
  * them. Japanese, Chinese and Korean words are in both, since they usually follow the place
- * ("日本を除く", "中国以外"); Chinese 除…外 puts its halves around it, 除 before and 外 after
- * ("除中国外"). Matched as whole words in folded text where every dash is "-", so "non" also
- * reads "non-US" and "Non–US". Each entry is stored folded.
+ * ("日本を除く", "中国以外"). For Chinese 除…外 ("除中国外"), 除 before the place is enough; 外
+ * alone is left out, as it is part of many place names (上海外滩, 外神田). Matched as whole words
+ * in folded text where every dash is "-", so "non" also reads "non-US" and "Non–US". Each entry
+ * is stored folded.
  */
 export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly string[]>> = {
   before: [
@@ -612,7 +613,6 @@ export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly s
     "除く",
     "除外",
     "以外",
-    "外",
     "제외",
   ],
 };

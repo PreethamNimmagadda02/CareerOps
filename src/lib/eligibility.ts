@@ -96,6 +96,13 @@ const SPACED_DASH_SPLIT = /\s+[—–]\s+/;
 
 const LIST_SEPARATOR = /\s*(?:[,;/]|\bor\b)\s*/i;
 const LANGUAGE_SEPARATOR = /\s*(?:[,;/]|\b(?:or|and)\b)\s*/i;
+/**
+ * A note in brackets beside a language: "(C1 or higher)", "[JLPT N2 or above]", "（C1 以上）". A
+ * separator inside one splits nothing; a bracket that never closes protects nothing.
+ */
+const BRACKETED_NOTE = /[(（][^()（）]*[)）]|\[[^[\]]*\]/gu;
+/** A bracket left open at the end of a language's name ("German (B2"), and what follows it. */
+const OPEN_NOTE = /\s*[([（][^)\]）]*$/u;
 
 const NOT_REMOTE_VALUE = /^(?:not[\s_-]*remote|hybrid|on[\s_-]*site|in[\s_-]*office)\b/i;
 const MAX_MIN_YEARS = 40;
@@ -357,9 +364,20 @@ function readRemoteScope(value: string): RemoteScope {
   return entries.length > 0 ? entries : "not_remote";
 }
 
-/** The required languages as written, English included: "Fluent English, German" is both. */
+/**
+ * A languages value's items, split only outside brackets: "German (B2 or above), English" is two,
+ * "English (C1 or higher)" one.
+ */
+function languageItems(value: string): string[] {
+  return listItems(value, LANGUAGE_SEPARATOR, BRACKETED_NOTE).map((item) => item.text);
+}
+
+/**
+ * The required languages as written, English included: "Fluent English, German" is both. A note
+ * in brackets stays with its language (`languageItems`).
+ */
 function readLanguages(value: string): string[] {
-  return readList(value, LANGUAGE_SEPARATOR);
+  return languageItems(value);
 }
 
 /**
@@ -1102,22 +1120,27 @@ function namesNoLanguage(name: string, code: string | null): boolean {
 }
 
 /**
- * The required languages the user doesn't speak, as written, one per language. Each name is read
- * on its own, so a stored "Spanish/English" is two languages and never only its last; a part that
- * names no language (`namesNoLanguage`) is skipped. A name `languageCode` can't read counts as
- * missing, once per spelling. A user who lists no languages is taken to speak English.
+ * The required languages the user doesn't speak, as written without their notes in brackets (or
+ * a bracket left open), one per language. Each name is read on its own, split only outside brackets (`languageItems`), so a
+ * stored "Spanish/English" is two languages and never only its last, while "English (C1 or
+ * higher)" stays one; the stored values are joined first, so a fact stored split inside a bracket
+ * ("English (C1", "higher)") reads whole again. A part that names no language (`namesNoLanguage`)
+ * is skipped. A name `languageCode` can't read counts as missing, once per spelling. A user who
+ * lists no languages is taken to speak English.
  */
 function missingLanguages(required: readonly string[], spoken: readonly string[]): string[] {
   const user = spoken.length > 0 ? spoken : ["en"];
   const seen = new Set<string>();
   const missing: string[] = [];
-  for (const name of required.flatMap((value) => readList(value, LANGUAGE_SEPARATOR))) {
+  for (const name of languageItems(required.join(", "))) {
+    const shown =
+      name.replace(BRACKETED_NOTE, " ").replace(OPEN_NOTE, "").replace(/\s+/g, " ").trim() || name;
     const code = languageCode(name);
-    if (namesNoLanguage(name, code) || (code !== null && user.includes(code))) continue;
-    const key = code ?? `name:${nameKey(name)}`;
+    if (namesNoLanguage(shown, code) || (code !== null && user.includes(code))) continue;
+    const key = code ?? `name:${nameKey(shown)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    missing.push(name);
+    missing.push(shown);
   }
   return missing;
 }
