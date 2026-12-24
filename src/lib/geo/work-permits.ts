@@ -123,6 +123,8 @@ export const WORK_RIGHTS_WORDS: {
     "indefinite leave to remain",
     "ilr",
   ],
+  // "Authorized" on its own, as a visa-status answer, is a right to work too. "Not authorized" and
+  // "unauthorized" are read before these words, and a "No" after them is an answer that isn't held.
   authorized: [
     "authorized to work",
     "authorised to work",
@@ -130,6 +132,10 @@ export const WORK_RIGHTS_WORDS: {
     "right to work",
     "work authorization",
     "work authorisation",
+    "work authorized",
+    "work authorised",
+    "authorized",
+    "authorised",
   ],
   needsSponsor: [
     "sponsorship",

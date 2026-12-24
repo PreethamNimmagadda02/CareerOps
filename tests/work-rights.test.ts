@@ -1496,3 +1496,208 @@ describe("knownWorkCountries", () => {
     expect(knownWorkCountries(profile)).toEqual(["US"]);
   });
 });
+
+describe("final review I1: a bare authorized is a right to work at home", () => {
+  it.each([
+    "Authorized",
+    "authorized",
+    "Authorised",
+    "Work authorized",
+    "Fully authorized",
+    "Yes, authorized",
+    "Legally authorized",
+    "US work authorized",
+    "US authorized",
+    "Authorized in the US",
+    "Authorized for US",
+    "Work Authorized (US)",
+  ])("%j in the US", (status) => {
+    expect(inferWorkRights(status, "United States")).toEqual({ countries: ["US"], known: true });
+  });
+
+  it("a bare authorized names the country written beside it, or home", () => {
+    expect(inferWorkRights("Authorized", "Germany")).toEqual({ countries: ["DE"], known: true });
+    expect(inferWorkRights("UK authorised", "India")).toEqual({ countries: ["GB"], known: true });
+    expect(inferWorkRights("Authorized", "")).toEqual({ countries: [], known: false });
+  });
+
+  it("a conditional permanent resident reads like a lawful one", () => {
+    expect(inferWorkRights("Conditional permanent resident", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+    expect(inferWorkRights("Lawful permanent resident", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+  });
+
+  it.each<[string, { countries: string[]; known: boolean }]>([
+    ["Not authorized", { countries: [], known: true }],
+    ["Not currently authorized", { countries: [], known: true }],
+    ["Authorized: No", { countries: [], known: false }],
+    ["Work authorized - no", { countries: [], known: false }],
+    ["Authorized (No)", { countries: [], known: false }],
+    ["Not yet authorized", { countries: [], known: false }],
+    ["H-1B authorized", { countries: [], known: true }],
+    ["OPT, authorized until 2026", { countries: [], known: true }],
+  ])(
+    "an authorized that is negated, not held or beside a visa stays as it was: %j",
+    (status, rights) => {
+      expect(inferWorkRights(status, "United States")).toEqual(rights);
+    },
+  );
+});
+
+describe("final review I2: a negated citizenship is never a right at home", () => {
+  it.each([
+    "Not a US citizen on F-1",
+    "Not a US citizen F-1",
+    "Not a US citizen on OPT",
+    "Not a US citizen on H-1B",
+    "Not a citizen on H-1B",
+    "I am not a US citizen on F-1",
+    "Not an American citizen on H-1B",
+  ])("%j reads the visa, which reaches no country", (status) => {
+    expect(inferWorkRights(status, "United States")).toEqual({ countries: [], known: true });
+  });
+
+  it("the same holds outside the US", () => {
+    expect(inferWorkRights("Not a German citizen on Blue Card", "Germany")).toEqual({
+      countries: [],
+      known: true,
+    });
+    expect(inferWorkRights("Not a UK citizen on Skilled Worker visa", "United Kingdom")).toEqual({
+      countries: [],
+      known: true,
+    });
+  });
+
+  it("a negated citizenship with a country named says nothing about that country", () => {
+    expect(inferWorkRights("Not an Indian citizen", "United States")).toEqual({
+      countries: [],
+      known: false,
+    });
+    expect(inferWorkRights("Not a citizen and need sponsorship", "United States")).toEqual({
+      countries: [],
+      known: true,
+    });
+  });
+
+  it("what follows a negated citizenship is still read", () => {
+    expect(inferWorkRights("Not a citizen but authorized to work", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+    expect(
+      inferWorkRights("I'm not a US citizen but I am a green card holder", "United States"),
+    ).toEqual({ countries: ["US"], known: true });
+    expect(inferWorkRights("Not a US citizen or permanent resident", "United States")).toEqual({
+      countries: [],
+      known: false,
+    });
+  });
+
+  it("a no-sponsorship phrase beside a citizenship still reads", () => {
+    for (const status of [
+      "No sponsorship needed, US citizen",
+      "Do not require sponsorship as a US citizen",
+      "Not on a visa, US citizen",
+      "No visa needed as US citizen",
+    ]) {
+      expect(inferWorkRights(status, "United States"), status).toEqual({
+        countries: ["US"],
+        known: true,
+      });
+    }
+  });
+});
+
+describe("final review S2: an answer that denies the status is no right", () => {
+  it.each([
+    "Yes - non-US",
+    "legal alien",
+    "Citizen: Yes - non-US",
+    "Citizen: Yes - alien",
+    "Citizen: legal alien",
+    "Citizen: Yes - revoked",
+    "Citizen: Yes - renounced",
+    "Permanent resident: Yes - abandoned",
+    "Permanent resident: Yes - surrendered",
+    "Citizen: Yes - lost",
+  ])("%j in the US", (status) => {
+    expect(inferWorkRights(status, "United States").countries).not.toContain("US");
+  });
+
+  it("a plain yes still reads at home", () => {
+    expect(inferWorkRights("Citizen: Yes", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+    expect(inferWorkRights("Permanent resident alien", "United States")).toEqual({
+      countries: ["US"],
+      known: true,
+    });
+  });
+});
+
+describe("final review I4: a saved list adds to what the visa status says", () => {
+  it("joins the saved list and the countries a known status reaches, saved first", () => {
+    expect(
+      workRights(
+        profileWith({
+          location: {
+            country: "United States",
+            visa_status: "Green card holder",
+            work_countries: ["IN"],
+          },
+        }),
+      ),
+    ).toEqual({ countries: ["IN", "US"], known: true });
+  });
+
+  it("a work visa adds nothing to the saved list", () => {
+    expect(
+      workRights(
+        profileWith({
+          location: { country: "United States", visa_status: "H-1B", work_countries: ["IN"] },
+        }),
+      ),
+    ).toEqual({ countries: ["IN"], known: true });
+  });
+
+  it("a status that says nothing usable leaves the saved list as it is", () => {
+    expect(
+      workRights(
+        profileWith({
+          location: { country: "United States", visa_status: "Other", work_countries: ["IN"] },
+        }),
+      ),
+    ).toEqual({ countries: ["IN"], known: true });
+    expect(
+      workRights(profileWith({ location: { country: "United States", work_countries: ["IN"] } })),
+    ).toEqual({ countries: ["IN"], known: true });
+  });
+
+  it("a country in both is listed once", () => {
+    expect(
+      workRights(
+        profileWith({
+          location: { country: "Canada", visa_status: "Canadian PR", work_countries: ["CA", "GB"] },
+        }),
+      ),
+    ).toEqual({ countries: ["CA", "GB"], known: true });
+  });
+
+  it("the profile page and the prefill show the same join", () => {
+    const profile = profileWith({
+      location: {
+        country: "United States",
+        visa_status: "Green card holder",
+        work_countries: ["IN"],
+      },
+    });
+    expect(knownWorkCountries(profile)).toEqual(["IN", "US"]);
+    expect(impliedWorkCountries(profile)).toEqual(["IN", "US"]);
+  });
+});

@@ -155,6 +155,9 @@ function readPermits(
   return { rest, found, negated };
 }
 
+/** Status words beside the table's citizenship and residence words: what a "no" can't reach across. */
+const STATUS_HOLDER_WORDS: readonly string[] = ["resident", "residents", "green card"];
+
 interface VisaPatterns {
   /** A "no" about sponsorship or visas, in either order. Each match is a statement that none is needed. */
   noVisaNeeded: readonly RegExp[];
@@ -193,10 +196,19 @@ function visaPatterns(): VisaPatterns {
   ];
   const answeredTopic = String.raw`(?:(?:(?:${keys(false).join("|")})\s+)?(?:sponsor\w*|visas?)|${answeredKeys.join("|")})`;
   const visaWordNames = keys(true).join("|");
+  // A status word the "no" can't reach across: "Not a US citizen on F-1" negates the citizenship,
+  // never the visa after it.
+  const statusWord = [
+    ...WORK_RIGHTS_WORDS.citizenship,
+    ...WORK_RIGHTS_WORDS.residence,
+    ...STATUS_HOLDER_WORDS,
+  ]
+    .map((word) => escapeRegExp(normaliseVisaStatus(word)))
+    .join("|");
   const noVisaNeeded = [
     // "no sponsorship", "not on a visa", "without H-1B", "don't need sponsorship"
     new RegExp(
-      String.raw`\b(?:no|not|without|never|dont|do not|doesnt|does not|wont|will not)\b[^,;]{0,20}\b${visaTopic}\b`,
+      String.raw`\b(?:no|not|without|never|dont|do not|doesnt|does not|wont|will not)\b(?:(?!\b(?:${statusWord})\b)[^,;]){0,20}\b${visaTopic}\b`,
       "g",
     ),
     // "sponsorship not required", "visa sponsorship: not needed", "sponsorship isn't necessary"
@@ -351,6 +363,7 @@ const BARE_FILLER_WORDS: readonly string[] = [
   "full",
   "legal",
   "lawful",
+  "conditional",
   "current",
   "currently",
 ];
@@ -907,10 +920,11 @@ const AFTER_YES =
   /^[^\p{L}\p{N}&]*(?:(and|plus|but|so|though|however|&)(?![\p{L}\p{N}]))?[^\p{L}\p{N}]*(?:(in|of|from)(?![\p{L}\p{N}])\s*)?/iu;
 /**
  * The rest of an answer that withholds it: "no", "not", "n/a", "see resume", "ask me", "on request",
- * "born in". A "?" doubts it wherever it stands (`readAfterYes`).
+ * "born in"; or denies it: "non-US", "alien", "revoked", "renounced", "abandoned", "surrendered",
+ * "lost". A "?" doubts it wherever it stands (`readAfterYes`).
  */
 const WITHHOLDING =
-  /(?<![\p{L}\p{N}])(?:no|not|n\/a|na|see|ask|(?:on|upon)\s+request|born\s+in)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:no|not|n\/a|na|see|ask|(?:on|upon)\s+request|born\s+in|non(?:\p{L}{2,})?|aliens?|revoked|renounced|abandoned|surrendered|lost)(?![\p{L}\p{N}])/iu;
 /** "resident", which an answer says again beside its status words ("Yes - CA resident"). Global: `matchAll` only. */
 const RESIDENT_WORD = /(?<![\p{L}\p{N}])residents?(?![\p{L}\p{N}])/gu;
 /** A conjunction at the start of the text, punctuation aside: "but need sponsorship", "& valid". */
@@ -1525,6 +1539,65 @@ function cancelNotHeld(clause: Clause): void {
   }
 }
 
+/** "not", "non" or "never", with "a", "an", "the" or "yet" after it: where a negated status starts. Global: `matchAll` only. */
+const NEGATED_STATUS_LEAD = /\b(?:not|non|never)\s+(?:(?:an?|the|yet)\s+)?/g;
+/** "or" or "nor" before a second status the same negation covers: "not a US citizen or green card holder". */
+const OR_NOR = /^\s+(?:or|nor)\s+(?:(?:an?|the)\s+)?/;
+/** "resident" and "green card (holder)", beside the table's citizenship and residence words. Global: `matchAll` only. */
+const HOLDER_WORD = /\b(?:green card(?:\s+holder)?|residents?)\b/g;
+
+/** Where the first status word in `low` (lower-case clause text) starts, and its length; null when there is none. */
+function firstStatusWord(low: string): { index: number; length: number } | null {
+  const words = statusWords();
+  let first: { index: number; length: number } | null = null;
+  for (const pattern of [words.citizenshipAll, words.residenceAll, HOLDER_WORD]) {
+    for (const match of low.matchAll(pattern)) {
+      if (first === null || match.index < first.index) {
+        first = { index: match.index, length: match[0].length };
+      }
+      break;
+    }
+  }
+  return first;
+}
+
+/**
+ * The length of the status at `from`, with the country written before it when there is one: "us
+ * citizen", "german citizen", "permanent resident", "uk permanent resident". 0 when no status
+ * starts there, or the words before the status word aren't a country.
+ */
+function negatedStatusAt(clause: Clause, from: number, caps: boolean): number {
+  const status = firstStatusWord(clause.low.slice(from));
+  if (status === null) return 0;
+  if (status.index === 0) return status.length;
+  const between = clause.cased.slice(from, from + status.index).trimEnd();
+  const named = countriesAfter(between, { caps, strict: true });
+  return named !== null && named.end === between.length ? status.index + status.length : 0;
+}
+
+/**
+ * Blank out each status the clause says the user doesn't hold, with the country written in it:
+ * "not a US citizen", "not an Indian national", "not a UK permanent resident or green card holder",
+ * "non citizen", "no green card". What follows is read as usual, so "Not a US citizen on F-1" is a
+ * visa, and "Not a citizen but authorized to work" an authorization.
+ */
+function blankNegatedStatus(clause: Clause, caps: boolean): void {
+  for (const lead of [...clause.low.matchAll(NEGATED_STATUS_LEAD)].slice(0, MAX_WORDS_PER_CLAUSE)) {
+    let end = lead.index + lead[0].length;
+    let length = negatedStatusAt(clause, end, caps);
+    if (length === 0) continue;
+    for (let more = 0; length > 0 && more < MAX_WORDS_PER_CLAUSE; more += 1) {
+      end += length;
+      const joined = OR_NOR.exec(clause.low.slice(end));
+      length = joined === null ? 0 : negatedStatusAt(clause, end + joined[0].length, caps);
+      if (length > 0 && joined !== null) end += joined[0].length;
+    }
+    blankOut(clause, lead.index, end);
+  }
+  blankMatches(clause, NOT_A_CITIZEN);
+  blankMatches(clause, NOT_A_STATUS);
+}
+
 /** What `readClause` is given: the text of a clause, and whether a bracket beside it names an unreadable place. */
 interface ClauseText {
   text: string;
@@ -1546,26 +1619,30 @@ function readClause(input: ClauseText, reading: Reading, home: readonly string[]
     return;
   }
 
-  // 2. A "no" about sponsorship or visas: the user is authorized. The matched words come out, so
+  // 2. A status the user doesn't hold ("not a US citizen", "no green card") comes out first, with
+  // its country, so it is never read as held, and a "no" before it can't reach a visa after it.
+  blankNegatedStatus(clause, caps);
+
+  // 3. A "no" about sponsorship or visas: the user is authorized. The matched words come out, so
   // "No H-1B needed" sees no visa.
   const noVisaPhrases: Range[] = [];
   for (const pattern of visaPatterns().noVisaNeeded) {
     noVisaPhrases.push(...blankMatches(clause, pattern));
   }
 
-  // 3. A permit named with an empty or negated answer ("Work permit: N/A") isn't held.
+  // 4. A permit named with an empty or negated answer ("Work permit: N/A") isn't held.
   for (const { index, length } of readPermits(clause.low, { onlyNegated: true }).negated) {
     blankOut(clause, index, index + length);
   }
 
-  // 4. A status, a permit or an authorization answered "No" ("Green card: No", "UK citizen? No")
+  // 5. A status, a permit or an authorization answered "No" ("Green card: No", "UK citizen? No")
   // says nothing: the user doesn't hold it.
   if (TRAILING_NO.test(clause.low)) return;
 
-  // 4b. "PR in progress", "not yet a citizen": the status next to it isn't held.
+  // 5b. "PR in progress", "not yet a citizen": the status next to it isn't held.
   cancelNotHeld(clause);
 
-  // 5. "Authorized to work": the user is authorized, in the country named beside it or at home.
+  // 6. "Authorized to work": the user is authorized, in the country named beside it or at home.
   const phrases = blankWordRanges(clause, words.authorized);
   if (phrases.length > 0 || noVisaPhrases.length > 0) {
     const authorized = readAuthorizedCountries(clause, phrases, noVisaPhrases, caps);
@@ -1576,16 +1653,10 @@ function readClause(input: ClauseText, reading: Reading, home: readonly string[]
     }
   }
 
-  // 6. A status not held yet, or no longer, or a negated one: the clause says nothing.
-  if (
-    words.notHeld.test(clause.low) ||
-    without(clause.low, NOT_A_CITIZEN).found ||
-    without(clause.low, NOT_A_STATUS).found
-  ) {
-    return;
-  }
+  // 7. A status not held yet, or no longer: the clause says nothing.
+  if (words.notHeld.test(clause.low)) return;
 
-  // 7. Permits. A residence permit adds its country; a visa is seen, with its country.
+  // 8. Permits. A residence permit adds its country; a visa is seen, with its country.
   const permits = readPermits(clause.low);
   for (const { permit, index, length } of permits.found) {
     blankOut(clause, index, index + length);
@@ -1602,18 +1673,18 @@ function readClause(input: ClauseText, reading: Reading, home: readonly string[]
   const sponsorWord = blankWord(clause, words.needsSponsor);
   const abroadWord = blankWord(clause, words.abroad);
 
-  // 8. Citizenship, expanded by free movement.
+  // 9. Citizenship, expanded by free movement.
   const context: StatusContext = { caps, home, noHome: input.noHome };
   const citizen = readStatusWords(clause, words.citizenship, CITIZENSHIP_INTRO, context, true);
   local.countries.push(...citizenReach(citizen.named));
   if (citizen.atHome) local.citizenAtHome = true;
 
-  // 9. Permanent residence, as it is.
+  // 10. Permanent residence, as it is.
   const resident = readStatusWords(clause, words.residence, RESIDENCE_INTRO, context, false);
   local.countries.push(...residenceReach(resident.named));
   if (resident.atHome) local.residentAtHome = true;
 
-  // 10. Needing sponsorship, and for jobs abroad. A negation or an empty answer beside the
+  // 11. Needing sponsorship, and for jobs abroad. A negation or an empty answer beside the
   // sponsorship wording ("Sponsorship: N/A") makes it unclear, so it never reads as a need.
   if (sponsorWord && !NEGATION_OR_EMPTY.test(clause.low)) local.needsSponsor = true;
   if (abroadWord) local.abroad = true;
@@ -1980,23 +2051,29 @@ function profileText(value: unknown): string {
 }
 
 /**
- * Where the profile says the user can work: the saved `location.work_countries` when it names any
- * (known); else what `location.visa_status` (or `matching.visa_status`) says, read with
- * `location.country`. No profile gives `{ countries: [], known: false }`.
+ * Where the profile says the user can work: what `location.visa_status` (or
+ * `matching.visa_status`) says, read with `location.country`, joined with the saved
+ * `location.work_countries`. A saved list that names any country is known, and adds to the
+ * countries a known visa status reaches (saved first): it never takes away what the status
+ * grants, so a list saved before the visa status changed can't block a job the status allows.
+ * When the status says nothing usable, the saved list stands alone. No profile gives
+ * `{ countries: [], known: false }`.
  */
 export function workRights(profile: Profile | null): WorkRights {
   if (!profile) return unknownRights();
   const saved = cleanCountryCodes(profile.location?.work_countries);
-  if (saved.length > 0) return { countries: saved, known: true };
   const visaStatus =
     profileText(profile.location?.visa_status) || profileText(profile.matching?.visa_status);
-  return inferWorkRights(visaStatus, profileText(profile.location?.country));
+  const inferred = inferWorkRights(visaStatus, profileText(profile.location?.country));
+  if (saved.length === 0) return inferred;
+  const countries = inferred.known ? [...new Set([...saved, ...inferred.countries])] : saved;
+  return { countries, known: true };
 }
 
 /**
- * The countries the profile already grants, as a list to offer to the user: the saved
- * `location.work_countries` when it names any; else, when `workRights` knows where the visa status
- * puts the user, those countries (a work visa is known and reaches none: `[]`); else the countries
+ * The countries the profile already grants, as a list to offer to the user: when `workRights`
+ * knows where the user can work, those countries (the saved list joined with what the visa status
+ * reaches; a work visa alone is known and reaches none: `[]`); else the countries
  * `location.country` names. No profile gives `[]`. A new list every time.
  *
  * The last step is a guess: someone who says nothing about a visa is read as living and working at
@@ -2013,10 +2090,10 @@ export function impliedWorkCountries(profile: Profile | null): string[] {
 }
 
 /**
- * The countries the judge already counts as the user's: the saved `location.work_countries` when
- * it names any; else what `workRights` reads from the visa status when it knows; else `[]`. Never
- * the home guess `impliedWorkCountries` adds, so the profile page can show and edit from it
- * without inventing a right. A new list every time.
+ * The countries the judge already counts as the user's: what `workRights` reads when it knows (the
+ * saved `location.work_countries` joined with what the visa status reaches); else `[]`. Never the
+ * home guess `impliedWorkCountries` adds, so the profile page can show and edit from it without
+ * inventing a right. A new list every time.
  */
 export function knownWorkCountries(profile: Profile | null): string[] {
   if (!profile) return [];
