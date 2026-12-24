@@ -102,6 +102,15 @@ describe("parseEligibility", () => {
     expect(parseEligibility(withSection(TEMPLATE_LINES), JD)).toBeNull();
   });
 
+  // TEMPLATE_LINES keeps the old LANGUAGES line: reports written before can still hold it.
+  it("a copied new template line isn't read as a fact", () => {
+    const NEW_LANGUAGES_TEMPLATE =
+      'LANGUAGES: <every required language, including English, or NONE> — "<quote or none>"';
+    expect(
+      parseEligibility(withSection([...TEMPLATE_LINES.slice(0, 5), NEW_LANGUAGES_TEMPLATE]), JD),
+    ).toBeNull();
+  });
+
   it("returns null for an ELIGIBILITY section with no fact lines", () => {
     expect(parseEligibility(withSection(["Nothing to report."]), JD)).toBeNull();
   });
@@ -420,16 +429,22 @@ describe("parseEligibility", () => {
     });
 
     it("LANGUAGES", () => {
-      expect(facts(["LANGUAGES: English, Spanish"]).languages.value).toEqual(["Spanish"]);
+      expect(facts(["LANGUAGES: English, Spanish"]).languages.value).toEqual([
+        "English",
+        "Spanish",
+      ]);
       expect(facts(["LANGUAGES: German and French"]).languages.value).toEqual(["German", "French"]);
       expect(facts(["LANGUAGES: German, and French"]).languages.value).toEqual([
         "German",
         "French",
       ]);
-      expect(facts(["LANGUAGES: English"]).languages.value).toEqual([]);
-      // FR3-M7: any English-only value is never a required language.
-      expect(facts(["LANGUAGES: Fluent English"]).languages.value).toEqual([]);
-      expect(facts(["LANGUAGES: Business English, German"]).languages.value).toEqual(["German"]);
+      expect(facts(["LANGUAGES: English"]).languages.value).toEqual(["English"]);
+      // English is a required language like any other, kept as written.
+      expect(facts(["LANGUAGES: Fluent English"]).languages.value).toEqual(["Fluent English"]);
+      expect(facts(["LANGUAGES: Business English, German"]).languages.value).toEqual([
+        "Business English",
+        "German",
+      ]);
       expect(facts(["LANGUAGES: NONE"]).languages.value).toEqual([]);
     });
 

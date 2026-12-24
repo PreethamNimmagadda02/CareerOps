@@ -19,10 +19,11 @@ import {
   COUNTRY_NAME_ALIASES,
   countryFromName,
   countryName,
+  demonymCountry,
 } from "./geo/countries.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
-import { languageCode } from "./geo/languages.js";
+import { LANGUAGE_LEVEL_WORDS, languageCode } from "./geo/languages.js";
 import { placeInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
@@ -30,6 +31,7 @@ import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from
 import {
   EXCLUSION_CUE_WORDS,
   EXCLUSION_WORDS,
+  LANGUAGE_VARIANT_WORDS,
   REMOTE_WORDS,
   TIME_ZONE_CODES,
   TIME_ZONE_WORDS,
@@ -56,7 +58,10 @@ export interface EligibilityFacts {
   minYears: Fact<number | null>;
   clearance: Fact<boolean>;
   remoteScope: Fact<RemoteScope>;
-  /** [] = NONE. Never contains English. */
+  /**
+   * [] = NONE. Every language the posting requires, English included, as written. Facts stored
+   * before English was kept never contain it.
+   */
   languages: Fact<string[]>;
 }
 
@@ -352,9 +357,9 @@ function readRemoteScope(value: string): RemoteScope {
   return entries.length > 0 ? entries : "not_remote";
 }
 
-/** The required languages; any value naming English ("English", "Fluent English") is left out. */
+/** The required languages as written, English included: "Fluent English, German" is both. */
 function readLanguages(value: string): string[] {
-  return readList(value, LANGUAGE_SEPARATOR).filter((language) => !/\benglish\b/i.test(language));
+  return readList(value, LANGUAGE_SEPARATOR);
 }
 
 /**
@@ -1049,7 +1054,7 @@ export type EligibilityStatus = "ok" | "check" | "blocked";
 
 export interface EligibilityContext {
   rights: WorkRights;
-  /** ISO 639-1 codes of candidate.languages; [] when not stated. */
+  /** ISO 639-1 codes of candidate.languages; [] when not stated, and English is then assumed. */
   languages: string[];
   /** homeCountries(location.country): where the user lives; [] when unknown. */
   home: string[];
@@ -1070,6 +1075,51 @@ export interface EligibilityReason {
 export interface EligibilityJudgement {
   status: EligibilityStatus;
   reasons: EligibilityReason[];
+}
+
+let languageVariantSet: ReadonlySet<string> | undefined;
+let languageLevelSet: ReadonlySet<string> | undefined;
+
+/**
+ * True when one part of a required-languages list names where or how well a language is spoken,
+ * not a language: a region ("Latin America" in "Spanish, Latin America"), a variant word
+ * (`LANGUAGE_VARIANT_WORDS`: "Latin American", "Traditional"), or, when it reads as no language
+ * (`code` is null), a country or its people ("Brazil", "Mexican") or level words alone ("C1").
+ * A region or variant word counts even where `languageCode` reads one: "Latin America" isn't Latin.
+ */
+function namesNoLanguage(name: string, code: string | null): boolean {
+  const key = nameKey(name);
+  languageVariantSet ??= new Set(LANGUAGE_VARIANT_WORDS);
+  if (key === "" || languageVariantSet.has(key) || regionMembers(name) !== null) return true;
+  if (code !== null) return false;
+  languageLevelSet ??= new Set(LANGUAGE_LEVEL_WORDS);
+  const levels = languageLevelSet;
+  return (
+    countryFromName(name) !== null ||
+    demonymCountry(name) !== null ||
+    key.split(" ").every((word) => levels.has(word))
+  );
+}
+
+/**
+ * The required languages the user doesn't speak, as written, one per language. Each name is read
+ * on its own, so a stored "Spanish/English" is two languages and never only its last; a part that
+ * names no language (`namesNoLanguage`) is skipped. A name `languageCode` can't read counts as
+ * missing, once per spelling. A user who lists no languages is taken to speak English.
+ */
+function missingLanguages(required: readonly string[], spoken: readonly string[]): string[] {
+  const user = spoken.length > 0 ? spoken : ["en"];
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  for (const name of required.flatMap((value) => readList(value, LANGUAGE_SEPARATOR))) {
+    const code = languageCode(name);
+    if (namesNoLanguage(name, code) || (code !== null && user.includes(code))) continue;
+    const key = code ?? `name:${nameKey(name)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    missing.push(name);
+  }
+  return missing;
 }
 
 /** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
@@ -1263,8 +1313,9 @@ function workAuthorizationReason(
  * remote limit). The user needs a sponsor for this job and the posting can't
  * give one (with a quote), a remote role is limited away from them, or the
  * posting requires a right to work they don't have: blocked. A clearance, a
- * minimum number of years, a language, or sponsorship the posting doesn't
- * mention: check. Otherwise ok. Blocked reasons come first.
+ * minimum number of years, a required language the user doesn't speak, or
+ * sponsorship the posting doesn't mention: check. Otherwise ok. Blocked reasons
+ * come first.
  *
  * Nothing blocks without a quote, and nothing blocks when the user's need for
  * this job isn't known. A posting that can't sponsor, read for a user whose
@@ -1330,11 +1381,12 @@ export function judgeEligibility(
       quote: facts.minYears.quote,
     });
   }
-  if (facts.languages.value.length > 0) {
+  const languages = missingLanguages(facts.languages.value, ctx.languages);
+  if (languages.length > 0) {
     reasons.push({
       kind: "languages",
       level: "check",
-      text: `Needs ${facts.languages.value.join(" and ")}`,
+      text: `Needs ${languages.join(" and ")}`,
       quote: facts.languages.quote,
     });
   }

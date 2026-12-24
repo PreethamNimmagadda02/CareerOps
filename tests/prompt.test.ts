@@ -9,7 +9,7 @@ const FORMAT_LINES = [
   'MIN_YEARS: <number or NONE> — "<quote or none>"',
   'CLEARANCE: YES | NO — "<quote or none>"',
   'REMOTE_SCOPE: ANYWHERE | NOT_REMOTE | <comma-separated countries> — "<quote or none>"',
-  'LANGUAGES: <required non-English languages, or NONE> — "<quote or none>"',
+  'LANGUAGES: <every required language, including English, or NONE> — "<quote or none>"',
 ];
 
 const BLANK_PROMPT = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
@@ -74,7 +74,7 @@ describe("buildPrompt eligibility section", () => {
       expect(block).toContain("How to choose each value:");
       expect(block).toContain("- CLEARANCE: YES only if a security clearance is required.");
       expect(block).toContain(
-        "- LANGUAGES: languages other than English that the posting requires",
+        "- LANGUAGES: every language the posting requires, including English",
       );
     });
 

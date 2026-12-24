@@ -10,12 +10,13 @@ import {
   type EligibilityContext,
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
-import { foldText } from "../src/lib/geo/fold.js";
+import { foldText, nameKey } from "../src/lib/geo/fold.js";
 import { freeMovementCountries } from "../src/lib/geo/free-movement.js";
+import { languageOptions } from "../src/lib/geo/languages.js";
 import { SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import type { WorkRights } from "../src/lib/work-rights.js";
-import { EXCLUSION_CUE_WORDS } from "../src/lib/world-words.js";
+import { EXCLUSION_CUE_WORDS, LANGUAGE_VARIANT_WORDS } from "../src/lib/world-words.js";
 
 const ctx = (rights: WorkRights, home: string[], languages: string[] = []): EligibilityContext => ({
   rights,
@@ -1041,5 +1042,120 @@ describe("judgeEligibility, an exclusion in any dash or language never pins (fix
     started = performance.now();
     judgeEligibility(stored([text], false), IN, null);
     expect(performance.now() - started, "judgeEligibility, limit").toBeLessThan(500);
+  });
+});
+
+describe("judgeEligibility, required languages", () => {
+  const LANGUAGE_QUOTE = "Fluency in these languages is required";
+  const speaking = (languages: string[]) => ctx(IN.rights, IN.home, languages);
+  const asking = (value: string[]) => quiet({ languages: { value, quote: LANGUAGE_QUOTE } });
+  const needs = (text: string) => [
+    { kind: "languages", level: "check", text, quote: LANGUAGE_QUOTE },
+  ];
+  /** Rows of [the user's languages, the posting's required languages, the reasons expected]. */
+  type Row = [string[], string[], ReturnType<typeof needs> | []];
+  const judgedAll = (rows: readonly Row[]) => {
+    for (const [spoken, required, reasons] of rows) {
+      expect(
+        judgeEligibility(asking(required), speaking(spoken), "Bengaluru"),
+        `speaks ${JSON.stringify(spoken)}, asked for ${JSON.stringify(required)}`,
+      ).toEqual({ status: reasons.length > 0 ? "check" : "ok", reasons });
+    }
+  };
+
+  it("judges required languages against the user's", () => {
+    judgedAll([
+      // English is assumed when the user lists no languages.
+      [[], ["English"], []],
+      [[], ["English", "German"], needs("Needs German")],
+      [["de"], ["English"], needs("Needs English")],
+      [["en", "de"], ["German", "Business English"], []],
+      // Shown as written.
+      [["hi"], ["Deutsch"], needs("Needs Deutsch")],
+      // A language that can't be read counts as missing.
+      [["en"], ["Klingon"], needs("Needs Klingon")],
+      // One per language.
+      [[], ["German", "Deutsch"], needs("Needs German")],
+      // Facts stored before English was kept judge as they did.
+      [[], ["German", "French"], needs("Needs German and French")],
+    ]);
+  });
+
+  it("reads each listed language on its own, so a list never reads as its last language", () => {
+    judgedAll([
+      [["en"], ["Spanish/English"], needs("Needs Spanish")],
+      [["es"], ["Spanish/English"], needs("Needs English")],
+      [["en"], ["Spanish or English"], needs("Needs Spanish")],
+      [["en"], ["German; French"], needs("Needs German and French")],
+      [["es", "en"], ["Spanish, English"], []],
+    ]);
+  });
+
+  const REGIONS = [
+    "Latin America",
+    "LatAm",
+    "LATAM",
+    "Europe",
+    "EMEA",
+    "APAC",
+    "Americas",
+    "North America",
+    "Asia",
+  ];
+
+  it.each(REGIONS)("skips %j beside a language: it names where, not which", (region) => {
+    judgedAll([
+      [["pt"], ["Portuguese", region], []],
+      [["en"], ["Portuguese", region], needs("Needs Portuguese")],
+      [["pt"], [`Portuguese, ${region}`], []],
+    ]);
+  });
+
+  it("never reads 'Latin America' as Latin", () => {
+    judgedAll([
+      [["es"], ["Spanish", "Latin America"], []],
+      [["en"], ["Spanish", "Latin America"], needs("Needs Spanish")],
+    ]);
+    const parsed = parseEligibility(
+      `## ELIGIBILITY\n- LANGUAGES: Spanish, Latin America — "${LANGUAGE_QUOTE}"\n`,
+      LANGUAGE_QUOTE,
+    ) as EligibilityFacts;
+    expect(parsed.languages.value).toEqual(["Spanish", "Latin America"]);
+    expect(judgeEligibility(parsed, speaking(["es"]), "Bengaluru")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it.each(LANGUAGE_VARIANT_WORDS)("skips the variant word %j beside a language", (word) => {
+    judgedAll([
+      [["es", "zh", "pt"], ["Spanish", word], []],
+      [["en"], ["Spanish", word], needs("Needs Spanish")],
+    ]);
+  });
+
+  it("skips a country, or a level alone, written beside a language", () => {
+    judgedAll([
+      [["pt"], ["Portuguese", "Brazil"], []],
+      [["es"], ["Spanish", "Mexico"], []],
+      [["en"], ["English", "US"], []],
+      [["de"], ["German", "C1 level"], []],
+      [["de"], ["German", "fluent"], []],
+      // A language named like a country is still a language.
+      [["en"], ["Georgian"], needs("Needs Georgian")],
+    ]);
+  });
+
+  it("never skips a language's own English name", () => {
+    for (const { code, name } of languageOptions()) {
+      if (code === "en") continue;
+      const judged = judgeEligibility(asking([name]), speaking(["en"]), "Bengaluru");
+      expect(judged.reasons, `${code} ${name}`).toEqual(needs(`Needs ${name}`));
+    }
+  });
+
+  it("stores the variant words as table keys, once", () => {
+    for (const word of LANGUAGE_VARIANT_WORDS) expect(word).toBe(nameKey(word));
+    expect(new Set(LANGUAGE_VARIANT_WORDS).size).toBe(LANGUAGE_VARIANT_WORDS.length);
   });
 });

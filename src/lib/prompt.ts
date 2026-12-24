@@ -71,7 +71,7 @@ WORK_AUTHORIZATION: <countries required, or NONE> — "<quote or none>"
 MIN_YEARS: <number or NONE> — "<quote or none>"
 CLEARANCE: YES | NO — "<quote or none>"
 REMOTE_SCOPE: ANYWHERE | NOT_REMOTE | <comma-separated countries> — "<quote or none>"
-LANGUAGES: <required non-English languages, or NONE> — "<quote or none>"
+LANGUAGES: <every required language, including English, or NONE> — "<quote or none>"
 How to choose each value:
 - SPONSORSHIP: NO if the posting says it won't sponsor a visa, or requires
   citizenship, permanent residency or the right to work without sponsorship.
@@ -84,7 +84,7 @@ How to choose each value:
 - REMOTE_SCOPE: ANYWHERE if the role is remote with no country limit,
   NOT_REMOTE if it is onsite or hybrid or doesn't mention remote work,
   otherwise the countries remote work is limited to.
-- LANGUAGES: languages other than English that the posting requires, or NONE.
+- LANGUAGES: every language the posting requires, including English, or NONE.
 
 ## SCORE BREAKDOWN
 Rate each dimension 1–5:

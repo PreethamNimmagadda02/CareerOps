@@ -602,6 +602,25 @@ export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly s
   ],
 };
 
+/**
+ * Words a list of required languages puts beside a language to say which variant of it, not which
+ * language: "Spanish, Latin American", "Chinese, Traditional". The eligibility judge skips such a
+ * part, as it skips a region ("Latin America", which `geo/regions.ts` knows), a country or its
+ * people ("Brazil", "Brazilian") and level words alone ("C1"), so none of them reads as a language
+ * the user lacks: "Latin American" is never Latin. Each entry is stored as its `nameKey`.
+ */
+export const LANGUAGE_VARIANT_WORDS: readonly string[] = [
+  "latin american",
+  "latinoamericano",
+  "north american",
+  "south american",
+  "central american",
+  "european",
+  "simplified",
+  "traditional",
+  "cyrillic",
+];
+
 // ——— Job page words (Part 4) ———
 
 /**
