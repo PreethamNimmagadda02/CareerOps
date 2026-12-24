@@ -2018,11 +2018,29 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
       }
     }
   }
-  if (clashesWithVisa(reading, countries)) return unknownRights();
+  if (clashesWithVisa(reading, countries) || authorizedOnlyByNeed(reading)) return unknownRights();
   return {
     countries: [...countries],
     known: countries.size > 0 || reading.sawVisa || reading.needsSponsor,
   };
+}
+
+/**
+ * An authorization that names no country, so only home stands in for it, beside a need for
+ * sponsorship at home ("Authorized but need sponsorship", "Need sponsorship to be authorized"):
+ * the text contradicts itself and says nothing sure, as at e54a155. A named country, a citizenship,
+ * a residence, a visa or a need abroad is read as usual.
+ */
+function authorizedOnlyByNeed(reading: Reading): boolean {
+  return (
+    reading.authorizedAtHome &&
+    reading.needsSponsor &&
+    !reading.abroad &&
+    !reading.sawVisa &&
+    !reading.citizenAtHome &&
+    !reading.residentAtHome &&
+    reading.countries.length === 0
+  );
 }
 
 /** Where a reading puts the user: what it names, and the home country when the text says they are at home. */

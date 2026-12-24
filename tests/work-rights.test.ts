@@ -1547,6 +1547,26 @@ describe("final review I1: a bare authorized is a right to work at home", () => 
       expect(inferWorkRights(status, "United States")).toEqual(rights);
     },
   );
+
+  it.each([
+    "Need sponsorship to be authorized",
+    "Need sponsorship to be authorized to work",
+    "Will need sponsorship to be authorized",
+    "Authorized but need sponsorship",
+    "Authorized, will need sponsorship later",
+    "Work authorized; require sponsorship",
+  ])("%j, which also needs a sponsor, says nothing sure (as at e54a155)", (status) => {
+    expect(inferWorkRights(status, "United States")).toEqual({ countries: [], known: false });
+  });
+
+  it("a country named beside the authorization, or a citizenship, still counts with a need", () => {
+    expect(
+      inferWorkRights("Authorized to work in India; need sponsorship in the US", "India"),
+    ).toEqual({ countries: ["IN"], known: true });
+    expect(
+      inferWorkRights("US citizen, authorized; need sponsorship abroad", "United States"),
+    ).toEqual({ countries: ["US"], known: true });
+  });
 });
 
 describe("final review I2: a negated citizenship is never a right at home", () => {
