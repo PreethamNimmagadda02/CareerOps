@@ -117,6 +117,25 @@ describe("PATCH /api/profile", () => {
   });
 });
 
+describe("PATCH /api/profile work countries and languages", () => {
+  it("cleans work countries and languages before saving", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+
+    const res = await save({
+      profile: {
+        location: { country: "India", work_countries: ["in", "XX"] },
+        candidate: { languages: ["Deutsch", { name: "German" }, 5] },
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledWith(USER, {
+      location: { country: "India", work_countries: ["IN"] },
+      candidate: { languages: [{ name: "Deutsch" }] },
+    });
+  });
+});
+
 describe("GET /api/profile", () => {
   it("returns whether automatic matching is on", async () => {
     vi.mocked(db.user.findUnique).mockResolvedValue({ id: USER, alertsEnabled: false } as never);

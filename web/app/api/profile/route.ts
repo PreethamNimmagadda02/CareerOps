@@ -5,6 +5,7 @@ import { db } from "../../../../src/lib/db";
 import { cancelBackgroundJobs } from "../../../../src/lib/jobs";
 import { getProfile, patchProfile } from "../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../src/lib/cv-store";
+import { cleanProfilePatch } from "../../../../src/lib/profile-validation";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId } from "@/lib/session";
 
@@ -91,7 +92,10 @@ export async function PATCH(request: Request) {
     }
 
     if (body.profile && typeof body.profile === "object") {
-      await patchProfile(userId, body.profile as Parameters<typeof patchProfile>[1]);
+      await patchProfile(
+        userId,
+        cleanProfilePatch(body.profile) as Parameters<typeof patchProfile>[1],
+      );
     }
 
     if (body.cv && typeof body.cv === "object") {

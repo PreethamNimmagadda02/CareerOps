@@ -15,6 +15,7 @@ import path from "node:path";
 import { callLLM, resolveProvider } from "../../src/lib/llm";
 import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
+import { countriesFromStatus } from "../../src/lib/work-rights";
 import { deriveMatchingDefaults } from "./matching-defaults";
 
 export { deriveMatchingDefaults };
@@ -63,6 +64,7 @@ export interface ExtractedProfile {
   candidate: {
     full_name: string; email: string; phone: string; location: string;
     linkedin: string; portfolio_url: string; github: string; twitter: string;
+    languages: Array<{ name: string; level: string }>;
   };
   target_roles: {
     primary: string[];
@@ -74,7 +76,11 @@ export interface ExtractedProfile {
     proof_points: Array<{ name: string; url: string; hero_metric: string }>;
   };
   compensation: { target_range: string; currency: string; minimum: string; location_flexibility: string };
-  location: { country: string; city: string; timezone: string; visa_status: string; onsite_availability: string };
+  location: {
+    country: string; city: string; timezone: string; visa_status: string; onsite_availability: string;
+    /** ISO codes read from the résumé's stated citizenship and residence; [] when it says nothing. */
+    work_countries: string[];
+  };
   /**
    * Not produced by the LLM (omitted from SCHEMA_HINT) — filled in
    * deterministically by `deriveMatchingDefaults()` at the end of
@@ -108,13 +114,13 @@ export interface ExtractionResult {
 // details; `deriveMatchingDefaults` is re-exported above for callers of this
 // module (and existing tests).
 
-const SCHEMA_HINT = `{
+export const SCHEMA_HINT = `{
   "profile": {
     "candidate": { "full_name": "", "email": "", "phone": "", "location": "", "linkedin": "", "portfolio_url": "", "github": "", "twitter": "" },
     "target_roles": { "primary": [], "archetypes": [{ "name": "", "level": "", "fit": "primary|secondary|adjacent" }], "avoid": [] },
     "narrative": { "headline": "", "exit_story": "", "superpowers": [], "proof_points": [{ "name": "", "url": "", "hero_metric": "" }] },
     "compensation": { "target_range": "", "currency": "", "minimum": "", "location_flexibility": "" },
-    "location": { "country": "", "city": "", "timezone": "", "visa_status": "", "onsite_availability": "" }
+    "location": { "country": "", "city": "", "timezone": "", "visa_status": "", "onsite_availability": "", "citizenship": [], "permanent_residence": [] }
   },
   "cv": {
     "summary": "",
@@ -170,6 +176,9 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     '  "open to relocating to Berlin or London with visa sponsorship" → compensation.location_flexibility',
     '  "Open to relocating to Berlin, London; needs visa sponsorship"; a stated work permit or',
     '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range.',
+    "- citizenship / permanent_residence: countries the résumé says the person is a citizen or",
+    '  permanent resident of ("Indian citizen", "Canadian PR", "EU passport"); [] if not stated.',
+    "  Never infer them from where the person lives, studied or worked.",
     "- Keep dates/periods exactly as written in the résumé (e.g. \"Jan 2021 – Present\").",
     "- Do not duplicate the same entry across sections; each role/school/skill appears once.",
     "",
@@ -391,6 +400,8 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
       portfolio_url: cleanUrl(c.portfolio_url),
       github: cleanUrl(c.github),
       twitter: cleanUrl(c.twitter),
+      // Filled from the CV's languages by normalizeExtraction.
+      languages: [],
     },
     target_roles: {
       // Primary is the search funnel, not just the held titles — it carries
@@ -436,6 +447,10 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
       timezone: cleanStr(loc.timezone),
       visa_status: cleanStr(loc.visa_status),
       onsite_availability: cleanStr(loc.onsite_availability),
+      work_countries: countriesFromStatus(
+        cleanStrArray(loc.citizenship, 10),
+        cleanStrArray(loc.permanent_residence, 10),
+      ),
     },
   };
 }
@@ -531,10 +546,18 @@ export function normalizeCv(raw: unknown): ExtractedCV {
  */
 export function normalizeExtraction(raw: unknown): ExtractionResult {
   const obj = rec(raw);
-  const profile = normalizeProfile(obj.profile);
+  const cv = normalizeCv(obj.cv);
+  const base = normalizeProfile(obj.profile);
+  const profile = {
+    ...base,
+    candidate: {
+      ...base.candidate,
+      languages: cv.languages.map((l) => ({ name: l.language, level: l.proficiency })),
+    },
+  };
   return {
     profile: { ...profile, matching: deriveMatchingDefaults(profile) },
-    cv: normalizeCv(obj.cv),
+    cv,
   };
 }
 

@@ -6,6 +6,7 @@ import {
   normalizeCv,
   normalizeExtraction,
   normalizeProfile,
+  SCHEMA_HINT,
 } from "../web/lib/resume-extract.ts";
 import type { ExtractedProfile } from "../web/lib/resume-extract.ts";
 
@@ -400,5 +401,57 @@ describe("normalizeCv — consistency & coercion", () => {
       { language: "English", proficiency: "" },
       { language: "French", proficiency: "Fluent" },
     ]);
+  });
+});
+
+describe("work countries and languages from a résumé", () => {
+  it("turns stated citizenship and residence into work countries", () => {
+    const p = normalizeProfile({
+      location: { citizenship: ["Indian"], permanent_residence: ["Canada"] },
+    });
+    expect(p.location.work_countries).toEqual(["CA", "IN"]);
+  });
+
+  it("leaves work countries empty when the résumé says nothing or something unreadable", () => {
+    expect(normalizeProfile({}).location.work_countries).toEqual([]);
+    expect(
+      normalizeProfile({ location: { citizenship: ["Martian"] } }).location.work_countries,
+    ).toEqual([]);
+  });
+
+  it("copies the résumé's languages into the profile", () => {
+    const { profile } = normalizeExtraction({
+      cv: { languages: [{ language: "Hindi", proficiency: "Native" }, "English"] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Hindi", level: "Native" },
+      { name: "English", level: "" },
+    ]);
+  });
+
+  it("has no languages when the résumé lists none", () => {
+    expect(normalizeExtraction({}).profile.candidate.languages).toEqual([]);
+    expect(normalizeProfile({}).candidate.languages).toEqual([]);
+  });
+
+  it("keeps work countries the user already saved", () => {
+    const merged = fillEmpty(
+      { location: { work_countries: ["GB"] } },
+      { location: { work_countries: ["IN"] } },
+    );
+    expect(merged.location.work_countries).toEqual(["GB"]);
+  });
+
+  it("fills work countries the user hasn't set", () => {
+    const merged = fillEmpty(
+      { location: { work_countries: [] as string[] } },
+      { location: { work_countries: ["IN"] } },
+    );
+    expect(merged.location.work_countries).toEqual(["IN"]);
+  });
+
+  it("asks the model for citizenship and residence", () => {
+    expect(SCHEMA_HINT).toContain('"citizenship": []');
+    expect(SCHEMA_HINT).toContain('"permanent_residence": []');
   });
 });

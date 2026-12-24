@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cleanProfilePatch,
   validateCandidateReadiness,
   validateMatchingReadiness,
 } from "../src/lib/profile-validation.js";
@@ -234,5 +235,107 @@ describe("validateMatchingReadiness", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.missing.length).toBe(2);
+  });
+});
+
+describe("cleanProfilePatch", () => {
+  it("keeps only real country codes, upper-cased and once each, and leaves the country alone", () => {
+    const patch = cleanProfilePatch({
+      location: { country: "India", work_countries: ["in", "XX", "IN", "gb"] },
+    });
+    expect(patch).toEqual({ location: { country: "India", work_countries: ["IN", "GB"] } });
+  });
+
+  it("keeps names as written, folds the same language into one, and drops what isn't a language entry", () => {
+    const patch = cleanProfilePatch({
+      candidate: {
+        full_name: "A",
+        languages: [
+          "Deutsch",
+          { name: " English ", level: "C2" },
+          { name: "German" },
+          { name: "" },
+          5,
+        ],
+      },
+    });
+    expect(patch).toEqual({
+      candidate: {
+        full_name: "A",
+        languages: [{ name: "Deutsch" }, { name: "English", level: "C2" }],
+      },
+    });
+  });
+
+  it("folds a language the table doesn't know by its name alone", () => {
+    const patch = cleanProfilePatch({
+      candidate: { languages: ["Klingon", { name: " KLINGON ", level: "Fluent" }, "Élfique"] },
+    });
+    expect(patch).toEqual({ candidate: { languages: [{ name: "Klingon" }, { name: "Élfique" }] } });
+  });
+
+  it("drops a blank level and clips a long name and level", () => {
+    const patch = cleanProfilePatch({
+      candidate: {
+        languages: [
+          { name: "French", level: "   " },
+          { name: "x".repeat(80), level: "y".repeat(80) },
+        ],
+      },
+    }) as { candidate: { languages: Array<{ name: string; level?: string }> } };
+    expect(patch.candidate.languages[0]).toEqual({ name: "French" });
+    expect(patch.candidate.languages[1]?.name).toBe("x".repeat(60));
+    expect(patch.candidate.languages[1]?.level).toBe("y".repeat(40));
+  });
+
+  it("keeps at most 20 languages", () => {
+    const names = Array.from({ length: 30 }, (_, i) => `Tongue ${String.fromCharCode(97 + i)}`);
+    const patch = cleanProfilePatch({ candidate: { languages: names } }) as {
+      candidate: { languages: unknown[] };
+    };
+    expect(patch.candidate.languages).toHaveLength(20);
+  });
+
+  it("drops work_countries when it isn't a list", () => {
+    const patch = cleanProfilePatch({ location: { country: "India", work_countries: "IN" } });
+    expect(patch).toEqual({ location: { country: "India" } });
+    expect("work_countries" in (patch.location as object)).toBe(false);
+  });
+
+  it("drops languages when it isn't a list", () => {
+    const patch = cleanProfilePatch({ candidate: { full_name: "A", languages: "English" } });
+    expect(patch).toEqual({ candidate: { full_name: "A" } });
+  });
+
+  it("keeps an empty list, so a user can clear their countries", () => {
+    expect(cleanProfilePatch({ location: { work_countries: [] } })).toEqual({
+      location: { work_countries: [] },
+    });
+  });
+
+  it("comes back deep-equal when the patch has neither field", () => {
+    const patch = {
+      candidate: { full_name: "A", email: "a@x.com" },
+      location: { country: "India", visa_status: "Citizen" },
+      target_roles: { primary: ["Engineer"] },
+    };
+    expect(cleanProfilePatch(patch)).toEqual(patch);
+  });
+
+  it("doesn't mutate its input", () => {
+    const patch = {
+      candidate: { languages: ["Deutsch", { name: " English ", level: "C2" }] },
+      location: { work_countries: ["in", "XX"] },
+    };
+    const before = structuredClone(patch);
+    cleanProfilePatch(patch);
+    expect(patch).toEqual(before);
+  });
+
+  it("leaves a section that isn't an object as it is", () => {
+    expect(cleanProfilePatch({ location: null, candidate: "x" })).toEqual({
+      location: null,
+      candidate: "x",
+    });
   });
 });
