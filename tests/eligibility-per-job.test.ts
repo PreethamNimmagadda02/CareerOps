@@ -1043,6 +1043,92 @@ describe("judgeEligibility, an exclusion in any dash or language never pins (fix
     judgeEligibility(stored([text], false), IN, null);
     expect(performance.now() - started, "judgeEligibility, limit").toBeLessThan(500);
   });
+
+  // Task 4 re-review: more ways to write an exclusion, each of which still pinned a country.
+  it.each(["save", "minus", "ex", "w/out"])(
+    "%j before a place never blocks a US or an Indian citizen (re-review)",
+    (word) => {
+      for (const text of [`Remote (${word} India)`, `Remote, ${word} Canada`]) {
+        neverBlocks(text, [USC, IN]);
+        pinsNothing(text);
+      }
+    },
+  );
+
+  it.each(["ineligible", "not allowed", "not permitted", "not supported", "excl.", "exempted"])(
+    "a place and then %j never blocks a US or an Indian citizen, or pins (re-review)",
+    (word) => {
+      for (const text of [`Remote (India ${word})`, `Remote, Canada ${word}`]) {
+        neverBlocks(text, [USC, IN]);
+        pinsNothing(text);
+      }
+    },
+  );
+
+  // 除…外: 除 before the place and 外 after it, "除中国外" (except China).
+  it.each(["Remote (除中国外)", "除印度外", "远程（除美国外）"])(
+    "%j, a place inside 除…外, never blocks a US or an Indian citizen, or pins",
+    (text) => {
+      neverBlocks(text, [USC, IN]);
+      pinsNothing(text);
+    },
+  );
+
+  it("keeps 'w/out' whole when a limit parses", () => {
+    expect(parse("Remote w/out India", true).remoteScope.value).toEqual(["Remote w/out India"]);
+    expect(jobPlaces(stored(["Remote w", "out India"], true), null).pinned).toEqual([]);
+  });
+
+  it("reads 'Austin, TX', with no exclusion word, exactly as before the re-review words", () => {
+    const cant = quiet({ sponsorship: CANT_SPONSOR });
+    const limited = quiet({
+      sponsorship: CANT_SPONSOR,
+      remoteScope: { value: ["Austin, TX"], quote: REMOTE_QUOTE },
+    });
+    const place = { countries: ["US"], pinned: ["US"], anywhere: false };
+    expect(jobPlaces(null, "Austin, TX")).toEqual(place);
+    expect(jobPlaces(limited, null)).toEqual(place);
+    expect(jobNeed(cant, USC, "Austin, TX")).toEqual({ need: "no_need", country: null });
+    expect(judgeEligibility(cant, USC, "Austin, TX")).toEqual({ status: "ok", reasons: [] });
+    expect(judgeEligibility(limited, USC, null)).toEqual({ status: "ok", reasons: [] });
+    const cantSponsor = {
+      kind: "sponsorship",
+      level: "blocked",
+      text: "Can't sponsor visas",
+      quote: CANT_QUOTE,
+    };
+    expect(judgeEligibility(cant, H1B, "Austin, TX")).toEqual({
+      status: "blocked",
+      reasons: [cantSponsor],
+    });
+    expect(judgeEligibility(cant, IN, "Austin, TX")).toEqual({
+      status: "blocked",
+      reasons: [cantSponsor],
+    });
+  });
+
+  it.each([
+    ["save", "save the "],
+    ["an exclusion after the place", "India not allowed "],
+    ["除…外", "除中国外"],
+    ["w/out", "w/out "],
+  ])(
+    "reads a hostile 20,000-character text of a re-review word in under 500 ms: %s",
+    (_name, unit) => {
+      const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
+      const cant = quiet({ sponsorship: CANT_SPONSOR });
+      jobPlaces(null, "Remote (save India), Austin, TX");
+      let started = performance.now();
+      jobPlaces(null, text);
+      expect(performance.now() - started, "jobPlaces").toBeLessThan(500);
+      started = performance.now();
+      judgeEligibility(cant, IN, text);
+      expect(performance.now() - started, "judgeEligibility").toBeLessThan(500);
+      started = performance.now();
+      judgeEligibility(stored([text], false), IN, null);
+      expect(performance.now() - started, "judgeEligibility, limit").toBeLessThan(500);
+    },
+  );
 });
 
 describe("judgeEligibility, required languages", () => {

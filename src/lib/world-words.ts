@@ -533,8 +533,9 @@ export const EXCLUSION_BUT_AFTER_WORDS: readonly string[] = [
  * its side pins no country, so no reading of the exclusion can ever block. `before` words take out
  * the place after them, as `EXCLUSION_WORDS` (which count too) do; `after` words the place before
  * them. Japanese, Chinese and Korean words are in both, since they usually follow the place
- * ("日本を除く", "中国以外"). Matched as whole words in folded text where every dash is "-", so
- * "non" also reads "non-US" and "Non–US". Each entry is stored folded.
+ * ("日本を除く", "中国以外"); Chinese 除…外 puts its halves around it, 除 before and 外 after
+ * ("除中国外"). Matched as whole words in folded text where every dash is "-", so "non" also
+ * reads "non-US" and "Non–US". Each entry is stored folded.
  */
 export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly string[]>> = {
   before: [
@@ -553,11 +554,15 @@ export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly s
     "apart from",
     "without",
     "w/o",
+    "w/out",
     "not",
     "no",
     "non",
     "ex-",
     "ex.",
+    "ex",
+    "save",
+    "minus",
     // German
     "ausser",
     "ausgenommen",
@@ -587,6 +592,7 @@ export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly s
     "除外",
     "以外",
     "除了",
+    "除",
     "제외",
   ],
   after: [
@@ -595,9 +601,18 @@ export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly s
     "not eligible",
     "not open",
     "n/a",
+    "ineligible",
+    "not allowed",
+    "not permitted",
+    "not supported",
+    "exempted",
+    // "excl" too, for a value whose closing dot was trimmed as it parsed ("Canada excl.")
+    "excl.",
+    "excl",
     "除く",
     "除外",
     "以外",
+    "外",
     "제외",
   ],
 };
