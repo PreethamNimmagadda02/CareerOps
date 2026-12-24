@@ -8,8 +8,7 @@
  */
 
 import type { CV } from "./cv-store.js";
-import { nameKey } from "./geo/fold.js";
-import { languageCode } from "./geo/languages.js";
+import { languageKey } from "./geo/languages.js";
 import type { Profile } from "./profile-store.js";
 import { cleanCountryCodes } from "./work-rights.js";
 
@@ -108,7 +107,8 @@ const clip = (text: string, max: number): string => [...text.trim()].slice(0, ma
 /**
  * Language entries safe to store: a string is a name, an object needs a string `name`; blanks
  * and anything else are dropped, as is a second entry for a language already listed (the same
- * `languageCode`, or for a name with none, the same folded name). The first one wins.
+ * `languageKey`: the same `languageCode`, or for a name with none, the same folded name). The first
+ * one wins.
  */
 function cleanLanguages(value: unknown[]): Array<{ name: string; level?: string }> {
   const seen = new Set<string>();
@@ -117,7 +117,7 @@ function cleanLanguages(value: unknown[]): Array<{ name: string; level?: string 
     const entry = typeof item === "string" ? { name: item } : isRecord(item) ? item : null;
     if (!entry || typeof entry.name !== "string") continue;
     const name = clip(entry.name, MAX_LANGUAGE_NAME);
-    const key = name ? (languageCode(name) ?? `name:${nameKey(name)}`) : "";
+    const key = name ? languageKey(name) : "";
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const level = typeof entry.level === "string" ? clip(entry.level, MAX_LANGUAGE_LEVEL) : "";

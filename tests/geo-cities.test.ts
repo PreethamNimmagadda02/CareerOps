@@ -230,7 +230,8 @@ describe("CITIES", () => {
 
   it("covers the world", () => {
     expect(CITIES.length).toBeGreaterThanOrEqual(450);
-    expect(CITIES.length).toBeLessThanOrEqual(650);
+    // Italy's provincial capitals (final review) take the table past 650.
+    expect(CITIES.length).toBeLessThanOrEqual(720);
     expect(new Set(CITIES.map((city) => city.country)).size).toBeGreaterThanOrEqual(60);
     expect(countIn("Europe")).toBeGreaterThanOrEqual(120);
     expect(countIn("Asia")).toBeGreaterThanOrEqual(110);

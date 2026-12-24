@@ -9,6 +9,8 @@ import {
   SCHEMA_HINT,
 } from "../web/lib/resume-extract.ts";
 import type { ExtractedProfile } from "../web/lib/resume-extract.ts";
+import { eligibilityContext, judgeEligibility } from "../src/lib/eligibility.ts";
+import type { Profile } from "../src/lib/profile-store.ts";
 
 describe("fillEmpty — scalars", () => {
   it("keeps a non-empty target value over the source", () => {
@@ -486,5 +488,86 @@ describe("work countries and languages from a résumé", () => {
   it("asks the model for citizenship and residence", () => {
     expect(SCHEMA_HINT).toContain('"citizenship": []');
     expect(SCHEMA_HINT).toContain('"permanent_residence": []');
+  });
+});
+
+describe("final review I3: the language the résumé is written in", () => {
+  it("asks the model which language the résumé itself is written in", () => {
+    expect(SCHEMA_HINT).toContain('"resume_language": ""');
+    expect(() => JSON.parse(SCHEMA_HINT)).not.toThrow();
+  });
+
+  it("adds it to the profile's languages when the résumé's list lacks it", () => {
+    const { profile, cv } = normalizeExtraction({
+      resume_language: "English",
+      cv: { languages: [{ language: "Spanish", proficiency: "Conversational" }] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Spanish", level: "Conversational" },
+      { name: "English", level: "" },
+    ]);
+    // The CV's own list stays what the résumé says.
+    expect(cv.languages).toEqual([{ language: "Spanish", proficiency: "Conversational" }]);
+  });
+
+  it("names a language given by its code in English", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "de",
+      cv: { languages: ["English"] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "English", level: "" },
+      { name: "German", level: "" },
+    ]);
+  });
+
+  it.each([
+    ["English", [{ language: "English", proficiency: "Native" }]],
+    ["english", ["ENGLISH (fluent)"]],
+    ["EN", ["English"]],
+    ["English", ["Hindi, English"]],
+    ["English", ["Hindi & English"]],
+  ])("adds nothing when %j is already listed in %j", (written, languages) => {
+    const { profile } = normalizeExtraction({ resume_language: written, cv: { languages } });
+    expect(profile.candidate.languages).toHaveLength(languages.length);
+  });
+
+  it.each(["", "Martian", "  ", 42, null])("adds nothing for %j", (written) => {
+    const { profile } = normalizeExtraction({
+      resume_language: written,
+      cv: { languages: ["Spanish"] },
+    });
+    expect(profile.candidate.languages).toEqual([{ name: "Spanish", level: "" }]);
+  });
+
+  it("adds nothing when the résumé lists no languages, so the fit check still assumes English", () => {
+    expect(normalizeExtraction({ resume_language: "German" }).profile.candidate.languages).toEqual(
+      [],
+    );
+  });
+
+  it("a US citizen whose English résumé lists only Spanish passes an English-only job", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "English",
+      cv: { languages: [{ language: "Spanish", proficiency: "Conversational" }] },
+    });
+    const saved = {
+      location: { country: "United States", visa_status: "US citizen" },
+      candidate: { languages: profile.candidate.languages },
+    } as unknown as Profile;
+    const quote = "Excellent written and spoken English";
+    const verdict = judgeEligibility(
+      {
+        sponsorship: { value: "no", quote: "We can't sponsor visas" },
+        workAuthorization: { value: [], quote: null },
+        minYears: { value: null, quote: null },
+        clearance: { value: false, quote: null },
+        remoteScope: { value: "not_remote", quote: null },
+        languages: { value: ["English"], quote },
+      },
+      eligibilityContext(saved),
+      "Austin, TX",
+    );
+    expect(verdict).toEqual({ status: "ok", reasons: [] });
   });
 });

@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
+import { freeMovementCountries } from "../src/lib/geo/free-movement.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import {
   addAllEea,
   addCountry,
+  areaOffers,
   addLanguage,
   countryOptions,
   EEA_SHORTCUT_LABEL,
@@ -12,6 +16,7 @@ import {
   prefillWorkCountries,
   removeChip,
   workCountryChips,
+  withCodes,
   workPrefsPatch,
   type WorkLanguage,
 } from "../web/lib/work-rights-options.ts";
@@ -39,15 +44,17 @@ describe("work countries", () => {
     expect(addCountry(["DE"], "   ")).toEqual({ codes: ["DE"], error: null });
   });
 
-  it("the EU/EEA shortcut adds every EEA country and shows as one chip", () => {
-    expect(EEA_SHORTCUT_LABEL).toBe("All EU/EEA countries");
+  // Final review I5: the shortcut is the "EEA and Switzerland" free-movement area, 31 countries.
+  it("the EU/EEA shortcut adds every EEA country and Switzerland and shows as one chip", () => {
+    expect(EEA_SHORTCUT_LABEL).toBe("All EU/EEA countries and Switzerland");
     const codes = addAllEea(["IN"]);
-    expect(codes).toHaveLength(31);
+    expect(codes).toHaveLength(32);
+    expect(codes).toContain("CH");
 
     const chips = workCountryChips(codes);
     expect(chips).toHaveLength(2);
-    expect(chips[0]).toMatchObject({ key: "EEA", label: "All EU/EEA countries" });
-    expect(chips[0]?.codes).toHaveLength(30);
+    expect(chips[0]).toMatchObject({ key: "EEA", label: "All EU/EEA countries and Switzerland" });
+    expect(chips[0]?.codes).toHaveLength(31);
     expect(chips[1]).toMatchObject({ key: "IN", label: "India", codes: ["IN"] });
 
     const eeaChip = chips[0];
@@ -57,7 +64,7 @@ describe("work countries", () => {
     const oneMissing = codes.filter((code) => code !== "NO");
     const split = workCountryChips(oneMissing);
     expect(split.some((chip) => chip.key === "EEA")).toBe(false);
-    expect(split).toHaveLength(30);
+    expect(split).toHaveLength(31);
   });
 
   it("shows one chip per country, A–Z by English name", () => {
@@ -215,5 +222,99 @@ describe("adding several languages at once", () => {
       { name: "English", level: "Fluent" },
       { name: "Spanish", level: "Fluent" },
     ]);
+  });
+});
+
+describe("final review: the options module stays out of the judge", () => {
+  it("never imports eligibility.ts, so the judge isn't in the onboarding and profile bundles", () => {
+    const source = readFileSync(
+      new URL("../web/lib/work-rights-options.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).not.toMatch(/src\/lib\/eligibility/);
+  });
+
+  it("splits typed languages on '&' and '+' as the judge does", () => {
+    expect(addLanguage([], "English & Spanish")).toEqual({
+      languages: [{ name: "English" }, { name: "Spanish" }],
+      error: null,
+    });
+    expect(addLanguage([], "Hindi + Urdu")).toEqual({
+      languages: [{ name: "Hindi" }, { name: "Urdu" }],
+      error: null,
+    });
+  });
+});
+
+describe("final review I5: free-movement partners", () => {
+  const EEA_AND_CH = freeMovementCountries("DE");
+
+  it("the shortcut is the EEA and Switzerland area, as the visa-status reader reaches it", () => {
+    expect(addAllEea([])).toEqual(EEA_AND_CH);
+    expect(workCountryChips(EEA_AND_CH)).toEqual([
+      { key: "EEA", label: "All EU/EEA countries and Switzerland", codes: EEA_AND_CH },
+    ]);
+  });
+
+  it.each(["EU", "eu", "EEA", "European Union", "European Economic Area", "Schengen", "EU/EEA"])(
+    "typing %j adds the shortcut's countries",
+    (typed) => {
+      expect(addCountry(["IN"], typed)).toEqual({ codes: ["IN", ...EEA_AND_CH], error: null });
+    },
+  );
+
+  it("still refuses a region that isn't one free-movement area", () => {
+    expect(addCountry([], "Europe")).toEqual({ codes: [], error: COUNTRY_ERROR });
+    expect(addCountry([], "APAC")).toEqual({ codes: [], error: COUNTRY_ERROR });
+  });
+
+  it("offers the rest of the EU/EEA and Switzerland once one member is listed", () => {
+    expect(areaOffers(["DE"])).toEqual([
+      {
+        key: "EEA and Switzerland",
+        label: "Also add the other EU/EEA countries and Switzerland",
+        codes: EEA_AND_CH.filter((code) => code !== "DE"),
+      },
+    ]);
+  });
+
+  it("names the one country left in a small area, or in a nearly whole one", () => {
+    expect(areaOffers(["GB"])).toEqual([
+      { key: "Common Travel Area", label: "Also add Ireland", codes: ["IE"] },
+    ]);
+    expect(areaOffers(["NZ", "US"])).toEqual([
+      { key: "Trans-Tasman", label: "Also add Australia", codes: ["AU"] },
+    ]);
+    expect(areaOffers(EEA_AND_CH.filter((code) => code !== "NO"))[0]).toEqual({
+      key: "EEA and Switzerland",
+      label: "Also add Norway",
+      codes: ["NO"],
+    });
+  });
+
+  it("never offers the UK for an Ireland that came with the whole EU/EEA", () => {
+    expect(areaOffers(["IN", ...EEA_AND_CH])).toEqual([]);
+    expect(areaOffers(addAllEea(["DE"]))).toEqual([]);
+  });
+
+  it("offers each area an Irish citizen's country is in", () => {
+    expect(areaOffers(["IE"]).map((offer) => offer.label)).toEqual([
+      "Also add the other EU/EEA countries and Switzerland",
+      "Also add United Kingdom",
+    ]);
+  });
+
+  it("offers nothing for a whole area, or for a country in none", () => {
+    expect(areaOffers(EEA_AND_CH)).toEqual([]);
+    expect(areaOffers(["GB", "IE", ...EEA_AND_CH])).toEqual([]);
+    expect(areaOffers(["US", "IN"])).toEqual([]);
+    expect(areaOffers([])).toEqual([]);
+  });
+
+  it("taking an offer adds its countries once, after the list", () => {
+    const [offer] = areaOffers(["GB"]);
+    if (offer === undefined) throw new Error("no offer");
+    expect(withCodes(["GB"], offer.codes)).toEqual(["GB", "IE"]);
+    expect(withCodes(["GB", "IE"], offer.codes)).toEqual(["GB", "IE"]);
   });
 });

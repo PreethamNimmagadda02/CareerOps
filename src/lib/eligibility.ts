@@ -12,8 +12,8 @@
  * Pure and synchronous: it reads places through `geo/` and the profile through
  * `work-rights.ts`, with no I/O. The CLIs use it. On the web, server-side code
  * imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`,
- * and the profile's languages field (`web/lib/work-rights-options.ts`) imports only
- * `languageItems`, so a typed list splits the way the judge splits it.
+ * and the profile's languages field splits a typed list with `geo/languages.ts`'s
+ * `languageItems`, as the judge does, so no client component imports this file.
  */
 import { section } from "./evaluation.js";
 import {
@@ -25,7 +25,17 @@ import {
 } from "./geo/countries.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
-import { LANGUAGE_LEVEL_WORDS, languageCode } from "./geo/languages.js";
+import {
+  BRACKETED_NOTE,
+  isNone,
+  LANGUAGE_LEVEL_WORDS,
+  LANGUAGE_SEPARATOR,
+  languageCode,
+  languageItems,
+  languageKey,
+  listItems,
+  orList,
+} from "./geo/languages.js";
 import { placeInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
@@ -97,12 +107,6 @@ const VALUE_QUOTE_SPLIT = /(?:\s*[—–]|\s+-{1,2}\s)\s*(?=["“'‘]|none\b)/i
 const SPACED_DASH_SPLIT = /\s+[—–]\s+/;
 
 const LIST_SEPARATOR = /\s*(?:[,;/]|\bor\b)\s*/i;
-const LANGUAGE_SEPARATOR = /\s*(?:[,;/]|\b(?:or|and)\b)\s*/i;
-/**
- * A note in brackets beside a language: "(C1 or higher)", "[JLPT N2 or above]", "（C1 以上）". A
- * separator inside one splits nothing; a bracket that never closes protects nothing.
- */
-const BRACKETED_NOTE = /[(（][^()（）]*[)）]|\[[^[\]]*\]/gu;
 /** A bracket left open at the end of a language's name ("German (B2"), and what follows it. */
 const OPEN_NOTE = /\s*[([（][^)\]）]*$/u;
 
@@ -282,10 +286,6 @@ function readLine(key: FactKey, rest: string): RawLine | null {
   return { value, quote: split ? trimQuote(rest.slice(split.index + split[0].length)) : null };
 }
 
-function isNone(value: string): boolean {
-  return /^(?:none|n\/a)$/i.test(value);
-}
-
 function readList(value: string, separator: RegExp): string[] {
   if (isNone(value)) return [];
   return value
@@ -303,41 +303,6 @@ function readMinYears(value: string): number | null {
   const match = /\d+(?:\.\d+)?/.exec(value);
   const years = match ? Number(match[0]) : 0;
   return years > 0 && years <= MAX_MIN_YEARS ? years : null;
-}
-
-/**
- * `readList`'s items, each with where it sits in the value, so a run of them can be cut out whole.
- * A separator inside a match of `unbroken` doesn't split.
- */
-function listItems(
-  value: string,
-  separator: RegExp,
-  unbroken?: RegExp,
-): Array<{ text: string; from: number; to: number }> {
-  if (isNone(value)) return [];
-  const whole = unbroken
-    ? [...value.matchAll(unbroken)].map((match) => ({
-        start: match.index,
-        stop: match.index + match[0].length,
-      }))
-    : [];
-  const items: Array<{ text: string; from: number; to: number }> = [];
-  const keep = (from: number, to: number): void => {
-    const raw = value.slice(from, to);
-    const text = raw.trim();
-    if (text === "" || isNone(text)) return;
-    const start = from + raw.length - raw.trimStart().length;
-    items.push({ text, from: start, to: start + text.length });
-  };
-  let from = 0;
-  for (const match of value.matchAll(new RegExp(separator.source, `${separator.flags}g`))) {
-    const end = match.index + match[0].length;
-    if (whole.some(({ start, stop }) => match.index < stop && end > start)) continue;
-    keep(from, match.index);
-    from = end;
-  }
-  keep(from, value.length);
-  return items;
 }
 
 let slashedWordPattern: RegExp | undefined;
@@ -364,15 +329,6 @@ function readRemoteScope(value: string): RemoteScope {
     value.slice(items[group[0] as number]?.from, items[group[group.length - 1] as number]?.to),
   );
   return entries.length > 0 ? entries : "not_remote";
-}
-
-/**
- * A languages value's items, split only outside brackets: "German (B2 or above), English" is two,
- * "English (C1 or higher)" one. The profile's languages field splits what the user types with it
- * too, so the judge reads a typed list the way it reads a posting's.
- */
-export function languageItems(value: string): string[] {
-  return listItems(value, LANGUAGE_SEPARATOR, BRACKETED_NOTE).map((item) => item.text);
 }
 
 /**
@@ -621,16 +577,20 @@ export interface JobNeed {
 /**
  * What one location or remote-limit entry says: its countries, those it pins, and those it reads
  * only as a guess (`unpinnedCountries`: "Tamuning (GU)"), never through a region. A time-zone
- * entry has no countries, only `zoned`: those it is written with ("US time zones": US).
+ * entry has no countries, only `zoned`: those it is written with ("US time zones": US). `open`
+ * holds the countries the work can be done from: all of `countries`, except that beside a place
+ * the entry pins, a region counts only as a remote option ("Paris, France or Remote (EU)"), never
+ * as the area an office is in ("Singapore (APAC)" is Singapore).
  */
 interface Places {
   countries: readonly string[];
   pinned: readonly string[];
   unpinned: readonly string[];
   zoned: readonly string[];
+  open: readonly string[];
 }
 
-const NO_PLACES: Places = { countries: [], pinned: [], unpinned: [], zoned: [] };
+const NO_PLACES: Places = { countries: [], pinned: [], unpinned: [], zoned: [], open: [] };
 
 /** Where a location splits into segments: ";", "|", ",", brackets, "/", line breaks and a spaced dash. */
 const PLACE_SEGMENT_BREAK = /[;|,()[\]/\n\r]|\s[-–—]\s/gu;
@@ -830,23 +790,35 @@ function withoutPins(places: Places): Places {
  * excluded place is never read where the wording says which it is (`withExclusionsSpelledOut`):
  * "LATAM (not Brazil)" is Latin America without Brazil, and "Remote (Non-US)" names no country.
  * And a location that takes a place out pins nothing at all (`holdsExclusion`), so no exclusion
- * reading can ever make a block.
+ * reading can ever make a block. A region beside a pinned place opens the job to its members only
+ * when it is a remote option (`Places.open`), as `locationMatch` reads it: "Singapore (APAC)" is
+ * Singapore, "Paris, France or Remote (EU)" is Paris or anywhere in the EU.
  */
 function readPlace(location: string | null): Places {
   if (location === null || location.trim() === "") return NO_PLACES;
   const text = withExclusionsSpelledOut(location);
   const members = regionMembers(text);
-  if (members !== null) return { ...NO_PLACES, countries: members };
-  const { countries } = placeInfo(text);
+  if (members !== null) return { ...NO_PLACES, countries: members, open: members };
+  const info = placeInfo(text);
+  const { countries } = info;
   if (countries.length === 0) return NO_PLACES;
   const placed = placeInfo(withoutRegionSegments(text));
-  const read: Places = {
-    countries,
-    pinned: placed.namedCountries.filter((country) => countries.includes(country)),
-    unpinned: unpinnedCountries(placed).filter((country) => countries.includes(country)),
-    zoned: [],
-  };
-  return holdsExclusion(location) ? withoutPins(read) : read;
+  const pinned = placed.namedCountries.filter((country) => countries.includes(country));
+  const unpinned = unpinnedCountries(placed).filter((country) => countries.includes(country));
+  const excludes = holdsExclusion(location);
+  const remoteOption =
+    info.remote && Array.isArray(info.remoteCountries) ? info.remoteCountries : [];
+  const open =
+    excludes || pinned.length === 0
+      ? countries
+      : countries.filter(
+          (country) =>
+            pinned.includes(country) ||
+            unpinned.includes(country) ||
+            remoteOption.includes(country),
+        );
+  const read: Places = { countries, pinned, unpinned, zoned: [], open };
+  return excludes ? withoutPins(read) : read;
 }
 
 /**
@@ -896,12 +868,16 @@ function timeZoneCountries(entry: string): readonly string[] {
 function readLimitEntry(entry: string): Places {
   if (entry.trim() === "") return NO_PLACES;
   const members = regionMembers(entry);
-  if (members !== null) return { ...NO_PLACES, countries: members };
+  if (members !== null) return { ...NO_PLACES, countries: members, open: members };
   if (isTimeZoneEntry(entry)) return { ...NO_PLACES, zoned: timeZoneCountries(entry) };
+  // A remote limit is where the work can be done from, so a region in it is a remote option.
   const place = readPlace(entry);
-  if (place.countries.length > 0 || holdsExclusion(entry)) return place;
+  if (place.countries.length > 0 || holdsExclusion(entry))
+    return { ...place, open: place.countries };
   const guess = countryFromName(entry);
-  return guess === null ? NO_PLACES : { ...NO_PLACES, countries: [guess], unpinned: [guess] };
+  return guess === null
+    ? NO_PLACES
+    : { ...NO_PLACES, countries: [guess], unpinned: [guess], open: [guess] };
 }
 
 let anywherePhrasePattern: RegExp | undefined;
@@ -997,25 +973,27 @@ function distinct(items: readonly string[]): string[] {
 }
 
 /**
- * `jobPlaces`, with the countries read only as a guess beside them (`Places.unpinned`), and those
- * the remote limit's time zones are written with (`Places.zoned`).
+ * `jobPlaces`, with the countries read only as a guess beside them (`Places.unpinned`), those the
+ * remote limit's time zones are written with (`Places.zoned`), and those the work can be done
+ * from (`Places.open`).
  */
 function readJobPlaces(
   facts: EligibilityFacts | null,
   jobLocation: string | null,
-): JobPlaces & { unpinned: string[]; zoned: string[] } {
+): JobPlaces & { unpinned: string[]; zoned: string[]; open: string[] } {
   const scope = facts?.remoteScope.value;
   const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? readLimit(scope).read : [])];
   const countries = distinct(read.flatMap((places) => places.countries));
   const pinned = distinct(read.flatMap((places) => places.pinned));
   const unpinned = distinct(read.flatMap((places) => places.unpinned));
   const zoned = distinct(read.flatMap((places) => places.zoned));
+  const open = distinct(read.flatMap((places) => places.open));
   const anywhere =
     isAnywhereScope(scope) ||
     (countries.length === 0 &&
       jobLocation !== null &&
       placeInfo(withExclusionsSpelledOut(jobLocation)).remoteCountries === "anywhere");
-  return { countries, pinned, anywhere, unpinned, zoned };
+  return { countries, pinned, anywhere, unpinned, zoned, open };
 }
 
 /**
@@ -1031,7 +1009,8 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
 /**
  * Whether this user needs a sponsor for this job. Unknown rights say nothing. A remote role with no
  * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
- * needs none, and so does a territory, pinned or read as a guess, whose sovereign they can work in
+ * needs none, a region's member only where the region opens the job to it (`Places.open`:
+ * "Singapore (APAC)" is Singapore alone), and so does a territory, pinned or read as a guess, whose sovereign they can work in
  * (Puerto Rico, Réunion, "Tamuning (GU)"; a region's territories don't count, so "Remote - LATAM"
  * is not France). A remote limit's time zone written with a country ("US time zones") adds that
  * country, unpinned: the work can be done from there, though the job isn't placed there. A user
@@ -1050,7 +1029,7 @@ export function jobNeed(
   if (!rights.known) return { need: "unknown", country: null };
   const places = readJobPlaces(facts, jobLocation);
   const lives = places.anywhere ? (home.length > 0 ? home : rights.countries) : [];
-  const where = distinct([...places.countries, ...places.zoned, ...lives]);
+  const where = distinct([...places.open, ...places.zoned, ...lives]);
   const pinnedWhere = distinct([...places.pinned, ...lives]);
   const unpinned = distinct([...places.unpinned, ...places.zoned]);
   const workable = (country: string): boolean => {
@@ -1140,7 +1119,7 @@ function missingLanguages(required: readonly string[], spoken: readonly string[]
       name.replace(BRACKETED_NOTE, " ").replace(OPEN_NOTE, "").replace(/\s+/g, " ").trim() || name;
     const code = languageCode(name);
     if (namesNoLanguage(shown, code) || (code !== null && user.includes(code))) continue;
-    const key = code ?? `name:${nameKey(shown)}`;
+    const key = languageKey(shown);
     if (seen.has(key)) continue;
     seen.add(key);
     missing.push(shown);
@@ -1240,12 +1219,6 @@ function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
   const text = evidenceKey(quote.replace(/\bus\b/g, " "));
   return places.some((place) => namesEntry(text, place));
-}
-
-/** "US", "US or Canada", "US, Canada or Mexico". */
-function orList(items: string[]): string {
-  if (items.length <= 2) return items.join(" or ");
-  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 }
 
 /**

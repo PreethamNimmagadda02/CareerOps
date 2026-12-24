@@ -1296,3 +1296,144 @@ describe("judgeEligibility, required languages", () => {
     expect(new Set(LANGUAGE_VARIANT_WORDS).size).toBe(LANGUAGE_VARIANT_WORDS.length);
   });
 });
+
+describe("final review: a region beside a pinned place", () => {
+  const INDIAN = eligibilityContext({
+    location: { country: "India", visa_status: "Indian citizen; need sponsorship abroad" },
+  } as unknown as Profile);
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const blocked = {
+    status: "blocked",
+    reasons: [
+      { kind: "sponsorship", level: "blocked", text: "Can't sponsor visas", quote: CANT_QUOTE },
+    ],
+  };
+
+  it.each(["Singapore (APAC)", "Sydney, Australia (APAC)", "Tokyo (APAC)", "Singapore"])(
+    "an Indian citizen can't take %j from a posting that can't sponsor",
+    (location) => {
+      expect(judgeEligibility(cantSponsor, INDIAN, location)).toEqual(blocked);
+    },
+  );
+
+  it("a region alone still opens the job to its members", () => {
+    expect(judgeEligibility(cantSponsor, INDIAN, "APAC")).toEqual({ status: "ok", reasons: [] });
+    expect(judgeEligibility(cantSponsor, INDIAN, "Remote - APAC")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it("a region that is a remote option opens the job to its members", () => {
+    const irish = ctx({ countries: ["IE"], known: true }, ["IE"]);
+    expect(judgeEligibility(cantSponsor, irish, "Paris, France or Remote (EU)")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+    expect(judgeEligibility(cantSponsor, irish, "Paris, France (EU)")).toEqual(blocked);
+    // The Indian citizen is blocked from both, as before.
+    expect(judgeEligibility(cantSponsor, INDIAN, "Paris, France or Remote (EU)")).toEqual(blocked);
+  });
+
+  it("a remote limit's region is a remote option", () => {
+    const remoteApac = quiet({
+      sponsorship: CANT_SPONSOR,
+      remoteScope: { value: ["APAC"], quote: "Remote anywhere in APAC" },
+    });
+    expect(judgeEligibility(remoteApac, INDIAN, "Singapore (APAC)")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it("jobNeed names the pinned country as the sponsor country", () => {
+    expect(jobNeed(cantSponsor, INDIAN, "Singapore (APAC)")).toEqual({
+      need: "needs",
+      country: "SG",
+    });
+  });
+});
+
+describe("final review: Italian provincial capitals written with their province code", () => {
+  const ITALIAN = eligibilityContext({
+    location: { country: "Italy", visa_status: "Italian citizen" },
+  } as unknown as Profile);
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+
+  it.each([
+    "Palermo, PA",
+    "Cagliari, CA",
+    "Como, CO",
+    "Trento, TN",
+    "Brescia, BS",
+    "Monza, MB",
+    "Ancona, AN",
+    "Perugia, PG",
+  ])("never blocks an Italian citizen in Italy at %j", (location) => {
+    expect(judgeEligibility(cantSponsor, ITALIAN, location).status).not.toBe("blocked");
+    expect(jobPlaces(cantSponsor, location).pinned).toEqual([]);
+  });
+
+  it("reads the city on its own, or with its country, as Italy", () => {
+    for (const location of ["Palermo", "Monza, Italy", "Perugia (Italia)"]) {
+      expect(jobPlaces(cantSponsor, location).pinned, location).toEqual(["IT"]);
+      expect(judgeEligibility(cantSponsor, ITALIAN, location), location).toEqual({
+        status: "ok",
+        reasons: [],
+      });
+    }
+  });
+});
+
+describe("final review: a saved list adds to the visa status, per job", () => {
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const withList = (visa_status: string) =>
+    eligibilityContext({
+      location: { country: "United States", visa_status, work_countries: ["IN"] },
+    } as unknown as Profile);
+
+  it("a green card holder who also saved India can take a US job", () => {
+    expect(judgeEligibility(cantSponsor, withList("Green card holder"), "Austin, TX")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it("an H-1B holder who saved India is still blocked from a US job that can't sponsor", () => {
+    expect(judgeEligibility(cantSponsor, withList("H-1B"), "Austin, TX").status).toBe("blocked");
+  });
+});
+
+describe("final review: '&' and '+' split a required-languages list outside brackets", () => {
+  const QUOTE = "Fluent English & Spanish required";
+  const speaksEnglish = ctx(IN.rights, IN.home, ["en"]);
+
+  it.each(["English & Spanish", "English + Spanish", "English+Spanish"])(
+    "%j is two languages, so an English speaker needs Spanish",
+    (value) => {
+      const facts = quiet({ languages: { value: [value], quote: QUOTE } });
+      expect(judgeEligibility(facts, speaksEnglish, "Bengaluru")).toEqual({
+        status: "check",
+        reasons: [{ kind: "languages", level: "check", text: "Needs Spanish", quote: QUOTE }],
+      });
+    },
+  );
+
+  it("reads a stored LANGUAGES line with '&' as two languages", () => {
+    const parsed = parseEligibility(
+      `## ELIGIBILITY\nLANGUAGES: English & Spanish — "${QUOTE}"`,
+      `The role: ${QUOTE}.`,
+    );
+    expect(parsed?.languages.value).toEqual(["English", "Spanish"]);
+  });
+
+  it("never splits inside brackets, nor a level written with '+'", () => {
+    for (const value of ["German (B2+ & fluent)", "German (C1 & above)", "German B2+"]) {
+      const facts = quiet({ languages: { value: [value], quote: QUOTE } });
+      expect(judgeEligibility(facts, ctx(IN.rights, IN.home, ["de"]), "Bengaluru"), value).toEqual({
+        status: "ok",
+        reasons: [],
+      });
+    }
+  });
+});

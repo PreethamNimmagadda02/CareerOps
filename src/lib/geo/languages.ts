@@ -287,3 +287,83 @@ export function languageOptions(): Array<{ code: string; name: string }> {
   }
   return options.map((language) => ({ ...language }));
 }
+
+/**
+ * The key two entries for the same language share: its code (`languageCode`), or for a name no
+ * language has, the folded name. Saving a profile, the profile's languages field and the judge all
+ * tell two entries apart with it, so a list saved as distinct is never judged as repeats.
+ */
+export function languageKey(name: string): string {
+  return languageCode(name) ?? `name:${nameKey(name)}`;
+}
+
+// --- lists ---------------------------------------------------------------------
+
+/** "none" or "n/a": a list value that lists nothing. */
+export function isNone(value: string): boolean {
+  return /^(?:none|n\/a)$/i.test(value);
+}
+
+/**
+ * A list's items, trimmed, each with where it sits in the value, so a run of them can be cut out
+ * whole. A separator inside a match of `unbroken` (global) doesn't split; "none" and "n/a" list
+ * nothing. The judge reads a posting's lists with it, and `languageItems` a list of languages.
+ */
+export function listItems(
+  value: string,
+  separator: RegExp,
+  unbroken?: RegExp,
+): Array<{ text: string; from: number; to: number }> {
+  if (isNone(value)) return [];
+  const whole = unbroken
+    ? [...value.matchAll(unbroken)].map((match) => ({
+        start: match.index,
+        stop: match.index + match[0].length,
+      }))
+    : [];
+  const items: Array<{ text: string; from: number; to: number }> = [];
+  const keep = (from: number, to: number): void => {
+    const raw = value.slice(from, to);
+    const text = raw.trim();
+    if (text === "" || isNone(text)) return;
+    const start = from + raw.length - raw.trimStart().length;
+    items.push({ text, from: start, to: start + text.length });
+  };
+  let from = 0;
+  for (const match of value.matchAll(new RegExp(separator.source, `${separator.flags}g`))) {
+    const end = match.index + match[0].length;
+    if (whole.some(({ start, stop }) => match.index < stop && end > start)) continue;
+    keep(from, match.index);
+    from = end;
+  }
+  keep(from, value.length);
+  return items;
+}
+
+/**
+ * Where a list of languages splits: a comma, semicolon, slash or "&", the words "and" and "or",
+ * and a "+" before a letter ("English + Spanish"), never the "+" of a level ("B2+").
+ */
+export const LANGUAGE_SEPARATOR = /\s*(?:[,;/&]|\+(?=\s*\p{L})|\b(?:or|and)\b)\s*/iu;
+
+/**
+ * A note in brackets beside a language: "(C1 or higher)", "[JLPT N2 or above]", "（C1 以上）". A
+ * separator inside one splits nothing; a bracket that never closes protects nothing. Global.
+ */
+export const BRACKETED_NOTE = /[(（][^()（）]*[)）]|\[[^[\]]*\]/gu;
+
+/**
+ * A languages value's items, split only outside brackets: "German (B2 or above), English" is two,
+ * "English (C1 or higher)" one, "English & Spanish" two. The judge reads a posting's required
+ * languages with it, and the profile's languages field what the user types, so a typed list
+ * splits the way a posting's does.
+ */
+export function languageItems(value: string): string[] {
+  return listItems(value, LANGUAGE_SEPARATOR, BRACKETED_NOTE).map((item) => item.text);
+}
+
+/** "A", "A or B", "A, B or C"; "" for none. */
+export function orList(items: readonly string[]): string {
+  if (items.length <= 2) return items.join(" or ");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}

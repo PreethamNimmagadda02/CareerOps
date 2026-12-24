@@ -16,6 +16,7 @@ import { callLLM, resolveProvider } from "../../src/lib/llm";
 import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
+import { languageCode, languageItems, languageKey, languageName } from "../../src/lib/geo/languages";
 import { deriveMatchingDefaults } from "./matching-defaults";
 
 export { deriveMatchingDefaults };
@@ -115,6 +116,7 @@ export interface ExtractionResult {
 // module (and existing tests).
 
 export const SCHEMA_HINT = `{
+  "resume_language": "",
   "profile": {
     "candidate": { "full_name": "", "email": "", "phone": "", "location": "", "linkedin": "", "portfolio_url": "", "github": "", "twitter": "" },
     "target_roles": { "primary": [], "archetypes": [{ "name": "", "level": "", "fit": "primary|secondary|adjacent" }], "avoid": [] },
@@ -267,6 +269,7 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     '- "projects": notable personal, side, or open-source projects with a short description.',
     '- "languages": spoken/written languages with a proficiency label',
     '  (e.g. "Native", "Fluent", "Professional", "Conversational") when stated.',
+    '- "resume_language": the language the résumé itself is written in, by its English name (e.g. "English").',
     "",
     "RÉSUMÉ:",
     text,
@@ -562,17 +565,31 @@ export function normalizeExtraction(raw: unknown): ExtractionResult {
   const obj = rec(raw);
   const cv = normalizeCv(obj.cv);
   const base = normalizeProfile(obj.profile);
+  const languages = cv.languages.map((l) => ({ name: l.language, level: l.proficiency }));
   const profile = {
     ...base,
-    candidate: {
-      ...base.candidate,
-      languages: cv.languages.map((l) => ({ name: l.language, level: l.proficiency })),
-    },
+    candidate: { ...base.candidate, languages: withResumeLanguage(languages, obj.resume_language) },
   };
   return {
     profile: { ...profile, matching: deriveMatchingDefaults(profile) },
     cv,
   };
+}
+
+/**
+ * The résumé's languages plus the one it is written in, when that is a known language the list
+ * lacks (compared by `languageKey`, an entry like "Hindi, English" read as two). Writing a résumé
+ * in a language shows the user works in it. An empty list stays empty: the fit check then assumes
+ * English, and adding only the résumé's language would drop that.
+ */
+function withResumeLanguage(
+  languages: Array<{ name: string; level: string }>,
+  written: unknown,
+): Array<{ name: string; level: string }> {
+  const code = typeof written === "string" ? languageCode(written) : null;
+  if (code === null || languages.length === 0) return languages;
+  const listed = languages.flatMap((l) => languageItems(l.name).map(languageKey));
+  return listed.includes(code) ? languages : [...languages, { name: languageName(code), level: "" }];
 }
 
 // ── Fill-empty merge ─────────────────────────────────────────────────────────

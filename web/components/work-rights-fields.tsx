@@ -9,8 +9,10 @@ import {
   addAllEea,
   addCountry,
   addLanguage,
+  areaOffers,
   countryOptions,
   removeChip,
+  withCodes,
   workCountryChips,
   type WorkLanguage,
 } from "@/lib/work-rights-options";
@@ -37,6 +39,7 @@ function ChipPicker({
   onAdd,
   onRemove,
   extra,
+  below,
 }: {
   label: string;
   help?: string;
@@ -48,6 +51,8 @@ function ChipPicker({
   onRemove: (key: string) => void;
   /** More buttons beside "Add". */
   extra?: React.ReactNode;
+  /** Shown under the input while editing; announced when it changes. */
+  below?: React.ReactNode;
 }) {
   const id = React.useId();
   const labelId = `${id}-label`;
@@ -172,13 +177,19 @@ function ChipPicker({
               {error}
             </p>
           )}
+          {/* Always mounted when the field has one, so a screen reader hears what appears. */}
+          {below !== undefined && <div aria-live="polite">{below}</div>}
         </>
       )}
     </div>
   );
 }
 
-/** Where the user can already work without a visa sponsor: ISO codes, with an EU/EEA shortcut. */
+/**
+ * Where the user can already work without a visa sponsor: ISO codes, with an EU/EEA shortcut. A
+ * listed member of a free-movement area offers the rest of it (`areaOffers`); only a citizen gets
+ * them, so they're offered, never added.
+ */
 export function WorkCountriesField({
   value,
   onChange,
@@ -191,11 +202,12 @@ export function WorkCountriesField({
   const options = React.useMemo(() => countryOptions().map((country) => country.name), []);
   const chips = workCountryChips(value);
   const wholeEea = chips.some((chip) => chip.key === "EEA");
+  const offers = areaOffers(value);
 
   return (
     <ChipPicker
       label="Where can you already work without a visa sponsor?"
-      help="Countries where you're a citizen or permanent resident, or hold a work permit that isn't tied to one employer."
+      help="Every country you can work in without a sponsor: where you're a citizen or permanent resident, the countries your citizenship also covers (an EU passport covers the EU/EEA and Switzerland), and any work permit not tied to one employer."
       placeholder="Add a country"
       options={options}
       chips={chips}
@@ -218,6 +230,27 @@ export function WorkCountriesField({
         >
           {EEA_SHORTCUT_LABEL}
         </button>
+      }
+      below={
+        offers.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground/80">
+              Citizens can also work in these countries.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {offers.map((offer) => (
+                <button
+                  key={offer.key}
+                  type="button"
+                  onClick={() => onChange(withCodes(value, offer.codes))}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-border px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/30 hover:text-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {offer.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
       }
     />
   );
@@ -243,6 +276,7 @@ export function WorkLanguagesField({
   return (
     <ChipPicker
       label="Languages you can work in"
+      help="Include English if you work in it."
       placeholder="Add a language"
       options={options}
       chips={chips}
