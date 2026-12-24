@@ -527,6 +527,81 @@ export const EXCLUSION_BUT_AFTER_WORDS: readonly string[] = [
   "all",
 ];
 
+/**
+ * The words that tell the eligibility judge a job location, remote limit or work authorization
+ * takes a place out ("Remote, besides the US", "India excluded"). Text holding one with a place on
+ * its side pins no country, so no reading of the exclusion can ever block. `before` words take out
+ * the place after them, as `EXCLUSION_WORDS` (which count too) do; `after` words the place before
+ * them. Japanese, Chinese and Korean words are in both, since they usually follow the place
+ * ("日本を除く", "中国以外"). Matched as whole words in folded text where every dash is "-", so
+ * "non" also reads "non-US" and "Non–US". Each entry is stored folded.
+ */
+export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly string[]>> = {
+  before: [
+    // English
+    "except",
+    "excepting",
+    "excluding",
+    "excl",
+    "but",
+    "other than",
+    "outside of",
+    "outside",
+    "besides",
+    "barring",
+    "aside from",
+    "apart from",
+    "without",
+    "w/o",
+    "not",
+    "no",
+    "non",
+    "ex-",
+    "ex.",
+    // German
+    "ausser",
+    "ausgenommen",
+    "nicht",
+    // French
+    "sauf",
+    "hors",
+    // Spanish, Portuguese and Italian ("salvo" is also a place, Salvo NC, but only a place
+    // after it counts)
+    "excepto",
+    "exceto",
+    "salvo",
+    "menos",
+    "fora do",
+    "fora da",
+    "tranne",
+    "eccetto",
+    // Dutch
+    "behalve",
+    "uitgezonderd",
+    // Polish
+    "oprocz",
+    // Russian
+    "кроме",
+    // Japanese, Chinese, Korean
+    "除く",
+    "除外",
+    "以外",
+    "除了",
+    "제외",
+  ],
+  after: [
+    "excluded",
+    "not available",
+    "not eligible",
+    "not open",
+    "n/a",
+    "除く",
+    "除外",
+    "以外",
+    "제외",
+  ],
+};
+
 // ——— Job page words (Part 4) ———
 
 /**

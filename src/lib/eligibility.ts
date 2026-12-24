@@ -20,7 +20,7 @@ import {
   countryFromName,
   countryName,
 } from "./geo/countries.js";
-import { escapeRegExp, nameKey, unicodeWordPattern } from "./geo/fold.js";
+import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
 import { languageCode } from "./geo/languages.js";
 import { placeInfo, unpinnedCountries } from "./geo/places.js";
@@ -28,6 +28,7 @@ import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
 import {
+  EXCLUSION_CUE_WORDS,
   EXCLUSION_WORDS,
   REMOTE_WORDS,
   TIME_ZONE_CODES,
@@ -290,12 +291,22 @@ function readMinYears(value: string): number | null {
   return years > 0 && years <= MAX_MIN_YEARS ? years : null;
 }
 
-/** `readList`'s items, each with where it sits in the value, so a run of them can be cut out whole. */
+/**
+ * `readList`'s items, each with where it sits in the value, so a run of them can be cut out whole.
+ * A separator inside a match of `unbroken` doesn't split.
+ */
 function listItems(
   value: string,
   separator: RegExp,
+  unbroken?: RegExp,
 ): Array<{ text: string; from: number; to: number }> {
   if (isNone(value)) return [];
+  const whole = unbroken
+    ? [...value.matchAll(unbroken)].map((match) => ({
+        start: match.index,
+        stop: match.index + match[0].length,
+      }))
+    : [];
   const items: Array<{ text: string; from: number; to: number }> = [];
   const keep = (from: number, to: number): void => {
     const raw = value.slice(from, to);
@@ -306,23 +317,35 @@ function listItems(
   };
   let from = 0;
   for (const match of value.matchAll(new RegExp(separator.source, `${separator.flags}g`))) {
+    const end = match.index + match[0].length;
+    if (whole.some(({ start, stop }) => match.index < stop && end > start)) continue;
     keep(from, match.index);
-    from = match.index + match[0].length;
+    from = end;
   }
   keep(from, value.length);
   return items;
 }
 
+let slashedWordPattern: RegExp | undefined;
+
 /**
  * ANYWHERE, NOT_REMOTE, or the places listed. An exclusion stays one entry with the places it
  * takes out (`exclusionGroups`), cut from the value as written: "Worldwide except US, Canada"
  * never lists Canada as a place the role is limited to, while "US except Alaska and Hawaii,
- * Canada" still does.
+ * Canada" still does. An exclusion word written with a separator ("w/o", "n/a") is never split.
  */
 function readRemoteScope(value: string): RemoteScope {
   if (/^anywhere\b/i.test(value)) return "anywhere";
   if (NOT_REMOTE_VALUE.test(value)) return "not_remote";
-  const items = listItems(value, LIST_SEPARATOR);
+  slashedWordPattern ??= new RegExp(
+    unicodeWordPattern(
+      [...EXCLUSION_CUE_WORDS.before, ...EXCLUSION_CUE_WORDS.after].filter((word) =>
+        LIST_SEPARATOR.test(word),
+      ),
+    ).source,
+    "giu",
+  );
+  const items = listItems(value, LIST_SEPARATOR, slashedWordPattern);
   const entries = exclusionGroups(items.map((item) => item.text)).map((group) =>
     value.slice(items[group[0] as number]?.from, items[group[group.length - 1] as number]?.to),
   );
@@ -632,17 +655,22 @@ function withoutRegionSegments(text: string): string {
   return changed ? kept : text;
 }
 
+/** Any dash (`\p{Pd}`: hyphens, en and em dashes, the non-breaking hyphen…) or the minus sign. */
+const ANY_DASH = /[\p{Pd}\u2212]/gu;
+
 /**
- * Exclusion wording `placeInfo` doesn't read itself, before a place: "non-US", "Non-USA", "ex-US",
- * "not Brazil", "not available in Germany".
+ * Exclusion wording `placeInfo` doesn't read itself, before a place: "non-US", "Non–USA", "ex-US",
+ * "ex. UK", "not Brazil", "not available in Germany". Any dash counts as the hyphen.
  */
 const NEGATED_PLACE =
-  /\b(?:non(?:-|\s+)|ex-|not\s+(?:(?:available|open|eligible)\s+)?(?:(?:in|to|for)\s+)?)/giu;
+  /\b(?:non(?:[\p{Pd}\u2212]|\s+)|ex(?:[\p{Pd}\u2212]|\.\s*)|not\s+(?:(?:available|open|eligible)\s+)?(?:(?:in|to|for)\s+)?)/giu;
 /** "no" before a code in capitals ("Remote (no US)"); never before a name, as "no Brasil" is Portuguese for "in Brazil". */
 const NO_BEFORE_CODE = /\b[Nn]o\s+(?=[A-Z]{2,3}\b)/gu;
 
 /** The most words a place right after a negation is tried with ("Saint Vincent and the Grenadines"). */
 const MAX_NEGATED_PLACE_WORDS = 6;
+/** How far after a negation its place is looked for, so a long text is read in linear time. */
+const NEGATED_PLACE_REACH = 200;
 
 /** Words that may sit between a negation and its place: "not the UK", "not open to residents of the US". */
 const NEGATED_PLACE_LEAD_WORDS: readonly string[] = [
@@ -687,51 +715,80 @@ function startsWithPlace(text: string): boolean {
  */
 function withExclusionsSpelledOut(text: string): string {
   const spell = (match: string, offset: number, whole: string): string => {
-    const rest = whole.slice(offset + match.length);
+    const from = offset + match.length;
+    const rest = whole.slice(from, from + NEGATED_PLACE_REACH);
     const end = rest.search(PLACE_SEGMENT_BREAK);
     return startsWithPlace(end === -1 ? rest : rest.slice(0, end)) ? "except " : match;
   };
   return text.replace(NEGATED_PLACE, spell).replace(NO_BEFORE_CODE, spell);
 }
 
-/**
- * The words that start an exclusion for the safety net (fix round 3), beside Part 1's
- * `EXCLUSION_WORDS`; "non-" and "ex-" are matched with their hyphen in `exclusionCue`.
- */
-const EXCLUSION_CUE_WORDS: readonly string[] = [
-  "except",
-  "excluding",
-  "excl",
-  "but",
-  "other than",
-  "outside of",
-  "outside",
-  "not",
-  "no",
-];
+/** The most exclusion words a text is checked for one by one; past it, any one counts. */
+const MAX_EXCLUSION_WORDS = 8;
+/** The longest text checked word by word for an exclusion; in a longer one, any word counts. */
+const MAX_EXCLUSION_TEXT = 2000;
 
-let exclusionCuePattern: RegExp | undefined;
+let exclusionBeforePattern: RegExp | undefined;
+let exclusionAfterPattern: RegExp | undefined;
+
+/** Text as exclusion words are matched in it: folded with its capitals kept, every dash a "-". */
+function exclusionText(text: string): string {
+  return foldTextKeepingCase(text.replace(ANY_DASH, "-"));
+}
 
 /**
- * Where the text's first exclusion word followed, anywhere later, by a place begins, else -1:
- * "except", "excluding", "excl.", "but", "other than", "outside (of)", "not", "no", "non-",
- * "ex-" and Part 1's `EXCLUSION_WORDS`. Text like this never pins a country (the safety net):
- * whichever country such wording excludes, it can never make a block.
+ * Where in `folded` (an `exclusionText`) the first exclusion word of `kind` begins that has a
+ * place on its side, else -1. A `before` word (one of `EXCLUSION_CUE_WORDS.before`, or Part 1's
+ * `EXCLUSION_WORDS`) needs a place after it, an `after` word one before it. Past
+ * `MAX_EXCLUSION_WORDS` words, or in a text longer than `MAX_EXCLUSION_TEXT`, the first word
+ * counts without its place being read: that only ever unpins more, and keeps a hostile text from
+ * being read once per word.
  */
-function exclusionCue(text: string): number {
-  exclusionCuePattern ??= new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${[...EXCLUSION_WORDS, ...EXCLUSION_CUE_WORDS]
-      .sort((a, b) => b.length - a.length)
-      .map((word) => escapeRegExp(word).replace(/ /g, "\\s+"))
-      .join("|")}|non(?=[\\s-])|ex(?=-))(?![\\p{L}\\p{N}])`,
-    "giu",
-  );
-  for (const match of text.matchAll(exclusionCuePattern)) {
-    if (placeInfo(text.slice(match.index + match[0].length)).countries.length > 0) {
-      return match.index;
-    }
+function exclusionAt(folded: string, kind: "before" | "after"): number {
+  const pattern =
+    kind === "before"
+      ? (exclusionBeforePattern ??= new RegExp(
+          unicodeWordPattern([...EXCLUSION_WORDS, ...EXCLUSION_CUE_WORDS.before]).source,
+          "giu",
+        ))
+      : (exclusionAfterPattern ??= new RegExp(
+          unicodeWordPattern(EXCLUSION_CUE_WORDS.after).source,
+          "giu",
+        ));
+  let first = -1;
+  let seen = 0;
+  for (const match of folded.matchAll(pattern)) {
+    if (first === -1) first = match.index;
+    seen += 1;
+    if (seen > MAX_EXCLUSION_WORDS || folded.length > MAX_EXCLUSION_TEXT) return first;
+    const side =
+      kind === "before"
+        ? folded.slice(match.index + match[0].length)
+        : folded.slice(0, match.index);
+    if (placeInfo(side).countries.length > 0) return match.index;
   }
   return -1;
+}
+
+/**
+ * The text before its first exclusion word that has a place after it ("Remote, " in "Remote,
+ * besides the US"), folded as `exclusionText`, or null when there is no such word.
+ */
+function beforeExclusion(text: string): string | null {
+  const folded = exclusionText(text);
+  const at = exclusionAt(folded, "before");
+  return at === -1 ? null : folded.slice(0, at);
+}
+
+/**
+ * True when the text takes a place out: an exclusion word with a place after it ("Remote, besides
+ * the US", "Remote (Non–India)"), or one with a place before it ("India excluded", "UK: not
+ * available", "日本を除く"). Text like this never pins a country (the safety net): whichever
+ * country such wording excludes, it can never make a block.
+ */
+function holdsExclusion(text: string): boolean {
+  const folded = exclusionText(text);
+  return exclusionAt(folded, "before") !== -1 || exclusionAt(folded, "after") !== -1;
 }
 
 /** `places` with every country it pins kept only as a guess. */
@@ -746,8 +803,8 @@ function withoutPins(places: Places): Places {
  * pinned. Never a whole-text country name: "Remote (PT)" is Pacific Time, not Portugal. An
  * excluded place is never read where the wording says which it is (`withExclusionsSpelledOut`):
  * "LATAM (not Brazil)" is Latin America without Brazil, and "Remote (Non-US)" names no country.
- * And a location with an exclusion word before a place pins nothing at all (`exclusionCue`), so
- * no exclusion reading can ever make a block.
+ * And a location that takes a place out pins nothing at all (`holdsExclusion`), so no exclusion
+ * reading can ever make a block.
  */
 function readPlace(location: string | null): Places {
   if (location === null || location.trim() === "") return NO_PLACES;
@@ -763,7 +820,7 @@ function readPlace(location: string | null): Places {
     unpinned: unpinnedCountries(placed).filter((country) => countries.includes(country)),
     zoned: [],
   };
-  return exclusionCue(location) === -1 ? read : withoutPins(read);
+  return holdsExclusion(location) ? withoutPins(read) : read;
 }
 
 /**
@@ -816,7 +873,7 @@ function readLimitEntry(entry: string): Places {
   if (members !== null) return { ...NO_PLACES, countries: members };
   if (isTimeZoneEntry(entry)) return { ...NO_PLACES, zoned: timeZoneCountries(entry) };
   const place = readPlace(entry);
-  if (place.countries.length > 0 || exclusionCue(entry) !== -1) return place;
+  if (place.countries.length > 0 || holdsExclusion(entry)) return place;
   const guess = countryFromName(entry);
   return guess === null ? NO_PLACES : { ...NO_PLACES, countries: [guess], unpinned: [guess] };
 }
@@ -864,12 +921,12 @@ function exclusionGroups(items: readonly string[]): number[][] {
   let at = 0;
   while (at < items.length) {
     const item = items[at] as string;
-    const cue = exclusionCue(item);
+    const before = beforeExclusion(item);
     const group = [at];
     at += 1;
-    if (cue !== -1) {
+    if (before !== null) {
       const scope =
-        exclusionScope(item.slice(0, cue)) ??
+        exclusionScope(before) ??
         (group[0] === 0 ? null : exclusionScope(items[(group[0] as number) - 1] as string));
       const inside = (next: string): boolean => {
         const { countries } = placeInfo(next);
@@ -888,15 +945,18 @@ function exclusionGroups(items: readonly string[]): number[][] {
 /**
  * A remote limit or required work authorization, read entry by entry. An exclusion stays whole
  * with the places it takes out (`exclusionGroups`), which also mends facts stored split on their
- * commas. And a list with an exclusion word before a place anywhere in it pins nothing (the
- * safety net), so no exclusion reading can ever make it block.
+ * commas. And a list that takes a place out anywhere in it pins nothing (the safety net), so no
+ * exclusion reading can ever make it block; the list is also joined back on "/", for a fact
+ * stored split inside "w/o" or "n/a".
  */
 function readLimit(written: readonly string[]): { entries: string[]; read: Places[] } {
   const entries = exclusionGroups(written).map((group) =>
     group.map((at) => written[at] as string).join(", "),
   );
   const read = entries.map(readLimitEntry);
-  return { entries, read: exclusionCue(written.join(", ")) === -1 ? read : read.map(withoutPins) };
+  const excludes =
+    holdsExclusion(written.join(", ")) || (written.length > 1 && holdsExclusion(written.join("/")));
+  return { entries, read: excludes ? read.map(withoutPins) : read };
 }
 
 /** REMOTE_SCOPE ANYWHERE, or a list made only of entries that limit the role to no place. */

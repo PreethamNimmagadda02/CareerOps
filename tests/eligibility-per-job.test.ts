@@ -10,10 +10,12 @@ import {
   type EligibilityContext,
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
+import { foldText } from "../src/lib/geo/fold.js";
 import { freeMovementCountries } from "../src/lib/geo/free-movement.js";
 import { SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import type { WorkRights } from "../src/lib/work-rights.js";
+import { EXCLUSION_CUE_WORDS } from "../src/lib/world-words.js";
 
 const ctx = (rights: WorkRights, home: string[], languages: string[] = []): EligibilityContext => ({
   rights,
@@ -859,5 +861,185 @@ describe("judgeEligibility, an exclusion never pins (fix round 3)", () => {
     expect(jobPlaces(null, "Austin, TX (no relocation)").pinned).toEqual(["US"]);
     expect(jobPlaces(stored(["US (not remote)"], true), null).pinned).toEqual(["US"]);
     expect(parse("Outside IR35, UK", true).remoteScope.value).toEqual(["Outside IR35", "UK"]);
+  });
+});
+
+describe("judgeEligibility, an exclusion in any dash or language never pins (fix round 4)", () => {
+  const user = (code: string) => ctx({ countries: [code], known: true }, [code]);
+  const CA_USER = user("CA");
+  const DE_USER = ctx(EU, ["DE"]);
+  const SPONSORS = { value: "yes" as const, quote: "We sponsor visas" };
+  const parse = (value: string, sponsors: boolean) => {
+    const quote = `Remote: open to candidates in the ${value}`;
+    const sponsorLine = sponsors ? "SPONSORSHIP: YES — none" : `SPONSORSHIP: NO — "${CANT_QUOTE}"`;
+    return parseEligibility(
+      `## ELIGIBILITY\n- ${sponsorLine}\n- REMOTE_SCOPE: ${value} — "${quote}"\n`,
+      `${CANT_QUOTE}.\n${quote}.`,
+    ) as EligibilityFacts;
+  };
+  const stored = (value: readonly string[], sponsors: boolean) =>
+    quiet({
+      sponsorship: sponsors ? SPONSORS : CANT_SPONSOR,
+      remoteScope: { value: [...value], quote: REMOTE_QUOTE },
+    });
+  /** The text as the job's location, as a stored limit and as a parsed one, for both sponsorship answers. */
+  const neverBlocks = (text: string, users: readonly EligibilityContext[]) => {
+    for (const who of users) {
+      for (const sponsors of [true, false]) {
+        const sponsorship = sponsors ? SPONSORS : CANT_SPONSOR;
+        const ways = [
+          ["location", judgeEligibility(quiet({ sponsorship }), who, text)],
+          ["stored limit", judgeEligibility(stored([text], sponsors), who, null)],
+          ["parsed limit", judgeEligibility(parse(text, sponsors), who, null)],
+        ] as const;
+        for (const [way, judged] of ways) {
+          expect(judged.status, `${way}, sponsors ${sponsors}, ${who.home[0]}`).not.toBe("blocked");
+        }
+      }
+    }
+  };
+  const pinsNothing = (text: string) => {
+    expect(jobPlaces(null, text).pinned, text).toEqual([]);
+    expect(jobPlaces(stored([text], true), null).pinned, text).toEqual([]);
+    expect(jobPlaces(parse(text, true), null).pinned, text).toEqual([]);
+  };
+
+  // I1: any dash after "non" or "ex".
+  it.each(["Remote (Non–India)", "Non‑UK", "ex–UK", "non—Canada"])(
+    "%j never blocks a US, Indian, German or Canadian user",
+    (text) => {
+      neverBlocks(text, [USC, IN, DE_USER, CA_USER]);
+      pinsNothing(text);
+    },
+  );
+
+  it("reads every dash, and the minus sign, after non or ex as a hyphen", () => {
+    const dashes = Array.from({ length: 0x110000 }, (_, code) => code)
+      .filter((code) => code < 0xd800 || code > 0xdfff)
+      .map((code) => String.fromCodePoint(code))
+      .filter((character) => /\p{Pd}/u.test(character));
+    expect(dashes.length).toBeGreaterThan(20);
+    for (const dash of [...dashes, "\u2212"]) {
+      for (const [text, excluded] of [
+        [`Remote (Non${dash}India)`, "IN"],
+        [`Remote, ex${dash}UK`, "GB"],
+      ] as const) {
+        const label = `${text} (U+${dash.codePointAt(0)?.toString(16)})`;
+        expect(jobPlaces(null, text).countries, label).not.toContain(excluded);
+        expect(jobPlaces(stored([text], true), null).countries, label).not.toContain(excluded);
+        const judged = judgeEligibility(quiet({ sponsorship: CANT_SPONSOR }), USC, text);
+        expect(judged.status, label).not.toBe("blocked");
+      }
+    }
+  });
+
+  // I2: the exclusion words beyond English, and the English ones the list lacked.
+  const WORDS = [
+    "besides",
+    "excepting",
+    "barring",
+    "aside from",
+    "apart from",
+    "w/o",
+    "without",
+    "ex.",
+    "außer",
+    "ausgenommen",
+    "nicht",
+    "sauf",
+    "hors",
+    "excepto",
+    "salvo",
+    "menos",
+    "fora do",
+    "fora da",
+    "exceto",
+    "tranne",
+    "eccetto",
+    "behalve",
+    "uitgezonderd",
+    "oprócz",
+    "кроме",
+    "除く",
+    "除外",
+    "以外",
+    "除了",
+    "제외",
+  ];
+
+  it.each(WORDS)("%j before a place never blocks a US or an Indian citizen", (word) => {
+    for (const text of [`Remote (${word} India)`, `Remote, ${word} Canada`]) {
+      neverBlocks(text, [USC, IN]);
+      pinsNothing(text);
+    }
+  });
+
+  it.each([
+    "India excluded",
+    "UK: not available",
+    "Remote (India excluded)",
+    "Remote (USA excluded)",
+    "Remote (UK: not available)",
+    "Remote - India not eligible",
+    "Remote (Canada not open)",
+    "Remote (India: n/a)",
+    "リモート（日本を除く）",
+    "远程（中国除外）",
+    "원격 (인도 제외)",
+    "中国以外",
+  ])("%j, a place and then a word that takes it out, never blocks or pins", (text) => {
+    neverBlocks(text, [USC, IN, CA_USER]);
+    pinsNothing(text);
+  });
+
+  it("keeps a word written with a slash whole when a limit parses", () => {
+    expect(parse("Remote w/o India", true).remoteScope.value).toEqual(["Remote w/o India"]);
+    expect(parse("Remote (India: n/a)", true).remoteScope.value).toEqual(["Remote (India: n/a)"]);
+    // Stored before that, split on its slash, it still pins nothing.
+    expect(jobPlaces(stored(["Remote w", "o India"], true), null).pinned).toEqual([]);
+  });
+
+  it("unpinning only ever loosens: a place with no exclusion word reads as before", () => {
+    expect(jobPlaces(null, "Austin, TX")).toEqual({
+      countries: ["US"],
+      pinned: ["US"],
+      anywhere: false,
+    });
+    const cant = quiet({ sponsorship: CANT_SPONSOR });
+    expect(judgeEligibility(cant, USC, "Austin, TX")).toEqual({ status: "ok", reasons: [] });
+    expect(judgeEligibility(cant, IN, "Austin, TX").status).toBe("blocked");
+    expect(jobPlaces(null, "Austin, TX (without relocation)").pinned).toEqual(["US"]);
+    expect(jobPlaces(null, "Remote - Salvo, NC").pinned).toEqual(["US"]);
+  });
+
+  it("stores the exclusion words folded, once", () => {
+    for (const words of [EXCLUSION_CUE_WORDS.before, EXCLUSION_CUE_WORDS.after]) {
+      for (const word of words) expect(word).toBe(foldText(word));
+      expect(new Set(words).size).toBe(words.length);
+    }
+  });
+
+  it.each([
+    ["not ", "not "],
+    ["a dashed exclusion", "Remote (Non–India) "],
+    ["an exclusion after the place", "India excluded "],
+    ["a Japanese exclusion", "日本を除く"],
+    ["an exclusion word", "besides the "],
+    ["one letter", "a"],
+    ["a list", "Austin, TX; "],
+  ])("reads a hostile 20,000-character location in under 500 ms: %s", (_name, unit) => {
+    const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
+    const cant = quiet({ sponsorship: CANT_SPONSOR });
+    jobPlaces(null, "Remote (Non–India), Austin, TX");
+    let started = performance.now();
+    jobPlaces(null, text);
+    expect(performance.now() - started, "jobPlaces").toBeLessThan(500);
+    started = performance.now();
+    judgeEligibility(cant, IN, text);
+    expect(performance.now() - started, "judgeEligibility").toBeLessThan(500);
+    // The same text as a remote limit.
+    started = performance.now();
+    judgeEligibility(stored([text], false), IN, null);
+    expect(performance.now() - started, "judgeEligibility, limit").toBeLessThan(500);
   });
 });
