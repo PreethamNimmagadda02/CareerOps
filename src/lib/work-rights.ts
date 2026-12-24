@@ -1992,3 +1992,17 @@ export function workRights(profile: Profile | null): WorkRights {
     profileText(profile.location?.visa_status) || profileText(profile.matching?.visa_status);
   return inferWorkRights(visaStatus, profileText(profile.location?.country));
 }
+
+/**
+ * The countries the profile already grants, as a list that can be saved: the saved
+ * `location.work_countries` when it names any; else, when `workRights` knows where the visa status
+ * puts the user, those countries (a work visa is known and reaches none: `[]`); else the countries
+ * `location.country` names, since someone who says nothing about a visa is read as living and
+ * working at home. No profile gives `[]`. A new list every time.
+ */
+export function impliedWorkCountries(profile: Profile | null): string[] {
+  if (!profile) return [];
+  const rights = workRights(profile);
+  if (rights.known) return [...rights.countries];
+  return homeCountries(profileText(profile.location?.country));
+}

@@ -412,6 +412,39 @@ describe("work countries and languages from a résumé", () => {
     expect(p.location.work_countries).toEqual(["CA", "IN"]);
   });
 
+  it.each<[string, "citizenship" | "permanent_residence", string[]]>([
+    ["Indian citizen", "citizenship", ["IN"]],
+    ["Canadian PR", "permanent_residence", ["CA"]],
+    ["Green card", "permanent_residence", ["US"]],
+    ["US citizen", "citizenship", ["US"]],
+    ["Indian", "citizenship", ["IN"]],
+    ["Canada", "permanent_residence", ["CA"]],
+    ["Martian", "citizenship", []],
+    ["Martian citizen", "citizenship", []],
+  ])("reads %j under %s as %j", (entry, field, expected) => {
+    const p = normalizeProfile({ location: { [field]: [entry] } });
+    expect(p.location.work_countries).toEqual(expected);
+  });
+
+  it('reads "EU passport" as the countries a citizen of the EU can work in', () => {
+    const { work_countries } = normalizeProfile({
+      location: { citizenship: ["EU passport"] },
+    }).location;
+    expect(work_countries).toEqual(expect.arrayContaining(["DE", "FR", "IE", "NL"]));
+    expect(work_countries).not.toContain("GB");
+    expect(work_countries).toEqual([...work_countries].sort());
+  });
+
+  it("reads the prompt's own example phrases together, once each", () => {
+    const { work_countries } = normalizeProfile({
+      location: {
+        citizenship: ["Indian citizen", "India"],
+        permanent_residence: ["Canadian PR", "Green card"],
+      },
+    }).location;
+    expect(work_countries).toEqual(["CA", "IN", "US"]);
+  });
+
   it("leaves work countries empty when the résumé says nothing or something unreadable", () => {
     expect(normalizeProfile({}).location.work_countries).toEqual([]);
     expect(

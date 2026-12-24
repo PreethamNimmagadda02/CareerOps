@@ -8,6 +8,7 @@ import {
   countriesFromStatus,
   countryNoise,
   homeCountries,
+  impliedWorkCountries,
   inferWorkRights,
   noCountry,
   PLACEHOLDER_COUNTRY,
@@ -1369,5 +1370,77 @@ describe("N1: an English word after a yes is no stray code", () => {
     ["Citizen: Yes - IT", "India"],
   ])("%j living in %j still says nothing", (status, country) => {
     expect(inferWorkRights(status, country)).toEqual(UNKNOWN);
+  });
+});
+
+describe("impliedWorkCountries", () => {
+  it.each<[string, Parameters<typeof profileWith>[0], string[]]>([
+    [
+      "a saved list, used as it is and cleaned",
+      { location: { work_countries: ["gb", "GB", "XX"], visa_status: "H-1B", country: "India" } },
+      ["GB"],
+    ],
+    [
+      "a green card in the US",
+      { location: { visa_status: "Green card holder", country: "United States" } },
+      ["US"],
+    ],
+    [
+      "US permanent residence",
+      { location: { visa_status: "US permanent resident", country: "United States" } },
+      ["US"],
+    ],
+    [
+      "an EAD",
+      { location: { visa_status: "Authorized to work in the US (EAD)", country: "United States" } },
+      ["US"],
+    ],
+    [
+      "US citizenship",
+      { location: { visa_status: "US citizen", country: "United States" } },
+      ["US"],
+    ],
+    [
+      "an empty saved list and a status that names a country",
+      { location: { work_countries: [], visa_status: "Canadian PR", country: "India" } },
+      ["CA"],
+    ],
+    [
+      "the matching visa status",
+      { matching: { visa_status: "Canadian PR" }, location: { country: "Canada" } },
+      ["CA"],
+    ],
+    [
+      "a work visa, which is known and reaches no country",
+      { location: { visa_status: "H-1B", country: "United States" } },
+      [],
+    ],
+    ["no status, so the country they live in", { location: { country: "Brazil" } }, ["BR"]],
+    [
+      "a blank status, so the country they live in",
+      { location: { visa_status: "  ", country: "Brazil" } },
+      ["BR"],
+    ],
+    [
+      "a status that says nothing usable, so the country they live in",
+      { location: { visa_status: "Other", country: "Brazil" } },
+      ["BR"],
+    ],
+    ["a state, read as its country", { location: { country: "California" } }, ["US"]],
+    ["no status and a placeholder country", { location: { country: "N/A" } }, []],
+    ["no status and no country", { location: {} }, []],
+  ])("%s", (_name, parts, expected) => {
+    expect(impliedWorkCountries(profileWith(parts))).toEqual(expected);
+  });
+
+  it("is empty for no profile", () => {
+    expect(impliedWorkCountries(null)).toEqual([]);
+  });
+
+  it("returns a list the caller can change", () => {
+    const profile = profileWith({ location: { work_countries: ["GB"] } });
+    impliedWorkCountries(profile).push("US");
+    expect(impliedWorkCountries(profile)).toEqual(["GB"]);
+    expect(profile.location?.work_countries).toEqual(["GB"]);
   });
 });

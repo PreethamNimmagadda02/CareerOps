@@ -4,6 +4,7 @@ import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
 import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation";
+import { cleanCountryCodes, impliedWorkCountries } from "../../../../../../src/lib/work-rights";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
@@ -59,7 +60,22 @@ export async function POST() {
       safe(() => getCV(userId)),
     ]);
 
-    const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile);
+    const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile) as Record<string, unknown>;
+    // A résumé never narrows what the profile already grants. When it fills the list of countries
+    // they can work in, it adds to what their visa status and country already say, so a green card
+    // holder in the US who is also an Indian citizen keeps the US. A list they saved is never touched.
+    const fromResume = cleanCountryCodes(extracted.profile?.location?.work_countries);
+    const alreadySaved = cleanCountryCodes(currentProfile?.location?.work_countries);
+    const profileToSave =
+      fromResume.length > 0 && alreadySaved.length === 0
+        ? {
+            ...mergedProfile,
+            location: {
+              ...(mergedProfile.location as Record<string, unknown> | undefined),
+              work_countries: [...new Set([...fromResume, ...impliedWorkCountries(currentProfile)])].sort(),
+            },
+          }
+        : mergedProfile;
     const mergedCv = fillEmpty(currentCv ?? {}, extracted.cv);
 
     // The AI call above can outlast a delete of this account, and the update commands below
@@ -71,7 +87,7 @@ export async function POST() {
     await Promise.all([
       patchProfile(
         userId,
-        cleanProfilePatch(mergedProfile as Record<string, unknown>) as Parameters<typeof patchProfile>[1],
+        cleanProfilePatch(profileToSave) as Parameters<typeof patchProfile>[1],
       ),
       patchCV(userId, mergedCv as Parameters<typeof patchCV>[1]),
     ]);

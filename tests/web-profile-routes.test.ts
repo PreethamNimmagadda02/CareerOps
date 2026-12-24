@@ -29,6 +29,7 @@ import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
+import { fillEmpty as realFillEmpty, normalizeExtraction } from "../web/lib/resume-extract.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
 
@@ -302,6 +303,95 @@ describe("POST /api/profile/resume/extract", () => {
         candidate: { languages: [{ name: "German" }, { name: "English" }] },
       }),
     );
+  });
+
+  describe("work countries the résumé adds", () => {
+    /**
+     * What the model would read from a résumé that states this citizenship, as the route gets it,
+     * merged with the real fill-empty, so a list the résumé fills is the one the route sees.
+     */
+    const resumeSays = (citizenship: string[]) => {
+      vi.mocked(fillEmpty).mockImplementation(realFillEmpty as never);
+      vi.mocked(structureResume).mockResolvedValue(
+        normalizeExtraction({ profile: { location: { citizenship } } }),
+      );
+    };
+    const savedCountries = () =>
+      (
+        vi.mocked(patchProfile).mock.calls[0]?.[1] as {
+          location?: { work_countries?: string[] };
+        }
+      ).location?.work_countries;
+
+    it.each([
+      ["Green card holder"],
+      ["US permanent resident"],
+      ["Authorized to work in the US (EAD)"],
+      ["US citizen"],
+    ])("keeps the US for %j when the résumé names another country", async (visa_status) => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status },
+      } as never);
+
+      const res = await extractResume();
+
+      expect(res.status).toBe(200);
+      expect(savedCountries()).toEqual(["IN", "US"]);
+    });
+
+    it("adds only the résumé's countries for a work visa, which reaches none", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "H-1B" },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["IN"]);
+    });
+
+    it("adds the country they live in when there is no visa status", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({ location: { country: "Brazil" } } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["BR", "IN"]);
+    });
+
+    it("adds only the résumé's countries when there is no profile yet", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(US_CITIZEN as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["IN"]);
+    });
+
+    it("never touches a list the user already saved", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "US citizen", work_countries: ["GB"] },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["GB"]);
+    });
+
+    it("saves an empty list, not the profile's own countries, when the résumé names none", async () => {
+      resumeSays(["Martian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "US citizen" },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual([]);
+    });
   });
 
   it("re-judges stored statuses against the profile the résumé produced", async () => {

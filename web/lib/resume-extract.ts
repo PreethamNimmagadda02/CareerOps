@@ -15,7 +15,7 @@ import path from "node:path";
 import { callLLM, resolveProvider } from "../../src/lib/llm";
 import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
-import { countriesFromStatus } from "../../src/lib/work-rights";
+import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
 import { deriveMatchingDefaults } from "./matching-defaults";
 
 export { deriveMatchingDefaults };
@@ -382,6 +382,20 @@ function cleanFit(v: unknown): "primary" | "secondary" | "adjacent" {
   return (FIT_VALUES.has(s) ? s : "primary") as "primary" | "secondary" | "adjacent";
 }
 
+/**
+ * ISO codes, A–Z, for the countries a résumé's stated citizenship and permanent residence name.
+ * Each entry is read twice and the codes joined: as a bare country or nationality ("Indian",
+ * "Canada"), and as visa status text ("Indian citizen", "Canadian PR", "EU passport", "Green card"),
+ * which is how a model tends to copy the examples in the prompt. Entries read neither way add nothing.
+ */
+function workCountriesFrom(citizenship: string[], residence: string[]): string[] {
+  const codes = new Set(countriesFromStatus(citizenship, residence));
+  for (const entry of [...citizenship, ...residence]) {
+    for (const code of inferWorkRights(entry, "").countries) codes.add(code);
+  }
+  return [...codes].sort();
+}
+
 export function normalizeProfile(raw: unknown): ExtractedProfile {
   const p = rec(raw);
   const c = rec(p.candidate);
@@ -447,7 +461,7 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
       timezone: cleanStr(loc.timezone),
       visa_status: cleanStr(loc.visa_status),
       onsite_availability: cleanStr(loc.onsite_availability),
-      work_countries: countriesFromStatus(
+      work_countries: workCountriesFrom(
         cleanStrArray(loc.citizenship, 10),
         cleanStrArray(loc.permanent_residence, 10),
       ),
