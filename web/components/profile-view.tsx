@@ -31,9 +31,11 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
+import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
 import { cn } from "@/lib/utils";
+import type { WorkLanguage } from "@/lib/work-rights-options";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -56,11 +58,11 @@ interface MatchingData {
 }
 
 interface ProfileData {
-  candidate?: { full_name?: string; email?: string; phone?: string; location?: string; linkedin?: string; portfolio_url?: string; github?: string; twitter?: string };
+  candidate?: { full_name?: string; email?: string; phone?: string; location?: string; linkedin?: string; portfolio_url?: string; github?: string; twitter?: string; languages?: Array<{ name: string; level?: string }> };
   target_roles?: { primary?: string[]; archetypes?: Array<{ name: string; level: string; fit: string }>; avoid?: string[] };
   narrative?: { headline?: string; exit_story?: string; superpowers?: string[]; proof_points?: Array<{ name: string; url?: string; hero_metric: string }> };
   compensation?: { target_range?: string; currency?: string; minimum?: string; location_flexibility?: string };
-  location?: { city?: string; country?: string; timezone?: string; visa_status?: string; onsite_availability?: string };
+  location?: { city?: string; country?: string; timezone?: string; visa_status?: string; onsite_availability?: string; work_countries?: string[] };
   matching?: MatchingData;
 }
 
@@ -651,6 +653,8 @@ export function ProfileView() {
   const [draftTimezone, setDraftTimezone] = React.useState("");
   const [draftVisaStatus, setDraftVisaStatus] = React.useState("");
   const [draftCountry, setDraftCountry] = React.useState("");
+  const [draftWorkCountries, setDraftWorkCountries] = React.useState<string[]>([]);
+  const [draftWorkLanguages, setDraftWorkLanguages] = React.useState<WorkLanguage[]>([]);
   // matching (drives the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
@@ -768,6 +772,8 @@ export function ProfileView() {
     // anything already saved under the old, separate field isn't hidden.
     setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
     setDraftTimezone(l.timezone ?? ""); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
+    setDraftWorkCountries([...(l.work_countries ?? [])]);
+    setDraftWorkLanguages((profile?.candidate?.languages ?? []).map(lg => ({ ...lg })));
     startEdit("work");
   }
   function startMatching() {
@@ -1054,7 +1060,8 @@ export function ProfileView() {
               // a remote role limited to some countries rules the candidate out.
               // Onsite availability is now folded into the flexibility text
               // above, so clear the old separate field.
-              location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "" },
+              location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "", work_countries: draftWorkCountries },
+              candidate: { ...(p.candidate ?? {}), languages: draftWorkLanguages },
             },
           })}
           onCancel={() => cancelEdit("work")}>
@@ -1066,6 +1073,10 @@ export function ProfileView() {
                 <Field label="Minimum" value={isEditing("work") ? draftCompMin : (p.compensation?.minimum ?? "")} editing={isEditing("work")} onChange={setDraftCompMin} placeholder="$160k" />
                 <Field label="Currency" value={isEditing("work") ? draftCurrency : (p.compensation?.currency ?? "")} editing={isEditing("work")} onChange={setDraftCurrency} placeholder="USD" />
               </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : (p.location?.work_countries ?? [])} editing={isEditing("work")} onChange={setDraftWorkCountries} />
+              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={setDraftWorkLanguages} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder="America/Los_Angeles" />
