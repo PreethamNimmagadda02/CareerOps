@@ -96,21 +96,25 @@ function withoutLegalForms(folded: string): string {
   return nameKey(text) === "" ? folded : text;
 }
 
+/** A letter other than a-z, once folded: a letter of another script, or one the fold leaves alone. */
+const NON_AZ_LETTER = /(?![a-z])\p{L}/u;
+
 /**
  * The key two spellings of one employer share. The name is folded first
  * (accents removed, "ß" → "ss", lower case; see `foldText`), so "Société
  * Générale" and "Societe Generale" meet. Then:
- * - a name with any a-z or 0-9 keys on those words, with the legal-form suffix
- *   ("Inc", "LLC", "Co., Ltd.") and a leading "The" dropped;
- * - any other name keeps its letters and digits in whatever script, with a
- *   non-Latin legal form ("株式会社", "ООО") dropped from either end.
+ * - a name whose letters are all a-z keys on its a-z0-9 words, with the
+ *   legal-form suffix ("Inc", "LLC", "Co., Ltd.") and a leading "The" dropped;
+ * - a name with any other letter keeps all its letters and digits, in every
+ *   script, with a non-Latin legal form ("株式会社", "ООО") dropped from either
+ *   end. So "LG전자" and "LG화학" stay apart, and "ООО Ромашка-2" is
+ *   "ромашка 2", not "2".
  * A name made only of a legal form keeps it. "" only for a name with no
  * letters or digits at all.
  */
 export function employerKey(name: string): string {
   const folded = foldText(name);
-  const latin = latinKey(folded);
-  return latin !== "" ? latin : nameKey(withoutLegalForms(folded));
+  return NON_AZ_LETTER.test(folded) ? nameKey(withoutLegalForms(folded)) : latinKey(folded);
 }
 
 const QUOTE = 34;
@@ -545,9 +549,10 @@ export interface SponsorHistory {
  * when that is set, else through its own name, by its `employerKey` or by the
  * key rows were saved under before keys were folded (one query for both). Companies
  * with no row in that country, and names that normalise to nothing, get no
- * entry. The newest year wins across both keys; when two rows have the same
- * newest year, the one first in the query's order (source in alphabetical
- * order) wins.
+ * entry. The newest year wins across both keys. On the same year, the row
+ * under today's key wins over the old key's, whatever order the rows come in;
+ * then, within one key, the row first in the query's order (source in
+ * alphabetical order).
  */
 export async function sponsorHistoryFor(
   companies: string[],
@@ -579,27 +584,20 @@ export async function sponsorHistoryFor(
     orderBy: [{ fiscalYear: "desc" }, { source: "asc" }],
   });
   // The newest year per stored key, whatever order the rows arrive in; the first row wins a tie.
-  const latest = new Map<string, { row: (typeof rows)[number]; order: number }>();
-  rows.forEach((row, order) => {
+  const latest = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
     const seen = latest.get(row.employerKey);
-    if (!seen || row.fiscalYear > seen.row.fiscalYear) latest.set(row.employerKey, { row, order });
-  });
+    if (!seen || row.fiscalYear > seen.fiscalYear) latest.set(row.employerKey, row);
+  }
 
   for (const [company, { key, legacy }] of keysOf) {
-    // The newer of the two keys' rows; on a tie, the one that came first.
-    let best: { row: (typeof rows)[number]; order: number } | undefined;
-    for (const candidate of [key, legacy].filter((k) => k !== "").map((k) => latest.get(k))) {
-      if (!candidate) continue;
-      if (
-        !best ||
-        candidate.row.fiscalYear > best.row.fiscalYear ||
-        (candidate.row.fiscalYear === best.row.fiscalYear && candidate.order < best.order)
-      ) {
-        best = candidate;
-      }
-    }
-    if (!best) continue;
-    const { row } = best;
+    // The newer of the two keys' rows. On the same year today's key wins, whatever order the rows
+    // came in: a re-import writes under today's key, and the old key's row is the stale one.
+    const current = key === "" ? undefined : latest.get(key);
+    const old = legacy === "" ? undefined : latest.get(legacy);
+    const row =
+      current && old ? (old.fiscalYear > current.fiscalYear ? old : current) : (current ?? old);
+    if (!row) continue;
     history.set(company, {
       country: row.country,
       source: row.source,

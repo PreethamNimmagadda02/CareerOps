@@ -322,8 +322,19 @@ what is stored, dated the year you import it for.
 
 Once the `20261223000001_sponsor_countries` migration has run, code from before
 it can't run `sponsors:import` (its ON CONFLICT target no longer exists). So
-imports wait until the new code is live, and a code-only rollback needs no
-imports.
+imports wait until the new code is live.
+
+Code from before it also reads every row as USCIS H-1B data, whatever its
+country. After a UK import, a US job at an employer on the UK register would
+say "This company got no new H-1B approvals in FY2026". So before rolling the
+code back to a release from before the migration, delete every row that isn't
+USCIS H-1B data through the same tunnel (steps 3 and 4 of "Load USCIS H-1B
+data" set up the tunnel and `PROD_DB_URL`). Import those lists again after
+rolling forward.
+
+```bash
+psql "$PROD_DB_URL" -c "DELETE FROM \"EmployerSponsorship\" WHERE country <> 'US' OR source <> 'uscis-h1b'"
+```
 
 1. **Download the file by hand.**
    - The UK: gov.uk's
@@ -368,8 +379,8 @@ imports.
 
    Employer keys now keep accented and non-Latin letters, so re-importing a
    name such as "Société Générale" (from any source, USCIS too) adds a row
-   beside the one stored under its old key; the dashboard reads both and shows
-   the newest year.
+   beside the one stored under its old key. The dashboard reads both and shows
+   the newest year; when both hold the same year, it shows the re-imported row.
 5. **Close the tunnel** as in step 5 of "Load USCIS H-1B data".
 
 ### Background refreshes (in-app alerts)

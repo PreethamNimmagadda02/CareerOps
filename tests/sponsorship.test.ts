@@ -543,6 +543,16 @@ describe("readNamedListRows", () => {
       "Tulpen Data B.V.",
     ]);
   });
+
+  it("keeps employers whose names share only a Latin part", () => {
+    const names = ["LG전자", "LG화학", "SK하이닉스", "SK텔레콤", "NTTデータ", "NTTドコモ"];
+    const list = Buffer.from(["Organisation", ...names].join("\n"));
+
+    const rows = readNamedListRows(list, "Organisation", 2025);
+
+    expect(rows.map((r) => r.employerName)).toEqual(names);
+    expect(new Set(rows.map((r) => r.employerKey)).size).toBe(6);
+  });
 });
 
 describe("sponsorImportScope", () => {
@@ -640,10 +650,22 @@ describe("employerKey in any script", () => {
     // A form is dropped only as a word of its own in a spaced script, and a name made only of one keeps it.
     ["Аорта", "аорта"],
     ["株式会社", "株式会社"],
-    // A name with Latin letters keys on them, as before.
-    ["LINEヤフー株式会社", "line"],
+    // A name with letters outside a-z keeps all of them, Latin ones included.
+    ["LINEヤフー株式会社", "lineヤフー"],
+    ["LG전자", "lg전자"],
+    ["株式会社NTTデータ", "nttデータ"],
+    ["ООО Ромашка-2", "ромашка 2"],
   ])("keys %s as %s", (name, key) => {
     expect(employerKey(name)).toBe(key);
+  });
+
+  it.each([
+    ["LG전자", "LG화학"],
+    ["SK하이닉스", "SK텔레콤"],
+    ["NTTデータ", "NTTドコモ"],
+    ["ООО Ромашка-2", "ООО Василёк-2"],
+  ])("tells %s from %s", (name, other) => {
+    expect(employerKey(name)).not.toBe(employerKey(other));
   });
 
   it("keys a name of only punctuation as empty", () => {
@@ -693,7 +715,7 @@ describe("sponsorHistoryFor with keys stored before folding", () => {
     );
   });
 
-  it("takes the newest year from either key, and the first row on a tie", async () => {
+  it("takes the newest year from either key, and today's key on a tie", async () => {
     vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
     const old2025 = stored("soci t g n rale", 2025, 5);
     const new2024 = stored("societe generale", 2024, 9);
@@ -707,7 +729,31 @@ describe("sponsorHistoryFor with keys stored before folding", () => {
     expect(await approvals([old2025, new2024])).toBe(5);
     expect(await approvals([new2024, old2025])).toBe(5);
     expect(await approvals([new2025, old2025])).toBe(9);
-    expect(await approvals([old2025, new2025])).toBe(5);
+    expect(await approvals([old2025, new2025])).toBe(9);
+  });
+
+  it("prefers today's key on a same-year tie in either row order, then the first source", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    const row = (key: string, source: string, initialApprovals: number) => ({
+      ...stored(key, 2025, initialApprovals),
+      id: `${key}-${source}`,
+      source,
+    });
+    const oldGeneric = row("soci t g n rale", "generic", 5);
+    const newGeneric = row("societe generale", "generic", 7);
+    const newRegister = row("societe generale", "uk-register", 9);
+    const picked = async (rows: unknown[]) => {
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue(rows as never);
+      return (await sponsorHistoryFor(["Société Générale"], "US")).get("Société Générale")
+        ?.initialApprovals;
+    };
+
+    // The old key's row comes first in source order, but today's key wins the tie.
+    expect(await picked([oldGeneric, newRegister])).toBe(9);
+    expect(await picked([newRegister, oldGeneric])).toBe(9);
+    // Within today's key, the first source still wins.
+    expect(await picked([oldGeneric, newGeneric, newRegister])).toBe(7);
+    expect(await picked([newGeneric, newRegister, oldGeneric])).toBe(7);
   });
 
   it("maps a row back to every company whose keys hold it", async () => {
