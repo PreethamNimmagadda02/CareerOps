@@ -730,8 +730,9 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
  * is not France). A remote limit's time zone written with a country ("US time zones") adds that
  * country, unpinned: the work can be done from there, though the job isn't placed there. A user
  * who can work nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned
- * country and only when no such time zone opens the job wider, so a region, a job with no place,
- * or "US time zones" at a Toronto office stays unknown (Ruling 5). The sponsor country is a pinned
+ * country and only when no such time zone opens the job to another country, so a region, a job
+ * with no place, or "US time zones" at a Toronto office stays unknown (Ruling 5), while "US time
+ * zones" at an Austin office still needs one. The sponsor country is a pinned
  * country the user lives in, else the first pinned one, else their first home country (Ruling 10).
  */
 export function jobNeed(
@@ -753,7 +754,8 @@ export function jobNeed(
     return sovereign !== null && rights.countries.includes(sovereign);
   };
   if (where.some(workable)) return { need: "no_need", country: null };
-  if (rights.countries.length === 0 || (pinnedWhere.length > 0 && places.zoned.length === 0)) {
+  const opensWider = places.zoned.some((country) => !pinnedWhere.includes(country));
+  if (rights.countries.length === 0 || (pinnedWhere.length > 0 && !opensWider)) {
     const country =
       pinnedWhere.find((place) => home.includes(place)) ?? pinnedWhere[0] ?? home[0] ?? null;
     return { need: "needs", country };

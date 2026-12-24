@@ -406,4 +406,19 @@ describe("judgeEligibility, worldwide limits and time zones written with a count
       }
     },
   );
+
+  it("a time zone written with the office's own country opens the job to nowhere else", () => {
+    expect(jobNeed(limitedTo(["US time zones"]), IN, "Austin, TX")).toEqual({
+      need: "needs",
+      country: "US",
+    });
+    expect(judgeEligibility(limitedTo(["US time zones"]), IN, "Austin, TX").status).toBe("blocked");
+    const german = ctx(EU, ["DE"]);
+    expect(jobNeed(limitedTo(["UK time zones"]), german, LONDON)).toEqual({
+      need: "needs",
+      country: "GB",
+    });
+    // A second time zone in another country still opens it.
+    expect(jobNeed(limitedTo(["US time zones", "UK time zones"]), IN, LONDON).need).toBe("unknown");
+  });
 });
