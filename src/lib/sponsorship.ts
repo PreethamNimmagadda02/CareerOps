@@ -548,12 +548,15 @@ export interface SponsorHistory {
  * string given. A company is matched through its portal's legal `employerName`
  * when that is set, else through its own name, by its `employerKey` or, in a
  * US lookup, by the key rows were saved under before keys were folded (one
- * query for both; every such row is USCIS H-1B data). Companies
- * with no row in that country, and names that normalise to nothing, get no
- * entry. The newest year wins across both keys. On the same year, the row
- * under today's key wins over the old key's, whatever order the rows come in;
- * then, within one key, the row first in the query's order (source in
- * alphabetical order).
+ * query for both; every such row is USCIS H-1B data). Outside the US the
+ * company's own name is tried as well: the portal's legal name is the US
+ * employer's ("Amazon.com Services LLC"), which another country's list
+ * needn't use. Companies with no row in that country, and names that
+ * normalise to nothing, get no entry. The newest year wins across the keys.
+ * On the same year, the legal name's row wins over the own name's, and
+ * today's key over the old key's, whatever order the rows come in; then,
+ * within one key, the row first in the query's order (source in alphabetical
+ * order).
  */
 export async function sponsorHistoryFor(
   companies: string[],
@@ -573,16 +576,19 @@ export async function sponsorHistoryFor(
   // Every row stored before keys were folded is USCIS H-1B data, so only a US lookup has legacy
   // rows to find; elsewhere the old key ("lg" for "LG화학") would only meet another employer's row.
   const withLegacy = country === USCIS_H1B.country;
-  const keysOf = new Map<string, { key: string; legacy: string }>();
+  // Each company's keys in the order a tie goes: the legal name, the own name, the legacy key.
+  const keysOf = new Map<string, string[]>();
   for (const company of unique) {
     const name = legalName.get(company) || company;
-    const keys = { key: employerKey(name), legacy: withLegacy ? legacyEmployerKey(name) : "" };
-    if (keys.key !== "" || keys.legacy !== "") keysOf.set(company, keys);
+    const own = withLegacy || name === company ? "" : employerKey(company);
+    const keys = [employerKey(name), own, withLegacy ? legacyEmployerKey(name) : ""];
+    if (keys.some((key) => key !== "")) keysOf.set(company, keys);
   }
   if (keysOf.size === 0) return history;
 
+  // Every company's first key, then every second, then every third: today's keys before old ones.
   const entries = [...keysOf.values()];
-  const lookup = [...new Set([...entries.map((k) => k.key), ...entries.map((k) => k.legacy)])];
+  const lookup = [...new Set([0, 1, 2].flatMap((i) => entries.map((keys) => keys[i] ?? "")))];
   const rows = await db.employerSponsorship.findMany({
     where: { country, employerKey: { in: lookup.filter((key) => key !== "") } },
     orderBy: [{ fiscalYear: "desc" }, { source: "asc" }],
@@ -594,13 +600,14 @@ export async function sponsorHistoryFor(
     if (!seen || row.fiscalYear > seen.fiscalYear) latest.set(row.employerKey, row);
   }
 
-  for (const [company, { key, legacy }] of keysOf) {
-    // The newer of the two keys' rows. On the same year today's key wins, whatever order the rows
+  for (const [company, keys] of keysOf) {
+    // The newest of the keys' rows. On the same year the earlier key wins, whatever order the rows
     // came in: a re-import writes under today's key, and the old key's row is the stale one.
-    const current = key === "" ? undefined : latest.get(key);
-    const old = legacy === "" ? undefined : latest.get(legacy);
-    const row =
-      current && old ? (old.fiscalYear > current.fiscalYear ? old : current) : (current ?? old);
+    let row: (typeof rows)[number] | undefined;
+    for (const key of keys) {
+      const found = key === "" ? undefined : latest.get(key);
+      if (found && (!row || found.fiscalYear > row.fiscalYear)) row = found;
+    }
     if (!row) continue;
     history.set(company, {
       country: row.country,

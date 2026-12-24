@@ -29,7 +29,8 @@
  *                  the database.
  *
  *   Every flag is checked before any file is read, so a bad one fails before
- *   anything is imported.
+ *   anything is imported. So is anything else starting with "--": a typo such
+ *   as --dryrun, or --year=2025 (write --year 2025), stops the run.
  *
  * Where to get the files (download them by hand; never commit them):
  *   - USCIS, kept in `data/uscis/` (git-ignored):
@@ -75,6 +76,31 @@ const USAGE =
 /** Flags that take a value, so the value isn't read as a file. */
 const VALUE_FLAGS = ["--source", "--country", "--name-column", "--year"];
 
+/** Every flag the import knows. */
+const FLAGS = [...VALUE_FLAGS, "--dry-run"];
+
+/**
+ * Throws, in plain words, at the first argument that starts with "--" but isn't one of `FLAGS`.
+ * Without this, "--dryrun" would be skipped and the files imported for real.
+ */
+function refuseUnknownFlags(args: Args): void {
+  const [unknown] = args.unknownFlags(FLAGS);
+  if (unknown === undefined) return;
+  const equals = unknown.indexOf("=");
+  const flag = equals === -1 ? unknown : unknown.slice(0, equals);
+  const value = unknown.slice(equals + 1);
+  if (equals !== -1 && VALUE_FLAGS.includes(flag)) {
+    throw new Error(`Write "${flag} ${value}", with a space, not "${unknown}". Nothing was read.`);
+  }
+  if (equals !== -1 && FLAGS.includes(flag)) {
+    throw new Error(`"${flag}" takes no value: write just "${flag}". Nothing was read.`);
+  }
+  throw new Error(
+    `"${unknown}" isn't an option. The options are ${VALUE_FLAGS.join(", ")} and --dry-run. ` +
+      "Nothing was read.",
+  );
+}
+
 /** The value after `flag`; undefined when the flag isn't given. Throws when it is given with no value. */
 function option(args: Args, flag: string): string | undefined {
   if (!args.has(flag)) return undefined;
@@ -108,6 +134,7 @@ function fiscalRange(rows: EmployerYear[]): string {
 
 async function main(): Promise<void> {
   const args = new Args();
+  refuseUnknownFlags(args);
   const files = args.positionals(VALUE_FLAGS);
   if (files.length === 0) {
     log.error(USAGE);

@@ -330,10 +330,11 @@ say "This company got no new H-1B approvals in FY2026". So before rolling the
 code back to a release from before the migration, delete every row that isn't
 USCIS H-1B data through the same tunnel (steps 3 and 4 of "Load USCIS H-1B
 data" set up the tunnel and `PROD_DB_URL`). Import those lists again after
-rolling forward.
+rolling forward. psql refuses the URL's `?schema=public`, so the command
+drops everything from the `?` on.
 
 ```bash
-psql "$PROD_DB_URL" -c "DELETE FROM \"EmployerSponsorship\" WHERE country <> 'US' OR source <> 'uscis-h1b'"
+psql "${PROD_DB_URL%%\?*}" -c "DELETE FROM \"EmployerSponsorship\" WHERE country <> 'US' OR source <> 'uscis-h1b'"
 ```
 
 1. **Download the file by hand.**

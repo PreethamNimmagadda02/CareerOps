@@ -31,6 +31,15 @@ export class Args {
     return this.get(name) ?? fallback;
   }
 
+  /**
+   * The arguments that look like flags ("--…") but aren't exactly one of `known`, in order:
+   * "--dryrun", "--year=2025", a bare "--". Opt-in: a CLI that must not run on a mistyped flag
+   * checks this first, since `has` and `get` simply don't see one.
+   */
+  unknownFlags(known: readonly string[]): string[] {
+    return this.argv.filter((arg) => arg.startsWith("--") && !known.includes(arg));
+  }
+
   /** Positional (non-flag, non-option-value) arguments. */
   positionals(optionNames: string[] = []): string[] {
     const out: string[] = [];

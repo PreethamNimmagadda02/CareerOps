@@ -449,6 +449,66 @@ describe("sponsorHistoryFor", () => {
       expect.objectContaining({ where: { country: "US", employerKey: { in: ["stripe"] } } }),
     );
   });
+
+  describe("final review minor 7: outside the US, the job's own company name too", () => {
+    const listed = (employerKey: string, fiscalYear: number, employerName: string) => ({
+      ...stored(employerKey, fiscalYear, 0),
+      id: `${employerKey}-gb-${fiscalYear}`,
+      country: "GB",
+      source: "uk-register",
+      employerName,
+    });
+
+    beforeEach(() => {
+      // The portal's legal name is the US one, which the UK register doesn't use.
+      vi.mocked(db.portal.findMany).mockResolvedValue([
+        { name: "Amazon", employerName: "Amazon.com Services LLC" },
+      ] as never);
+    });
+
+    it("finds a UK register row under the job's company name", async () => {
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+        listed("amazon", 2026, "Amazon UK Services Ltd"),
+      ] as never);
+
+      const history = await sponsorHistoryFor(["Amazon"], "GB");
+
+      expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { country: "GB", employerKey: { in: ["amazon com services", "amazon"] } },
+        }),
+      );
+      expect(history.get("Amazon")?.employerName).toBe("Amazon UK Services Ltd");
+    });
+
+    it("takes the newer year of the two names, and the legal name's row on a tie", async () => {
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+        listed("amazon", 2026, "Amazon UK Services Ltd"),
+        listed("amazon com services", 2025, "Amazon.com Services LLC"),
+      ] as never);
+      expect((await sponsorHistoryFor(["Amazon"], "GB")).get("Amazon")?.fiscalYear).toBe(2026);
+
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+        listed("amazon", 2026, "Amazon UK Services Ltd"),
+        listed("amazon com services", 2026, "Amazon.com Services LLC"),
+      ] as never);
+      expect((await sponsorHistoryFor(["Amazon"], "GB")).get("Amazon")?.employerName).toBe(
+        "Amazon.com Services LLC",
+      );
+    });
+
+    it("leaves the US lookup to the legal name alone", async () => {
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([] as never);
+
+      await sponsorHistoryFor(["Amazon"], "US");
+
+      expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { country: "US", employerKey: { in: ["amazon com services"] } },
+        }),
+      );
+    });
+  });
 });
 
 describe("sponsorHistoryLine", () => {
