@@ -10,8 +10,10 @@
  * isn't known.
  *
  * Pure and synchronous: it reads places through `geo/` and the profile through
- * `work-rights.ts`, with no I/O. The CLIs use it, and on the web only server-side
- * code imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`.
+ * `work-rights.ts`, with no I/O. The CLIs use it. On the web, server-side code
+ * imports it; the dashboard's client components use `web/lib/eligibility-sort.ts`,
+ * and the profile's languages field (`web/lib/work-rights-options.ts`) imports only
+ * `languageItems`, so a typed list splits the way the judge splits it.
  */
 import { section } from "./evaluation.js";
 import {
@@ -366,9 +368,10 @@ function readRemoteScope(value: string): RemoteScope {
 
 /**
  * A languages value's items, split only outside brackets: "German (B2 or above), English" is two,
- * "English (C1 or higher)" one.
+ * "English (C1 or higher)" one. The profile's languages field splits what the user types with it
+ * too, so the judge reads a typed list the way it reads a posting's.
  */
-function languageItems(value: string): string[] {
+export function languageItems(value: string): string[] {
   return listItems(value, LANGUAGE_SEPARATOR, BRACKETED_NOTE).map((item) => item.text);
 }
 

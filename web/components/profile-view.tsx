@@ -35,7 +35,8 @@ import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights
 import { YourData } from "@/components/your-data";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
 import { cn } from "@/lib/utils";
-import type { WorkLanguage } from "@/lib/work-rights-options";
+import { knownWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
+import type { Profile } from "../../src/lib/profile-store";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -655,6 +656,9 @@ export function ProfileView() {
   const [draftCountry, setDraftCountry] = React.useState("");
   const [draftWorkCountries, setDraftWorkCountries] = React.useState<string[]>([]);
   const [draftWorkLanguages, setDraftWorkLanguages] = React.useState<WorkLanguage[]>([]);
+  // Only a list the user changed is saved: the countries shown may be inferred from the visa status.
+  const [draftWorkCountriesChanged, setDraftWorkCountriesChanged] = React.useState(false);
+  const [draftWorkLanguagesChanged, setDraftWorkLanguagesChanged] = React.useState(false);
   // matching (drives the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
@@ -772,8 +776,9 @@ export function ProfileView() {
     // anything already saved under the old, separate field isn't hidden.
     setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
     setDraftTimezone(l.timezone ?? ""); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
-    setDraftWorkCountries([...(l.work_countries ?? [])]);
+    setDraftWorkCountries(knownWorkCountries(profile as Profile | null));
     setDraftWorkLanguages((profile?.candidate?.languages ?? []).map(lg => ({ ...lg })));
+    setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
     startEdit("work");
   }
   function startMatching() {
@@ -861,6 +866,10 @@ export function ProfileView() {
   const isEditing = (s: SectionKey) => editing[s] ?? false;
   const isSaving = (s: SectionKey) => saving[s] ?? false;
   const sectionError = (s: SectionKey) => errors[s] ?? null;
+  const workEdits = workPrefsPatch(
+    { value: draftWorkCountries, changed: draftWorkCountriesChanged },
+    { value: draftWorkLanguages, changed: draftWorkLanguagesChanged },
+  );
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
@@ -1060,8 +1069,8 @@ export function ProfileView() {
               // a remote role limited to some countries rules the candidate out.
               // Onsite availability is now folded into the flexibility text
               // above, so clear the old separate field.
-              location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "", work_countries: draftWorkCountries },
-              candidate: { ...(p.candidate ?? {}), languages: draftWorkLanguages },
+              location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "", ...(workEdits.work_countries ? { work_countries: workEdits.work_countries } : {}) },
+              ...(workEdits.languages ? { candidate: { ...(p.candidate ?? {}), languages: workEdits.languages } } : {}),
             },
           })}
           onCancel={() => cancelEdit("work")}>
@@ -1075,8 +1084,8 @@ export function ProfileView() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : (p.location?.work_countries ?? [])} editing={isEditing("work")} onChange={setDraftWorkCountries} />
-              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={setDraftWorkLanguages} />
+              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : knownWorkCountries(p as Profile)} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} />
+              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder="America/Los_Angeles" />

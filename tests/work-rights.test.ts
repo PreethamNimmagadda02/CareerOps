@@ -10,6 +10,7 @@ import {
   homeCountries,
   impliedWorkCountries,
   inferWorkRights,
+  knownWorkCountries,
   noCountry,
   PLACEHOLDER_COUNTRY,
   sponsorshipNeed,
@@ -1442,5 +1443,56 @@ describe("impliedWorkCountries", () => {
     impliedWorkCountries(profile).push("US");
     expect(impliedWorkCountries(profile)).toEqual(["GB"]);
     expect(profile.location?.work_countries).toEqual(["GB"]);
+  });
+});
+
+describe("knownWorkCountries", () => {
+  it.each<[string, Parameters<typeof profileWith>[0], string[]]>([
+    [
+      "a saved list, used as it is and cleaned",
+      { location: { work_countries: ["gb", "GB", "XX"], visa_status: "H-1B", country: "India" } },
+      ["GB"],
+    ],
+    [
+      "US citizenship",
+      { location: { visa_status: "US citizen", country: "United States" } },
+      ["US"],
+    ],
+    [
+      "an empty saved list and a status that names a country",
+      { location: { work_countries: [], visa_status: "Canadian PR", country: "India" } },
+      ["CA"],
+    ],
+    [
+      "a work visa, which is known and reaches no country",
+      { location: { visa_status: "H-1B", country: "United States" } },
+      [],
+    ],
+    ["no status: never the country they live in", { location: { country: "Germany" } }, []],
+    [
+      "a blank status: never the country they live in",
+      { location: { visa_status: "", country: "Germany" } },
+      [],
+    ],
+    [
+      "a status that says nothing usable: never the country they live in",
+      { location: { visa_status: "Other", country: "Brazil" } },
+      [],
+    ],
+    ["no status and no country", { location: {} }, []],
+  ])("%s", (_name, parts, expected) => {
+    expect(knownWorkCountries(profileWith(parts))).toEqual(expected);
+  });
+
+  it("is empty for no profile", () => {
+    expect(knownWorkCountries(null)).toEqual([]);
+  });
+
+  it("returns a list the caller can change", () => {
+    const profile = profileWith({
+      location: { visa_status: "US citizen", country: "United States" },
+    });
+    knownWorkCountries(profile).push("CA");
+    expect(knownWorkCountries(profile)).toEqual(["US"]);
   });
 });

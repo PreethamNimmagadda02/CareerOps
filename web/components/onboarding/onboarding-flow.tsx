@@ -35,7 +35,7 @@ import {
   relocationPlaces,
   withRelocationPlaces,
 } from "@/lib/matching-defaults";
-import { prefillLanguages, prefillWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
+import { prefillLanguages, prefillWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
 import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
 import type { OnboardingState } from "@/lib/types";
 import {
@@ -1377,6 +1377,9 @@ function WorkPrefsCard({
 
   const [countries, setCountries] = React.useState<string[]>(() => (savedCountries ? savedCountries.split(",") : []));
   const [languages, setLanguages] = React.useState<WorkLanguage[]>(() => JSON.parse(savedLanguages));
+  // A pre-filled list is a guess until the user changes it; only a changed list is saved.
+  const [countriesChanged, setCountriesChanged] = React.useState(false);
+  const [languagesChanged, setLanguagesChanged] = React.useState(false);
   const [visa, setVisa] = React.useState<string>(savedVisa);
   const [relocate, setRelocate] = React.useState<string>(savedRelocate);
   const [salary, setSalary] = React.useState<string>(savedSalary);
@@ -1386,8 +1389,8 @@ function WorkPrefsCard({
 
   // The résumé fields above save some of the same answers (visa), so follow
   // what's saved; otherwise saving here would put back an older value.
-  React.useEffect(() => setCountries(savedCountries ? savedCountries.split(",") : []), [savedCountries]);
-  React.useEffect(() => setLanguages(JSON.parse(savedLanguages)), [savedLanguages]);
+  React.useEffect(() => { setCountries(savedCountries ? savedCountries.split(",") : []); setCountriesChanged(false); }, [savedCountries]);
+  React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
   React.useEffect(() => setSalary(savedSalary), [savedSalary]);
@@ -1396,8 +1399,15 @@ function WorkPrefsCard({
     setSaving(true);
     setErr(null);
     try {
-      const location = { ...(p.location ?? {}), visa_status: visa.trim(), work_countries: countries };
-      const candidate = { ...(p.candidate ?? {}), languages };
+      const edits = workPrefsPatch(
+        { value: countries, changed: countriesChanged },
+        { value: languages, changed: languagesChanged },
+      );
+      const location = {
+        ...(p.location ?? {}),
+        visa_status: visa.trim(),
+        ...(edits.work_countries ? { work_countries: edits.work_countries } : {}),
+      };
       const compensation = {
         ...(p.compensation ?? {}),
         target_range: salary.trim(),
@@ -1411,10 +1421,13 @@ function WorkPrefsCard({
         profile: {
           location,
           compensation,
-          candidate,
+          ...(edits.languages ? { candidate: { ...(p.candidate ?? {}), languages: edits.languages } } : {}),
           ...(p.matching ? { matching: { ...p.matching, preferred_locations: preferred } } : {}),
         },
       });
+      // What was sent is saved now, so it is no longer an unsaved change.
+      setCountriesChanged(false);
+      setLanguagesChanged(false);
       setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Couldn't save");
@@ -1433,12 +1446,12 @@ function WorkPrefsCard({
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <WorkCountriesField
           value={countries}
-          onChange={(next) => { setCountries(next); setSaved(false); }}
+          onChange={(next) => { setCountries(next); setCountriesChanged(true); setSaved(false); }}
           editing
         />
         <WorkLanguagesField
           value={languages}
-          onChange={(next) => { setLanguages(next); setSaved(false); }}
+          onChange={(next) => { setLanguages(next); setLanguagesChanged(true); setSaved(false); }}
           editing
         />
       </div>

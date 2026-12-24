@@ -2011,3 +2011,15 @@ export function impliedWorkCountries(profile: Profile | null): string[] {
   if (rights.known) return [...rights.countries];
   return homeCountries(profileText(profile.location?.country));
 }
+
+/**
+ * The countries the judge already counts as the user's: the saved `location.work_countries` when
+ * it names any; else what `workRights` reads from the visa status when it knows; else `[]`. Never
+ * the home guess `impliedWorkCountries` adds, so the profile page can show and edit from it
+ * without inventing a right. A new list every time.
+ */
+export function knownWorkCountries(profile: Profile | null): string[] {
+  if (!profile) return [];
+  const rights = workRights(profile);
+  return rights.known ? [...rights.countries] : [];
+}

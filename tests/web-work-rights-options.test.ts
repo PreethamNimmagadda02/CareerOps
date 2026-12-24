@@ -7,10 +7,12 @@ import {
   addLanguage,
   countryOptions,
   EEA_SHORTCUT_LABEL,
+  knownWorkCountries,
   prefillLanguages,
   prefillWorkCountries,
   removeChip,
   workCountryChips,
+  workPrefsPatch,
   type WorkLanguage,
 } from "../web/lib/work-rights-options.ts";
 
@@ -120,5 +122,98 @@ describe("work languages", () => {
       languages: [{ name: "Deutsch" }],
       error: null,
     });
+  });
+});
+
+describe("the profile page's work countries", () => {
+  const usCitizen = profileWith({
+    location: { visa_status: "US citizen", country: "United States" },
+  });
+
+  it("shows the countries the visa status already gives", () => {
+    expect(knownWorkCountries(usCitizen)).toEqual(["US"]);
+    expect(workCountryChips(knownWorkCountries(usCitizen))).toEqual([
+      { key: "US", label: "United States", codes: ["US"] },
+    ]);
+  });
+
+  it("keeps them when the user adds a country", () => {
+    const { codes, error } = addCountry(knownWorkCountries(usCitizen), "Canada");
+    expect(error).toBeNull();
+    expect([...codes].sort()).toEqual(["CA", "US"]);
+  });
+
+  it("never shows the home guess: no visa status and a country is not set", () => {
+    const german = profileWith({ location: { visa_status: "", country: "Germany" } });
+    expect(knownWorkCountries(german)).toEqual([]);
+    expect(prefillWorkCountries(german)).toEqual(["DE"]);
+  });
+});
+
+describe("workPrefsPatch", () => {
+  const countries = { value: ["DE"], changed: false };
+  const languages = { value: [{ name: "German" }], changed: false };
+
+  it("leaves out a field the user never changed, so a prefill is never saved", () => {
+    expect(workPrefsPatch(countries, languages)).toEqual({});
+  });
+
+  it("sends a field the user changed", () => {
+    expect(workPrefsPatch({ ...countries, changed: true }, languages)).toEqual({
+      work_countries: ["DE"],
+    });
+    expect(workPrefsPatch(countries, { ...languages, changed: true })).toEqual({
+      languages: [{ name: "German" }],
+    });
+  });
+
+  it("sends a list the user emptied", () => {
+    expect(workPrefsPatch({ value: [], changed: true }, { value: [], changed: true })).toEqual({
+      work_countries: [],
+      languages: [],
+    });
+  });
+});
+
+describe("adding several languages at once", () => {
+  it.each<[string, WorkLanguage[]]>([
+    ["English, Spanish", [{ name: "English" }, { name: "Spanish" }]],
+    ["Hindi/Urdu", [{ name: "Hindi" }, { name: "Urdu" }]],
+    ["English and German", [{ name: "English" }, { name: "German" }]],
+    ["English (C1 or higher)", [{ name: "English (C1 or higher)" }]],
+    ["German (B2 or above), English", [{ name: "German (B2 or above)" }, { name: "English" }]],
+    ["English, english", [{ name: "English" }]],
+  ])("%s", (input, expected) => {
+    expect(addLanguage([], input)).toEqual({ languages: expected, error: null });
+  });
+
+  it("adds the known parts and names the unknown one", () => {
+    expect(addLanguage([], "English, Klingon")).toEqual({
+      languages: [{ name: "English" }],
+      error: "We don't know Klingon. Try its English name.",
+    });
+  });
+
+  it("names every unknown part", () => {
+    expect(addLanguage([], "Klingon, Elvish, French")).toEqual({
+      languages: [{ name: "French" }],
+      error: "We don't know Klingon or Elvish. Try their English names.",
+    });
+  });
+
+  it("skips a part already listed under another name", () => {
+    expect(addLanguage([{ name: "Deutsch" }], "German, French")).toEqual({
+      languages: [{ name: "Deutsch" }, { name: "French" }],
+      error: null,
+    });
+  });
+
+  it("splits a CV entry that lists several languages", () => {
+    expect(
+      prefillLanguages(null, [{ language: "English, Spanish", proficiency: "Fluent" }]),
+    ).toEqual([
+      { name: "English", level: "Fluent" },
+      { name: "Spanish", level: "Fluent" },
+    ]);
   });
 });
