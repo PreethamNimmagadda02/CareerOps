@@ -278,6 +278,32 @@ describe("POST /api/profile/resume/extract", () => {
     })) as never);
   });
 
+  it("cleans the résumé's languages before saving them", async () => {
+    vi.mocked(structureResume).mockResolvedValue({
+      profile: {
+        candidate: {
+          languages: [
+            { name: "German", level: "" },
+            { name: "Deutsch", level: "" },
+            { name: "English", level: "" },
+          ],
+        },
+      },
+      cv: {},
+    } as never);
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({
+        candidate: { languages: [{ name: "German" }, { name: "English" }] },
+      }),
+    );
+  });
+
   it("re-judges stored statuses against the profile the résumé produced", async () => {
     // First read: what was there before. Second: what the résumé filled in.
     vi.mocked(getProfile)

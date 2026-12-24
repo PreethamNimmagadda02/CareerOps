@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
+import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
@@ -68,7 +69,10 @@ export async function POST() {
     }
 
     await Promise.all([
-      patchProfile(userId, mergedProfile as Parameters<typeof patchProfile>[1]),
+      patchProfile(
+        userId,
+        cleanProfilePatch(mergedProfile as Record<string, unknown>) as Parameters<typeof patchProfile>[1],
+      ),
       patchCV(userId, mergedCv as Parameters<typeof patchCV>[1]),
     ]);
 

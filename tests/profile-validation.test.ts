@@ -288,6 +288,20 @@ describe("cleanProfilePatch", () => {
     expect(patch.candidate.languages[1]?.level).toBe("y".repeat(40));
   });
 
+  it("drops an empty level, so the entry is just a name", () => {
+    const patch = cleanProfilePatch({
+      candidate: {
+        languages: [
+          { name: "Hindi", level: "" },
+          { name: "English", level: "Native" },
+        ],
+      },
+    });
+    expect(patch).toEqual({
+      candidate: { languages: [{ name: "Hindi" }, { name: "English", level: "Native" }] },
+    });
+  });
+
   it("keeps at most 20 languages", () => {
     const names = Array.from({ length: 30 }, (_, i) => `Tongue ${String.fromCharCode(97 + i)}`);
     const patch = cleanProfilePatch({ candidate: { languages: names } }) as {
