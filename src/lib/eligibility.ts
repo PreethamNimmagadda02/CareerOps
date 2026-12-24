@@ -27,7 +27,7 @@ import { placeInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
-import { TIME_ZONE_CODES, TIME_ZONE_WORDS } from "./world-words.js";
+import { REMOTE_WORDS, TIME_ZONE_CODES, TIME_ZONE_WORDS, WORLDWIDE_WORDS } from "./world-words.js";
 
 // Moved to work-rights.ts; re-exported so existing imports keep working.
 export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
@@ -529,20 +529,33 @@ export interface JobNeed {
 
 /**
  * What one location or remote-limit entry says: its countries, those it pins, and those it reads
- * only as a guess (`unpinnedCountries`: "Tamuning (GU)"), never through a region.
+ * only as a guess (`unpinnedCountries`: "Tamuning (GU)"), never through a region. A time-zone
+ * entry has no countries, only `zoned`: those it is written with ("US time zones": US).
  */
 interface Places {
   countries: readonly string[];
   pinned: readonly string[];
   unpinned: readonly string[];
+  zoned: readonly string[];
 }
 
-const NO_PLACES: Places = { countries: [], pinned: [], unpinned: [] };
+const NO_PLACES: Places = { countries: [], pinned: [], unpinned: [], zoned: [] };
 
 /** Where a location splits into segments: ";", "|", ",", brackets, "/", line breaks and a spaced dash. */
 const PLACE_SEGMENT_BREAK = /[;|,()[\]/\n\r]|\s[-–—]\s/gu;
 /** A run of letters or digits: the words a remote-limit entry is written in. */
 const ENTRY_WORD = /[\p{L}\p{N}]+/gu;
+
+/** Words a remote-limit entry puts around its place ("US only", "based in the UK"): they name nothing. */
+const ENTRY_FILLER_WORDS: readonly string[] = [
+  "only",
+  "based",
+  "remote",
+  "residents",
+  "within",
+  "in",
+  "the",
+];
 
 let timeZoneCodeSet: ReadonlySet<string> | undefined;
 
@@ -585,7 +598,7 @@ function withoutRegionSegments(text: string): string {
 function readPlace(text: string | null): Places {
   if (text === null || text.trim() === "") return NO_PLACES;
   const members = regionMembers(text);
-  if (members !== null) return { countries: members, pinned: [], unpinned: [] };
+  if (members !== null) return { ...NO_PLACES, countries: members };
   const { countries } = placeInfo(text);
   if (countries.length === 0) return NO_PLACES;
   const placed = placeInfo(withoutRegionSegments(text));
@@ -593,6 +606,7 @@ function readPlace(text: string | null): Places {
     countries,
     pinned: placed.namedCountries.filter((country) => countries.includes(country)),
     unpinned: unpinnedCountries(placed).filter((country) => countries.includes(country)),
+    zoned: [],
   };
 }
 
@@ -615,8 +629,9 @@ let timeZonePhrasePattern: RegExp | undefined;
 
 /**
  * The countries a time-zone entry is written with, once its time-zone words and codes are left
- * out: "US time zones" and "UK hours" name a country; "EST" and "Remote (PT)" name none. Only
- * for telling whether the entry fits the user: a time zone never places or pins a job.
+ * out: "US time zones" and "UK hours" name a country; "EST" and "Remote (PT)" name none. They
+ * tell whether the entry fits the user, and `jobNeed` reads them as unpinned; a time zone never
+ * places or pins a job in `jobPlaces`.
  */
 function timeZoneCountries(entry: string): readonly string[] {
   timeZoneCodeSet ??= new Set(TIME_ZONE_CODES);
@@ -632,18 +647,42 @@ function timeZoneCountries(entry: string): readonly string[] {
 
 /**
  * One entry of a remote limit, read in this order: a whole region (its members, pinning none); a
- * time zone (nothing); an entry that mentions a region (read as a location, so the region pins
- * nothing: "Remote - NA" is never Namibia); a country name (pinned); else as a location.
+ * time zone (no countries, only the ones it is written with); an entry that mentions a region
+ * (read as a location, so the region pins nothing: "Remote - NA" is never Namibia); a country
+ * name (pinned); else as a location.
  */
 function readLimitEntry(entry: string): Places {
   if (entry.trim() === "") return NO_PLACES;
   const members = regionMembers(entry);
-  if (members !== null) return { countries: members, pinned: [], unpinned: [] };
-  if (isTimeZoneEntry(entry)) return NO_PLACES;
+  if (members !== null) return { ...NO_PLACES, countries: members };
+  if (isTimeZoneEntry(entry)) return { ...NO_PLACES, zoned: timeZoneCountries(entry) };
   if (mentionsRegion(entry)) return readPlace(entry);
   const country = countryFromName(entry);
-  if (country !== null) return { countries: [country], pinned: [country], unpinned: [] };
+  if (country !== null) return { ...NO_PLACES, countries: [country], pinned: [country] };
   return readPlace(entry);
+}
+
+let anywherePhrasePattern: RegExp | undefined;
+
+/**
+ * A remote-limit entry made only of remote or worldwide words, or of nothing: "Worldwide",
+ * "Global", "International", "Remote", "(remote)", "". It limits the role to no place.
+ */
+function isAnywhereEntry(entry: string): boolean {
+  anywherePhrasePattern ??= new RegExp(
+    unicodeWordPattern([...REMOTE_WORDS, ...WORLDWIDE_WORDS]).source,
+    "gu",
+  );
+  return nameKey(entry)
+    .replace(anywherePhrasePattern, " ")
+    .split(" ")
+    .every((word) => word === "" || ENTRY_FILLER_WORDS.includes(word));
+}
+
+/** REMOTE_SCOPE ANYWHERE, or a list made only of entries that limit the role to no place. */
+function isAnywhereScope(scope: RemoteScope | undefined): boolean {
+  if (scope === "anywhere") return true;
+  return Array.isArray(scope) && scope.length > 0 && scope.every(isAnywhereEntry);
 }
 
 /** `items` without repeats, in order. */
@@ -651,27 +690,32 @@ function distinct(items: readonly string[]): string[] {
   return [...new Set(items)];
 }
 
-/** `jobPlaces`, with the countries read only as a guess beside them (`Places.unpinned`). */
+/**
+ * `jobPlaces`, with the countries read only as a guess beside them (`Places.unpinned`), and those
+ * the remote limit's time zones are written with (`Places.zoned`).
+ */
 function readJobPlaces(
   facts: EligibilityFacts | null,
   jobLocation: string | null,
-): JobPlaces & { unpinned: string[] } {
+): JobPlaces & { unpinned: string[]; zoned: string[] } {
   const scope = facts?.remoteScope.value;
   const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? scope.map(readLimitEntry) : [])];
   const countries = distinct(read.flatMap((places) => places.countries));
   const pinned = distinct(read.flatMap((places) => places.pinned));
   const unpinned = distinct(read.flatMap((places) => places.unpinned));
+  const zoned = distinct(read.flatMap((places) => places.zoned));
   const anywhere =
-    scope === "anywhere" ||
+    isAnywhereScope(scope) ||
     (countries.length === 0 &&
       jobLocation !== null &&
       placeInfo(jobLocation).remoteCountries === "anywhere");
-  return { countries, pinned, anywhere, unpinned };
+  return { countries, pinned, anywhere, unpinned, zoned };
 }
 
 /**
  * Where a job is: the countries its location and remote limit name or imply, the ones among them
- * named outright (a region never pins a job), and whether it is remote with no limit.
+ * named outright (a region never pins a job), and whether it is remote with no limit (a limit
+ * made only of remote or worldwide words counts as none).
  */
 export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | null): JobPlaces {
   const { countries, pinned, anywhere } = readJobPlaces(facts, jobLocation);
@@ -683,10 +727,12 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
  * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
  * needs none, and so does a territory, pinned or read as a guess, whose sovereign they can work in
  * (Puerto Rico, Réunion, "Tamuning (GU)"; a region's territories don't count, so "Remote - LATAM"
- * is not France). A user who can work
- * nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned country, so a
- * region or a job with no place stays unknown (Ruling 5). The sponsor country is a pinned country
- * the user lives in, else the first pinned one, else their first home country (Ruling 10).
+ * is not France). A remote limit's time zone written with a country ("US time zones") adds that
+ * country, unpinned: the work can be done from there, though the job isn't placed there. A user
+ * who can work nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned
+ * country and only when no such time zone opens the job wider, so a region, a job with no place,
+ * or "US time zones" at a Toronto office stays unknown (Ruling 5). The sponsor country is a pinned
+ * country the user lives in, else the first pinned one, else their first home country (Ruling 10).
  */
 export function jobNeed(
   facts: EligibilityFacts | null,
@@ -697,16 +743,17 @@ export function jobNeed(
   if (!rights.known) return { need: "unknown", country: null };
   const places = readJobPlaces(facts, jobLocation);
   const lives = places.anywhere ? (home.length > 0 ? home : rights.countries) : [];
-  const where = distinct([...places.countries, ...lives]);
+  const where = distinct([...places.countries, ...places.zoned, ...lives]);
   const pinnedWhere = distinct([...places.pinned, ...lives]);
+  const unpinned = distinct([...places.unpinned, ...places.zoned]);
   const workable = (country: string): boolean => {
     if (rights.countries.includes(country)) return true;
-    if (!pinnedWhere.includes(country) && !places.unpinned.includes(country)) return false;
+    if (!pinnedWhere.includes(country) && !unpinned.includes(country)) return false;
     const sovereign = sovereignOf(country);
     return sovereign !== null && rights.countries.includes(sovereign);
   };
   if (where.some(workable)) return { need: "no_need", country: null };
-  if (rights.countries.length === 0 || pinnedWhere.length > 0) {
+  if (rights.countries.length === 0 || (pinnedWhere.length > 0 && places.zoned.length === 0)) {
     const country =
       pinnedWhere.find((place) => home.includes(place)) ?? pinnedWhere[0] ?? home[0] ?? null;
     return { need: "needs", country };
@@ -745,17 +792,6 @@ export interface EligibilityJudgement {
 
 /** Time zones, which are not countries: "US time zones", "EST", "UTC+1", "PST hours". */
 const TIME_ZONE = /\b(?:time\s*zones?|timezones?|est|pst|cet|ist|gmt|utc|hours?)\b/i;
-
-/** Words a remote-limit entry puts around its place ("US only", "based in the UK"): they name nothing. */
-const ENTRY_FILLER_WORDS: readonly string[] = [
-  "only",
-  "based",
-  "remote",
-  "residents",
-  "within",
-  "in",
-  "the",
-];
 
 /** Where a place name lists other places: a comma, "&" or "and" ("Europe, Middle East and Africa"). */
 const LIST_ITEM_BREAK = /,|&|\band\b/i;
@@ -861,20 +897,14 @@ function orList(items: string[]): string {
  * US citizen fits "Puerto Rico". Or it is a time zone written with one of `theirs` ("US time
  * zones" fits someone in the US); a time zone still never pins the entry.
  */
-function fitsEntry(
-  entry: string,
-  places: Places,
-  rights: WorkRights,
-  theirs: ReadonlySet<string>,
-): boolean {
-  const fits = places.countries.some((country) => {
+function fitsEntry(places: Places, rights: WorkRights, theirs: ReadonlySet<string>): boolean {
+  if (places.zoned.some((country) => theirs.has(country))) return true;
+  return places.countries.some((country) => {
     if (theirs.has(country)) return true;
     if (!places.pinned.includes(country) && !places.unpinned.includes(country)) return false;
     const sovereign = sovereignOf(country);
     return sovereign !== null && rights.countries.includes(sovereign);
   });
-  if (fits || places.countries.length > 0 || !isTimeZoneEntry(entry)) return fits;
-  return timeZoneCountries(entry).some((country) => theirs.has(country));
 }
 
 /** Every country the entry reads is pinned: not empty, no region, no time zone, no guess. */
@@ -898,9 +928,7 @@ function judgePlaces(
 ): { read: Places[]; fits: boolean; blocks: boolean } {
   const read = entries.map(readLimitEntry);
   const theirs = new Set([...ctx.rights.countries, ...ctx.home]);
-  const fits = read.some((places, i) =>
-    fitsEntry(entries[i] as string, places, ctx.rights, theirs),
-  );
+  const fits = read.some((places) => fitsEntry(places, ctx.rights, theirs));
   const blocks =
     !fits && ctx.rights.known && ctx.home.length > 0 && quote !== null && read.every(onlyPinned);
   return { read, fits, blocks };
@@ -908,13 +936,14 @@ function judgePlaces(
 
 /**
  * The reason a remote role limited to some places doesn't fit the user, or null
- * when it fits (or isn't limited). An entry fits when it holds one of the user's
- * work or home countries, a region holding one included. It blocks only as
- * `judgePlaces` says; otherwise the user is asked to check.
+ * when it fits (or isn't limited: a list made only of remote or worldwide words,
+ * "Worldwide" or "(remote)", limits nothing). An entry fits when it holds one of
+ * the user's work or home countries, a region holding one included. It blocks
+ * only as `judgePlaces` says; otherwise the user is asked to check.
  */
 function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
   const entries = scope.value;
-  if (!Array.isArray(entries) || entries.length === 0) return null;
+  if (!Array.isArray(entries) || entries.length === 0 || isAnywhereScope(entries)) return null;
   const { fits, blocks } = judgePlaces(entries, scope.quote, ctx);
   if (fits) return null;
   const shown = entries.map((entry) => entry.trim().replace(/\s+only$/i, ""));

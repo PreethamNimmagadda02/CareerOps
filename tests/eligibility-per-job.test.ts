@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  eligibilityContext,
+  jobNeed,
+  jobPlaces,
   judgeEligibility,
   parseEligibility,
   unknownEligibilityContext,
@@ -8,6 +11,7 @@ import {
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
 import { freeMovementCountries } from "../src/lib/geo/free-movement.js";
+import type { Profile } from "../src/lib/profile-store.js";
 import type { WorkRights } from "../src/lib/work-rights.js";
 
 const ctx = (rights: WorkRights, home: string[], languages: string[] = []): EligibilityContext => ({
@@ -276,4 +280,130 @@ describe("judgeEligibility, per job", () => {
     expect(out.status).toBe("blocked");
     expect(out.reasons.map((r) => r.kind)).toEqual(["sponsorship", "remote", "work_authorization"]);
   });
+});
+
+describe("judgeEligibility, worldwide limits and time zones written with a country", () => {
+  const TORONTO = "Toronto, ON";
+  const LONDON = "London, UK";
+  const GREEN_CARD = eligibilityContext({
+    location: { country: "United States", visa_status: "Green card holder" },
+  } as unknown as Profile);
+  const usHours = quiet({
+    sponsorship: CANT_SPONSOR,
+    remoteScope: { value: ["Remote", "US time zones only"], quote: "Remote, US time zones only" },
+  });
+  const limitedTo = (value: string[]) =>
+    quiet({ sponsorship: CANT_SPONSOR, remoteScope: { value, quote: REMOTE_QUOTE } });
+
+  it("a green-card holder reads as able to work in the US", () => {
+    expect(GREEN_CARD.rights).toEqual({ countries: ["US"], known: true });
+  });
+
+  it("'Remote, US time zones only' at a Toronto office fits a US citizen or green-card holder", () => {
+    for (const user of [USC, GREEN_CARD]) {
+      expect(judgeEligibility(usHours, user, TORONTO)).toEqual({ status: "ok", reasons: [] });
+    }
+  });
+
+  it("'Remote, US time zones only' at a Toronto office still blocks an H-1B holder", () => {
+    const out = judgeEligibility(usHours, H1B, TORONTO);
+    expect(out.status).toBe("blocked");
+    expect(out.reasons[0]).toMatchObject({ kind: "sponsorship", level: "blocked" });
+  });
+
+  it("'Remote, US time zones only' at a Toronto office is a check, never blocked, for an Indian citizen", () => {
+    const out = judgeEligibility(usHours, IN, TORONTO);
+    expect(out.status).toBe("check");
+    expect(out.reasons.some((reason) => reason.level === "blocked")).toBe(false);
+    expect(out.reasons).toContainEqual({
+      kind: "sponsorship",
+      level: "check",
+      text: "Can't sponsor visas",
+      quote: CANT_QUOTE,
+    });
+  });
+
+  it("a worldwide limit at a London office fits a US citizen in the US and an Indian citizen at home", () => {
+    for (const user of [USC, IN]) {
+      expect(judgeEligibility(limitedTo(["Worldwide"]), user, LONDON)).toEqual({
+        status: "ok",
+        reasons: [],
+      });
+    }
+  });
+
+  it("a limit made only of worldwide or remote words reads as REMOTE_SCOPE ANYWHERE", () => {
+    const anywhere = quiet({
+      sponsorship: CANT_SPONSOR,
+      remoteScope: { value: "anywhere", quote: null },
+    });
+    const users = [
+      USC,
+      IN,
+      H1B,
+      unknownEligibilityContext(),
+      { ...unknownEligibilityContext(), home: ["US"] },
+    ];
+    for (const value of [
+      ["Worldwide"],
+      ["Global"],
+      ["International"],
+      ["Remote"],
+      ["(remote)"],
+      [""],
+      ["Anywhere"],
+      ["Worldwide", "Remote"],
+    ]) {
+      expect(jobPlaces(limitedTo(value), LONDON), JSON.stringify(value)).toEqual(
+        jobPlaces(anywhere, LONDON),
+      );
+      for (const user of users) {
+        expect(judgeEligibility(limitedTo(value), user, LONDON), JSON.stringify(value)).toEqual(
+          judgeEligibility(anywhere, user, LONDON),
+        );
+      }
+    }
+  });
+
+  it("a limit with a place beside a remote word is still a limit", () => {
+    expect(judgeEligibility(limitedTo(["Remote", "US"]), IN, LONDON).status).toBe("blocked");
+    for (const value of [["Remote", "US"], ["Remote (US)"], ["Worldwide", "EMEA"]]) {
+      expect(jobPlaces(limitedTo(value), null).anywhere, JSON.stringify(value)).toBe(false);
+    }
+  });
+
+  it.each([
+    ["US time zones", "US"],
+    ["U.S. time zones", "US"],
+    ["US time zones only", "US"],
+    ["Eastern timezone (US)", "US"],
+    ["US Pacific Time", "US"],
+    ["UK time zones", "GB"],
+  ])(
+    "a time zone written with a country (%s) opens a Toronto job to that country",
+    (zone, code) => {
+      const local = ctx({ countries: [code], known: true }, [code]);
+      expect(jobNeed(limitedTo([zone]), local, TORONTO)).toEqual({
+        need: "no_need",
+        country: null,
+      });
+      expect(judgeEligibility(limitedTo([zone]), local, TORONTO)).toEqual({
+        status: "ok",
+        reasons: [],
+      });
+      // It never pins the job there: someone who can work in neither country isn't blocked.
+      expect(jobNeed(limitedTo([zone]), IN, TORONTO).need, zone).toBe("unknown");
+      // Nor does it place the job: jobPlaces reads only the office.
+      expect(jobPlaces(limitedTo([zone]), TORONTO)).toEqual(jobPlaces(null, TORONTO));
+    },
+  );
+
+  it.each(["EST", "PST hours", "CET", "IST"])(
+    "a time zone with no country (%s) adds nothing",
+    (zone) => {
+      for (const user of [USC, IN]) {
+        expect(jobNeed(limitedTo([zone]), user, TORONTO)).toEqual(jobNeed(null, user, TORONTO));
+      }
+    },
+  );
 });

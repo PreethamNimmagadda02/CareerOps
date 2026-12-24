@@ -1029,7 +1029,7 @@ describe("judgeEligibility", () => {
       const out = judgeEligibility(remote(["EMEA"], R), { need: "needs", country: "India" });
       expect(out.status).toBe("check");
       expect(out.reasons[0]).toMatchObject({ kind: "remote", text: "Remote, EMEA only" });
-      for (const region of ["Worldwide", "Global", "North America", "Europe", "Latin America"]) {
+      for (const region of ["North America", "Europe", "Latin America"]) {
         const result = judgeEligibility(remote([region], R), { need: "needs", country: "India" });
         expect(result.status, region).toBe("check");
       }
@@ -1040,9 +1040,24 @@ describe("judgeEligibility", () => {
       expect(out.status).toBe("check");
     });
 
-    it("an entry that is only filler counts like a region and never blocks", () => {
-      for (const entry of ["Remote", "(remote)", ""]) {
+    it("a limit made only of remote or worldwide words reads as anywhere: no remote reason", () => {
+      for (const entry of [
+        "Worldwide",
+        "Global",
+        "International",
+        "Anywhere",
+        "Remote",
+        "(remote)",
+        "",
+      ]) {
         const out = judgeEligibility(remote([entry], R), { need: "needs", country: "India" });
+        expect(out, JSON.stringify(entry)).toEqual({ status: "ok", reasons: [] });
+      }
+    });
+
+    it("a remote word beside a country counts like a region and never blocks", () => {
+      for (const entry of ["Remote", "(remote)", ""]) {
+        const out = judgeEligibility(remote([entry, "US"], R), { need: "needs", country: "India" });
         expect(out.status, JSON.stringify(entry)).toBe("check");
       }
     });
@@ -1101,13 +1116,7 @@ describe("judgeEligibility", () => {
 
     describe("regions and countries from the shared tables", () => {
       it("a remote limit to a region the shared list knows is a check, never blocked", () => {
-        for (const entry of [
-          "SEA",
-          "European Union",
-          "Australia and New Zealand",
-          "International",
-          "Anywhere",
-        ]) {
+        for (const entry of ["SEA", "European Union", "Australia and New Zealand"]) {
           expect(
             judgeEligibility(remote([entry], R), { need: "needs", country: "India" }).status,
             entry,
