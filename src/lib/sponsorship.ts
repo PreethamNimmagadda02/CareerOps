@@ -1,6 +1,7 @@
 /**
- * USCIS H-1B employer approvals: read the Employer Data Hub files and store one
- * row per employer and fiscal year in `EmployerSponsorship`.
+ * Employer visa-sponsor data per country and source, one row per employer and
+ * year in `EmployerSponsorship`, and the USCIS H-1B reader that fills the US
+ * rows.
  *
  * Two file layouts are read. The hub's current download is UTF-16, tab-separated
  * and splits approvals into six I-129 categories; the archived yearly files
@@ -11,6 +12,7 @@
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
+import { countryName } from "./geo/countries.js";
 
 /** One employer's approvals in one fiscal year, all its rows summed. */
 export interface EmployerYear {
@@ -248,13 +250,27 @@ export function readUscisRows(file: Buffer): EmployerYear[] {
   return [...byEmployerYear.values()];
 }
 
+/** Which list a sponsor row comes from: the list's two-letter country code and its name. */
+export interface SponsorScope {
+  country: string;
+  source: string;
+}
+
+/** USCIS H-1B approvals: the US list, and the one rows stored before there were others are on. */
+export const USCIS_H1B: SponsorScope = Object.freeze({ country: "US", source: "uscis-h1b" });
+
 /**
- * Save employer-years, replacing the stored figures for any employer and year
- * already there. Returns rows written.
+ * Save employer-years to `scope`'s list (USCIS H-1B unless given), replacing
+ * the stored figures for any employer and year already on that list. Other
+ * lists' rows are left alone. Returns rows written.
  */
-export async function importSponsorship(rows: EmployerYear[]): Promise<number> {
-  // Collapse repeats within the batch — employer and year are the identity, and
-  // a repeat inside one INSERT would make Postgres refuse the whole statement.
+export async function importSponsorship(
+  rows: EmployerYear[],
+  scope: SponsorScope = USCIS_H1B,
+): Promise<number> {
+  // Collapse repeats within the batch — employer and year are the identity within
+  // one list, and a repeat inside one INSERT would make Postgres refuse the whole
+  // statement.
   const byEmployerYear = new Map<string, EmployerYear>();
   for (const r of rows) byEmployerYear.set(`${r.employerKey}|${r.fiscalYear}`, r);
   const unique = [...byEmployerYear.values()];
@@ -266,12 +282,12 @@ export async function importSponsorship(rows: EmployerYear[]): Promise<number> {
       .slice(i, i + CHUNK)
       .map(
         (r) =>
-          Prisma.sql`(gen_random_uuid(), ${r.employerKey}, ${r.employerName}, ${r.fiscalYear}, ${r.initialApprovals}, ${r.continuingApprovals})`,
+          Prisma.sql`(gen_random_uuid(), ${scope.country}, ${scope.source}, ${r.employerKey}, ${r.employerName}, ${r.fiscalYear}, ${r.initialApprovals}, ${r.continuingApprovals})`,
       );
     written += await db.$executeRaw`
-      INSERT INTO "EmployerSponsorship" (id, "employerKey", "employerName", "fiscalYear", "initialApprovals", "continuingApprovals")
+      INSERT INTO "EmployerSponsorship" (id, "country", "source", "employerKey", "employerName", "fiscalYear", "initialApprovals", "continuingApprovals")
       VALUES ${Prisma.join(values)}
-      ON CONFLICT ("employerKey", "fiscalYear") DO UPDATE SET
+      ON CONFLICT ("country", "source", "employerKey", "fiscalYear") DO UPDATE SET
         "employerName" = EXCLUDED."employerName",
         "initialApprovals" = EXCLUDED."initialApprovals",
         "continuingApprovals" = EXCLUDED."continuingApprovals"
@@ -280,8 +296,12 @@ export async function importSponsorship(rows: EmployerYear[]): Promise<number> {
   return written;
 }
 
-/** An employer's USCIS H-1B approvals in its most recent fiscal year on file. */
+/** An employer's row in its most recent year on file in one country's sponsor data. */
 export interface SponsorHistory {
+  /** The list's two-letter country code. */
+  country: string;
+  /** The list it is on: "uscis-h1b", "uk-register", "generic", … */
+  source: string;
   employerName: string;
   fiscalYear: number;
   initialApprovals: number;
@@ -289,12 +309,17 @@ export interface SponsorHistory {
 }
 
 /**
- * Each company's latest USCIS year, keyed by the company string given. A
- * company is matched through its portal's legal `employerName` when that is
- * set, else through its own name. Companies USCIS has no record of, and names
- * that normalise to nothing, get no entry.
+ * Each company's newest year in `country`'s rows only, keyed by the company
+ * string given. A company is matched through its portal's legal `employerName`
+ * when that is set, else through its own name. Companies with no row in that
+ * country, and names that normalise to nothing, get no entry. When two of the
+ * country's lists have the same newest year, the source first in alphabetical
+ * order wins.
  */
-export async function sponsorHistoryFor(companies: string[]): Promise<Map<string, SponsorHistory>> {
+export async function sponsorHistoryFor(
+  companies: string[],
+  country: string,
+): Promise<Map<string, SponsorHistory>> {
   const history = new Map<string, SponsorHistory>();
   const unique = [...new Set(companies)];
   if (unique.length === 0) return history;
@@ -313,10 +338,10 @@ export async function sponsorHistoryFor(companies: string[]): Promise<Map<string
   if (keyOf.size === 0) return history;
 
   const rows = await db.employerSponsorship.findMany({
-    where: { employerKey: { in: [...new Set(keyOf.values())] } },
-    orderBy: { fiscalYear: "desc" },
+    where: { country, employerKey: { in: [...new Set(keyOf.values())] } },
+    orderBy: [{ fiscalYear: "desc" }, { source: "asc" }],
   });
-  // The newest year per employer, whatever order the rows arrive in.
+  // The newest year per employer, whatever order the rows arrive in; the first row wins a tie.
   const latest = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
     const seen = latest.get(row.employerKey);
@@ -327,6 +352,8 @@ export async function sponsorHistoryFor(companies: string[]): Promise<Map<string
     const row = latest.get(key);
     if (!row) continue;
     history.set(company, {
+      country: row.country,
+      source: row.source,
       employerName: row.employerName,
       fiscalYear: row.fiscalYear,
       initialApprovals: row.initialApprovals,
@@ -336,8 +363,18 @@ export async function sponsorHistoryFor(companies: string[]): Promise<Map<string
   return history;
 }
 
-/** The dashboard line for an employer's new H-1B approvals. */
+/** Sources that are a register of licensed sponsors: being on it is the whole fact. */
+const REGISTER_SOURCES = ["uk-register", "generic"];
+
+/**
+ * The dashboard line for an employer's sponsor data: for a register, that the
+ * employer is on the country's register (by its English name) that year; for
+ * any other source, USCIS's count of new H-1B approvals.
+ */
 export function sponsorHistoryLine(h: SponsorHistory): string {
+  if (REGISTER_SOURCES.includes(h.source)) {
+    return `On the ${countryName(h.country)} register of licensed visa sponsors (${h.fiscalYear})`;
+  }
   const n = h.initialApprovals;
   const approvals =
     n === 0

@@ -858,7 +858,7 @@ describe("readApplications: dates and the taken-down notice", () => {
       const { applications } = await readApplications(USER, { eligibility: NEEDS });
 
       expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
-      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"]);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"], "US");
       expect(applications[0]?.eligibility).toEqual(toEligibilityView(FACTS, NEEDS, null, STRIPE));
       expect(applications[1]?.eligibility).toEqual(toEligibilityView(null, NEEDS, null, null));
       expect(applications[0]?.eligibility).toMatchObject({
@@ -898,12 +898,80 @@ describe("readApplications: dates and the taken-down notice", () => {
       const { applications } = await readApplications(USER, { eligibility: indian });
 
       expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
-      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe"]);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe"], "US");
       expect(applications[0]?.eligibility).toMatchObject({
         status: "blocked",
         sponsorHistory: sponsorHistoryLine(STRIPE),
       });
       expect(applications[1]?.eligibility).toMatchObject({ status: "ok", sponsorHistory: null });
+    });
+
+    it("looks up sponsor data once per job country", async () => {
+      // An H-1B holder at home in the US: no right to work anywhere of their own.
+      const onsite = { ...FACTS, remoteScope: { value: "not_remote", quote: null } };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: onsite, location: "Austin, TX" }),
+        row("a2", null, { company: "Acme", eligibility: onsite, location: "London" }),
+        row("a3", null, { company: "Globex", eligibility: onsite }),
+      ]);
+      const history = (
+        country: string,
+        source: string,
+        employerName: string,
+        fiscalYear: number,
+      ): SponsorHistory => ({
+        country,
+        source,
+        employerName,
+        fiscalYear,
+        initialApprovals: 12,
+        continuingApprovals: 30,
+      });
+      const lists = new Map([
+        [
+          "US",
+          new Map([
+            ["Stripe", { ...STRIPE, country: "US", source: "uscis-h1b" }],
+            ["Globex", history("US", "uscis-h1b", "GLOBEX CORP", 2024)],
+            ["Acme", history("US", "uscis-h1b", "ACME INC", 2023)],
+          ]),
+        ],
+        [
+          "GB",
+          new Map([
+            ["Acme", history("GB", "uk-register", "Acme Ltd", 2026)],
+            ["Stripe", history("GB", "uk-register", "Stripe Payments UK Ltd", 2026)],
+          ]),
+        ],
+      ]);
+      // Each country answers with its whole list, so a job only gets its own country's line
+      // when the answers are kept apart by country.
+      vi.mocked(sponsorHistoryFor).mockImplementation(
+        async (_companies, country) => lists.get(country) ?? new Map(),
+      );
+
+      const { applications } = await readApplications(USER, { eligibility: NEEDS });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(2);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Globex"], "US");
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Acme"], "GB");
+      const line = (country: string, company: string) =>
+        sponsorHistoryLine(lists.get(country)?.get(company) as SponsorHistory);
+      expect(applications.map((a) => a.eligibility?.sponsorHistory)).toEqual([
+        line("US", "Stripe"),
+        line("GB", "Acme"),
+        line("US", "Globex"),
+      ]);
+      expect(applications[1]?.eligibility?.sponsorHistory).toBe(
+        "On the United Kingdom register of licensed visa sponsors (2026)",
+      );
+      // The US job that won't sponsor blocks with the quote, and shows the H-1B line.
+      expect(applications[0]?.eligibility).toMatchObject({
+        status: "blocked",
+        reasons: [{ level: "blocked", text: "Can't sponsor visas", quote: QUOTE }],
+        sponsorHistory:
+          "This company got 140 new H-1B approvals in FY2025 (USCIS, whole company — not this role)",
+      });
     });
 
     it("still lists jobs when the USCIS lookup fails", async () => {

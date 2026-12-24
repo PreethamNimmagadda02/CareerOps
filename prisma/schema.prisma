@@ -213,18 +213,24 @@ model Portal {
   updatedAt  DateTime @updatedAt
 }
 
-/// USCIS H-1B approvals per employer and fiscal year — GLOBAL, shared across
-/// all users. Loaded by `npm run sponsors:import`. `employerKey` is the
-/// employer's name normalised (lowercase, legal suffixes removed).
+/// Visa-sponsor data per employer and year, from one country's list — GLOBAL,
+/// shared across all users. `country` is the list's two-letter country code and
+/// `source` names the list ("uscis-h1b": USCIS H-1B approvals, loaded by
+/// `npm run sponsors:import`). Rows stored before there was more than one list
+/// are US H-1B data. `employerKey` is the employer's name normalised
+/// (lowercase, legal suffixes removed).
 model EmployerSponsorship {
   id                  String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  country             String @default("US")
+  source              String @default("uscis-h1b")
   employerKey         String
   employerName        String
   fiscalYear          Int
   initialApprovals    Int
   continuingApprovals Int
 
-  @@unique([employerKey, fiscalYear])
+  @@unique([country, source, employerKey, fiscalYear])
+  @@index([country, employerKey])
 }
 
 /// A discovered job posting — GLOBAL, shared across all users. The scheduled

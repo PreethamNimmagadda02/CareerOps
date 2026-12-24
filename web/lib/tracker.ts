@@ -27,7 +27,7 @@ export interface ReadApplicationsOptions {
   /**
    * Where the candidate can work and where they live, for judging each job's
    * stored eligibility facts where the job is. Defaults to a context that knows
-   * nothing, which blocks nothing and shows no USCIS line.
+   * nothing, which blocks nothing and shows no sponsor line.
    */
   eligibility?: EligibilityContext;
 }
@@ -126,25 +126,40 @@ export async function readApplications(
       : [];
   const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
 
-  // One USCIS lookup for the whole page, and only for the jobs the candidate
-  // needs a sponsor for. A failure is logged and the jobs list without the USCIS line.
+  // One sponsor lookup per country the page's jobs are in, and only for the jobs
+  // the candidate needs a sponsor for, so each job gets its own country's line. A
+  // failed lookup is logged and that country's jobs list without the line.
   const eligibility = opts.eligibility ?? unknownEligibilityContext();
-  const needsSponsor = pageRows.filter(
-    (app) =>
-      jobNeed(readEligibilityFacts(app.eligibility), eligibility, app.location ?? null).need ===
-      "needs",
-  );
-  let sponsors = new Map<string, SponsorHistory>();
-  if (needsSponsor.length > 0) {
-    try {
-      sponsors = await sponsorHistoryFor(needsSponsor.map((app) => app.company ?? ""));
-    } catch (err) {
-      console.error(
-        `[tracker] USCIS lookup failed for user ${userId}:`,
-        err instanceof Error ? err.message : "unknown error",
-      );
-    }
+  const sponsorCountry = new Map<string, string>();
+  const companiesByCountry = new Map<string, string[]>();
+  for (const app of pageRows) {
+    const { need, country } = jobNeed(
+      readEligibilityFacts(app.eligibility),
+      eligibility,
+      app.location ?? null,
+    );
+    if (need !== "needs" || country === null) continue;
+    sponsorCountry.set(app.id, country);
+    const companies = companiesByCountry.get(country) ?? [];
+    companies.push(app.company ?? "");
+    companiesByCountry.set(country, companies);
   }
+  const sponsors = new Map(
+    await Promise.all(
+      [...companiesByCountry].map(async ([country, companies]) => {
+        let found = new Map<string, SponsorHistory>();
+        try {
+          found = await sponsorHistoryFor(companies, country);
+        } catch (err) {
+          console.error(
+            `[tracker] sponsor lookup failed for user ${userId} (${country}):`,
+            err instanceof Error ? err.message : "unknown error",
+          );
+        }
+        return [country, found] as const;
+      }),
+    ),
+  );
 
   const apps: Application[] = [];
 
@@ -161,6 +176,9 @@ export async function readApplications(
       posting && !posting.active ? (posting.closedAt ?? posting.lastSeenAt) : null;
     // Trust describes an open listing only; a closed or unknown one shows none.
     const openPosting = posting?.active ? posting : undefined;
+    // The sponsor data of the job's own country, when the candidate needs a sponsor there.
+    const jobCountry = sponsorCountry.get(app.id);
+    const sponsor = jobCountry ? (sponsors.get(jobCountry)?.get(app.company ?? "") ?? null) : null;
 
     apps.push({
       num: app.id,
@@ -192,12 +210,7 @@ export async function readApplications(
       trustReasons: openPosting ? readTrustReasons(openPosting.trustReasons) : [],
       postingPostedAt: openPosting?.postedAt?.toISOString() ?? null,
       postingFirstSeenAt: openPosting?.firstSeenAt.toISOString() ?? null,
-      eligibility: toEligibilityView(
-        app.eligibility,
-        eligibility,
-        app.location ?? null,
-        sponsors.get(app.company ?? "") ?? null,
-      ),
+      eligibility: toEligibilityView(app.eligibility, eligibility, app.location ?? null, sponsor),
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,
