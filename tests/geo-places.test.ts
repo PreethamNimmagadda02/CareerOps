@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY } from "../src/lib/geo/cities.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
-import { clearPlaceCache, locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
+import {
+  clearPlaceCache,
+  locationWithCountry,
+  placeInfo,
+  unpinnedCountries,
+} from "../src/lib/geo/places.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
@@ -427,7 +432,8 @@ describe("placeInfo", () => {
     // After a state name, a code reads against the state's country, as after a city.
     ["Indiana, IN", ["US"]],
     ["California, CA", ["US"]],
-    ["Ontario, CA", ["CA"]],
+    // Fix round 2, N3: Ontario, California, or the province.
+    ["Ontario, CA", ["CA", "US"]],
     ["Bavaria, DE", ["DE"]],
     ["Georgia, GA", ["US"]],
     ["Punjab, PK", ["PK"]],
@@ -1531,9 +1537,9 @@ describe("Part 2 Task 3 fix round 1: places.ts", () => {
     ["Cagliari (CA)", ["US"]],
     ["Brescia (BS)", ["BS"]],
     // A state followed by its country's code that is also a US state code: "Ontario, CA" may be
-    // Ontario, California.
-    ["Ontario, CA", ["CA"]],
-    ["Ontario, CA 91761", ["CA"]],
+    // Ontario, California (fix round 2, N3: so it reads the US too).
+    ["Ontario, CA", ["CA", "US"]],
+    ["Ontario, CA 91761", ["CA", "US"]],
   ])("Important 2: %j keeps %j but names nothing outright", (text, countries) => {
     const info = placeInfo(text);
     expect(info.countries).toEqual(countries);
@@ -1567,5 +1573,34 @@ describe("Part 2 Task 3 fix round 1: places.ts", () => {
     ["Ontario, CA", "CA"],
   ])("Minor 5: leaves %j unchanged on a %j board", (location, code) => {
     expect(locationWithCountry(location, code)).toBe(location);
+  });
+});
+
+describe("Part 2 Task 3 fix round 2: places.ts", () => {
+  // N3: a state written with its country's code that is also a US state code, where a US town of
+  // that name is in that state, keeps the US reading too, unpinned.
+  it.each(["Ontario, CA", "Ontario, CA 91761", "Ontario (CA)", "Remote - Ontario, CA"])(
+    "N3: %j reads Canada and the US, naming neither outright",
+    (text) => {
+      const info = placeInfo(text);
+      expect(info.countries).toEqual(["CA", "US"]);
+      expect(info.namedCountries).toEqual([]);
+      expect(unpinnedCountries(info)).toEqual(["CA", "US"]);
+    },
+  );
+
+  it.each<CountriesRow>([
+    ["Toronto, Ontario, CA", ["CA"]],
+    ["Ontario, CA, Canada", ["CA"]],
+    ["Ontario, CA, USA", ["US"]],
+    ["Karnataka, IN", ["IN"]],
+    ["Maharashtra, IN", ["IN"]],
+    ["British Columbia, CA", ["CA"]],
+    ["Quebec, CA", ["CA"]],
+    ["Hesse, DE", ["DE"]],
+    ["Paris, TX", ["US"]],
+    ["Milano (MI)", ["US"]],
+  ])("N3: %j still reads only %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
   });
 });

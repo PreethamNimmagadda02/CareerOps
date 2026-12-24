@@ -919,6 +919,9 @@ const CONJUNCTION_LEAD = /^[^\p{L}\p{N}&]*(?:and|plus|but|so|though|however|&)(?
 const CODE_LEAD = /^[^\p{L}\p{N}]*(\p{L}{2})(?![\p{L}\p{N}])/u;
 /** A two-letter word right after the text's first word: "IT" in "Yes - IT since 2010". */
 const CODE_AFTER_FIRST_WORD = /^[\p{L}\p{N}]+[^\p{L}\p{N}]+(\p{L}{2})(?![\p{L}\p{N}])/u;
+/** What may follow an English word for it to stand as a code: "since", a year or a conjunction. */
+const AFTER_LOOKALIKE_CODE =
+  /^[^\p{L}\p{N}&]*(?:since|\d{4}|and|plus|but|so|though|however|&)(?![\p{L}\p{N}])/iu;
 /** "resident" at the start of the text. */
 const RESIDENT_LEAD = /^residents?(?![\p{L}\p{N}])/iu;
 /** "native" at the start of an answer: a yes alone, or before the user's own demonym ("Native American"). */
@@ -1098,17 +1101,25 @@ function isUsStateAtHome(code: string, home: readonly string[]): boolean {
 /**
  * The country code written in capitals right after a yes-type answer's first word ("IT" in "Yes -
  * IT since 2010", "IN" in "Yes - IN since 2010"), else null. Null too when it is home, a US state
- * for a user in the US, the answer's own status word said again ("Yes - PR since 2019"), or, in a
- * clause written in capitals, an English word ("YES - IT IS").
+ * for a user in the US, the answer's own status word said again ("Yes - PR since 2019"), or an
+ * English word in an answer written in capitals ("Citizen: YES BY BIRTH") or before anything but
+ * "since", a year or a conjunction ("Yes - IT professional", "Yes - BY birth").
  */
 function codeAfterYes(body: string, options: TailOptions): string | null {
-  const word = CODE_AFTER_FIRST_WORD.exec(withoutStatusWords(body))?.[1];
-  if (word === undefined || !/^\p{Lu}{2}$/u.test(word)) return null;
+  const lead = CODE_AFTER_FIRST_WORD.exec(withoutStatusWords(body));
+  const word = lead?.[1];
+  if (lead === null || word === undefined || !/^\p{Lu}{2}$/u.test(word)) return null;
   countryCodeSet ??= new Set(COUNTRY_CODES);
   if (!countryCodeSet.has(word)) return null;
   const home = options.home ?? [];
   if (home.includes(word) || isUsStateAtHome(word, home)) return null;
-  if (options.caps && wordSets().lookalikes.has(word.toLowerCase())) return null;
+  if (wordSets().lookalikes.has(word.toLowerCase())) {
+    // N1: an English word ("BY", "IS", "IT") is no code in an answer written in capitals ("YES
+    // BY BIRTH"), whatever its label, nor before other words ("Yes - IT professional").
+    if (options.caps || !/\p{Ll}/u.test(body)) return null;
+    const after = body.slice(lead[0].length);
+    if (/[\p{L}\p{N}]/u.test(after) && !AFTER_LOOKALIKE_CODE.test(after)) return null;
+  }
   return word;
 }
 

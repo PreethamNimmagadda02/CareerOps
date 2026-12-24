@@ -266,6 +266,15 @@ export const SHARED_SUBDIVISION_NAMES: readonly Subdivision[] = [
   { country: "VE", codes: [], names: ["Amazonas"] },
 ];
 
+/**
+ * US towns named after another country's state or province, by the state's name (as `nameKey`
+ * writes it) and the codes of the US states they are in. "Ontario, CA" is the province, or
+ * Ontario, California, so it reads both.
+ */
+export const US_TOWNS_NAMED_AFTER_STATES: Readonly<Record<string, readonly string[]>> = {
+  ontario: ["CA"],
+};
+
 const CODE_TOKEN = /^[A-Z]{2,4}$/;
 
 let codeIndex: ReadonlyMap<string, readonly string[]> | undefined;

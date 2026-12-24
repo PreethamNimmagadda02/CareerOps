@@ -62,6 +62,7 @@ import {
   SHARED_SUBDIVISION_NAMES,
   SUBDIVISIONS,
   subdivisionCountriesForCode,
+  US_TOWNS_NAMED_AFTER_STATES,
 } from "./subdivisions.js";
 
 /** Frozen, and shared between callers: read it, don't change it. */
@@ -157,7 +158,7 @@ interface Mention {
    * could each be a country or a US state ("GA, AL, or Canada"; Part 1 NB-5); a code that overrules
    * the city or state before it ("Milano (MI)", "Paris, TX"), or that follows an unknown place in
    * brackets ("Cagliari (CA)"); a state and its country's code that is also a US state code
-   * ("Ontario, CA").
+   * ("Ontario, CA", which reads the US too where a US town of that name is in that state).
    */
   unpinned: boolean;
 }
@@ -1220,6 +1221,8 @@ interface CodeContext {
   readonly tokens: readonly Token[];
   /** The nearest mention before the code that is still standing. */
   readonly before: Mention | undefined;
+  /** `before` and the code are the only places: none stands before `before` or comes after the code. */
+  readonly onlyPair: boolean;
   /** An earlier segment holds a token that is neither filler nor part of a standing mention. */
   readonly unknownPlaceBefore: () => boolean;
   /** Drops the mention right before the code (R2). */
@@ -1236,6 +1239,18 @@ function readAfterUnknownPlace(
   if (country && withSubdivision.length === 0) return [code];
   if (!country && withSubdivision.length === 1) return [...withSubdivision];
   return [];
+}
+
+/** True when a US town with the state's name lies in the US state `code` names ("Ontario, CA"). */
+function isUsTownNamedAfter(tokens: readonly Token[], state: Mention, code: string): boolean {
+  const name = tokens
+    .slice(state.first, state.last + 1)
+    .map((token) => token.fold)
+    .join(" ");
+  return (
+    Object.hasOwn(US_TOWNS_NAMED_AFTER_STATES, name) &&
+    (US_TOWNS_NAMED_AFTER_STATES[name] ?? []).includes(code)
+  );
 }
 
 /** R1 for alpha-3 codes, the "K-XX" exception, then R2–R4. Returns the code's countries. */
@@ -1285,6 +1300,11 @@ function readCode(mention: Mention, context: CodeContext): string[] {
       if (isPureSubdivision(before) && withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) {
         before.unpinned = true;
         mention.unpinned = true;
+        // Where that US town is known and no other place settles which it is, both are read:
+        // "Toronto, Ontario, CA" and "Ontario, CA, Canada" are the province.
+        if (context.onlyPair && isUsTownNamedAfter(tokens, before, code)) {
+          return [code, FIRST_COUNTRY_FOR_CODE];
+        }
       }
       return [code];
     }
@@ -1360,7 +1380,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
   // The first code with nothing place-like before it, when it is also a US state code.
   let lone: Mention | undefined;
 
-  for (const mention of mentions) {
+  for (const [index, mention] of mentions.entries()) {
     if (mention.code === null) {
       standing.push(mention);
       continue;
@@ -1373,6 +1393,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
       : readCode(mention, {
           tokens,
           before,
+          onlyPair: standing.length === 1 && index === mentions.length - 1,
           unknownPlaceBefore: () => firstUnknownSegment < segment,
           dropBefore: () => {
             if (before !== undefined) drop(before);

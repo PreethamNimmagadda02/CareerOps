@@ -707,3 +707,30 @@ describe("Part 2 Task 3 fix round 1: a place the reading leaves unpinned still m
     expect(locationMatch("Singapore (APAC)", prefs(["India"])).preferred).toBe(false);
   });
 });
+
+describe("Part 2 Task 3 fix round 2: Ontario, CA may be California", () => {
+  const prefs = (preferred: string[]): MatchingPrefs =>
+    normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: preferred,
+      eligible_locations: [],
+      remote_ok: true,
+    });
+
+  it.each(["Ontario, CA", "Ontario, CA 91761"])(
+    "a user preferring the US or Canada prefers %j",
+    (location) => {
+      expect(locationMatch(location, prefs(["United States"])).preferred).toBe(true);
+      expect(locationMatch(location, prefs(["Canada"])).preferred).toBe(true);
+      expect(locationMatch(location, prefs(["Germany"])).preferred).toBe(false);
+    },
+  );
+
+  it.each(["Toronto, Ontario, CA", "Karnataka, IN", "Bavaria, DE"])(
+    "a user preferring the US doesn't prefer %j",
+    (location) => {
+      expect(locationMatch(location, prefs(["United States"])).preferred).toBe(false);
+    },
+  );
+});

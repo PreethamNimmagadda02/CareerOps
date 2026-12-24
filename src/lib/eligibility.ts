@@ -16,7 +16,7 @@ import { section } from "./evaluation.js";
 import { COUNTRY_CODES, countryFromName, countryName } from "./geo/countries.js";
 import { nameKey } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
-import { placeInfo } from "./geo/places.js";
+import { placeInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionsRegion, REGION_NAMES, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import {
@@ -527,13 +527,17 @@ export interface JobNeed {
   country: string | null;
 }
 
-/** What one location or remote-limit entry says: its countries, and those it pins. */
+/**
+ * What one location or remote-limit entry says: its countries, those it pins, and those it reads
+ * only as a guess (`unpinnedCountries`: "Tamuning (GU)"), never through a region.
+ */
 interface Places {
   countries: readonly string[];
   pinned: readonly string[];
+  unpinned: readonly string[];
 }
 
-const NO_PLACES: Places = { countries: [], pinned: [] };
+const NO_PLACES: Places = { countries: [], pinned: [], unpinned: [] };
 
 /** Where a location splits into segments: ";", "|", ",", brackets, "/", line breaks and a spaced dash. */
 const PLACE_SEGMENT_BREAK = /[;|,()[\]/\n\r]|\s[-–—]\s/gu;
@@ -581,11 +585,15 @@ function withoutRegionSegments(text: string): string {
 function readPlace(text: string | null): Places {
   if (text === null || text.trim() === "") return NO_PLACES;
   const members = regionMembers(text);
-  if (members !== null) return { countries: members, pinned: [] };
+  if (members !== null) return { countries: members, pinned: [], unpinned: [] };
   const { countries } = placeInfo(text);
   if (countries.length === 0) return NO_PLACES;
-  const named = placeInfo(withoutRegionSegments(text)).namedCountries;
-  return { countries, pinned: named.filter((country) => countries.includes(country)) };
+  const placed = placeInfo(withoutRegionSegments(text));
+  return {
+    countries,
+    pinned: placed.namedCountries.filter((country) => countries.includes(country)),
+    unpinned: unpinnedCountries(placed).filter((country) => countries.includes(country)),
+  };
 }
 
 /**
@@ -611,11 +619,11 @@ function isTimeZoneEntry(entry: string): boolean {
 function readLimitEntry(entry: string): Places {
   if (entry.trim() === "") return NO_PLACES;
   const members = regionMembers(entry);
-  if (members !== null) return { countries: members, pinned: [] };
+  if (members !== null) return { countries: members, pinned: [], unpinned: [] };
   if (isTimeZoneEntry(entry)) return NO_PLACES;
   if (mentionsRegion(entry)) return readPlace(entry);
   const country = countryFromName(entry);
-  if (country !== null) return { countries: [country], pinned: [country] };
+  if (country !== null) return { countries: [country], pinned: [country], unpinned: [] };
   return readPlace(entry);
 }
 
@@ -624,28 +632,39 @@ function distinct(items: readonly string[]): string[] {
   return [...new Set(items)];
 }
 
-/**
- * Where a job is: the countries its location and remote limit name or imply, the ones among them
- * named outright (a region never pins a job), and whether it is remote with no limit.
- */
-export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | null): JobPlaces {
+/** `jobPlaces`, with the countries read only as a guess beside them (`Places.unpinned`). */
+function readJobPlaces(
+  facts: EligibilityFacts | null,
+  jobLocation: string | null,
+): JobPlaces & { unpinned: string[] } {
   const scope = facts?.remoteScope.value;
   const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? scope.map(readLimitEntry) : [])];
   const countries = distinct(read.flatMap((places) => places.countries));
   const pinned = distinct(read.flatMap((places) => places.pinned));
+  const unpinned = distinct(read.flatMap((places) => places.unpinned));
   const anywhere =
     scope === "anywhere" ||
     (countries.length === 0 &&
       jobLocation !== null &&
       placeInfo(jobLocation).remoteCountries === "anywhere");
+  return { countries, pinned, anywhere, unpinned };
+}
+
+/**
+ * Where a job is: the countries its location and remote limit name or imply, the ones among them
+ * named outright (a region never pins a job), and whether it is remote with no limit.
+ */
+export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | null): JobPlaces {
+  const { countries, pinned, anywhere } = readJobPlaces(facts, jobLocation);
   return { countries, pinned, anywhere };
 }
 
 /**
  * Whether this user needs a sponsor for this job. Unknown rights say nothing. A remote role with no
  * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
- * needs none, and so does a pinned territory whose sovereign they can work in (Puerto Rico, Réunion;
- * a region's territories don't count, so "Remote - LATAM" is not France). A user who can work
+ * needs none, and so does a territory, pinned or read as a guess, whose sovereign they can work in
+ * (Puerto Rico, Réunion, "Tamuning (GU)"; a region's territories don't count, so "Remote - LATAM"
+ * is not France). A user who can work
  * nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned country, so a
  * region or a job with no place stays unknown (Ruling 5). The sponsor country is a pinned country
  * the user lives in, else the first pinned one, else their first home country (Ruling 10).
@@ -657,13 +676,13 @@ export function jobNeed(
 ): JobNeed {
   const { rights, home } = user;
   if (!rights.known) return { need: "unknown", country: null };
-  const places = jobPlaces(facts, jobLocation);
+  const places = readJobPlaces(facts, jobLocation);
   const lives = places.anywhere ? (home.length > 0 ? home : rights.countries) : [];
   const where = distinct([...places.countries, ...lives]);
   const pinnedWhere = distinct([...places.pinned, ...lives]);
   const workable = (country: string): boolean => {
     if (rights.countries.includes(country)) return true;
-    if (!pinnedWhere.includes(country)) return false;
+    if (!pinnedWhere.includes(country) && !places.unpinned.includes(country)) return false;
     const sovereign = sovereignOf(country);
     return sovereign !== null && rights.countries.includes(sovereign);
   };

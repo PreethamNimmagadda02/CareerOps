@@ -356,3 +356,63 @@ describe("fix round 1", () => {
     },
   );
 });
+
+describe("fix round 2", () => {
+  const citizen = (code: string): { rights: WorkRights; home: string[] } => ({
+    rights: { countries: freeMovementCountries(code), known: true },
+    home: [code],
+  });
+
+  // N2: a territory read only as a guess still counts toward its sovereign.
+  it.each<[string, string]>([
+    ["Tamuning (GU)", "US"],
+    ["Saint-Denis (RE)", "FR"],
+  ])("N2: a citizen of the sovereign on %j needs no sponsor", (location, code) => {
+    expect(jobNeed(facts(), citizen(code), location)).toEqual({ need: "no_need", country: null });
+  });
+
+  it("N2: anyone else on a guessed territory stays unknown", () => {
+    expect(jobNeed(facts(), { rights: IN, home: ["IN"] }, "Tamuning (GU)")).toEqual({
+      need: "unknown",
+      country: null,
+    });
+  });
+
+  it.each(["Remote - APAC", "Remote - Oceania", "Remote - LATAM"])(
+    "N2: a US citizen on %j still isn't cleared through a territory in the region",
+    (location) => {
+      expect(jobNeed(facts(), citizen("US"), location)).toEqual({
+        need: "unknown",
+        country: null,
+      });
+    },
+  );
+
+  // N3: "Ontario, CA" is the province or Ontario, California; neither is pinned.
+  it.each(["Ontario, CA", "Ontario, CA 91761"])(
+    "N3: %j is Canada or the US, pinned to neither",
+    (location) => {
+      expect(jobPlaces(facts(), location)).toEqual({
+        countries: ["CA", "US"],
+        pinned: [],
+        anywhere: false,
+      });
+      expect(jobNeed(facts(), citizen("US"), location)).toEqual({ need: "no_need", country: null });
+      expect(jobNeed(facts(), citizen("CA"), location)).toEqual({ need: "no_need", country: null });
+      expect(jobNeed(facts(), { rights: IN, home: ["IN"] }, location)).toEqual({
+        need: "unknown",
+        country: null,
+      });
+    },
+  );
+
+  it.each<[string, string]>([
+    ["Toronto, Ontario, CA", "CA"],
+    ["Karnataka, IN", "IN"],
+    ["Bavaria, DE", "DE"],
+    ["British Columbia, CA", "CA"],
+  ])("N3: %j is still only %s, so a US citizen isn't cleared there", (location, code) => {
+    expect(jobPlaces(facts(), location).countries).toEqual([code]);
+    expect(jobNeed(facts(), citizen("US"), location).need).not.toBe("no_need");
+  });
+});

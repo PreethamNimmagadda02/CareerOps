@@ -1340,3 +1340,34 @@ describe("Minor 8: a country code after a yes that the reader doesn't count", ()
     expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
   });
 });
+
+// Fix round 2, N1: a lookalike word ("BY", "IS", "IT") is no stray code when the answer from the
+// yes word on is written in capitals, or when anything but "since", a year or a conjunction
+// follows it.
+describe("N1: an English word after a yes is no stray code", () => {
+  it.each<[string, string, string[]]>([
+    ["Citizen: YES BY BIRTH", "United States", ["US"]],
+    ["Citizen: YES BY BIRTH", "Canada", ["CA"]],
+    ["Citizen: YES BY BIRTH", "India", ["IN"]],
+    ["Citizenship: YES - BY BIRTH", "United States", ["US"]],
+    ["Citizen: YES - IS NATURALIZED", "United States", ["US"]],
+    ["Citizen: YES BY BIRTH. Spouse on H-4", "United States", ["US"]],
+    ["Citizen: YES BY BIRTH; Canadian citizen too", "United States", ["CA", "US"]],
+    ["Citizen: YES BY BIRTH; Canadian citizen too", "India", ["CA", "IN"]],
+    ["Citizen: YES BY BIRTH; US green card too", "Canada", ["US", "CA"]],
+    ["Citizen: YES - BY BIRTH; also Canadian permanent resident", "United States", ["CA", "US"]],
+    ["Citizen: Yes - IT professional; Canadian PR", "United States", ["CA", "US"]],
+    ["Citizen: Yes - BY birth; also US green card", "Canada", ["US", "CA"]],
+  ])("%j living in %j keeps home", (status, country, countries) => {
+    expect(inferWorkRights(status, country)).toEqual({ countries, known: true });
+  });
+
+  it.each<[string, string]>([
+    ["Citizen: Yes - IT since 2010", "India"],
+    ["Citizen: Yes - IN since 2010", "Canada"],
+    ["Citizen: Yes - IT 2010", "India"],
+    ["Citizen: Yes - IT", "India"],
+  ])("%j living in %j still says nothing", (status, country) => {
+    expect(inferWorkRights(status, country)).toEqual(UNKNOWN);
+  });
+});
