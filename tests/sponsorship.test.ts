@@ -768,4 +768,38 @@ describe("sponsorHistoryFor with keys stored before folding", () => {
     expect(history.get("Société Générale")?.fiscalYear).toBe(2024);
     expect(history.get("Societe Generale")?.fiscalYear).toBe(2023);
   });
+
+  it("asks for old keys only in a US lookup, the one country with rows stored before them", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    const lgCorp = { ...stored("lg", 2025, 0), id: "lg-kr", country: "KR", source: "generic" };
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([lgCorp] as never);
+
+    // "LG Corp" on a Korean list keys "lg", LG화학's old key: a Korean job at LG화학 must not meet it.
+    const korean = await sponsorHistoryFor(["LG화학"], "KR");
+
+    expect(korean.has("LG화학")).toBe(false);
+    expect(db.employerSponsorship.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { country: "KR", employerKey: { in: ["lg화학"] } } }),
+    );
+
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([] as never);
+    await sponsorHistoryFor(["Société Générale"], "GB");
+    expect(db.employerSponsorship.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { country: "GB", employerKey: { in: ["societe generale"] } },
+      }),
+    );
+
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("soci t g n rale", 2024, 5),
+    ] as never);
+    const american = await sponsorHistoryFor(["Société Générale"], "US");
+
+    expect(american.get("Société Générale")?.initialApprovals).toBe(5);
+    expect(db.employerSponsorship.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { country: "US", employerKey: { in: ["societe generale", "soci t g n rale"] } },
+      }),
+    );
+  });
 });

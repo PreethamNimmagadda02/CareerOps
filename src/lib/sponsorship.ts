@@ -546,8 +546,9 @@ export interface SponsorHistory {
 /**
  * Each company's newest year in `country`'s rows only, keyed by the company
  * string given. A company is matched through its portal's legal `employerName`
- * when that is set, else through its own name, by its `employerKey` or by the
- * key rows were saved under before keys were folded (one query for both). Companies
+ * when that is set, else through its own name, by its `employerKey` or, in a
+ * US lookup, by the key rows were saved under before keys were folded (one
+ * query for both; every such row is USCIS H-1B data). Companies
  * with no row in that country, and names that normalise to nothing, get no
  * entry. The newest year wins across both keys. On the same year, the row
  * under today's key wins over the old key's, whatever order the rows come in;
@@ -569,10 +570,13 @@ export async function sponsorHistoryFor(
   const legalName = new Map(portals.map((p) => [p.name, p.employerName]));
 
   // Each company's key, and the legacy key its rows may be stored under (the same for most names).
+  // Every row stored before keys were folded is USCIS H-1B data, so only a US lookup has legacy
+  // rows to find; elsewhere the old key ("lg" for "LG화학") would only meet another employer's row.
+  const withLegacy = country === USCIS_H1B.country;
   const keysOf = new Map<string, { key: string; legacy: string }>();
   for (const company of unique) {
     const name = legalName.get(company) || company;
-    const keys = { key: employerKey(name), legacy: legacyEmployerKey(name) };
+    const keys = { key: employerKey(name), legacy: withLegacy ? legacyEmployerKey(name) : "" };
     if (keys.key !== "" || keys.legacy !== "") keysOf.set(company, keys);
   }
   if (keysOf.size === 0) return history;
