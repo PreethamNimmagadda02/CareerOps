@@ -291,9 +291,14 @@ function readMinYears(value: string): number | null {
   return years > 0 && years <= MAX_MIN_YEARS ? years : null;
 }
 
+/**
+ * ANYWHERE, NOT_REMOTE, or the places listed. A value that excludes places stays one entry, so
+ * "Worldwide except US, Canada" never lists Canada as a place the role is limited to.
+ */
 function readRemoteScope(value: string): RemoteScope {
   if (/^anywhere\b/i.test(value)) return "anywhere";
   if (NOT_REMOTE_VALUE.test(value)) return "not_remote";
+  if (!isNone(value) && excludesPlace(value)) return [value.trim()];
   const countries = readList(value, LIST_SEPARATOR);
   return countries.length > 0 ? countries : "not_remote";
 }
@@ -353,11 +358,15 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
   }
 
   // A limit to some countries whose found quote isn't about where the work happens isn't stated.
+  // An exclusion kept whole is checked by the places it lists, as a split list would be.
   const remoteScope = fact<RemoteScope>("remoteScope", "not_remote", readRemoteScope);
   if (
     Array.isArray(remoteScope.value) &&
     remoteScope.quote !== null &&
-    !isRemoteEvidence(remoteScope.quote, remoteScope.value)
+    !isRemoteEvidence(
+      remoteScope.quote,
+      remoteScope.value.flatMap((entry) => readList(entry, LIST_SEPARATOR)),
+    )
   ) {
     remoteScope.value = "not_remote";
     remoteScope.quote = null;
@@ -606,17 +615,35 @@ const NEGATED_PLACE =
 /** "no" before a code in capitals ("Remote (no US)"); never before a name, as "no Brasil" is Portuguese for "in Brazil". */
 const NO_BEFORE_CODE = /\b[Nn]o\s+(?=[A-Z]{2,3}\b)/gu;
 
+/** The most words a place right after a negation is tried with ("Saint Vincent and the Grenadines"). */
+const MAX_NEGATED_PLACE_WORDS = 6;
+
+/**
+ * True when a place starts at the text's first word: "US", "New Zealand", "Brazil applicants".
+ * Not when it starts later: "profit in Austin", "remote US", "possible in Berlin". The shortest
+ * run of leading words that reads a country must need its first word.
+ */
+function startsWithPlace(text: string): boolean {
+  const words = text.split(/\s+/).filter((word) => word !== "");
+  for (let length = 1; length <= Math.min(words.length, MAX_NEGATED_PLACE_WORDS); length += 1) {
+    if (placeInfo(words.slice(0, length).join(" ")).countries.length > 0) {
+      return placeInfo(words.slice(1, length).join(" ")).countries.length === 0;
+    }
+  }
+  return false;
+}
+
 /**
  * The text with each exclusion `placeInfo` doesn't read (`NEGATED_PLACE`, `NO_BEFORE_CODE`)
  * written as "except", which it does: "Remote (Non-US)" reads as "Remote (except US)", anywhere
- * but the US. Only where a place follows in the same segment, so "Not remote" stays as it is.
+ * but the US. Only where a place starts right after the negation, so "Not remote US",
+ * "Non-profit in Austin, TX" and "Remote not possible in Berlin" stay as they are.
  */
 function withExclusionsSpelledOut(text: string): string {
   const spell = (match: string, offset: number, whole: string): string => {
     const rest = whole.slice(offset + match.length);
     const end = rest.search(PLACE_SEGMENT_BREAK);
-    const following = end === -1 ? rest : rest.slice(0, end);
-    return placeInfo(following).countries.length > 0 ? "except " : match;
+    return startsWithPlace(end === -1 ? rest : rest.slice(0, end)) ? "except " : match;
   };
   return text.replace(NEGATED_PLACE, spell).replace(NO_BEFORE_CODE, spell);
 }
@@ -738,6 +765,18 @@ function isAnywhereEntry(entry: string): boolean {
     .every((word) => word === "" || (ENTRY_FILLER_WORDS.includes(word) && !codes.includes(word)));
 }
 
+/**
+ * A remote limit's entries with an exclusion kept whole: an entry that excludes a place takes
+ * every entry after it, which a list split on its commas left apart ("Worldwide except US",
+ * "Canada" is "Worldwide except US, Canada"). Facts stored before `readRemoteScope` kept an
+ * exclusion whole are read the same way.
+ */
+function limitEntries(entries: readonly string[]): string[] {
+  const at = entries.findIndex(excludesPlace);
+  if (at === -1 || at === entries.length - 1) return [...entries];
+  return [...entries.slice(0, at), entries.slice(at).join(", ")];
+}
+
 /** REMOTE_SCOPE ANYWHERE, or a list made only of entries that limit the role to no place. */
 function isAnywhereScope(scope: RemoteScope | undefined): boolean {
   if (scope === "anywhere") return true;
@@ -758,7 +797,8 @@ function readJobPlaces(
   jobLocation: string | null,
 ): JobPlaces & { unpinned: string[]; zoned: string[] } {
   const scope = facts?.remoteScope.value;
-  const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? scope.map(readLimitEntry) : [])];
+  const entries = Array.isArray(scope) ? limitEntries(scope) : [];
+  const read = [readPlace(jobLocation), ...entries.map(readLimitEntry)];
   const countries = distinct(read.flatMap((places) => places.countries));
   const pinned = distinct(read.flatMap((places) => places.pinned));
   const unpinned = distinct(read.flatMap((places) => places.unpinned));
@@ -977,22 +1017,24 @@ function onlyPinned(places: Places): boolean {
 
 /**
  * A list of places the posting limits the role to (a remote limit, a required work
- * authorization), read entry by entry: whether it fits the user, because any one entry does
+ * authorization), read entry by entry, an exclusion kept whole (`limitEntries`): whether it
+ * fits the user, because any one entry does
  * (`fitsEntry`); and, when it doesn't, whether it can block them. It blocks only when their
  * rights and home are both known, the quote was found in the posting, and every entry is a pinned
  * country (Rulings 5 and 6).
  */
 function judgePlaces(
-  entries: readonly string[],
+  written: readonly string[],
   quote: string | null,
   ctx: EligibilityContext,
-): { read: Places[]; fits: boolean; blocks: boolean } {
+): { entries: string[]; read: Places[]; fits: boolean; blocks: boolean } {
+  const entries = limitEntries(written);
   const read = entries.map(readLimitEntry);
   const theirs = new Set([...ctx.rights.countries, ...ctx.home]);
   const fits = read.some((places) => fitsEntry(places, ctx.rights, theirs));
   const blocks =
     !fits && ctx.rights.known && ctx.home.length > 0 && quote !== null && read.every(onlyPinned);
-  return { read, fits, blocks };
+  return { entries, read, fits, blocks };
 }
 
 /**
@@ -1003,9 +1045,9 @@ function judgePlaces(
  * only as `judgePlaces` says; otherwise the user is asked to check.
  */
 function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): EligibilityReason | null {
-  const entries = scope.value;
-  if (!Array.isArray(entries) || entries.length === 0 || isAnywhereScope(entries)) return null;
-  const { fits, blocks } = judgePlaces(entries, scope.quote, ctx);
+  const written = scope.value;
+  if (!Array.isArray(written) || written.length === 0 || isAnywhereScope(written)) return null;
+  const { entries, fits, blocks } = judgePlaces(written, scope.quote, ctx);
   if (fits) return null;
   const shown = entries.map((entry) => entry.trim().replace(/\s+only$/i, ""));
   return {

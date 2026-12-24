@@ -585,3 +585,127 @@ describe("judgeEligibility, a state in a limit, an exclusion, twin towns (fix ro
     expect(judgeEligibility(india, IN, null)).toEqual({ status: "ok", reasons: [] });
   });
 });
+
+describe("judgeEligibility, an exclusion of several places (fix round 2)", () => {
+  const user = (code: string) => ctx({ countries: [code], known: true }, [code]);
+  const USERS: Record<string, EligibilityContext> = {
+    US: USC,
+    IN,
+    DE: ctx(EU, ["DE"]),
+    BR: user("BR"),
+    CA: user("CA"),
+    GB: user("GB"),
+    MX: user("MX"),
+    IE: ctx({ countries: freeMovementCountries("IE"), known: true }, ["IE"]),
+    NG: user("NG"),
+  };
+  const parse = (value: string, quote: string) =>
+    parseEligibility(
+      `## ELIGIBILITY\n- SPONSORSHIP: NO — "${CANT_QUOTE}"\n- REMOTE_SCOPE: ${value} — "${quote}"\n`,
+      `${CANT_QUOTE}.\n${quote}.`,
+    ) as EligibilityFacts;
+
+  // [REMOTE_SCOPE value, the countries it excludes, the same value as a list split on its commas]
+  const EXCLUDING: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
+    ["Worldwide except US, Canada", ["US", "CA"], ["Worldwide except US", "Canada"]],
+    ["Worldwide except US or Canada", ["US", "CA"], ["Worldwide except US", "Canada"]],
+    ["Global (excluding US, Canada)", ["US", "CA"], ["Global (excluding US", "Canada)"]],
+    ["Outside US/Canada", ["US", "CA"], ["Outside US", "Canada"]],
+    ["Remote (Non-US/Canada)", ["US", "CA"], ["Remote (Non-US", "Canada)"]],
+    ["Remote - non US or Canada", ["US", "CA"], ["Remote - non US", "Canada"]],
+    ["Europe (except UK, Ireland)", ["GB", "IE"], ["Europe (except UK", "Ireland)"]],
+    ["LATAM (excluding Brazil, Mexico)", ["BR", "MX"], ["LATAM (excluding Brazil", "Mexico)"]],
+  ];
+
+  it.each(EXCLUDING)("keeps %j as one entry, which pins nothing", (value, excluded) => {
+    const quote = `Remote: open to candidates ${value}`;
+    const facts = parse(value, quote);
+    expect(facts.remoteScope).toEqual({ value: [value], quote });
+    const places = jobPlaces(facts, null);
+    expect(places.pinned).toEqual([]);
+    for (const country of excluded) expect(places.countries).not.toContain(country);
+  });
+
+  it.each(EXCLUDING)(
+    "%j never blocks anyone, and no excluded user is ok",
+    (value, excluded, split) => {
+      const parsed = parse(value, `Remote: open to candidates ${value}`);
+      const stored = quiet({
+        sponsorship: CANT_SPONSOR,
+        remoteScope: { value: [...split], quote: REMOTE_QUOTE },
+      });
+      for (const facts of [parsed, stored]) {
+        for (const [code, who] of Object.entries(USERS)) {
+          for (const location of [null, "Remote"]) {
+            const out = judgeEligibility(facts, who, location);
+            const label = `${facts === stored ? "stored split" : "parsed"} ${code} ${location}`;
+            expect(out.status, label).not.toBe("blocked");
+            // An Irish citizen can still work elsewhere in Europe through free movement, so only
+            // an excluded user who can work in their own country alone is checked here.
+            if (excluded.includes(code) && who.rights.countries.length === 1) {
+              expect(out.status, label).not.toBe("ok");
+            }
+          }
+        }
+      }
+    },
+  );
+
+  it("still reads an exclusion's quote by the places it names", () => {
+    const quote = "Open to candidates worldwide except the US and Canada";
+    const facts = parse("Worldwide except US, Canada", quote);
+    expect(facts.remoteScope).toEqual({ value: ["Worldwide except US, Canada"], quote });
+  });
+
+  it("splits a list with no exclusion as before", () => {
+    const quote = "Remote: open to candidates in the US or Canada";
+    expect(parse("US, Canada", quote).remoteScope.value).toEqual(["US", "Canada"]);
+    expect(parse("US/Canada", quote).remoteScope.value).toEqual(["US", "Canada"]);
+  });
+
+  it("shows the exclusion whole in the reason", () => {
+    const facts = parse("Worldwide except US, Canada", "Remote: open worldwide except US, Canada");
+    expect(judgeEligibility(facts, IN, null).reasons[0]).toMatchObject({
+      kind: "remote",
+      level: "check",
+      text: "Remote, Worldwide except US, Canada only",
+    });
+  });
+});
+
+describe("judgeEligibility, a negation is an exclusion only right before a place (fix round 2)", () => {
+  const cant = quiet({ sponsorship: CANT_SPONSOR });
+
+  it("'Non-profit in Austin, TX' is a job in the US", () => {
+    expect(jobPlaces(null, "Non-profit in Austin, TX").pinned).toEqual(["US"]);
+    expect(judgeEligibility(cant, USC, "Non-profit in Austin, TX")).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+
+  it.each<[string, string[]]>([
+    // placeInfo reads no place in "Not remote US"; it is never anywhere but the US.
+    ["Not remote US", []],
+    ["Remote not possible in Berlin", ["DE"]],
+    ["Not eligible for remote in NY, New York", ["US"]],
+  ])("%j is no exclusion: it pins %j and is never remote anywhere", (location, pinned) => {
+    const places = jobPlaces(null, location);
+    expect(places.pinned).toEqual(pinned);
+    expect(places.anywhere).toBe(false);
+    expect(judgeEligibility(cant, IN, location).status).not.toBe("ok");
+  });
+
+  it.each([
+    ["Remote (Non-US)", "US"],
+    ["Remote, not US", "US"],
+    ["Remote (non-U.S.)", "US"],
+    ["Remote (no UK)", "GB"],
+    ["LATAM ex-Brazil", "BR"],
+    ["Remote, not available in Germany", "DE"],
+    ["Remote (Non-New Zealand)", "NZ"],
+  ])("a place right after the negation is still excluded: %j", (location, country) => {
+    expect(jobPlaces(null, location).pinned).not.toContain(country);
+    expect(jobPlaces(null, location).countries).not.toContain(country);
+  });
+});
