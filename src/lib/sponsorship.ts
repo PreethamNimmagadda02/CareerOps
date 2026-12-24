@@ -1,18 +1,22 @@
 /**
  * Employer visa-sponsor data per country and source, one row per employer and
- * year in `EmployerSponsorship`, and the USCIS H-1B reader that fills the US
- * rows.
+ * year in `EmployerSponsorship`, and the readers that fill it: USCIS H-1B data
+ * for the US, the UK register of licensed sponsors, and any country's list with
+ * a column of employer names.
  *
- * Two file layouts are read. The hub's current download is UTF-16, tab-separated
+ * USCIS has two file layouts. The hub's current download is UTF-16, tab-separated
  * and splits approvals into six I-129 categories; the archived yearly files
  * (FY2009–FY2023) are UTF-8, comma-separated, with "Initial" and "Continuing"
  * columns. Both have many rows per employer (one per tax ID and address) and
  * spelling variants of one name, so rows are summed per `employerKey` and year.
+ *
+ * A register only says an employer may sponsor, so its rows carry no approval
+ * counts: one row per employer, dated the year it was imported for.
  */
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
-import { countryName } from "./geo/countries.js";
+import { COUNTRY_CODES, countryName } from "./geo/countries.js";
 
 /** One employer's approvals in one fiscal year, all its rows summed. */
 export interface EmployerYear {
@@ -146,6 +150,13 @@ function decode(file: Buffer): string {
   return file.toString("utf8");
 }
 
+/** A download as rows of cells: tab-separated when its header line holds a tab, else comma-separated. */
+function readTable(file: Buffer): string[][] {
+  const text = decode(file);
+  const firstLine = text.split("\n", 1)[0] as string;
+  return parseDelimited(text, firstLine.includes("\t") ? "\t" : ",");
+}
+
 const UNRECOGNISED =
   "Unrecognised USCIS file: expected the H-1B Employer Data Hub export " +
   '("Fiscal Year", "Employer (Petitioner) Name", "New Employment Approval", …) or a yearly file ' +
@@ -208,9 +219,7 @@ function count(cell: string | undefined): number {
  * first one on a tie). Throws "Unrecognised USCIS file: …" for any other file.
  */
 export function readUscisRows(file: Buffer): EmployerYear[] {
-  const text = decode(file);
-  const firstLine = text.split("\n", 1)[0] as string;
-  const table = parseDelimited(text, firstLine.includes("\t") ? "\t" : ",");
+  const table = readTable(file);
   const layout = table[0] ? detectLayout(table[0]) : null;
   if (!layout) throw new Error(UNRECOGNISED);
 
@@ -258,6 +267,171 @@ export interface SponsorScope {
 
 /** USCIS H-1B approvals: the US list, and the one rows stored before there were others are on. */
 export const USCIS_H1B: SponsorScope = Object.freeze({ country: "US", source: "uscis-h1b" });
+
+/** The UK register of licensed sponsors. */
+const UK_REGISTER: SponsorScope = Object.freeze({ country: "GB", source: "uk-register" });
+
+/** The file presets `sponsors:import --source` takes. */
+export type SponsorSource = "uscis" | "uk-register" | "generic";
+
+const SOURCES: readonly string[] = ["uscis", "uk-register", "generic"];
+
+/** What the operator said about a sponsor file: the import's flags. */
+export interface SponsorImportOptions {
+  source: SponsorSource;
+  /** Generic lists only: the list's two-letter country code, any case. */
+  country?: string;
+  /** Generic lists only: the header of the column with the employer names. */
+  nameColumn?: string;
+  /** Registers only: the year the rows are dated. Defaults to the current UTC year. */
+  year?: number;
+}
+
+/**
+ * The list `options` imports into: uscis → `USCIS_H1B`; uk-register →
+ * `{ GB, uk-register }`; generic → `{ <country>, generic }`. Throws a
+ * plain-English error naming the flag for a source it doesn't know, a missing
+ * or unknown country, a missing name column, a year outside 1990–2100, or a flag
+ * that doesn't go with the source (and would otherwise be ignored).
+ */
+export function sponsorImportScope(options: SponsorImportOptions): SponsorScope {
+  const { source, country, nameColumn, year } = options;
+  if (!SOURCES.includes(source)) {
+    throw new Error(`Unknown --source "${String(source)}": use uscis, uk-register or generic.`);
+  }
+  if (source !== "generic" && country !== undefined) {
+    throw new Error("--country only goes with --source generic.");
+  }
+  if (source !== "generic" && nameColumn !== undefined) {
+    throw new Error("--name-column only goes with --source generic.");
+  }
+  if (year !== undefined) {
+    if (source === "uscis") {
+      throw new Error(
+        "--year only goes with --source uk-register or generic: USCIS files carry their own fiscal years.",
+      );
+    }
+    if (!Number.isInteger(year) || year < 1990 || year > 2100) {
+      throw new Error("--year must be a year such as 2026.");
+    }
+  }
+  if (source === "uscis") return USCIS_H1B;
+  if (source === "uk-register") return UK_REGISTER;
+
+  const code = (country ?? "").trim().toUpperCase();
+  if (code === "") {
+    throw new Error(
+      "--source generic needs --country, the list's two-letter country code (such as NL).",
+    );
+  }
+  if (!COUNTRY_CODES.includes(code)) {
+    throw new Error(`Unknown country code "${country}": use a two-letter code such as NL.`);
+  }
+  if ((nameColumn ?? "").trim() === "") {
+    throw new Error(
+      "--source generic needs --name-column, the header of the column with the employer names.",
+    );
+  }
+  return { country: code, source: "generic" };
+}
+
+/** A header cell as matched: case and spaces ignored. */
+function headerKey(cell: string): string {
+  return cell.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+}
+
+/**
+ * Register rows from a column of names: one per employer key, the first
+ * spelling kept, dated `year`, with no approval counts. Blank names are left
+ * out, and so are names `employerKey` keeps nothing of (no Latin letters or
+ * digits): a lookup never matches an empty key.
+ */
+function registerRows(names: string[], year: number): EmployerYear[] {
+  const byKey = new Map<string, EmployerYear>();
+  for (const cell of names) {
+    const name = cell.trim();
+    if (name === "") continue;
+    const key = employerKey(name);
+    if (key === "" || byKey.has(key)) continue;
+    byKey.set(key, {
+      employerKey: key,
+      employerName: name,
+      fiscalYear: year,
+      initialApprovals: 0,
+      continuingApprovals: 0,
+    });
+  }
+  return [...byKey.values()];
+}
+
+/** The UK register's routes for skilled jobs; the seasonal, charity, creative and other temporary routes are left out. */
+const UK_WORKER_ROUTES = /skilled worker|senior or specialist worker|scale-?up/i;
+
+const NOT_UK_REGISTER =
+  'Unrecognised UK register file: expected gov.uk\'s "Register of licensed sponsors: workers" CSV ' +
+  '("Organisation Name", "Town/City", "County", "Type & Rating", "Route").';
+
+/**
+ * Read gov.uk's "Register of licensed sponsors: workers" CSV: one row per
+ * organisation licensed for a skilled-worker route (Skilled Worker, Senior or
+ * Specialist Worker, Scale-up), dated `year`, with 0 approvals. The register
+ * lists an organisation once per route; the first spelling is kept. Throws
+ * "Unrecognised UK register file: …" for a file without the "Organisation Name"
+ * and "Route" columns.
+ */
+export function readUkRegisterRows(file: Buffer, year: number): EmployerYear[] {
+  const [header = [], ...rows] = readTable(file);
+  const columns = header.map(headerKey);
+  const name = columns.indexOf("organisationname");
+  const route = columns.indexOf("route");
+  if (name === -1 || route === -1) throw new Error(NOT_UK_REGISTER);
+
+  const kept = rows.filter((cells) => UK_WORKER_ROUTES.test(cells[route] ?? ""));
+  return registerRows(
+    kept.map((cells) => cells[name] ?? ""),
+    year,
+  );
+}
+
+/**
+ * Read any CSV or TSV list of sponsoring employers: names from the column
+ * whose header matches `nameColumn` (case and spaces ignored), one row per
+ * employer, dated `year`, with 0 approvals. Throws, listing the file's columns,
+ * when no header matches.
+ */
+export function readNamedListRows(file: Buffer, nameColumn: string, year: number): EmployerYear[] {
+  const [header = [], ...rows] = readTable(file);
+  const wanted = headerKey(nameColumn);
+  const column = wanted === "" ? -1 : header.map(headerKey).indexOf(wanted);
+  if (column === -1) {
+    const columns =
+      header.length > 0
+        ? `its columns are ${header.map((cell) => `"${cell.trim()}"`).join(", ")}`
+        : "it has no header row";
+    throw new Error(`No column named "${nameColumn}" in the list: ${columns}.`);
+  }
+  return registerRows(
+    rows.map((cells) => cells[column] ?? ""),
+    year,
+  );
+}
+
+/**
+ * Read a file with its preset's reader, after checking the options as
+ * `sponsorImportScope` does (and throwing the same errors). A register is dated
+ * `options.year`, else `now`'s UTC year.
+ */
+export function readSponsorRows(
+  file: Buffer,
+  options: SponsorImportOptions,
+  now: Date = new Date(),
+): EmployerYear[] {
+  sponsorImportScope(options);
+  if (options.source === "uscis") return readUscisRows(file);
+  const year = options.year ?? now.getUTCFullYear();
+  if (options.source === "uk-register") return readUkRegisterRows(file, year);
+  return readNamedListRows(file, options.nameColumn ?? "", year);
+}
 
 /**
  * Save employer-years to `scope`'s list (USCIS H-1B unless given), replacing

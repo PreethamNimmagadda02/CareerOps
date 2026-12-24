@@ -313,6 +313,60 @@ tasks get 512 MB.
 5. **Close the tunnel** with Ctrl-C in the first terminal. If you started the
    bastion, stop it again: `aws ec2 stop-instances --instance-ids "$BASTION"`.
 
+### Load other countries' sponsor registers
+
+The same import loads a country's register of licensed visa sponsors. On a job
+in that country the dashboard then says "On the {country} register of licensed
+visa sponsors ({year})". A register has no approval counts: being on it is
+what is stored, dated the year you import it for.
+
+Once the `20261223000001_sponsor_countries` migration has run, code from before
+it can't run `sponsors:import` (its ON CONFLICT target no longer exists). So
+imports wait until the new code is live, and a code-only rollback needs no
+imports.
+
+1. **Download the file by hand.**
+   - The UK: gov.uk's
+     ["Register of licensed sponsors: workers"](https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers).
+     Download the CSV from that page. Only organisations licensed for Skilled
+     Worker, Senior or Specialist Worker or Scale-up are kept.
+   - Another country: the list of licensed or recognised sponsors its
+     immigration service publishes, saved as CSV or TSV with a header row.
+     Note the header of the column that holds the employer names.
+2. **Keep the files in `data/sponsors/`**, e.g.
+   `data/sponsors/uk-register-2026-12.csv`. The folder is git-ignored. Never
+   commit the files.
+3. **Open the tunnel** as in step 3 of "Load USCIS H-1B data".
+4. **Dry-run first, then import**, from the project root with `PROD_DB_URL`
+   set as in step 4 of "Load USCIS H-1B data". `--dry-run` reads the file and
+   prints how many employers it holds, and writes nothing.
+
+   ```bash
+   # The UK register (GB), dated this year; add --year 2025 to date it otherwise.
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run sponsors:import -- --source uk-register data/sponsors/uk-register-2026-12.csv --dry-run
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run sponsors:import -- --source uk-register data/sponsors/uk-register-2026-12.csv
+
+   # Any other country's list: its two-letter country code, and the header of
+   # the column with the employer names (case and spaces don't matter).
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run sponsors:import -- --source generic --country NL --name-column "Organisation" \
+     data/sponsors/nl-sponsors.csv --dry-run
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run sponsors:import -- --source generic --country NL --name-column "Organisation" \
+     data/sponsors/nl-sponsors.csv
+   ```
+
+   Each file gets a line such as `📥 3 employers from … (GB, uk-register, 2026)`.
+   A wrong or missing flag stops the import before any file is read, and a
+   missing name column lists the columns the file has.
+
+   Importing a year again replaces that year's rows for the organisations in
+   the file, so a re-run is safe. An organisation that has left the register
+   since keeps its row for that year.
+5. **Close the tunnel** as in step 5 of "Load USCIS H-1B data".
+
 ### Background refreshes (in-app alerts)
 
 The scheduled scan does more than fill the shared `Posting` table now. When it

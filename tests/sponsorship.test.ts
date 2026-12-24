@@ -17,15 +17,24 @@ import {
   employerKey,
   importSponsorship,
   parseDelimited,
+  readNamedListRows,
+  readSponsorRows,
+  readUkRegisterRows,
   readUscisRows,
   sponsorHistoryFor,
   sponsorHistoryLine,
+  sponsorImportScope,
+  USCIS_H1B,
   type EmployerYear,
   type SponsorHistory,
+  type SponsorImportOptions,
+  type SponsorSource,
 } from "../src/lib/sponsorship.js";
 
 const YEARLY = new URL("./fixtures/uscis-yearly-2023.csv", import.meta.url);
 const HUB = new URL("./fixtures/uscis-hub-export.tsv", import.meta.url);
+const UK_REGISTER = new URL("./fixtures/uk-register-sample.csv", import.meta.url);
+const SPONSOR_LIST = new URL("./fixtures/sponsor-list-sample.csv", import.meta.url);
 
 /** The hub's download as USCIS serves it: UTF-16LE with a byte-order mark. */
 function hubExport(): Buffer {
@@ -479,5 +488,122 @@ describe("sponsorHistoryLine", () => {
     expect(sponsorHistoryLine(register("NL", "generic", 2025))).toBe(
       "On the Netherlands register of licensed visa sponsors (2025)",
     );
+  });
+});
+
+describe("readUkRegisterRows", () => {
+  it("reads the UK register's worker routes, one row per organisation", () => {
+    const rows = readUkRegisterRows(readFileSync(UK_REGISTER), 2026);
+
+    // The seasonal-only farm is left out, and Acme's second route adds no second row.
+    expect(rows).toEqual(
+      ["Acme Widgets Ltd", "Bristol Care Homes Ltd", "Ünïcode Labs Ltd"].map((name) => ({
+        employerKey: employerKey(name),
+        employerName: name,
+        fiscalYear: 2026,
+        initialApprovals: 0,
+        continuingApprovals: 0,
+      })),
+    );
+  });
+
+  it("refuses a file that isn't the UK register", () => {
+    expect(() => readUkRegisterRows(readFileSync(YEARLY), 2026)).toThrow(/Organisation Name/);
+  });
+});
+
+describe("readNamedListRows", () => {
+  const expected = ["Voorbeeld Software B.V.", "Tulpen Data B.V."].map((name) => ({
+    employerKey: employerKey(name),
+    employerName: name,
+    fiscalYear: 2025,
+    initialApprovals: 0,
+    continuingApprovals: 0,
+  }));
+
+  it("reads a named column from any list", () => {
+    // The blank name on the Delft row is dropped.
+    expect(readNamedListRows(readFileSync(SPONSOR_LIST), "organisation", 2025)).toEqual(expected);
+
+    const tsv = Buffer.from(readFileSync(SPONSOR_LIST, "utf8").replaceAll(",", "\t"));
+    expect(readNamedListRows(tsv, "organisation", 2025)).toEqual(expected);
+  });
+
+  it("says which columns a list has when the named one is missing", () => {
+    expect(() => readNamedListRows(readFileSync(SPONSOR_LIST), "Employer", 2025)).toThrow(
+      '"Organisation", "City"',
+    );
+  });
+
+  it("leaves out a name that leaves no employer key, which no lookup could match", () => {
+    const list = Buffer.from("Organisation\n株式会社サンプル\n!!!\nTulpen Data B.V.\n");
+
+    expect(readNamedListRows(list, "Organisation", 2025).map((r) => r.employerName)).toEqual([
+      "Tulpen Data B.V.",
+    ]);
+  });
+});
+
+describe("sponsorImportScope", () => {
+  it("works out where a list is from", () => {
+    expect(sponsorImportScope({ source: "uscis" })).toEqual(USCIS_H1B);
+    expect(sponsorImportScope({ source: "uk-register" })).toEqual({
+      country: "GB",
+      source: "uk-register",
+    });
+    expect(
+      sponsorImportScope({ source: "generic", country: "nl", nameColumn: "Organisation" }),
+    ).toEqual({ country: "NL", source: "generic" });
+
+    const refusals: [SponsorImportOptions, string][] = [
+      [{ source: "generic", nameColumn: "Organisation" }, "needs --country"],
+      [{ source: "generic", country: "XX", nameColumn: "Organisation" }, "Unknown country code"],
+      [{ source: "generic", country: "NL" }, "needs --name-column"],
+      [{ source: "uk-register", country: "GB" }, "--country only goes with --source generic"],
+      [{ source: "nope" as SponsorSource }, "use uscis, uk-register or generic"],
+      // Flags that would otherwise be ignored without a word.
+      [{ source: "uscis", country: "US" }, "--country only goes with --source generic"],
+      [
+        { source: "uk-register", nameColumn: "Name" },
+        "--name-column only goes with --source generic",
+      ],
+      [{ source: "uscis", year: 2025 }, "--year only goes with --source uk-register or generic"],
+      [{ source: "uk-register", year: 2026.5 }, "--year must be a year such as 2026"],
+    ];
+    for (const [options, message] of refusals) {
+      expect(() => sponsorImportScope(options), JSON.stringify(options)).toThrow(message);
+    }
+  });
+});
+
+describe("readSponsorRows", () => {
+  const now = new Date("2026-12-23T00:00:00Z");
+
+  it("dates a register import this year unless told otherwise", () => {
+    const file = readFileSync(UK_REGISTER);
+    const years = (options: SponsorImportOptions) =>
+      new Set(readSponsorRows(file, options, now).map((r) => r.fiscalYear));
+
+    expect(years({ source: "uk-register" })).toEqual(new Set([2026]));
+    expect(years({ source: "uk-register", year: 2025 })).toEqual(new Set([2025]));
+    expect(() => readSponsorRows(file, { source: "uk-register", year: 1700 }, now)).toThrow(
+      "--year must be a year such as 2026",
+    );
+  });
+
+  it("reads each preset's file with its own reader", () => {
+    expect(readSponsorRows(readFileSync(YEARLY), { source: "uscis" }, now)).toEqual(
+      readUscisRows(readFileSync(YEARLY)),
+    );
+    expect(
+      readSponsorRows(
+        readFileSync(SPONSOR_LIST),
+        { source: "generic", country: "NL", nameColumn: "Organisation" },
+        now,
+      ).map((r) => [r.employerName, r.fiscalYear]),
+    ).toEqual([
+      ["Voorbeeld Software B.V.", 2026],
+      ["Tulpen Data B.V.", 2026],
+    ]);
   });
 });
