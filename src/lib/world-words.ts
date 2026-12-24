@@ -2169,3 +2169,30 @@ export const OPEN_ENDED_JD_PHRASES: readonly string[] = [
   "(offre|annonce) (vise|visant) a constituer un vivier",
   "vaga (e )?(exclusivamente |somente |apenas )?(para|de) cadastro (de )?reserva",
 ];
+
+/**
+ * Company legal forms in scripts other than Latin, which `employerKey` drops from the start or
+ * end of a name so "株式会社メルカリ", "メルカリ株式会社" and "メルカリ" share a key. Japanese,
+ * Korean and Chinese forms are often written glued to the name; the Cyrillic ones stand as a
+ * word of their own ("ООО «Яндекс»"). Latin forms ("Ltd", "GmbH") are a separate list in
+ * sponsorship.ts.
+ */
+export const NON_LATIN_LEGAL_FORMS: readonly string[] = [
+  // Japanese: kabushiki, yugen and godo kaisha
+  "株式会社",
+  "有限会社",
+  "合同会社",
+  // Korean: jusik and yuhan hoesa
+  "주식회사",
+  "유한회사",
+  // Chinese: limited, joint-stock limited, and limited-liability company
+  "有限公司",
+  "股份有限公司",
+  "有限责任公司",
+  // Russian: OOO, AO, PAO, ZAO, OAO
+  "ооо",
+  "ао",
+  "пао",
+  "зао",
+  "оао",
+];

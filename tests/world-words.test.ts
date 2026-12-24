@@ -13,6 +13,7 @@ import {
   OPEN_ENDED_TITLE_PHRASES,
   SIGN_IN_WALL_WORDS,
   JOB_TEXT_WORDS,
+  NON_LATIN_LEGAL_FORMS,
   type JobTextSignal,
 } from "../src/lib/world-words.js";
 
@@ -61,5 +62,16 @@ describe("job text signals", () => {
       "benefits",
     ];
     expect(Object.keys(JOB_TEXT_WORDS).sort()).toEqual([...signals].sort());
+  });
+});
+
+describe("non-Latin legal forms", () => {
+  it("stores every form folded, once, with no Latin letters", () => {
+    expect(NON_LATIN_LEGAL_FORMS.length).toBeGreaterThan(0);
+    for (const form of NON_LATIN_LEGAL_FORMS) {
+      expect(form).toBe(foldText(form));
+      expect(form).not.toMatch(/[a-z0-9\s]/);
+    }
+    expect(new Set(NON_LATIN_LEGAL_FORMS).size).toBe(NON_LATIN_LEGAL_FORMS.length);
   });
 });

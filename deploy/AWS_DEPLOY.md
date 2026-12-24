@@ -365,6 +365,11 @@ imports.
    Importing a year again replaces that year's rows for the organisations in
    the file, so a re-run is safe. An organisation that has left the register
    since keeps its row for that year.
+
+   Employer keys now keep accented and non-Latin letters, so re-importing a
+   name such as "Société Générale" (from any source, USCIS too) adds a row
+   beside the one stored under its old key; the dashboard reads both and shows
+   the newest year.
 5. **Close the tunnel** as in step 5 of "Load USCIS H-1B data".
 
 ### Background refreshes (in-app alerts)

@@ -17,6 +17,8 @@ import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
 import { COUNTRY_CODES, countryName } from "./geo/countries.js";
+import { foldText, nameKey } from "./geo/fold.js";
+import { NON_LATIN_LEGAL_FORMS } from "./world-words.js";
 
 /** One employer's approvals in one fiscal year, all its rows summed. */
 export interface EmployerYear {
@@ -36,14 +38,12 @@ const LEGAL_SUFFIXES = new Set(
 );
 
 /**
- * The key two spellings of one employer share: lower-case words with the
- * legal-form suffix ("Inc", "LLC", "Co., Ltd.") and a leading "The" dropped.
- * Never empty: a name made only of suffixes keeps them.
+ * The a-z0-9 words of lower-cased text, with "L.L.C." and "L.L.P." joined, a
+ * leading "the" and the legal-form suffixes dropped. A name made only of
+ * suffixes keeps them; "" when the text has no a-z or 0-9 at all.
  */
-export function employerKey(name: string): string {
-  const words = name
-    .normalize("NFKC")
-    .toLowerCase()
+function latinKey(lower: string): string {
+  const words = lower
     .replace(/\bl[.\s]+l[.\s]+c\b/g, "llc")
     .replace(/\bl[.\s]+l[.\s]+p\b/g, "llp")
     .replace(/[^a-z0-9]+/g, " ")
@@ -54,6 +54,63 @@ export function employerKey(name: string): string {
     tokens.pop();
   }
   return tokens.length > 0 ? tokens.join(" ") : words;
+}
+
+/**
+ * The key rows were saved under before keys were folded: NFKC and lower case,
+ * then only a-z0-9, so accented letters were lost ("Société Générale" →
+ * "soci t g n rale") and other scripts gave "". `sponsorHistoryFor` still
+ * looks rows up by it, so stored data needs no backfill.
+ */
+function legacyEmployerKey(name: string): string {
+  return latinKey(name.normalize("NFKC").toLowerCase());
+}
+
+/** Scripts whose legal forms are often written glued to the name ("株式会社メルカリ"). */
+const GLUED_FORM_SCRIPT = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{M}\p{N}]/u;
+
+/** NON_LATIN_LEGAL_FORMS, longest first, so "股份有限公司" goes before "有限公司". Built on first use. */
+let legalFormsLongestFirst: readonly string[] | undefined;
+
+/**
+ * Folded text less one non-Latin legal form at its start and one at its end.
+ * A Han, kana or Hangul form may touch the name; any other form must stand
+ * apart from it, so "Аорта" keeps its "ао". Unchanged when nothing else would
+ * be left.
+ */
+function withoutLegalForms(folded: string): string {
+  legalFormsLongestFirst ??= [...NON_LATIN_LEGAL_FORMS].sort((a, b) => b.length - a.length);
+  const apart = (form: string, neighbour: string): boolean =>
+    GLUED_FORM_SCRIPT.test(form) || !LETTER_OR_DIGIT.test(neighbour);
+
+  let text = folded;
+  const start = legalFormsLongestFirst.find(
+    (form) => text.startsWith(form) && apart(form, text.charAt(form.length)),
+  );
+  if (start !== undefined) text = text.slice(start.length);
+  const end = legalFormsLongestFirst.find(
+    (form) => text.endsWith(form) && apart(form, text.charAt(text.length - form.length - 1)),
+  );
+  if (end !== undefined) text = text.slice(0, text.length - end.length);
+  return nameKey(text) === "" ? folded : text;
+}
+
+/**
+ * The key two spellings of one employer share. The name is folded first
+ * (accents removed, "ß" → "ss", lower case; see `foldText`), so "Société
+ * Générale" and "Societe Generale" meet. Then:
+ * - a name with any a-z or 0-9 keys on those words, with the legal-form suffix
+ *   ("Inc", "LLC", "Co., Ltd.") and a leading "The" dropped;
+ * - any other name keeps its letters and digits in whatever script, with a
+ *   non-Latin legal form ("株式会社", "ООО") dropped from either end.
+ * A name made only of a legal form keeps it. "" only for a name with no
+ * letters or digits at all.
+ */
+export function employerKey(name: string): string {
+  const folded = foldText(name);
+  const latin = latinKey(folded);
+  return latin !== "" ? latin : nameKey(withoutLegalForms(folded));
 }
 
 const QUOTE = 34;
@@ -343,8 +400,8 @@ function headerKey(cell: string): string {
 /**
  * Register rows from a column of names: one per employer key, the first
  * spelling kept, dated `year`, with no approval counts. Blank names are left
- * out, and so are names `employerKey` keeps nothing of (no Latin letters or
- * digits): a lookup never matches an empty key.
+ * out, and so are names with no letters or digits in any script, whose key is
+ * empty: a lookup never matches an empty key.
  */
 function registerRows(names: string[], year: number): EmployerYear[] {
   const byKey = new Map<string, EmployerYear>();
@@ -485,10 +542,12 @@ export interface SponsorHistory {
 /**
  * Each company's newest year in `country`'s rows only, keyed by the company
  * string given. A company is matched through its portal's legal `employerName`
- * when that is set, else through its own name. Companies with no row in that
- * country, and names that normalise to nothing, get no entry. When two of the
- * country's lists have the same newest year, the source first in alphabetical
- * order wins.
+ * when that is set, else through its own name, by its `employerKey` or by the
+ * key rows were saved under before keys were folded (one query for both). Companies
+ * with no row in that country, and names that normalise to nothing, get no
+ * entry. The newest year wins across both keys; when two rows have the same
+ * newest year, the one first in the query's order (source in alphabetical
+ * order) wins.
  */
 export async function sponsorHistoryFor(
   companies: string[],
@@ -504,27 +563,43 @@ export async function sponsorHistoryFor(
   });
   const legalName = new Map(portals.map((p) => [p.name, p.employerName]));
 
-  const keyOf = new Map<string, string>();
+  // Each company's key, and the legacy key its rows may be stored under (the same for most names).
+  const keysOf = new Map<string, { key: string; legacy: string }>();
   for (const company of unique) {
-    const key = employerKey(legalName.get(company) || company);
-    if (key !== "") keyOf.set(company, key);
+    const name = legalName.get(company) || company;
+    const keys = { key: employerKey(name), legacy: legacyEmployerKey(name) };
+    if (keys.key !== "" || keys.legacy !== "") keysOf.set(company, keys);
   }
-  if (keyOf.size === 0) return history;
+  if (keysOf.size === 0) return history;
 
+  const entries = [...keysOf.values()];
+  const lookup = [...new Set([...entries.map((k) => k.key), ...entries.map((k) => k.legacy)])];
   const rows = await db.employerSponsorship.findMany({
-    where: { country, employerKey: { in: [...new Set(keyOf.values())] } },
+    where: { country, employerKey: { in: lookup.filter((key) => key !== "") } },
     orderBy: [{ fiscalYear: "desc" }, { source: "asc" }],
   });
-  // The newest year per employer, whatever order the rows arrive in; the first row wins a tie.
-  const latest = new Map<string, (typeof rows)[number]>();
-  for (const row of rows) {
+  // The newest year per stored key, whatever order the rows arrive in; the first row wins a tie.
+  const latest = new Map<string, { row: (typeof rows)[number]; order: number }>();
+  rows.forEach((row, order) => {
     const seen = latest.get(row.employerKey);
-    if (!seen || row.fiscalYear > seen.fiscalYear) latest.set(row.employerKey, row);
-  }
+    if (!seen || row.fiscalYear > seen.row.fiscalYear) latest.set(row.employerKey, { row, order });
+  });
 
-  for (const [company, key] of keyOf) {
-    const row = latest.get(key);
-    if (!row) continue;
+  for (const [company, { key, legacy }] of keysOf) {
+    // The newer of the two keys' rows; on a tie, the one that came first.
+    let best: { row: (typeof rows)[number]; order: number } | undefined;
+    for (const candidate of [key, legacy].filter((k) => k !== "").map((k) => latest.get(k))) {
+      if (!candidate) continue;
+      if (
+        !best ||
+        candidate.row.fiscalYear > best.row.fiscalYear ||
+        (candidate.row.fiscalYear === best.row.fiscalYear && candidate.order < best.order)
+      ) {
+        best = candidate;
+      }
+    }
+    if (!best) continue;
+    const { row } = best;
     history.set(company, {
       country: row.country,
       source: row.source,

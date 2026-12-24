@@ -535,10 +535,11 @@ describe("readNamedListRows", () => {
     );
   });
 
-  it("leaves out a name that leaves no employer key, which no lookup could match", () => {
+  it("leaves out only a name with no letters or digits, which no lookup could match", () => {
     const list = Buffer.from("Organisation\n株式会社サンプル\n!!!\nTulpen Data B.V.\n");
 
     expect(readNamedListRows(list, "Organisation", 2025).map((r) => r.employerName)).toEqual([
+      "株式会社サンプル",
       "Tulpen Data B.V.",
     ]);
   });
@@ -605,5 +606,120 @@ describe("readSponsorRows", () => {
       ["Voorbeeld Software B.V.", 2026],
       ["Tulpen Data B.V.", 2026],
     ]);
+  });
+});
+
+describe("employerKey in any script", () => {
+  it.each([
+    ["Société Générale", "Societe Generale"],
+    ["Müller GmbH", "Muller GmbH"],
+    ["株式会社メルカリ", "メルカリ"],
+    ["メルカリ株式会社", "メルカリ"],
+    ["ООО Яндекс", "Яндекс"],
+  ])("gives %s the key of %s", (name, other) => {
+    expect(employerKey(name)).not.toBe("");
+    expect(employerKey(name)).toBe(employerKey(other));
+  });
+
+  it.each([
+    ["Société Générale", "societe generale"],
+    ["Müller GmbH", "muller"],
+    ["Ünïcode Labs Ltd", "unicode labs"],
+    ["Straße & Söhne AG", "strasse sohne"],
+    ["株式会社 メルカリ", "メルカリ"],
+    ["ООО «Яндекс»", "яндекс"],
+    ["ПАО Сбербанк", "сбербанк"],
+    ["삼성전자 주식회사", "삼성전자"],
+    ["주식회사카카오", "카카오"],
+    ["华为技术有限公司", "华为技术"],
+    ["台积电股份有限公司", "台积电"],
+    ["字节跳动有限责任公司", "字节跳动"],
+    ["ﾒﾙｶﾘ株式会社", "メルカリ"],
+    // Vowel signs are part of the letter: "टाटा" doesn't fall apart into "ट ट".
+    ["टाटा कंसल्टेंसी", "टाटा कंसल्टेंसी"],
+    // A form is dropped only as a word of its own in a spaced script, and a name made only of one keeps it.
+    ["Аорта", "аорта"],
+    ["株式会社", "株式会社"],
+    // A name with Latin letters keys on them, as before.
+    ["LINEヤフー株式会社", "line"],
+  ])("keys %s as %s", (name, key) => {
+    expect(employerKey(name)).toBe(key);
+  });
+
+  it("keys a name of only punctuation as empty", () => {
+    expect(employerKey("!!! — ...")).toBe("");
+  });
+});
+
+describe("sponsorHistoryFor with keys stored before folding", () => {
+  it("still finds a row stored under the old key for an accented name", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("soci t g n rale", 2024, 5),
+    ] as never);
+
+    const history = await sponsorHistoryFor(["Société Générale"], "US");
+
+    expect(history.get("Société Générale")).toMatchObject({
+      fiscalYear: 2024,
+      initialApprovals: 5,
+    });
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledTimes(1);
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { country: "US", employerKey: { in: ["societe generale", "soci t g n rale"] } },
+      }),
+    );
+  });
+
+  it("asks once for every company's keys, today's first, then the old ones that differ", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([
+      { name: "SocGen", employerName: "Société Générale" },
+    ] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([] as never);
+
+    await sponsorHistoryFor(["SocGen", "Stripe", "Müller GmbH", "メルカリ株式会社"], "US");
+
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledTimes(1);
+    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          country: "US",
+          employerKey: {
+            in: ["societe generale", "stripe", "muller", "メルカリ", "soci t g n rale", "m ller"],
+          },
+        },
+      }),
+    );
+  });
+
+  it("takes the newest year from either key, and the first row on a tie", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    const old2025 = stored("soci t g n rale", 2025, 5);
+    const new2024 = stored("societe generale", 2024, 9);
+    const new2025 = stored("societe generale", 2025, 9);
+    const approvals = async (rows: unknown[]) => {
+      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue(rows as never);
+      return (await sponsorHistoryFor(["Société Générale"], "US")).get("Société Générale")
+        ?.initialApprovals;
+    };
+
+    expect(await approvals([old2025, new2024])).toBe(5);
+    expect(await approvals([new2024, old2025])).toBe(5);
+    expect(await approvals([new2025, old2025])).toBe(9);
+    expect(await approvals([old2025, new2025])).toBe(5);
+  });
+
+  it("maps a row back to every company whose keys hold it", async () => {
+    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
+    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
+      stored("soci t g n rale", 2024, 5),
+      stored("societe generale", 2023, 3),
+    ] as never);
+
+    const history = await sponsorHistoryFor(["Société Générale", "Societe Generale"], "US");
+
+    expect(history.get("Société Générale")?.fiscalYear).toBe(2024);
+    expect(history.get("Societe Generale")?.fiscalYear).toBe(2023);
   });
 });
