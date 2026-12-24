@@ -6,7 +6,8 @@ import {
   unknownEligibilityContext,
   type EligibilityContext,
 } from "../../src/lib/eligibility";
-import { sponsorHistoryFor, type SponsorHistory } from "../../src/lib/sponsorship";
+import { sovereignOf } from "../../src/lib/geo/free-movement";
+import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
 import { toEligibilityView } from "./eligibility-view";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
@@ -128,17 +129,22 @@ export async function readApplications(
 
   // One sponsor lookup per country the page's jobs are in, and only for the jobs
   // the candidate needs a sponsor for, so each job gets its own country's line. A
-  // failed lookup is logged and that country's jobs list without the line.
+  // territory reads its sovereign's data (Puerto Rico and Guam are on the US H-1B
+  // list), and a job whose country can't be placed reads the US data, as every job
+  // did before there was more than one list. A failed lookup is logged and that
+  // country's jobs list without the line.
   const eligibility = opts.eligibility ?? unknownEligibilityContext();
   const sponsorCountry = new Map<string, string>();
   const companiesByCountry = new Map<string, string[]>();
   for (const app of pageRows) {
-    const { need, country } = jobNeed(
+    const { need, country: jobCountry } = jobNeed(
       readEligibilityFacts(app.eligibility),
       eligibility,
       app.location ?? null,
     );
-    if (need !== "needs" || country === null) continue;
+    if (need !== "needs") continue;
+    const country =
+      jobCountry === null ? USCIS_H1B.country : (sovereignOf(jobCountry) ?? jobCountry);
     sponsorCountry.set(app.id, country);
     const companies = companiesByCountry.get(country) ?? [];
     companies.push(app.company ?? "");
@@ -176,9 +182,11 @@ export async function readApplications(
       posting && !posting.active ? (posting.closedAt ?? posting.lastSeenAt) : null;
     // Trust describes an open listing only; a closed or unknown one shows none.
     const openPosting = posting?.active ? posting : undefined;
-    // The sponsor data of the job's own country, when the candidate needs a sponsor there.
-    const jobCountry = sponsorCountry.get(app.id);
-    const sponsor = jobCountry ? (sponsors.get(jobCountry)?.get(app.company ?? "") ?? null) : null;
+    // The sponsor data for the job's country, when the candidate needs a sponsor there.
+    const listCountry = sponsorCountry.get(app.id);
+    const sponsor = listCountry
+      ? (sponsors.get(listCountry)?.get(app.company ?? "") ?? null)
+      : null;
 
     apps.push({
       num: app.id,

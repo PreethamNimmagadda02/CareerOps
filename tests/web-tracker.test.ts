@@ -974,6 +974,74 @@ describe("readApplications: dates and the taken-down notice", () => {
       });
     });
 
+    it("reads a US territory's jobs from the US list", async () => {
+      // An H-1B holder at home in the US. Puerto Rico has its own country code, but H-1B
+      // approvals cover it, and they are stored under US.
+      const onsite = { ...FACTS, remoteScope: { value: "not_remote", quote: null } };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: onsite, location: "Austin, TX" }),
+        row("a2", null, {
+          company: "Acme",
+          eligibility: onsite,
+          location: "San Juan, Puerto Rico",
+        }),
+      ]);
+      const ACME: SponsorHistory = {
+        country: "US",
+        source: "uscis-h1b",
+        employerName: "ACME INC",
+        fiscalYear: 2024,
+        initialApprovals: 3,
+        continuingApprovals: 9,
+      };
+      const us = new Map([
+        ["Stripe", { ...STRIPE, country: "US", source: "uscis-h1b" }],
+        ["Acme", ACME],
+      ]);
+      vi.mocked(sponsorHistoryFor).mockImplementation(async (_companies, country) =>
+        country === "US" ? us : new Map(),
+      );
+
+      const { applications } = await readApplications(USER, { eligibility: NEEDS });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"], "US");
+      expect(applications.map((a) => a.eligibility?.sponsorHistory)).toEqual([
+        sponsorHistoryLine(STRIPE),
+        "This company got 3 new H-1B approvals in FY2024 (USCIS, whole company — not this role)",
+      ]);
+    });
+
+    it("reads the US list for a job whose country can't be placed, as before", async () => {
+      // An H-1B holder whose profile names no country, so where they live is unknown.
+      const h1bNoHome = { rights: { countries: [], known: true }, languages: [], home: [] };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: FACTS }),
+        row("a2", null, { company: "Acme", eligibility: FACTS, location: "Multiple Locations" }),
+      ]);
+      const ACME: SponsorHistory = { ...STRIPE, employerName: "ACME INC", initialApprovals: 0 };
+      const us = new Map([
+        ["Stripe", STRIPE],
+        ["Acme", ACME],
+      ]);
+      vi.mocked(sponsorHistoryFor).mockImplementation(async (_companies, country) =>
+        country === "US" ? us : new Map(),
+      );
+
+      const { applications } = await readApplications(USER, { eligibility: h1bNoHome });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"], "US");
+      expect(applications.map((a) => a.eligibility)).toEqual([
+        expect.objectContaining({ status: "blocked", sponsorHistory: sponsorHistoryLine(STRIPE) }),
+        expect.objectContaining({
+          status: "blocked",
+          sponsorHistory:
+            "This company got no new H-1B approvals in FY2025 (USCIS, whole company — not this role)",
+        }),
+      ]);
+    });
+
     it("still lists jobs when the USCIS lookup fails", async () => {
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       pageIs([
