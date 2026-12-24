@@ -20,7 +20,7 @@ import {
   countryFromName,
   countryName,
 } from "./geo/countries.js";
-import { nameKey, unicodeWordPattern } from "./geo/fold.js";
+import { escapeRegExp, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
 import { languageCode } from "./geo/languages.js";
 import { placeInfo, unpinnedCountries } from "./geo/places.js";
@@ -28,7 +28,6 @@ import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
 import {
-  EXCLUSION_BUT_AFTER_WORDS,
   EXCLUSION_WORDS,
   REMOTE_WORDS,
   TIME_ZONE_CODES,
@@ -291,16 +290,43 @@ function readMinYears(value: string): number | null {
   return years > 0 && years <= MAX_MIN_YEARS ? years : null;
 }
 
+/** `readList`'s items, each with where it sits in the value, so a run of them can be cut out whole. */
+function listItems(
+  value: string,
+  separator: RegExp,
+): Array<{ text: string; from: number; to: number }> {
+  if (isNone(value)) return [];
+  const items: Array<{ text: string; from: number; to: number }> = [];
+  const keep = (from: number, to: number): void => {
+    const raw = value.slice(from, to);
+    const text = raw.trim();
+    if (text === "" || isNone(text)) return;
+    const start = from + raw.length - raw.trimStart().length;
+    items.push({ text, from: start, to: start + text.length });
+  };
+  let from = 0;
+  for (const match of value.matchAll(new RegExp(separator.source, `${separator.flags}g`))) {
+    keep(from, match.index);
+    from = match.index + match[0].length;
+  }
+  keep(from, value.length);
+  return items;
+}
+
 /**
- * ANYWHERE, NOT_REMOTE, or the places listed. A value that excludes places stays one entry, so
- * "Worldwide except US, Canada" never lists Canada as a place the role is limited to.
+ * ANYWHERE, NOT_REMOTE, or the places listed. An exclusion stays one entry with the places it
+ * takes out (`exclusionGroups`), cut from the value as written: "Worldwide except US, Canada"
+ * never lists Canada as a place the role is limited to, while "US except Alaska and Hawaii,
+ * Canada" still does.
  */
 function readRemoteScope(value: string): RemoteScope {
   if (/^anywhere\b/i.test(value)) return "anywhere";
   if (NOT_REMOTE_VALUE.test(value)) return "not_remote";
-  if (!isNone(value) && excludesPlace(value)) return [value.trim()];
-  const countries = readList(value, LIST_SEPARATOR);
-  return countries.length > 0 ? countries : "not_remote";
+  const items = listItems(value, LIST_SEPARATOR);
+  const entries = exclusionGroups(items.map((item) => item.text)).map((group) =>
+    value.slice(items[group[0] as number]?.from, items[group[group.length - 1] as number]?.to),
+  );
+  return entries.length > 0 ? entries : "not_remote";
 }
 
 /** The required languages; any value naming English ("English", "Fluent English") is left out. */
@@ -618,13 +644,33 @@ const NO_BEFORE_CODE = /\b[Nn]o\s+(?=[A-Z]{2,3}\b)/gu;
 /** The most words a place right after a negation is tried with ("Saint Vincent and the Grenadines"). */
 const MAX_NEGATED_PLACE_WORDS = 6;
 
+/** Words that may sit between a negation and its place: "not the UK", "not open to residents of the US". */
+const NEGATED_PLACE_LEAD_WORDS: readonly string[] = [
+  "the",
+  "residents",
+  "resident",
+  "candidates",
+  "applicants",
+  "people",
+  "based",
+  "of",
+  "in",
+  "from",
+];
+
 /**
- * True when a place starts at the text's first word: "US", "New Zealand", "Brazil applicants".
- * Not when it starts later: "profit in Austin", "remote US", "possible in Berlin". The shortest
- * run of leading words that reads a country must need its first word.
+ * True when a place starts at the text's first word, once `NEGATED_PLACE_LEAD_WORDS` are skipped:
+ * "US", "the UK", "New Zealand", "Brazil applicants", "residents of the US". Not when it starts
+ * later: "profit in Austin", "remote US", "possible in Berlin". The shortest run of leading words
+ * that reads a country must need its first word.
  */
 function startsWithPlace(text: string): boolean {
-  const words = text.split(/\s+/).filter((word) => word !== "");
+  const all = text.split(/\s+/).filter((word) => word !== "");
+  let first = 0;
+  while (first < all.length && NEGATED_PLACE_LEAD_WORDS.includes(all[first]?.toLowerCase() ?? "")) {
+    first += 1;
+  }
+  const words = all.slice(first);
   for (let length = 1; length <= Math.min(words.length, MAX_NEGATED_PLACE_WORDS); length += 1) {
     if (placeInfo(words.slice(0, length).join(" ")).countries.length > 0) {
       return placeInfo(words.slice(1, length).join(" ")).countries.length === 0;
@@ -648,26 +694,60 @@ function withExclusionsSpelledOut(text: string): string {
   return text.replace(NEGATED_PLACE, spell).replace(NO_BEFORE_CODE, spell);
 }
 
-let exclusionPattern: RegExp | undefined;
+/**
+ * The words that start an exclusion for the safety net (fix round 3), beside Part 1's
+ * `EXCLUSION_WORDS`; "non-" and "ex-" are matched with their hyphen in `exclusionCue`.
+ */
+const EXCLUSION_CUE_WORDS: readonly string[] = [
+  "except",
+  "excluding",
+  "excl",
+  "but",
+  "other than",
+  "outside of",
+  "outside",
+  "not",
+  "no",
+];
+
+let exclusionCuePattern: RegExp | undefined;
 
 /**
- * True when the text takes a place out: an exclusion `placeInfo` reads ("except", "outside",
- * "excl.", "anywhere but") or one `withExclusionsSpelledOut` writes out.
+ * Where the text's first exclusion word followed, anywhere later, by a place begins, else -1:
+ * "except", "excluding", "excl.", "but", "other than", "outside (of)", "not", "no", "non-",
+ * "ex-" and Part 1's `EXCLUSION_WORDS`. Text like this never pins a country (the safety net):
+ * whichever country such wording excludes, it can never make a block.
  */
-function excludesPlace(text: string): boolean {
-  exclusionPattern ??= unicodeWordPattern([
-    ...EXCLUSION_WORDS,
-    ...EXCLUSION_BUT_AFTER_WORDS.map((word) => `${word} but`),
-  ]);
-  return exclusionPattern.test(nameKey(text)) || withExclusionsSpelledOut(text) !== text;
+function exclusionCue(text: string): number {
+  exclusionCuePattern ??= new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${[...EXCLUSION_WORDS, ...EXCLUSION_CUE_WORDS]
+      .sort((a, b) => b.length - a.length)
+      .map((word) => escapeRegExp(word).replace(/ /g, "\\s+"))
+      .join("|")}|non(?=[\\s-])|ex(?=-))(?![\\p{L}\\p{N}])`,
+    "giu",
+  );
+  for (const match of text.matchAll(exclusionCuePattern)) {
+    if (placeInfo(text.slice(match.index + match[0].length)).countries.length > 0) {
+      return match.index;
+    }
+  }
+  return -1;
+}
+
+/** `places` with every country it pins kept only as a guess. */
+function withoutPins(places: Places): Places {
+  if (places.pinned.length === 0) return places;
+  return { ...places, pinned: [], unpinned: distinct([...places.pinned, ...places.unpinned]) };
 }
 
 /**
  * A job location: a whole region gives its members, pinning none; otherwise the countries
  * `placeInfo` reads, of which those still named once every region segment is blanked out are
  * pinned. Never a whole-text country name: "Remote (PT)" is Pacific Time, not Portugal. An
- * excluded place is never read (`withExclusionsSpelledOut`): "LATAM (not Brazil)" is Latin
- * America without Brazil, and "Remote (Non-US)" names no country.
+ * excluded place is never read where the wording says which it is (`withExclusionsSpelledOut`):
+ * "LATAM (not Brazil)" is Latin America without Brazil, and "Remote (Non-US)" names no country.
+ * And a location with an exclusion word before a place pins nothing at all (`exclusionCue`), so
+ * no exclusion reading can ever make a block.
  */
 function readPlace(location: string | null): Places {
   if (location === null || location.trim() === "") return NO_PLACES;
@@ -677,12 +757,13 @@ function readPlace(location: string | null): Places {
   const { countries } = placeInfo(text);
   if (countries.length === 0) return NO_PLACES;
   const placed = placeInfo(withoutRegionSegments(text));
-  return {
+  const read: Places = {
     countries,
     pinned: placed.namedCountries.filter((country) => countries.includes(country)),
     unpinned: unpinnedCountries(placed).filter((country) => countries.includes(country)),
     zoned: [],
   };
+  return exclusionCue(location) === -1 ? read : withoutPins(read);
 }
 
 /**
@@ -735,7 +816,7 @@ function readLimitEntry(entry: string): Places {
   if (members !== null) return { ...NO_PLACES, countries: members };
   if (isTimeZoneEntry(entry)) return { ...NO_PLACES, zoned: timeZoneCountries(entry) };
   const place = readPlace(entry);
-  if (place.countries.length > 0 || excludesPlace(entry)) return place;
+  if (place.countries.length > 0 || exclusionCue(entry) !== -1) return place;
   const guess = countryFromName(entry);
   return guess === null ? NO_PLACES : { ...NO_PLACES, countries: [guess], unpinned: [guess] };
 }
@@ -765,16 +846,57 @@ function isAnywhereEntry(entry: string): boolean {
     .every((word) => word === "" || (ENTRY_FILLER_WORDS.includes(word) && !codes.includes(word)));
 }
 
+/** The countries an exclusion narrows ("US" in "US except Alaska"), or null for anywhere. */
+function exclusionScope(text: string): readonly string[] | null {
+  const { countries } = placeInfo(text);
+  return countries.length > 0 ? countries : null;
+}
+
 /**
- * A remote limit's entries with an exclusion kept whole: an entry that excludes a place takes
- * every entry after it, which a list split on its commas left apart ("Worldwide except US",
- * "Canada" is "Worldwide except US, Canada"). Facts stored before `readRemoteScope` kept an
- * exclusion whole are read the same way.
+ * A list's items, grouped so an exclusion stays whole with the places it takes out: an item
+ * with an exclusion word before a place takes the items after it that lie inside what it
+ * narrows, the place before its exclusion word, else the item before it, else anywhere. So
+ * "Worldwide except US", "Canada" is one group, and "US except Alaska and Hawaii", "Canada" two:
+ * an exclusion from the US can't take out Canada.
  */
-function limitEntries(entries: readonly string[]): string[] {
-  const at = entries.findIndex(excludesPlace);
-  if (at === -1 || at === entries.length - 1) return [...entries];
-  return [...entries.slice(0, at), entries.slice(at).join(", ")];
+function exclusionGroups(items: readonly string[]): number[][] {
+  const groups: number[][] = [];
+  let at = 0;
+  while (at < items.length) {
+    const item = items[at] as string;
+    const cue = exclusionCue(item);
+    const group = [at];
+    at += 1;
+    if (cue !== -1) {
+      const scope =
+        exclusionScope(item.slice(0, cue)) ??
+        (group[0] === 0 ? null : exclusionScope(items[(group[0] as number) - 1] as string));
+      const inside = (next: string): boolean => {
+        const { countries } = placeInfo(next);
+        return scope === null || countries.every((country) => scope.includes(country));
+      };
+      while (at < items.length && inside(items[at] as string)) {
+        group.push(at);
+        at += 1;
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/**
+ * A remote limit or required work authorization, read entry by entry. An exclusion stays whole
+ * with the places it takes out (`exclusionGroups`), which also mends facts stored split on their
+ * commas. And a list with an exclusion word before a place anywhere in it pins nothing (the
+ * safety net), so no exclusion reading can ever make it block.
+ */
+function readLimit(written: readonly string[]): { entries: string[]; read: Places[] } {
+  const entries = exclusionGroups(written).map((group) =>
+    group.map((at) => written[at] as string).join(", "),
+  );
+  const read = entries.map(readLimitEntry);
+  return { entries, read: exclusionCue(written.join(", ")) === -1 ? read : read.map(withoutPins) };
 }
 
 /** REMOTE_SCOPE ANYWHERE, or a list made only of entries that limit the role to no place. */
@@ -797,8 +919,7 @@ function readJobPlaces(
   jobLocation: string | null,
 ): JobPlaces & { unpinned: string[]; zoned: string[] } {
   const scope = facts?.remoteScope.value;
-  const entries = Array.isArray(scope) ? limitEntries(scope) : [];
-  const read = [readPlace(jobLocation), ...entries.map(readLimitEntry)];
+  const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? readLimit(scope).read : [])];
   const countries = distinct(read.flatMap((places) => places.countries));
   const pinned = distinct(read.flatMap((places) => places.pinned));
   const unpinned = distinct(read.flatMap((places) => places.unpinned));
@@ -1017,8 +1138,7 @@ function onlyPinned(places: Places): boolean {
 
 /**
  * A list of places the posting limits the role to (a remote limit, a required work
- * authorization), read entry by entry, an exclusion kept whole (`limitEntries`): whether it
- * fits the user, because any one entry does
+ * authorization), read by `readLimit`: whether it fits the user, because any one entry does
  * (`fitsEntry`); and, when it doesn't, whether it can block them. It blocks only when their
  * rights and home are both known, the quote was found in the posting, and every entry is a pinned
  * country (Rulings 5 and 6).
@@ -1028,8 +1148,7 @@ function judgePlaces(
   quote: string | null,
   ctx: EligibilityContext,
 ): { entries: string[]; read: Places[]; fits: boolean; blocks: boolean } {
-  const entries = limitEntries(written);
-  const read = entries.map(readLimitEntry);
+  const { entries, read } = readLimit(written);
   const theirs = new Set([...ctx.rights.countries, ...ctx.home]);
   const fits = read.some((places) => fitsEntry(places, ctx.rights, theirs));
   const blocks =

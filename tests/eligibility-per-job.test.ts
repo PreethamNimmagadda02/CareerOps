@@ -551,7 +551,12 @@ describe("judgeEligibility, a state in a limit, an exclusion, twin towns (fix ro
   });
 
   it("'not' before a word that names no place is no exclusion", () => {
-    expect(jobPlaces(null, "Not remote - Austin, TX").pinned).toEqual(["US"]);
+    // Round 3's safety net: a place anywhere after "not" is read, but never pinned.
+    expect(jobPlaces(null, "Not remote - Austin, TX")).toMatchObject({
+      countries: ["US"],
+      pinned: [],
+      anywhere: false,
+    });
     expect(jobPlaces(null, "Austin, TX (no relocation)").pinned).toEqual(["US"]);
   });
 
@@ -677,7 +682,12 @@ describe("judgeEligibility, a negation is an exclusion only right before a place
   const cant = quiet({ sponsorship: CANT_SPONSOR });
 
   it("'Non-profit in Austin, TX' is a job in the US", () => {
-    expect(jobPlaces(null, "Non-profit in Austin, TX").pinned).toEqual(["US"]);
+    // Round 3's safety net: read as the US, but never pinned, so an Indian citizen gets a check.
+    expect(jobPlaces(null, "Non-profit in Austin, TX")).toMatchObject({
+      countries: ["US"],
+      pinned: [],
+    });
+    expect(judgeEligibility(cant, IN, "Non-profit in Austin, TX").status).toBe("check");
     expect(judgeEligibility(cant, USC, "Non-profit in Austin, TX")).toEqual({
       status: "ok",
       reasons: [],
@@ -689,9 +699,11 @@ describe("judgeEligibility, a negation is an exclusion only right before a place
     ["Not remote US", []],
     ["Remote not possible in Berlin", ["DE"]],
     ["Not eligible for remote in NY, New York", ["US"]],
-  ])("%j is no exclusion: it pins %j and is never remote anywhere", (location, pinned) => {
+  ])("%j is no exclusion: it reads %j and is never remote anywhere", (location, countries) => {
     const places = jobPlaces(null, location);
-    expect(places.pinned).toEqual(pinned);
+    // Round 3's safety net: a place after "not" is never pinned.
+    expect(places.countries).toEqual(countries);
+    expect(places.pinned).toEqual([]);
     expect(places.anywhere).toBe(false);
     expect(judgeEligibility(cant, IN, location).status).not.toBe("ok");
   });
@@ -707,5 +719,145 @@ describe("judgeEligibility, a negation is an exclusion only right before a place
   ])("a place right after the negation is still excluded: %j", (location, country) => {
     expect(jobPlaces(null, location).pinned).not.toContain(country);
     expect(jobPlaces(null, location).countries).not.toContain(country);
+  });
+});
+
+describe("judgeEligibility, an exclusion never pins (fix round 3)", () => {
+  const user = (code: string) => ctx({ countries: [code], known: true }, [code]);
+  const CA_USER = user("CA");
+  const MX_USER = user("MX");
+  const OK = { status: "ok", reasons: [] };
+  const SPONSORS = { value: "yes" as const, quote: "We sponsor visas" };
+  const parse = (value: string, sponsors: boolean) => {
+    const quote = `Remote: open to candidates in the ${value}`;
+    const sponsorLine = sponsors ? "SPONSORSHIP: YES — none" : `SPONSORSHIP: NO — "${CANT_QUOTE}"`;
+    return parseEligibility(
+      `## ELIGIBILITY\n- ${sponsorLine}\n- REMOTE_SCOPE: ${value} — "${quote}"\n`,
+      `${CANT_QUOTE}.\n${quote}.`,
+    ) as EligibilityFacts;
+  };
+  const stored = (value: readonly string[], sponsors: boolean) =>
+    quiet({
+      sponsorship: sponsors ? SPONSORS : CANT_SPONSOR,
+      remoteScope: { value: [...value], quote: REMOTE_QUOTE },
+    });
+  const both = (value: string, split: readonly string[], sponsors: boolean) => [
+    parse(value, sponsors),
+    stored(split, sponsors),
+  ];
+
+  // R1: a carve-out from one country never swallows the next country.
+  it.each([
+    ["US except Alaska and Hawaii, Canada", ["US except Alaska and Hawaii", "Canada"]],
+    ["US excluding AK/HI, Canada", ["US excluding AK", "HI", "Canada"]],
+  ])("%j is ok for a Canadian and a US citizen", (value, split) => {
+    for (const facts of both(value, split, true)) {
+      expect(judgeEligibility(facts, CA_USER, null)).toEqual(OK);
+      expect(judgeEligibility(facts, USC, null)).toEqual(OK);
+    }
+    for (const facts of both(value, split, false)) {
+      expect(judgeEligibility(facts, CA_USER, null).status).not.toBe("blocked");
+      expect(judgeEligibility(facts, USC, null)).toEqual(OK);
+      expect(judgeEligibility(facts, IN, null).status).not.toBe("blocked");
+    }
+  });
+
+  it("keeps a carve-out apart from the next country when it parses", () => {
+    expect(parse("US except Alaska and Hawaii, Canada", true).remoteScope.value).toEqual([
+      "US except Alaska and Hawaii",
+      "Canada",
+    ]);
+    expect(parse("US excluding AK/HI, Canada", true).remoteScope.value).toEqual([
+      "US excluding AK/HI",
+      "Canada",
+    ]);
+    expect(parse("Worldwide except US, Canada", true).remoteScope.value).toEqual([
+      "Worldwide except US, Canada",
+    ]);
+  });
+
+  it.each([
+    [
+      "Continental US, excluding Hawaii, Canada",
+      ["Continental US", "excluding Hawaii", "Canada"],
+      [CA_USER],
+    ],
+    [
+      "US except California, Canada, Mexico",
+      ["US except California", "Canada", "Mexico"],
+      [CA_USER, MX_USER],
+    ],
+    ["US, Europe except UK, Canada", ["US", "Europe except UK", "Canada"], [CA_USER]],
+  ])("%j is ok for the included countries' citizens", (value, split, users) => {
+    for (const facts of both(value, split, true)) {
+      for (const who of users) expect(judgeEligibility(facts, who, null)).toEqual(OK);
+    }
+    for (const facts of both(value, split, false)) {
+      for (const who of [...users, USC, IN]) {
+        expect(judgeEligibility(facts, who, null).status).not.toBe("blocked");
+      }
+    }
+  });
+
+  // R2: a word between the negation and the place.
+  const NEGATED = [
+    ["not the UK", "GB"],
+    ["not available in the US", "US"],
+    ["not open to the UK", "GB"],
+    ["Remote (not the US)", "US"],
+    ["Remote - not available in the United States", "US"],
+    ["Remote (not open to candidates based in the UK)", "GB"],
+    ["Remote (not available to residents of the US)", "US"],
+  ] as const;
+
+  it.each(NEGATED)("%j never blocks a US or an Indian citizen", (text) => {
+    for (const who of [USC, IN]) {
+      for (const sponsors of [true, false]) {
+        const sponsorship = sponsors ? SPONSORS : CANT_SPONSOR;
+        const asLocation = judgeEligibility(quiet({ sponsorship }), who, text);
+        expect(asLocation.status, `location ${sponsors}`).not.toBe("blocked");
+        const asLimit = judgeEligibility(stored([text], sponsors), who, null);
+        expect(asLimit.status, `limit ${sponsors}`).not.toBe("blocked");
+        expect(
+          judgeEligibility(parse(text, sponsors), who, null).status,
+          `parsed ${sponsors}`,
+        ).not.toBe("blocked");
+      }
+    }
+  });
+
+  it.each(NEGATED)("%j never reads the country it excludes", (text, excluded) => {
+    expect(jobPlaces(null, text).countries).not.toContain(excluded);
+    expect(jobPlaces(stored([text], true), null).countries).not.toContain(excluded);
+  });
+
+  it("an exclusion word before a place never pins it, as a location or a limit", () => {
+    for (const text of [
+      "Remote, but US only",
+      "Not remote - Austin, TX",
+      "Austin, TX - no relocation, no visa sponsorship outside the US",
+      "US (excluding Puerto Rico)",
+    ]) {
+      expect(jobPlaces(null, text).pinned, text).toEqual([]);
+      expect(jobPlaces(stored([text], true), null).pinned, text).toEqual([]);
+      expect(
+        judgeEligibility(quiet({ sponsorship: CANT_SPONSOR }), IN, text).status,
+        text,
+      ).not.toBe("blocked");
+      expect(judgeEligibility(stored([text], false), IN, null).status, text).not.toBe("blocked");
+    }
+  });
+
+  it("nothing in a remote limit that holds an exclusion is pinned", () => {
+    const facts = stored(["US", "Canada (excluding Quebec)"], false);
+    expect(jobPlaces(facts, null).pinned).toEqual([]);
+    expect(judgeEligibility(facts, IN, null).status).toBe("check");
+    expect(judgeEligibility(facts, CA_USER, null)).toEqual(OK);
+  });
+
+  it("an exclusion word with no place after it changes nothing", () => {
+    expect(jobPlaces(null, "Austin, TX (no relocation)").pinned).toEqual(["US"]);
+    expect(jobPlaces(stored(["US (not remote)"], true), null).pinned).toEqual(["US"]);
+    expect(parse("Outside IR35, UK", true).remoteScope.value).toEqual(["Outside IR35", "UK"]);
   });
 });
