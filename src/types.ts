@@ -24,12 +24,25 @@ export interface Job {
   postedAt?: Date | null;
 }
 
+/** A job-board type read through its public job API. */
+export type BoardType =
+  | "greenhouse"
+  | "lever"
+  | "ashby"
+  | "smartrecruiters"
+  | "workable"
+  | "recruitee"
+  | "personio"
+  | "workday";
+
 /** Result of scanning a single company. */
 export interface ScanResult {
   company: Company;
-  method: "greenhouse" | "ashby" | "lever" | "browser" | "unsupported";
+  method: BoardType | "browser" | "unsupported";
   jobs: Job[];
   error: string;
+  /** false when the board had more jobs than one scan reads; such a read never proves a posting is gone. Absent = read in full. */
+  complete?: boolean;
 }
 
 export interface EngineeringMatch {

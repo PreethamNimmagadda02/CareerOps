@@ -94,7 +94,7 @@ export function nameKey(text: string): string {
     .trim();
 }
 
-function escapeRegExp(text: string): string {
+export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
@@ -131,6 +131,14 @@ function fence(edge: string, side: "before" | "after"): string {
  * Thai: so "ai" doesn't match inside "kaiserslautern", while ".net" matches in "asp.net" and
  * "c++" and "c#" match before a space. A neighbour in Han, kana, Thai or (beside a word that
  * isn't Hangul) Hangul doesn't fence it, so "java" matches "javaエンジニア" and "java개발자".
+ *
+ * Words are tried longest first, so a longer word wins over its own prefix. Each maximal run of
+ * consecutive words that share the same two fences is written as one fence pair around a group,
+ * `before(?:w1|w2|…)after`, not a copy of both fences on every word: the fences are large
+ * Unicode classes, and a long list with one copy per word made V8 take about 15 s to compile
+ * for a two-byte string (any text with an accent in it). Grouping only the neighbours keeps the
+ * order the alternatives are tried in, so test(), the matched text and its index are the same
+ * as with a fence per word.
  */
 export function unicodeWordPattern(words: readonly string[]): RegExp {
   const folded = [...new Set(words.map(foldText).filter((word) => word !== ""))].sort(
@@ -138,11 +146,29 @@ export function unicodeWordPattern(words: readonly string[]): RegExp {
   );
   if (folded.length === 0) return /(?!)/u;
 
-  const alternatives = folded.map((word) => {
+  const alternatives: string[] = [];
+  let run: string[] = [];
+  let runBefore = "";
+  let runAfter = "";
+  const endRun = (): void => {
+    if (run.length === 0) return;
+    // A run with no fence at either end, or of one word, needs no group around it.
+    alternatives.push(
+      run.length === 1 || (runBefore === "" && runAfter === "")
+        ? `${runBefore}${run.join("|")}${runAfter}`
+        : `${runBefore}(?:${run.join("|")})${runAfter}`,
+    );
+    run = [];
+  };
+  for (const word of folded) {
     const characters = Array.from(word);
-    const first = characters[0] ?? "";
-    const last = characters[characters.length - 1] ?? "";
-    return `${fence(first, "before")}${escapeRegExp(word)}${fence(last, "after")}`;
-  });
+    const before = fence(characters[0] ?? "", "before");
+    const after = fence(characters[characters.length - 1] ?? "", "after");
+    if (run.length > 0 && (before !== runBefore || after !== runAfter)) endRun();
+    runBefore = before;
+    runAfter = after;
+    run.push(escapeRegExp(word));
+  }
+  endRun();
   return new RegExp(alternatives.join("|"), "u");
 }

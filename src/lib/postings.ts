@@ -20,9 +20,13 @@ import { db } from "./db.js";
 import {
   COMPANY_STALE_AGE_DAYS,
   OPEN_ENDED_JD_PATTERN,
+  OPEN_ENDED_JD_WORLD_PATTERN,
   OPEN_ENDED_TITLE_PATTERN,
+  OPEN_ENDED_TITLE_WORLD_PATTERN,
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
+  SQL_FOLD_FROM,
+  SQL_FOLD_TO,
   groupKeyFor,
   isTrustLevel,
   planTrustUpdates,
@@ -293,7 +297,11 @@ export async function refreshPostingTrust(now: Date): Promise<TrustPassResult> {
            COALESCE(s.reposts, 0) AS reposts,
            COALESCE(s."listedSince", LEAST(p."postedAt", p."firstSeenAt")) AS "listedSince",
            (translate(p.title, ${NBSP}, ' ') ~* ${OPEN_ENDED_TITLE_PATTERN}
-            OR COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_JD_PATTERN}, false)) AS "openEnded"
+            OR COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_JD_PATTERN}, false)
+            OR translate(p.title, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO}) ~* ${OPEN_ENDED_TITLE_WORLD_PATTERN}
+            OR COALESCE(
+                 translate(p.jd, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO}) ~* ${OPEN_ENDED_JD_WORLD_PATTERN},
+                 false)) AS "openEnded"
     FROM "Posting" p
     LEFT JOIN runs r ON r.id = p.id
     LEFT JOIN stats s ON s."groupKey" = r."groupKey" AND s.run = r.run

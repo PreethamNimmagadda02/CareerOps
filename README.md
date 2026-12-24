@@ -39,7 +39,7 @@ All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/p
 
 | Command | Description |
 |---|---|
-| `npm run portals -- list\|add\|update\|delete` | Manage scan targets in Postgres (the single source of truth). |
+| `npm run portals -- list\|add\|update\|delete\|import` | Manage scan targets in Postgres (the single source of truth). `import <file> [--dry-run]` adds the companies of a JSON list that aren't there yet and never changes an existing row. |
 | `npm run scan` | Scan structured job-board APIs (companies read from Postgres) and add shortlisted roles to Postgres. |
 | `npm run scan:fallback` | Scan + Playwright browser fallback for non-API boards. |
 | `npm run evaluate` | Evaluate up to 5 pending `N/A` jobs via the LLM. |
@@ -56,7 +56,7 @@ All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/p
 
 ```bash
 docker compose up -d      # start Postgres + Nextcloud
-npm run portals -- migrate # seed scan targets into Postgres (from portals.yml)
+npm run portals -- import scripts/portals.json # add the shared company list; existing rows are left alone
 npm run scan:fallback     # discover roles → adds shortlist to Postgres
 npm run evaluate:all      # score pending roles → reports to Nextcloud, rows to Postgres
 cd web && npm run dev      # browse the pipeline (web UI at http://localhost:3000)
