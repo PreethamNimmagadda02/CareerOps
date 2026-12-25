@@ -8,6 +8,7 @@ import {
 } from "../src/lib/matching.js";
 import type { MatchingPrefs } from "../src/lib/profile-store.js";
 import { clearPlaceCache } from "../src/lib/geo/places.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 import { LOCATION_SAMPLES } from "./helpers/location-samples.js";
 
 /**
@@ -536,10 +537,11 @@ describe("a limit the tables read isn't widened by a name inside a longer name",
 
   it("reads a limit of many words in linear time", () => {
     const user = eligibleIn(["united states", "germany", "india"]);
-    const text = `Remote - Japan ${"east coast ".repeat(4_000)}`;
-    const start = performance.now();
-    locationMatch(text, user);
-    expect(performance.now() - start).toBeLessThan(500);
+    const read = (size: number) => `Remote - Japan ${"east coast ".repeat(size)}`;
+    expect(growth((size) => locationMatch(read(size), user), 500)).toBeLessThan(LINEAR);
+    // A limit the tables can't read is looked through for a country, word by word.
+    const unread = (size: number) => `Remote - ${"east coast ".repeat(size)}`;
+    expect(growth((size) => locationMatch(unread(size), user), 15)).toBeLessThan(LINEAR);
   });
 });
 

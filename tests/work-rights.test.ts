@@ -17,6 +17,7 @@ import {
   workRights,
   type SponsorshipNeed,
 } from "../src/lib/work-rights.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 
 /** The 27 EU members, Iceland, Liechtenstein, Norway and Switzerland: what a German citizen can reach. */
 const EEA_AND_CH = freeMovementCountries("DE");
@@ -190,8 +191,7 @@ describe("inferWorkRights", () => {
   });
 
   it("reads hostile text in linear time", () => {
-    const started = performance.now();
-    for (const piece of [
+    const pieces = [
       "citizen ",
       "permanent resident ",
       "authorized to work in ",
@@ -216,12 +216,17 @@ describe("inferWorkRights", () => {
       "citizen is not ",
       "Skilled Worker visa: no ",
       "UK or ",
-    ]) {
+    ];
+    for (const piece of pieces) {
       // A status is read up to 2,000 characters; sponsorshipNeed reads all of it.
-      inferWorkRights(piece.repeat(20_000), "India");
-      sponsorshipNeed(piece.repeat(20_000));
+      const status = growth(
+        (size) => inferWorkRights(piece.repeat(500).slice(0, size), "India"),
+        250,
+      );
+      expect(status, `inferWorkRights, ${piece}`).toBeLessThan(LINEAR);
+      const need = growth((size) => sponsorshipNeed(piece.repeat(size)), 2_500);
+      expect(need, `sponsorshipNeed, ${piece}`).toBeLessThan(LINEAR);
     }
-    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 

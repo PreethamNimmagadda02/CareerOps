@@ -62,6 +62,9 @@ import {
   SHARED_SUBDIVISION_NAMES,
   SUBDIVISIONS,
   subdivisionCountriesForCode,
+  subdivisionId,
+  subdivisionIdForCode,
+  subdivisionIdsWritten,
   US_TOWNS_NAMED_AFTER_STATES,
 } from "./subdivisions.js";
 
@@ -71,7 +74,7 @@ export interface PlaceInfo {
   readonly countries: readonly string[];
   /** Countries named directly or through a city or subdivision, never only through a region. */
   readonly namedCountries: readonly string[];
-  /** Keys of every city the text names. */
+  /** Keys of every city the text names. Cities of one name in one country share a key: `citySubdivisions` tells them apart. */
   readonly cities: readonly string[];
   /** True when the text marks the role remote, in any supported language. */
   readonly remote: boolean;
@@ -82,7 +85,7 @@ export interface PlaceInfo {
 type Entry =
   | { readonly kind: "country"; readonly country: string }
   | { readonly kind: "region"; readonly region: Region; readonly capitalsOnly: boolean }
-  | { readonly kind: "subdivision"; readonly country: string }
+  | { readonly kind: "subdivision"; readonly country: string; readonly id: string }
   | { readonly kind: "city"; readonly city: City };
 
 interface PlaceIndex {
@@ -194,6 +197,8 @@ interface Reading {
    */
   readonly unpinnedCountries: readonly string[];
   readonly cities: readonly string[];
+  /** For each of `cities`, the subdivisions it is written with (`citySubdivisions`). */
+  readonly citySubdivisions: ReadonlyArray<readonly string[]>;
   /** The mention names a country itself, as "Brazil" or "BR" does and "São Paulo" or "Texas" doesn't. */
   readonly namesCountry: boolean;
 }
@@ -282,7 +287,7 @@ function sameEntry(a: Entry, b: Entry): boolean {
     return a.region === b.region && a.capitalsOnly === b.capitalsOnly;
   }
   if (a.kind === "country" && b.kind === "country") return a.country === b.country;
-  if (a.kind === "subdivision" && b.kind === "subdivision") return a.country === b.country;
+  if (a.kind === "subdivision" && b.kind === "subdivision") return a.id === b.id;
   return false;
 }
 
@@ -317,7 +322,11 @@ function buildIndex(): PlaceIndex {
   for (const subdivision of [...SUBDIVISIONS, ...SHARED_SUBDIVISION_NAMES]) {
     for (const name of subdivision.names) {
       for (const key of variantKeys(name)) {
-        add(key, { kind: "subdivision", country: subdivision.country });
+        add(key, {
+          kind: "subdivision",
+          country: subdivision.country,
+          id: subdivisionId(subdivision),
+        });
       }
     }
   }
@@ -1880,6 +1889,196 @@ function cityKeys(mention: Mention): string[] {
   return cities.filter((city) => mention.countries.includes(city.country)).map((city) => city.key);
 }
 
+// ——— The state a city is written with ———
+
+/** A subdivision of one country, as a text writes it. */
+interface WrittenState {
+  readonly id: string;
+  readonly first: number;
+  readonly last: number;
+  /** Written as a code ("OR"), not a name ("Oregon"). */
+  readonly coded: boolean;
+  /** The name is also a city of that country ("New York", "São Paulo"). */
+  readonly alsoCity: boolean;
+}
+
+/** What `writtenStates` knows about a part. */
+interface StateContext {
+  readonly tokens: readonly Token[];
+  readonly holder: ReadonlyArray<Mention | undefined>;
+  /** For each segment, how many of its tokens aren't only digits. */
+  readonly words: readonly number[];
+  /** The standing city mentions, left to right. */
+  readonly cities: readonly Mention[];
+  /** The state of a country written directly before the first of `cities`, read once each. */
+  readonly beforeFirstCity: (country: string) => WrittenState | null;
+}
+
+/** The mention is, or can be, a city of that country. */
+function isCityIn(mention: Mention, country: string): boolean {
+  return mention.entries.some((entry) => entry.kind === "city" && entry.city.country === country);
+}
+
+/** The id of the subdivision of that country the mention's name is, if any. */
+function namedStateIn(mention: Mention, country: string): string | undefined {
+  for (const entry of mention.entries) {
+    if (entry.kind === "subdivision" && entry.country === country) return entry.id;
+  }
+  return undefined;
+}
+
+/** Nothing but digits follows token `at` in its segment ("Melbourne VIC 3000"). */
+function endsSegment(tokens: readonly Token[], at: number): boolean {
+  const segment = tokens[at]?.segment;
+  let next = at + 1;
+  while (tokens[next]?.segment === segment && DIGITS.test(tokens[next]?.raw ?? "")) next += 1;
+  return tokens[next]?.segment !== segment;
+}
+
+/**
+ * The subdivision of `country` written at token `at`: a name, or one of its codes, in capitals at
+ * the end of a segment ("Melbourne VIC") or in any case in one of its own ("austin, tx"). A code
+ * reads as the state whatever the rules made of it, but the country's own code is none
+ * ("Bengaluru, IN"), nor is a time zone in brackets ("Austin (CT)").
+ */
+function stateAt(context: StateContext, at: number, country: string): WrittenState | null {
+  const { tokens, holder, words } = context;
+  const token = tokens[at];
+  if (token === undefined) return null;
+  const mention = holder[at];
+  if (mention !== undefined && mention.code === null) {
+    const id = namedStateIn(mention, country);
+    if (id === undefined) return null;
+    const { first, last } = mention;
+    return { id, first, last, coded: false, alsoCity: isCityIn(mention, country) };
+  }
+  const code = token.raw.toUpperCase();
+  const id = subdivisionIdForCode(country, code);
+  if (id === undefined || ownCountry(code).includes(country)) return null;
+  if (isTimeZone(code) && OPENING_BRACKET.test(token.gap)) return null;
+  const alone = mention !== undefined || words[token.segment] === 1;
+  if (!alone && !(token.raw === code && endsSegment(tokens, at))) return null;
+  return { id, first: at, last: at, coded: true, alsoCity: false };
+}
+
+/**
+ * The subdivision written directly after (`step` 1) or before (-1) the tokens `first`–`last`, as in
+ * an address: over spaces, commas, colons, dashes and brackets, past filler ("Portland (Hybrid),
+ * OR") and the other words of the same segment ("Portland Office, OR"), or in "Portland, US-OR".
+ */
+function stateBeside(
+  context: StateContext,
+  { first, last }: { readonly first: number; readonly last: number },
+  country: string,
+  step: 1 | -1,
+): WrittenState | null {
+  const { tokens, holder } = context;
+  const segment = tokens[step > 0 ? last : first]?.segment;
+  for (let at = step > 0 ? last + 1 : first - 1; ; at += step) {
+    const token = tokens[at];
+    // The gap between two tokens is written on the later one.
+    const gap = tokens[step > 0 ? at : at + 1]?.gap;
+    if (token === undefined || gap === undefined || !ADDRESS_GAP.test(gap)) return null;
+    const state = stateAt(context, at, country);
+    if (state !== null) return state;
+    const mention = holder[at];
+    if (mention !== undefined) {
+      const prefixed = step > 0 && tokens[mention.last + 1]?.gap === "-";
+      return prefixed && onlyCountry(mention, country)
+        ? stateAt(context, mention.last + 1, country)
+        : null;
+    }
+    if (listJoiningWords().has(token.fold)) return null;
+    if (!token.filler && token.segment !== segment) return null;
+  }
+}
+
+/**
+ * True when a state's name after a city is the city's state, not the next item of a list of cities
+ * or states: neither name is both ("Portland, Oregon"), both are the same ("New York, New York"),
+ * or the part is an address that ends in the country ("Rochester, New York, United States").
+ */
+function isStateOfCity(
+  context: StateContext,
+  city: Mention,
+  state: WrittenState,
+  country: string,
+): boolean {
+  if (state.coded) return true;
+  const own = namedStateIn(city, country);
+  if (own !== undefined) return own === state.id;
+  if (!state.alsoCity) return true;
+  const { tokens, holder, cities } = context;
+  const next = holder[state.last + 1];
+  return (
+    cities.length === 2 &&
+    cities[0] === city &&
+    next !== undefined &&
+    onlyCountry(next, country) &&
+    ADDRESS_GAP.test(tokens[next.first]?.gap ?? "")
+  );
+}
+
+/**
+ * The ids of the subdivisions of `country` the part writes the city with: the one after it, and any
+ * listed with that one ("Kansas City, MO/KS"). A part whose only city follows its only state reads
+ * the other way round ("US, WA, Seattle"). `[]` when it writes none, or it isn't sure which is the
+ * city's, as in a list of states ("New York, NJ, CT") or a state-first list of cities.
+ */
+function writtenStates(context: StateContext, city: Mention, country: string): string[] {
+  const { tokens, cities } = context;
+  const after = stateBeside(context, city, country, 1);
+  const stateFirst = context.beforeFirstCity(country);
+  if (stateFirst !== null && cities.length > 1) return [];
+  if (after === null) {
+    const sure =
+      stateFirst !== null &&
+      isStateOfCity(context, city, stateFirst, country) &&
+      (namedStateIn(city, country) ?? stateFirst.id) === stateFirst.id &&
+      stateBeside(context, stateFirst, country, -1) === null;
+    return sure ? subdivisionIdsWritten(stateFirst.id) : [];
+  }
+  if (!isStateOfCity(context, city, after, country)) return [];
+  const ids = [after.id];
+  for (let { last } = after; ; ) {
+    let at = last + 1;
+    while (listJoiningWords().has(tokens[at]?.fold ?? "") && stateAt(context, at, country) === null)
+      at += 1;
+    const next = stateAt(context, at, country);
+    if (next === null || next.alsoCity || listedTogether(tokens, last, next.first) === null) break;
+    ids.push(next.id);
+    last = next.last;
+  }
+  if (ids.length > 1 && namedStateIn(city, country) !== undefined) return [];
+  return ids.flatMap(subdivisionIdsWritten);
+}
+
+/** What the states of a part are read with, once per part that names a city. */
+function stateContext(tokens: readonly Token[], mentions: readonly Mention[]): StateContext {
+  const words: number[] = [];
+  for (const token of tokens) {
+    words[token.segment] = (words[token.segment] ?? 0) + (DIGITS.test(token.raw) ? 0 : 1);
+  }
+  const cities = mentions.filter((mention) => !mention.dropped && cityKeys(mention).length > 0);
+  const [first] = cities;
+  const before = new Map<string, WrittenState | null>();
+  const context: StateContext = {
+    tokens,
+    holder: holders(tokens.length, mentions),
+    words,
+    cities,
+    beforeFirstCity: (country) => {
+      let state = before.get(country);
+      if (state === undefined) {
+        state = first === undefined ? null : stateBeside(context, first, country, -1);
+        before.set(country, state);
+      }
+      return state;
+    },
+  };
+  return context;
+}
+
 /**
  * Whether a place the reader knows starts at token `at`: a worldwide word, a capitals country
  * code (alpha-2 or alpha-3) that isn't also a filler word, or the start of a country, region,
@@ -2067,21 +2266,31 @@ function readTokens(written: readonly Token[]): PartReading {
   readCodes(tokens, mentions);
   settleAmbiguousNames(mentions);
   dropContradicted(mentions);
+  let states: StateContext | undefined;
+  const statesOf = (city: Mention, country: string): string[] =>
+    writtenStates((states ??= stateContext(tokens, mentions)), city, country);
   return {
-    readings: mentions.filter((mention) => !mention.dropped).map(readingOf),
+    readings: mentions
+      .filter((mention) => !mention.dropped)
+      .map((mention) => readingOf(mention, statesOf)),
     unrecognised: hasUnrecognisedToken(tokens, mentions, []),
     unrecognisedBesideQualifiers: hasUnrecognisedToken(tokens, mentions, qualifiers),
   };
 }
 
 /** What one standing mention adds to the answer. An unpinned country counts like a region's. */
-function readingOf(mention: Mention): Reading {
+function readingOf(
+  mention: Mention,
+  statesOf: (city: Mention, country: string) => string[],
+): Reading {
   const { countries, regionMembers, unpinned } = mention;
+  const cities = cityKeys(mention);
   return {
     countries: unpinned ? [] : countries,
     regionCountries: regionMembers,
     unpinnedCountries: unpinned ? countries : [],
-    cities: cityKeys(mention),
+    cities,
+    citySubdivisions: cities.map((key) => statesOf(mention, cityWithKey(key)?.country ?? "")),
     namesCountry: namesCountry(mention),
   };
 }
@@ -2214,10 +2423,13 @@ const remembered = new Map<string, PlaceInfo>();
 /** The countries each answer read from an unpinned mention; built on first use. */
 let unpinnedByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
 
+/** The subdivisions each answer's cities are written with, by city key; built on first use. */
+let subdivisionsByInfo: WeakMap<PlaceInfo, ReadonlyMap<string, readonly string[]>> | undefined;
+
 function readText(text: string): PlaceInfo {
   const countries = new Set<string>();
   const namedCountries = new Set<string>();
-  const cities = new Set<string>();
+  const cities = new Map<string, readonly string[]>();
   const limit = new Set<string>();
   const unpinned = new Set<string>();
   let remote = false;
@@ -2230,7 +2442,10 @@ function readText(text: string): PlaceInfo {
       for (const country of [...regionCountries, ...unpinnedCountries, ...own]) named.add(country);
       for (const country of unpinnedCountries) unpinned.add(country);
       for (const country of reading.countries) namedCountries.add(country);
-      for (const city of reading.cities) cities.add(city);
+      for (const [at, city] of reading.cities.entries()) {
+        const written = reading.citySubdivisions[at] ?? [];
+        cities.set(city, eitherSubdivisions(cities.get(city), written));
+      }
     }
     for (const country of named) countries.add(country);
     const folded = foldText(part);
@@ -2246,10 +2461,14 @@ function readText(text: string): PlaceInfo {
   const info = frozenInfo(
     [...countries],
     [...namedCountries],
-    [...cities],
+    [...cities.keys()],
     remote,
     remoteCountries,
   );
+  if ([...cities.values()].some((written) => written.length > 0)) {
+    subdivisionsByInfo ??= new WeakMap();
+    subdivisionsByInfo.set(info, cities);
+  }
   const notNamed = [...unpinned].filter((country) => !namedCountries.has(country));
   if (notNamed.length > 0) {
     unpinnedByInfo ??= new WeakMap();
@@ -2283,6 +2502,27 @@ export function placeInfo(text: string): PlaceInfo {
  */
 export function unpinnedCountries(info: PlaceInfo): readonly string[] {
   return unpinnedByInfo?.get(info) ?? [];
+}
+
+/**
+ * The ids of the subdivisions ("US-OR") `info` writes a city of `info.cities` with: `["US-OR"]` for
+ * "Portland, Oregon", both for "Portland, OR; Portland, ME". `[]` when they aren't known, for
+ * every mention of the city or for one ("Portland, OR; Portland"): it may then be any of them.
+ */
+export function citySubdivisions(info: PlaceInfo, city: string): readonly string[] {
+  return subdivisionsByInfo?.get(info)?.get(city) ?? [];
+}
+
+/**
+ * The subdivisions a city may be in when it is written with these and with those: `[]`, for not
+ * known, wins over any. `known` is undefined before the first.
+ */
+export function eitherSubdivisions(
+  known: readonly string[] | undefined,
+  written: readonly string[],
+): readonly string[] {
+  if (known === undefined || written.length === 0) return written;
+  return known.length === 0 ? known : [...new Set([...known, ...written])];
 }
 
 /** Forget remembered answers (tests only; the index stays built). */
