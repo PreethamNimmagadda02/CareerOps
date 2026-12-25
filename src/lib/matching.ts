@@ -2,7 +2,13 @@ import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
 import { countryFromName, countryName } from "./geo/countries.js";
 import { CITY_CODES, CODES_OF_CITIES_ABROAD } from "./geo/cities.js";
 import { foldText, foldTextKeepingCase, unicodeWordPattern } from "./geo/fold.js";
-import { isBareCode, openCode, unknownTown, withCodesInCapitals } from "./geo/place-entries.js";
+import {
+  cityByOwnCode,
+  isBareCode,
+  openCode,
+  unknownTown,
+  withCodesInCapitals,
+} from "./geo/place-entries.js";
 import {
   citySubdivisions,
   eitherSubdivisions,
@@ -245,6 +251,21 @@ function listedInfo(entry: string): PlaceInfo {
 }
 
 /**
+ * What a listed entry may mean, as entries to read one by one: mostly itself. A city with its own
+ * local code is that city ("Milan, Italy" for "milano, mi"). Where the code is a US state's too, a
+ * town there may be meant, so both count, unless one of the two countries is listed.
+ */
+function readingsOf(entry: string, listed: readonly string[]): string[] {
+  const city = cityByOwnCode(entry);
+  if (city === null) return [entry];
+  if (!city.mayBeUs) return [city.entry];
+  const inUs = listed.includes("US");
+  const atHome = city.country !== null && listed.includes(city.country);
+  if (inUs !== atHome) return [inUs ? entry : city.entry];
+  return [city.entry, entry];
+}
+
+/**
  * The countries among `listed` that an entry's code puts it in: the one with that state, for a
  * bare code ("tx" beside "United States"), and for a code typed after a town the tables don't know
  * the one it is or has as a state ("naperville, il", "ulm, de" beside "Germany"). Such a code
@@ -340,14 +361,16 @@ function placesOf(list: string[]): ListedPlaces {
       for (const member of members) inRegions.add(member);
       continue;
     }
-    const info = listedInfo(entry);
-    for (const city of info.cities) {
-      cities.set(city, eitherSubdivisions(cities.get(city), citySubdivisions(info, city)));
+    for (const reading of readingsOf(entry, listed)) {
+      const info = listedInfo(reading);
+      for (const city of info.cities) {
+        cities.set(city, eitherSubdivisions(cities.get(city), citySubdivisions(info, city)));
+      }
+      for (const id of statesNamedBy(reading, info)) states.add(id);
+      towns.push(...townsOf(reading, info));
+      for (const place of placedIn(reading, info, listed)) placed.add(place);
+      for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
     }
-    for (const id of statesNamedBy(entry, info)) states.add(id);
-    towns.push(...townsOf(entry, info));
-    for (const place of placedIn(entry, info, listed)) placed.add(place);
-    for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
   }
   if (listed.length === 0 && inRegions.size === 0 && codesUsState(list, [...cities.keys()])) {
     implied.add("US");

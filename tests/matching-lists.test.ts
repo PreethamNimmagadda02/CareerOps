@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { cityByOwnCode } from "../src/lib/geo/place-entries.js";
 import { locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 
 /** What a user with these preferred places, who takes remote roles, gets for a job there. */
 function match(preferred: string[], job: string, eligible: string[] = []) {
@@ -413,6 +415,151 @@ describe("a code typed after its city", () => {
   ])("reads the code of %s", (typed, mine, others) => {
     for (const job of mine) expect(match([typed], job).eligible, job).toBe(true);
     for (const job of others) expect(match([typed], job).eligible, job).toBe(false);
+  });
+});
+
+describe("a city typed with its own local code", () => {
+  // The last column is whether "Remote - US" is taken too. A US state's code keeps its US reading,
+  // since "milan, mi" is also a town in Michigan.
+  it.each([
+    ["milano, mi", "Milan, Italy", "Remote - Italy", true],
+    ["roma, rm", "Rome, Italy", "Remote - Italy", false],
+    ["torino, to", "Turin, Italy", "Remote - Italy", false],
+    ["napoli, na", "Naples, Italy", "Remote - Italy", false],
+    ["firenze, fi", "Florence, Italy", "Remote - Italy", false],
+    ["bologna, bo", "Bologna, Italy", "Remote - Italy", false],
+    ["genova, ge", "Genoa, Italy", "Remote - Italy", false],
+    ["venezia, ve", "Venice, Italy", "Remote - Italy", false],
+    ["bari, ba", "Bari, Italy", "Remote - Italy", false],
+    ["palermo, pa", "Palermo, Italy", "Remote - Italy", true],
+    ["catania, ct", "Catania, Italy", "Remote - Italy", true],
+    ["verona, vr", "Verona, Italy", "Remote - Italy", false],
+    ["padova, pd", "Padua, Italy", "Remote - Italy", false],
+    ["trieste, ts", "Trieste, Italy", "Remote - Italy", false],
+    ["milano (mi)", "Milan, Italy", "Remote - Italy", false],
+    ["roma (rm)", "Rome, Italy", "Remote - Italy", false],
+    ["utrecht, ut", "Utrecht, Netherlands", "Remote - Netherlands", true],
+    ["amsterdam, nh", "Amsterdam, Netherlands", "Remote - Netherlands", true],
+    ["rotterdam, zh", "Rotterdam, Netherlands", "Remote - Netherlands", false],
+    ["eindhoven, nb", "Eindhoven, Netherlands", "Remote - Netherlands", false],
+    ["bogotá, dc", "Bogota, Colombia", "Remote - Colombia", true],
+    ["bogotá, d.c.", "Bogota, Colombia", "Remote - Colombia", false],
+    ["caracas, dc", "Caracas, Venezuela", "Remote - Venezuela", true],
+    ["buenos aires, ba", "Buenos Aires, Argentina", "Remote - Argentina", false],
+    ["buenos aires, caba", "Buenos Aires, Argentina", "Remote - Argentina", false],
+    ["são paulo, sp", "Sao Paulo, Brazil", "Remote - Brazil", false],
+    ["florianópolis, sc", "Florianopolis, Brazil", "Remote - Brazil", false],
+    ["belém, pa", "Belem, Brazil", "Remote - Brazil", false],
+    ["salvador, ba", "Salvador, Brazil", "Remote - Brazil", false],
+    ["cuiabá, mt", "Cuiaba, Brazil", "Remote - Brazil", false],
+    ["maceió, al", "Maceio, Brazil", "Remote - Brazil", false],
+    ["zürich, zh", "Zurich, Switzerland", "Remote - Switzerland", false],
+    ["genève, ge", "Geneva, Switzerland", "Remote - Switzerland", false],
+    ["guadalajara, jal", "Guadalajara, Mexico", "Remote - Mexico", false],
+    ["méxico, cdmx", "Mexico City, Mexico", "Remote - Mexico", false],
+    ["monterrey, nl", "Monterrey, Mexico", "Remote - Mexico", false],
+    ["tijuana, bc", "Tijuana, Mexico", "Remote - Mexico", false],
+    ["bengaluru, ka", "Bengaluru, India", "Remote - India", false],
+    ["mumbai, mh", "Mumbai, India", "Remote - India", false],
+    ["chennai, tn", "Chennai, India", "Remote - India", false],
+    ["kochi, kl", "Kochi, India", "Remote - India", false],
+    ["ahmedabad, gj", "Ahmedabad, India", "Remote - India", false],
+    ["perth, wa", "Perth, Australia", "Remote - Australia", false],
+    ["adelaide, sa", "Adelaide, Australia", "Remote - Australia", false],
+    ["darwin, nt", "Darwin, Australia", "Remote - Australia", false],
+    ["sydney, nsw", "Sydney, Australia", "Remote - Australia", false],
+    ["cape town, wc", "Cape Town, South Africa", "Remote - South Africa", false],
+    ["johannesburg, gp", "Johannesburg, South Africa", "Remote - South Africa", false],
+    ["madrid, md", "Madrid, Spain", "Remote - Spain", true],
+    ["münchen, by", "Munich, Germany", "Remote - Germany", false],
+    ["wien, w", "Vienna, Austria", "Remote - Austria", false],
+    ["metro manila, ncr", "Manila, Philippines", "Remote - Philippines", false],
+    ["lagos, la", "Lagos, Nigeria", "Remote - Nigeria", true],
+    ["london, uk", "London, UK", "Remote - UK", false],
+    ["dublin, ie", "Dublin, Ireland", "Remote - Ireland", false],
+    ["dublin, oh", "Dublin, OH", "Remote - US", true],
+    ["naples, fl", "Naples, FL", "Remote - US", true],
+    ["milan, mi", "Milan, MI", "Remote - US", true],
+  ])("%s takes %s and %s (the US too: %s)", (entry, job, remote, us) => {
+    expect(match([entry], job).preferred).toBe(true);
+    expect(match([entry], remote).eligible).toBe(true);
+    expect(match([entry], "Remote - US").eligible).toBe(us);
+  });
+
+  it.each([
+    ["Roma, RM", "Rome, Italy", "Remote - Italy"],
+    ["Roma (RM)", "Rome, Italy", "Remote - Italy"],
+    ["Milano (MI)", "Milan, Italy", "Remote - Italy"],
+    ["Milano MI", "Milan, Italy", "Remote - Italy"],
+    ["Eindhoven NB", "Eindhoven, Netherlands", "Remote - Netherlands"],
+    ["torino to", "Turin, Italy", "Remote - Italy"],
+    ["köln (nw)", "Cologne, Germany", "Remote - Germany"],
+  ])("%s is that city in any form the reader takes", (entry, job, remote) => {
+    expect(match([entry], job).preferred).toBe(true);
+    expect(match([entry], remote).eligible).toBe(true);
+  });
+
+  it("doesn't take the rest of the country, nor the place the code means elsewhere", () => {
+    expect(match(["roma, rm"], "Milan, Italy").eligible).toBe(false);
+    expect(match(["torino, to"], "Rome, Italy").eligible).toBe(false);
+    expect(match(["eindhoven, nb"], "Remote - Canada").eligible).toBe(false);
+    expect(match(["genève, ge"], "Remote - Georgia").eligible).toBe(false);
+    expect(match(["milano, mi"], "Detroit, MI").eligible).toBe(false);
+  });
+
+  it("keeps everything for the town in Michigan", () => {
+    for (const job of ["Milan, MI", "Milan, Michigan", "Remote - US", "United States, Remote"]) {
+      expect(match(["milan, mi"], job).eligible, job).toBe(true);
+    }
+  });
+
+  it("lets a country listed beside it say which of the two is meant", () => {
+    const inTheUs = ["milan, mi", "united states"];
+    expect(match(inTheUs, "Milan, MI").eligible).toBe(true);
+    expect(match(inTheUs, "Remote - US").eligible).toBe(true);
+    expect(match(inTheUs, "Milan, Italy").eligible).toBe(false);
+    expect(match(inTheUs, "Remote - Italy").eligible).toBe(false);
+    const inItaly = ["milano, mi", "italia"];
+    expect(match(inItaly, "Milan, Italy").eligible).toBe(true);
+    expect(match(inItaly, "Remote - Italy").eligible).toBe(true);
+    expect(match(inItaly, "Rome, Italy").eligible).toBe(false);
+    expect(match(inItaly, "Remote - US").eligible).toBe(false);
+  });
+
+  it.each([
+    ["dublin, oh", "Remote - US", "Remote - Ireland"],
+    ["melbourne, fl", "Remote - US", "Remote - Australia"],
+    ["rome, ga", "Remote - US", "Remote - Italy"],
+    ["paris, tx", "Remote - US", "Remote - France"],
+    ["vancouver, wa", "Remote - US", "Remote - Canada"],
+    ["naples, fl", "Remote - US", "Remote - Italy"],
+    ["london, on", "Remote - Canada", "Remote - UK"],
+  ])("%s is still the other one", (entry, home, abroad) => {
+    expect(match([entry], home).eligible).toBe(true);
+    expect(match([entry], abroad).eligible).toBe(false);
+  });
+
+  it.each([
+    ["santiago, es", "Santiago de Compostela, Spain", "Remote - Chile"],
+    ["cartagena, es", "Cartagena, Spain", "Remote - Colombia"],
+  ])("%s, a country's code, is no city in Latin America", (entry, job, abroad) => {
+    expect(match([entry], job).eligible).toBe(true);
+    expect(match([entry], abroad).eligible).toBe(false);
+  });
+
+  it.each([
+    ["spaces", " "],
+    ["commas", ", "],
+    ["open brackets", "("],
+    ["codes", " mi"],
+  ])("finds the code after a long run of %s in linear time", (_, run) => {
+    const read = (size: number) => cityByOwnCode(`milano${run.repeat(size)}x, mi`);
+    expect(growth(read, 4_000)).toBeLessThan(LINEAR);
+  });
+
+  it("leaves a job's own location as it is read", () => {
+    expect(match(["italy"], "Milano, MI").eligible).toBe(false);
+    expect(match(["milano, mi"], "Milano, MI").preferred).toBe(true);
   });
 });
 

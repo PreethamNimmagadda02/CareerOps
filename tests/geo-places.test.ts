@@ -8,7 +8,9 @@ import {
   CODES_OF_CITIES_ABROAD,
   HUB_NAMESAKES,
 } from "../src/lib/geo/cities.js";
+import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
+import { isBareCode } from "../src/lib/geo/place-entries.js";
 import {
   clearPlaceCache,
   locationWithCountry,
@@ -18,6 +20,7 @@ import {
 import { regionMembers } from "../src/lib/geo/regions.js";
 import {
   SHARED_SUBDIVISION_NAMES,
+  subdivisionCountriesForCode,
   subdivisionIdForCode,
   SUBDIVISIONS,
 } from "../src/lib/geo/subdivisions.js";
@@ -680,14 +683,19 @@ describe("place data", () => {
     }
   });
 
-  it("reads every code of a city abroad as a US state's, of a city in the city table", () => {
+  it("has a city's own local code only where the code alone would mislead", () => {
     const keys = new Set(CITIES.map((city) => city.key));
     for (const [code, cities] of Object.entries(CODES_OF_CITIES_ABROAD)) {
-      expect(subdivisionIdForCode("US", code), code).toBeDefined();
+      expect(isBareCode(code), code).toBe(true);
+      const elsewhere =
+        subdivisionCountriesForCode(code).length > 0 || COUNTRY_CODES.includes(code);
       for (const key of cities) {
-        expect(keys.has(key), key).toBe(true);
-        // A country whose subdivisions are coded in the table needs no entry.
-        expect(subdivisionIdForCode(key.slice(-2), code), key).toBeUndefined();
+        const [name = "", country = ""] = key.split("|");
+        expect(elsewhere || citiesNamed(name).length > 1, `${key} ${code}`).toBe(true);
+        // A known city needs no entry in a country whose subdivisions the table codes; a city no
+        // table knows is a state capital there.
+        const inOwnState = subdivisionIdForCode(country, code) !== undefined;
+        expect(inOwnState, `${key} ${code}`).toBe(!keys.has(key));
       }
     }
   });
