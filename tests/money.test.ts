@@ -26,7 +26,7 @@ import {
   RETIREMENT_PLAN_NAMES,
 } from "../src/lib/world-words.js";
 
-const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> = [
+const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary | null]> = [
   ["₹30-40 LPA", undefined, { min: 3000000, max: 4000000, currency: "INR", period: "year" }],
   ["30 lakh", "INR", { min: 3000000, currency: "INR" }],
   ["30 lakh", undefined, { min: 3000000 }],
@@ -281,6 +281,38 @@ const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> =
   // Spelled with brackets, it is always the plan.
   ["$120k-401(k)", undefined, { min: 120000, currency: "USD" }],
   ["$120k to 401(k)", undefined, { min: 120000, currency: "USD" }],
+  // Joined to another amount as a range, "401k" is an amount; beside other words it is the plan.
+  ["401k-450k", undefined, { min: 401000, max: 450000 }],
+  ["401k to 450k", undefined, { min: 401000, max: 450000 }],
+  ["380k - 401k", undefined, { min: 380000, max: 401000 }],
+  ["380-401k", undefined, { min: 380000, max: 401000 }],
+  ["380k - 401k a year", undefined, { min: 380000, max: 401000, period: "year" }],
+  ["380k - 401k USD", undefined, { min: 380000, max: 401000, currency: "USD" }],
+  ["between $380k and 401k", undefined, { min: 380000, max: 401000, currency: "USD" }],
+  ["$120k and 401k", undefined, { min: 120000, currency: "USD" }],
+  ["$120k - 401k match", undefined, { min: 120000, currency: "USD" }],
+  ["$120k - 401k, dental", undefined, { min: 120000, currency: "USD" }],
+  ["$120k - 401k - 4 weeks off", undefined, { min: 120000, currency: "USD" }],
+  ["401k", undefined, null],
+  ["401k match", undefined, null],
+  ["401k - 5% match", undefined, null],
+  ["401k-403b", undefined, null],
+  // "/-" ends a price in India, and "pm" may stand after it, after a slash or in brackets.
+  ["₹50,000/-", undefined, { min: 50000, currency: "INR" }],
+  ["₹50,000/- pm", undefined, { min: 50000, currency: "INR", period: "month" }],
+  ["Rs. 50,000 /-p.m.", "INR", { min: 50000, currency: "INR", period: "month" }],
+  ["₹12,00,000/- (pa)", undefined, { min: 1200000, currency: "INR", period: "year" }],
+  [
+    "₹40,000/- to ₹50,000/- pm",
+    undefined,
+    { min: 40000, max: 50000, currency: "INR", period: "month" },
+  ],
+  ["£5,000 (pm)", undefined, { min: 5000, currency: "GBP", period: "month" }],
+  ["£45,000/pa", undefined, { min: 45000, currency: "GBP", period: "year" }],
+  // ... but not further away, and any other period word comes first.
+  ["$22 (PM shift)", undefined, { min: 22, currency: "USD" }],
+  ["$55, PA", undefined, { min: 55, currency: "USD" }],
+  ["Hourly: $55 (PA)", undefined, { min: 55, currency: "USD", period: "hour" }],
 ];
 
 describe("money", () => {
@@ -408,6 +440,8 @@ describe("money", () => {
       "up to $200k",
       "£40k pa",
       "£500/day",
+      "₹50,000/- pm",
+      "401k-450k",
       "400万から600万円まで",
       "120000",
     ]) {
@@ -422,6 +456,14 @@ describe("money", () => {
       "AUD $150k + super",
       "$120k and 401k",
       "$180k, 5 weeks off",
+      // A count of days or hours isn't an amount of pay.
+      "$180k, 4-day week",
+      "€70k, 4-day week",
+      "£500 a day, 3 days a week",
+      "$60/hr, 40 hours/week",
+      "$180k–$220k, 4-day week",
+      // Two amounts, but no range.
+      "€60k – $70k",
       // Past the reader's limit, nothing is known about the rest.
       `$180k${" ".repeat(600)}plus equity`,
     ]) {
