@@ -1721,3 +1721,82 @@ describe("final review I4: a saved list adds to what the visa status says", () =
     expect(impliedWorkCountries(profile)).toEqual(["IN", "US"]);
   });
 });
+
+describe("re-review N1: a negation covers every status it is joined to", () => {
+  it.each([
+    "Not a US citizen or lawful permanent resident",
+    "Not a US citizen/green card holder",
+    "Not a US citizen / green card holder",
+    "No green card or US citizenship",
+    "Don't have a green card or US passport",
+    "Not a U.S. citizen, nor a permanent resident",
+    "Not a lawful permanent resident",
+    "Not a US lawful permanent resident or citizen",
+    "Not a current green card holder",
+    "Neither US citizen nor permanent resident",
+    "Neither a US citizen nor a green card holder",
+    "No US citizenship or green card",
+    "I do not have US citizenship",
+    "Without US citizenship",
+  ])("%j says nothing about a right in the US", (status) => {
+    expect(inferWorkRights(status, "United States")).toEqual({ countries: [], known: false });
+  });
+
+  it("a visa in the next clause is still read, so an H-1B holder needs a sponsor", () => {
+    for (const status of [
+      "Not a U.S. citizen or lawful permanent resident; on H-1B",
+      "Not a US citizen/green card holder on H-1B",
+      "Neither a US citizen nor a permanent resident, on OPT",
+    ]) {
+      expect(inferWorkRights(status, "United States"), status).toEqual({
+        countries: [],
+        known: true,
+      });
+    }
+  });
+
+  it("the same holds outside the US", () => {
+    expect(
+      inferWorkRights("Not a German citizen or lawful permanent resident", "Germany").countries,
+    ).toEqual([]);
+    expect(
+      inferWorkRights("Not a UK citizen/permanent resident", "United Kingdom").countries,
+    ).toEqual([]);
+  });
+
+  it.each([
+    "No - US citizen",
+    "No, US citizen",
+    "No US citizen",
+    "No I am a US citizen",
+    "Need sponsorship: No US citizenship",
+    "Need sponsorship: No lawful permanent resident",
+    "Need sponsorship? No US passport holder",
+    "Sponsorship: No - green card holder",
+    "No sponsorship needed/US citizen",
+    "No visa needed - lawful permanent resident",
+    "Not on a visa/US citizen",
+    "Not a citizen/authorized to work",
+    "Lawful permanent resident/green card holder",
+  ])("%j, where the no is an answer or about something else, still reads the US", (status) => {
+    expect(inferWorkRights(status, "United States")).toEqual({ countries: ["US"], known: true });
+  });
+});
+
+describe("re-review minor 3: a resident alien is a green card holder", () => {
+  it.each([
+    "Permanent resident: Yes - permanent resident alien",
+    "Permanent resident: Yes - resident alien",
+    "Green card: Yes - lawful permanent resident alien",
+  ])("%j keeps the status", (status) => {
+    expect(inferWorkRights(status, "United States")).toEqual({ countries: ["US"], known: true });
+  });
+
+  it.each([
+    "Permanent resident: Yes - alien",
+    "Permanent resident: Yes - nonresident alien",
+    "Permanent resident: Yes - non-resident alien",
+  ])("%j still withholds it", (status) => {
+    expect(inferWorkRights(status, "United States").countries).toEqual([]);
+  });
+});

@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { nameKey } from "../src/lib/geo/fold.js";
-import { mentionsRegion, REGION_NAMES, REGIONS, regionMembers } from "../src/lib/geo/regions.js";
+import {
+  mentionedRegions,
+  mentionsRegion,
+  REGION_NAMES,
+  REGIONS,
+  regionMembers,
+} from "../src/lib/geo/regions.js";
 import {
   SUBDIVISIONS,
   subdivisionCountriesForCode,
@@ -336,5 +342,18 @@ describe("mentionsRegion", () => {
 
   it("still finds a region beside such a country", () => {
     expect(mentionsRegion("South Africa or anywhere in Africa")).toBe(true);
+  });
+});
+
+describe("mentionedRegions", () => {
+  it("lists the members of each region apart, once each", () => {
+    expect(mentionedRegions("London (EMEA), emea or North America")).toEqual([
+      regionMembers("EMEA"),
+      regionMembers("North America"),
+    ]);
+  });
+
+  it.each(["", "Berlin", "sea view", "Cape Town, South Africa"])("finds none in %j", (text) => {
+    expect(mentionedRegions(text)).toEqual([]);
   });
 });

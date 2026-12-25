@@ -77,6 +77,16 @@ describe("sponsors:import refuses arguments it doesn't know (final review minor 
     expectUntouched();
   });
 
+  it.each(["-dry-run", "\u2013dry-run", "\u2014dry-run"])(
+    "fails fast on %j, a dry run typed with the wrong dash (re-review minor 5)",
+    async (typed) => {
+      const run = await runCli(load, ["a.csv", typed], m.closeDb);
+      expect(run.exitCode).toBe(1);
+      expect(run.lines.join("\n")).toContain(`"${typed}" isn't an option`);
+      expectUntouched();
+    },
+  );
+
   it("still reads the files and writes nothing on a dry run with known flags", async () => {
     const run = await runCli(
       load,

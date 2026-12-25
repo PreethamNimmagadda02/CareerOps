@@ -29,8 +29,8 @@
  *                  the database.
  *
  *   Every flag is checked before any file is read, so a bad one fails before
- *   anything is imported. So is anything else starting with "--": a typo such
- *   as --dryrun, or --year=2025 (write --year 2025), stops the run.
+ *   anything is imported. Anything else starting with a dash stops the run: a
+ *   typo such as --dryrun or -dry-run, or --year=2025 (write --year 2025).
  *
  * Where to get the files (download them by hand; never commit them):
  *   - USCIS, kept in `data/uscis/` (git-ignored):
@@ -80,8 +80,9 @@ const VALUE_FLAGS = ["--source", "--country", "--name-column", "--year"];
 const FLAGS = [...VALUE_FLAGS, "--dry-run"];
 
 /**
- * Throws, in plain words, at the first argument that starts with "--" but isn't one of `FLAGS`.
- * Without this, "--dryrun" would be skipped and the files imported for real.
+ * Throws, in plain words, at the first argument that starts with a dash but isn't one of `FLAGS`.
+ * Without this, "--dryrun" would be skipped, or "-dry-run" read as a file, and the files imported
+ * for real.
  */
 function refuseUnknownFlags(args: Args): void {
   const [unknown] = args.unknownFlags(FLAGS);

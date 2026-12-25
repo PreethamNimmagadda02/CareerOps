@@ -144,6 +144,7 @@ describe("citiesNamed", () => {
     expect(keysNamed("Verona")).toEqual(["verona|IT", "verona|US"]);
     expect(keysNamed("Parma")).toEqual(["parma|IT", "parma|US"]);
     expect(keysNamed("Lodi")).toEqual(["lodi|IT", "lodi|US"]);
+    expect(keysNamed("Venice")).toEqual(["venice|IT", "venice|US"]);
   });
 
   it("shares no other name across countries", () => {
@@ -165,6 +166,7 @@ describe("citiesNamed", () => {
       "newcastle",
       "parma",
       "san jose",
+      "venice",
       "verona",
     ]);
   });

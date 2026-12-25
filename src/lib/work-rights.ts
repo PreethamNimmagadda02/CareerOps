@@ -921,12 +921,15 @@ const AFTER_YES =
 /**
  * The rest of an answer that withholds it: "no", "not", "n/a", "see resume", "ask me", "on request",
  * "born in"; or denies it: "non-US", "alien", "revoked", "renounced", "abandoned", "surrendered",
- * "lost". A "?" doubts it wherever it stands (`readAfterYes`).
+ * "lost" (but not "resident alien": `RESIDENT_WORD`). A "?" doubts it wherever it stands (`readAfterYes`).
  */
 const WITHHOLDING =
   /(?<![\p{L}\p{N}])(?:no|not|n\/a|na|see|ask|(?:on|upon)\s+request|born\s+in|non(?:\p{L}{2,})?|aliens?|revoked|renounced|abandoned|surrendered|lost)(?![\p{L}\p{N}])/iu;
-/** "resident", which an answer says again beside its status words ("Yes - CA resident"). Global: `matchAll` only. */
-const RESIDENT_WORD = /(?<![\p{L}\p{N}])residents?(?![\p{L}\p{N}])/gu;
+/**
+ * "resident", which an answer says again beside its status words ("Yes - CA resident"), or "resident
+ * alien", a green card holder. Global: `matchAll` only.
+ */
+const RESIDENT_WORD = /(?<![\p{L}\p{N}])residents?(?:\s+aliens?)?(?![\p{L}\p{N}])/gu;
 /** A conjunction at the start of the text, punctuation aside: "but need sponsorship", "& valid". */
 const CONJUNCTION_LEAD = /^[^\p{L}\p{N}&]*(?:and|plus|but|so|though|however|&)(?![\p{L}\p{N}])/iu;
 /** A two-letter word at the start of the text, punctuation aside: "CA", "(MA)". */
@@ -1539,10 +1542,28 @@ function cancelNotHeld(clause: Clause): void {
   }
 }
 
-/** "not", "non" or "never", with "a", "an", "the" or "yet" after it: where a negated status starts. Global: `matchAll` only. */
-const NEGATED_STATUS_LEAD = /\b(?:not|non|never)\s+(?:(?:an?|the|yet)\s+)?/g;
-/** "or" or "nor" before a second status the same negation covers: "not a US citizen or green card holder". */
-const OR_NOR = /^\s+(?:or|nor)\s+(?:(?:an?|the)\s+)?/;
+/** Words between a negation and its status that name no country: "not a current lawful permanent resident". */
+const STATUS_FILLER = "(?:(?:an?|the|yet|lawful|legal|conditional|current|currently)\\s+)*";
+/** "not", "non", "never", "neither" or "nor", with filler after it: where a negated status starts. Global: `matchAll` only. */
+const NEGATED_STATUS_LEAD = new RegExp(
+  String.raw`\b(?:not|non|never|neither|nor)\s+${STATUS_FILLER}`,
+  "g",
+);
+/** "no", "without" or "don't have" before a status named as a thing one holds. Global: `matchAll` only. */
+const NO_STATUS_LEAD = new RegExp(
+  String.raw`\b(?:no|without|(?:dont|do not|doesnt|does not|havent|have not)(?:\s+(?:currently|yet|have|has|got|hold))+)\s+(?:any\s+)?${STATUS_FILLER}`,
+  "g",
+);
+/**
+ * The statuses named as a thing one holds, not as the person: "no US citizen" and "no green card
+ * holder" may be the answer "no" and a status.
+ */
+const HELD_STATUS =
+  /^(?:citizenship|nationality|(?:passport|green card)(?!\s+holder)|permanent residen(?:ce|cy))/;
+/** "or", "nor" or "/" before a further status the same negation covers: "not a US citizen or green card holder". */
+const JOINED_STATUS = new RegExp(String.raw`^(?:\s+(?:or|nor)\s+|\s*/\s*)${STATUS_FILLER}`);
+/** Filler at the end of the words before a status: "us lawful" in "not a US lawful permanent resident". */
+const TRAILING_STATUS_FILLER = new RegExp(String.raw`(?:^|\s+)${STATUS_FILLER}$`);
 /** "resident" and "green card (holder)", beside the table's citizenship and residence words. Global: `matchAll` only. */
 const HOLDER_WORD = /\b(?:green card(?:\s+holder)?|residents?)\b/g;
 
@@ -1562,40 +1583,66 @@ function firstStatusWord(low: string): { index: number; length: number } | null 
 }
 
 /**
- * The length of the status at `from`, with the country written before it when there is one: "us
- * citizen", "german citizen", "permanent resident", "uk permanent resident". 0 when no status
- * starts there, or the words before the status word aren't a country.
+ * Where the status at `from` ends, with the country written before it when there is one: "us
+ * citizen", "german citizen", "permanent resident", "uk lawful permanent resident". -1 when no
+ * status starts there, the words before the status word aren't a country, or, with `heldOnly`, the
+ * status isn't one of `HELD_STATUS`.
  */
-function negatedStatusAt(clause: Clause, from: number, caps: boolean): number {
+function negatedStatusEnd(clause: Clause, from: number, caps: boolean, heldOnly = false): number {
   const status = firstStatusWord(clause.low.slice(from));
-  if (status === null) return 0;
-  if (status.index === 0) return status.length;
-  const between = clause.cased.slice(from, from + status.index).trimEnd();
+  if (status === null) return -1;
+  const start = from + status.index;
+  if (heldOnly && !HELD_STATUS.test(clause.low.slice(start))) return -1;
+  const end = start + status.length;
+  if (status.index === 0) return end;
+  const before = clause.low.slice(from, start);
+  const between = clause.cased.slice(
+    from,
+    start - (TRAILING_STATUS_FILLER.exec(before)?.[0].length ?? 0),
+  );
   const named = countriesAfter(between, { caps, strict: true });
-  return named !== null && named.end === between.length ? status.index + status.length : 0;
+  return named !== null && named.end === between.length ? end : -1;
+}
+
+/** `end` carried past every further status joined to the one that ends there: "… or lawful permanent resident/citizen". */
+function pastJoinedStatuses(clause: Clause, end: number, caps: boolean): number {
+  for (let more = 0; more < MAX_WORDS_PER_CLAUSE; more += 1) {
+    const joined = JOINED_STATUS.exec(clause.low.slice(end));
+    const next = joined === null ? -1 : negatedStatusEnd(clause, end + joined[0].length, caps);
+    if (next === -1) return end;
+    end = next;
+  }
+  return end;
 }
 
 /**
  * Blank out each status the clause says the user doesn't hold, with the country written in it:
- * "not a US citizen", "not an Indian national", "not a UK permanent resident or green card holder",
- * "non citizen", "no green card". What follows is read as usual, so "Not a US citizen on F-1" is a
- * visa, and "Not a citizen but authorized to work" an authorization.
+ * "not a US citizen", "not an Indian national", "neither a US citizen nor a green card holder",
+ * "non citizen", "no green card or US citizenship". A negation covers every status joined to its own
+ * by "or", "nor" or "/". What follows is read as usual, so "Not a US citizen on F-1" is a visa, and
+ * "Not a citizen but authorized to work" an authorization.
  */
 function blankNegatedStatus(clause: Clause, caps: boolean): void {
-  for (const lead of [...clause.low.matchAll(NEGATED_STATUS_LEAD)].slice(0, MAX_WORDS_PER_CLAUSE)) {
-    let end = lead.index + lead[0].length;
-    let length = negatedStatusAt(clause, end, caps);
-    if (length === 0) continue;
-    for (let more = 0; length > 0 && more < MAX_WORDS_PER_CLAUSE; more += 1) {
-      end += length;
-      const joined = OR_NOR.exec(clause.low.slice(end));
-      length = joined === null ? 0 : negatedStatusAt(clause, end + joined[0].length, caps);
-      if (length > 0 && joined !== null) end += joined[0].length;
+  for (const pattern of [NEGATED_STATUS_LEAD, NO_STATUS_LEAD]) {
+    const leads = [...clause.low.matchAll(pattern)].slice(0, MAX_WORDS_PER_CLAUSE);
+    for (const lead of leads) {
+      const from = lead.index + lead[0].length;
+      // A lead an earlier negation already covered ("nor" in "neither … nor …") is blank by now.
+      if (!clause.low.startsWith(lead[0], lead.index)) continue;
+      const first = negatedStatusEnd(clause, from, caps, pattern === NO_STATUS_LEAD);
+      if (first === -1) continue;
+      const end = pastJoinedStatuses(clause, first, caps);
+      // "No US citizenship" alone may answer "do you need sponsorship?"; joined, it denies both.
+      if (end === first && /^no\s/.test(lead[0])) continue;
+      blankOut(clause, lead.index, end);
     }
-    blankOut(clause, lead.index, end);
   }
-  blankMatches(clause, NOT_A_CITIZEN);
-  blankMatches(clause, NOT_A_STATUS);
+  for (const pattern of [NOT_A_CITIZEN, NOT_A_STATUS]) {
+    for (const match of [...clause.low.matchAll(pattern)]) {
+      const end = match.index + match[0].length;
+      blankOut(clause, match.index, pastJoinedStatuses(clause, end, caps));
+    }
+  }
 }
 
 /** What `readClause` is given: the text of a clause, and whether a bracket beside it names an unreadable place. */

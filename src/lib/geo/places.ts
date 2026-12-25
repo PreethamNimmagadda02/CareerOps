@@ -158,7 +158,8 @@ interface Mention {
    * could each be a country or a US state ("GA, AL, or Canada"; Part 1 NB-5); a code that overrules
    * the city or state before it ("Milano (MI)", "Paris, TX"), or that follows an unknown place in
    * brackets ("Cagliari (CA)"); a state and its country's code that is also a US state code
-   * ("Ontario, CA", which reads the US too where a US town of that name is in that state).
+   * ("Ontario, CA", which reads the US too where a US town of that name is in that state); a city
+   * name that is a guess on its own (`City.guess`).
    */
   unpinned: boolean;
 }
@@ -717,7 +718,8 @@ function nameMention(
     countries: candidates.length === 1 ? candidates : [],
     ambiguous: candidates.length > 1,
     dropped: false,
-    unpinned: false,
+    unpinned:
+      entries.length > 0 && entries.every((entry) => entry.kind === "city" && entry.city.guess),
   };
 }
 

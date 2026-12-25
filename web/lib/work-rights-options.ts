@@ -10,7 +10,6 @@ import { COUNTRY_CODES, countryFromName, countryName } from "../../src/lib/geo/c
 import { nameKey } from "../../src/lib/geo/fold";
 import { FREE_MOVEMENT_AREAS, type FreeMovementArea } from "../../src/lib/geo/free-movement";
 import { languageCode, languageItems, languageKey, orList } from "../../src/lib/geo/languages";
-import { regionMembers } from "../../src/lib/geo/regions";
 import type { Profile } from "../../src/lib/profile-store";
 import { cleanCountryCodes, impliedWorkCountries } from "../../src/lib/work-rights";
 
@@ -23,8 +22,17 @@ export const EEA_SHORTCUT_LABEL = "All EU/EEA countries and Switzerland";
 const SHORTCUT_AREA = "EEA and Switzerland";
 /** What an offer to add the rest of the shortcut's area says. */
 const SHORTCUT_REST_LABEL = "Also add the other EU/EEA countries and Switzerland";
-/** Names people type for the shortcut that the region table doesn't hold. */
-const SHORTCUT_WORDS: readonly string[] = ["schengen", "schengen area", "eu eea"];
+/** What people type for the shortcut, by `nameKey` ("EU/EEA" is "eu eea"). */
+const SHORTCUT_WORDS: readonly string[] = [
+  "eu",
+  "eea",
+  "eu eea",
+  "european union",
+  "european economic area",
+  "schengen",
+  "schengen area",
+  "schengen zone",
+];
 
 const COUNTRY_ERROR = "We don't know that country. Pick one from the list.";
 const LANGUAGE_ERROR = "We don't know that language. Try its English name.";
@@ -45,15 +53,9 @@ function eeaCodes(): readonly string[] {
   return FREE_MOVEMENT_AREAS.find((area) => area.name === SHORTCUT_AREA)?.members ?? [];
 }
 
-/**
- * True when `input` names the shortcut rather than a country: a region whose members all lie in
- * the shortcut's area ("EU", "EEA", "European Union"), or "Schengen" or "EU/EEA".
- */
+/** True when `input` names the shortcut rather than a country: the EU, the EEA or Schengen. */
 function namesShortcut(input: string): boolean {
-  if (SHORTCUT_WORDS.includes(nameKey(input))) return true;
-  const members = regionMembers(input);
-  const area = eeaCodes();
-  return members !== null && members.length > 1 && members.every((code) => area.includes(code));
+  return SHORTCUT_WORDS.includes(nameKey(input.replace(/\./g, "")).replace(/^the /, ""));
 }
 
 /** Every country, with Intl's English name, A–Z by that name; a new array each call. */
