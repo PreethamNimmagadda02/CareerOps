@@ -17,6 +17,7 @@ import {
 } from "../src/lib/eligibility.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import { homeCountries } from "../src/lib/work-rights.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 
 /**
  * The context these tests were written against before work rights per country: one
@@ -1628,6 +1629,26 @@ describe("eligibilityContext", () => {
       ]) {
         expect(spoken({}, from), JSON.stringify(from)).toEqual([]);
       }
+    });
+
+    // Nothing limits the length of a CV's entry, and the job list reads it on every load.
+    it.each([
+      ["spaces", " "],
+      ["tabs and new lines", "\t\n"],
+      ["commas", ","],
+      ["spaced commas", " , "],
+      ["slashes", "/"],
+      ["and", " and "],
+      ["&", " & "],
+      ["plus signs", "+ "],
+      ["open brackets", "("],
+      ["open square brackets", "["],
+      ["closed brackets", "(),".repeat(4)],
+      ["words", "x y "],
+    ])("reads an entry with a long run of %s in linear time", (_what, unit) => {
+      const read = (size: number) => spoken({}, cv(`Spanish${unit.repeat(size)}German`));
+      expect(read(3)).toContain("en");
+      expect(growth(read, 4_000)).toBeLessThan(LINEAR);
     });
 
     it("never adds the CV's to the ones the profile lists", () => {

@@ -357,9 +357,12 @@ export function listItems(
     items.push({ text, from: start, to: start + text.length });
   };
   let from = 0;
+  // The first part that ends after the separator: both run in order, so none is looked at twice.
+  let next = 0;
   for (const match of value.matchAll(new RegExp(separator.source, `${separator.flags}g`))) {
     const end = match.index + match[0].length;
-    if (whole.some(({ start, stop }) => match.index < stop && end > start)) continue;
+    while ((whole[next]?.stop ?? Infinity) <= match.index) next += 1;
+    if (end > (whole[next]?.start ?? Infinity)) continue;
     keep(from, match.index);
     from = end;
   }
@@ -369,9 +372,10 @@ export function listItems(
 
 /**
  * Where a list of languages splits: a comma, semicolon, slash or "&", the words "and" and "or",
- * and a "+" before a letter ("English + Spanish"), never the "+" of a level ("B2+").
+ * and a "+" before a letter ("English + Spanish"), never the "+" of a level ("B2+"). The spaces
+ * before one are taken from the start of their run only, so a long run is read in linear time.
  */
-export const LANGUAGE_SEPARATOR = /\s*(?:[,;/&]|\+(?=\s*\p{L})|\b(?:or|and)\b)\s*/iu;
+export const LANGUAGE_SEPARATOR = /(?:(?<!\s)\s+)?(?:[,;/&]|\+(?=\s*\p{L})|\b(?:or|and)\b)\s*/iu;
 
 /**
  * A note in brackets beside a language: "(C1 or higher)", "[JLPT N2 or above]", "（C1 以上）". A
