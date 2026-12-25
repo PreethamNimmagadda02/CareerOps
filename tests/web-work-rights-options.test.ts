@@ -12,11 +12,13 @@ import {
   addLanguage,
   countryOptions,
   EEA_SHORTCUT_LABEL,
-  knownWorkCountries,
+  homeOffer,
   prefillLanguages,
-  prefillWorkCountries,
   removeChip,
+  savedWorkCountries,
+  visaNote,
   workCountryChips,
+  workCountrySources,
   withCodes,
   workPrefsPatch,
   type WorkLanguage,
@@ -84,21 +86,143 @@ describe("work countries", () => {
     expect(options).toContainEqual({ code: "CI", name: "Côte d’Ivoire" });
   });
 
-  it.each<[string, Parameters<typeof profileWith>[0], string[]]>([
-    ["a saved list", { location: { work_countries: ["GB"] } }, ["GB"]],
+  it("skips a country the visa status already gives", () => {
+    expect(addCountry([], "Germany", ["DE"])).toEqual({ codes: [], error: null });
+    expect(addCountry(["IN"], "EU", ["DE", "FR"]).codes).toHaveLength(30);
+    expect(addCountry(["IN"], "Nowhere", ["DE"]).error).toBe(COUNTRY_ERROR);
+  });
+});
+
+describe("what decides the work countries besides the saved list", () => {
+  type Location = Partial<Profile["location"]>;
+  const none = { visa: [], visaStatus: "", home: [] };
+
+  it.each<[string, Location, ReturnType<typeof workCountrySources>]>([
+    ["no visa status: home is only offered", { country: "Nigeria" }, { ...none, home: ["NG"] }],
     [
-      "a citizen who needs sponsorship abroad",
-      { location: { visa_status: "Indian citizen; need sponsorship abroad", country: "India" } },
-      ["IN"],
+      "a citizenship: those countries, and nothing to offer",
+      { country: "India", visa_status: " Indian citizen; need sponsorship abroad " },
+      { visa: ["IN"], visaStatus: "Indian citizen; need sponsorship abroad", home: [] },
     ],
-    ["an H-1B holder", { location: { visa_status: "H-1B", country: "United States" } }, []],
-    ["no visa status", { location: { country: "Brazil" } }, ["BR"]],
-  ])("pre-fills work countries without guessing for visa holders: %s", (_, parts, expected) => {
-    expect(prefillWorkCountries(profileWith(parts))).toEqual(expected);
+    [
+      "a visa tied to an employer gives none, and home isn't offered",
+      { country: "United States", visa_status: "H-1B" },
+      { ...none, visaStatus: "H-1B" },
+    ],
+    [
+      "words that say nothing about rights",
+      { country: "Brazil", visa_status: "ask me" },
+      { ...none, visaStatus: "ask me", home: ["BR"] },
+    ],
+    [
+      "the saved list changes nothing here",
+      { country: "Nigeria", work_countries: ["CA"] },
+      { ...none, home: ["NG"] },
+    ],
+    ["no country", { country: "" }, none],
+    ["a country field that names a whole region is no home", { country: "Europe" }, none],
+  ])("%s", (_, location, expected) => {
+    expect(workCountrySources(profileWith({ location }))).toEqual(expected);
   });
 
-  it("pre-fills nothing without a profile", () => {
-    expect(prefillWorkCountries(null)).toEqual([]);
+  it("reads the older visa field when the newer one is blank, as the fit check does", () => {
+    const profile = {
+      location: { visa_status: " ", country: "" },
+      matching: { visa_status: "German citizen" },
+    } as unknown as Profile;
+    const { visa, visaStatus } = workCountrySources(profile);
+    expect(visa).toHaveLength(31);
+    expect(visaStatus).toBe("German citizen");
+  });
+
+  it("gives nothing without a profile", () => {
+    expect(workCountrySources(null)).toEqual(none);
+    expect(savedWorkCountries(null)).toEqual([]);
+    expect(savedWorkCountries({} as Profile)).toEqual([]);
+  });
+
+  it("edits only the saved list, never a guess or what the visa status gives", () => {
+    const location = { country: "Nigeria", visa_status: "Nigerian citizen" };
+    expect(savedWorkCountries(profileWith({ location }))).toEqual([]);
+    const listed = profileWith({ location: { ...location, work_countries: ["CA", "??"] } });
+    expect(savedWorkCountries(listed)).toEqual(["CA"]);
+  });
+});
+
+describe("the home country, offered", () => {
+  it("asks about it, with a button to add it", () => {
+    expect(homeOffer([], ["NG"])).toEqual({
+      question: "Can you work in Nigeria without a sponsor?",
+      countries: [{ code: "NG", label: "Add Nigeria" }],
+    });
+  });
+
+  it("writes country names the way a sentence does", () => {
+    const question = (code: string) => homeOffer([], [code])?.question;
+    expect(question("US")).toBe("Can you work in the United States without a sponsor?");
+    expect(question("NL")).toBe("Can you work in the Netherlands without a sponsor?");
+    expect(question("DO")).toBe("Can you work in the Dominican Republic without a sponsor?");
+    expect(question("KY")).toBe("Can you work in the Cayman Islands without a sponsor?");
+    expect(question("IE")).toBe("Can you work in Ireland without a sponsor?");
+  });
+
+  it("asks about two homes at once", () => {
+    expect(homeOffer(["CA"], ["US", "CA", "MX"])).toEqual({
+      question: "Can you work in the United States or Mexico without a sponsor?",
+      countries: [
+        { code: "US", label: "Add United States" },
+        { code: "MX", label: "Add Mexico" },
+      ],
+    });
+  });
+
+  it("stays while other countries are added, and goes once it is listed", () => {
+    expect(homeOffer(["CA"], ["NG"])).not.toBeNull();
+    expect(homeOffer(["CA", "NG"], ["NG"])).toBeNull();
+    expect(homeOffer([], [])).toBeNull();
+  });
+
+  it("offers the rest of the EU/EEA only once an EU home is added", () => {
+    expect(areaOffers([])).toEqual([]);
+    expect(areaOffers(["DE"]).map((offer) => offer.key)).toEqual(["EEA and Switzerland"]);
+  });
+});
+
+describe("where the visa status is named as the source", () => {
+  const visaOf = (visa_status: string, country = "") =>
+    workCountrySources(profileWith({ location: { visa_status, country } }));
+
+  it("says so when every country shown comes from it", () => {
+    const german = visaOf("German citizen");
+    expect(visaNote(german.visa, german)).toBe(
+      'From your visa status, "German citizen". Change that to change these.',
+    );
+  });
+
+  it("names them when the user listed others too", () => {
+    const indian = visaOf("Indian citizen");
+    expect(visaNote(["CA", "IN"], indian)).toBe(
+      'From your visa status, "Indian citizen": India. Change that to change it.',
+    );
+    const irish = visaOf("Irish citizen");
+    expect(visaNote([...irish.visa, "CA"], irish)).toBe(
+      `From your visa status, "Irish citizen": ${EEA_SHORTCUT_LABEL} and United Kingdom. Change that to change them.`,
+    );
+  });
+
+  it("says nothing when the visa status gives no country", () => {
+    expect(visaNote(["CA"], visaOf("H-1B", "United States"))).toBeNull();
+    expect(visaNote([], visaOf(""))).toBeNull();
+  });
+
+  it("cuts a long text at a word", () => {
+    const long = visaOf(`Indian citizen;\n${"open to moving with a sponsor ".repeat(6)}`);
+    expect(visaNote(long.visa, long)).toBe(
+      'From your visa status, "Indian citizen; open to moving with a sponsor open to moving…". Change that to change these.',
+    );
+    // One long word, and characters outside the basic plane, are never split in half.
+    const emoji = { visa: ["IN"], visaStatus: "😀".repeat(80), home: [] };
+    expect(visaNote(["IN"], emoji)).toContain(`"${"😀".repeat(60)}…"`);
   });
 });
 
@@ -133,36 +257,11 @@ describe("work languages", () => {
   });
 });
 
-describe("the profile page's work countries", () => {
-  const usCitizen = profileWith({
-    location: { visa_status: "US citizen", country: "United States" },
-  });
-
-  it("shows the countries the visa status already gives", () => {
-    expect(knownWorkCountries(usCitizen)).toEqual(["US"]);
-    expect(workCountryChips(knownWorkCountries(usCitizen))).toEqual([
-      { key: "US", label: "United States", codes: ["US"] },
-    ]);
-  });
-
-  it("keeps them when the user adds a country", () => {
-    const { codes, error } = addCountry(knownWorkCountries(usCitizen), "Canada");
-    expect(error).toBeNull();
-    expect([...codes].sort()).toEqual(["CA", "US"]);
-  });
-
-  it("never shows the home guess: no visa status and a country is not set", () => {
-    const german = profileWith({ location: { visa_status: "", country: "Germany" } });
-    expect(knownWorkCountries(german)).toEqual([]);
-    expect(prefillWorkCountries(german)).toEqual(["DE"]);
-  });
-});
-
 describe("workPrefsPatch", () => {
   const countries = { value: ["DE"], changed: false };
   const languages = { value: [{ name: "German" }], changed: false };
 
-  it("leaves out a field the user never changed, so a prefill is never saved", () => {
+  it("leaves out a field the user never changed", () => {
     expect(workPrefsPatch(countries, languages)).toEqual({});
   });
 

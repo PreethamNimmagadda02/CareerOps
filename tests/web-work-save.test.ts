@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { Profile } from "../src/lib/profile-store.js";
+import { workRights } from "../src/lib/work-rights.js";
 import { salaryDraft, type SalaryDraft } from "../web/lib/salary.ts";
 import {
   onboardingWorkSave,
@@ -8,6 +10,11 @@ import {
   type ProfileWorkDraft,
   type StoredWork,
 } from "../web/lib/work-save.ts";
+import {
+  savedWorkCountries,
+  withCodes,
+  workCountrySources,
+} from "../web/lib/work-rights-options.ts";
 
 const STORED = {
   candidate: { full_name: "A", languages: [{ name: "English" }] },
@@ -211,5 +218,71 @@ describe("onboardingWorkSave", () => {
     };
     expect(zone("Europe/Berlin")).toBe("Europe/Berlin");
     expect(zone(" ")).toBe("Asia/Tokyo");
+  });
+});
+
+describe("the countries shown as chosen", () => {
+  const nigeria = { country: "Nigeria", visa_status: "" };
+  const german = { country: "Nigeria", visa_status: "German citizen" };
+  const LOCATIONS = {
+    "nothing but a home country": nigeria,
+    "a citizenship": german,
+    "a citizenship and a list": { ...german, work_countries: ["CA"] },
+    "a list saved with what the visa status gives": { ...german, work_countries: ["DE", "CA"] },
+    "a list that says nothing of home": { ...nigeria, work_countries: ["CA"] },
+    "a visa tied to an employer": { country: "United States", visa_status: "H-1B" },
+  };
+  const VISA_EDITS = ["", "Indian citizen", "H-1B", "US citizen or green card"];
+  const LIST_EDITS: Record<string, (codes: string[]) => string[]> = {
+    "adds a country": (codes) => [...codes, "BR"],
+    "clears the list": () => [],
+  };
+  const saves = (
+    location: object,
+    visaStatus: string,
+    countries: OnboardingWorkDraft["countries"],
+  ) => {
+    const stored = { ...STORED, location: { ...STORED.location, work_countries: [], ...location } };
+    const draft = { visaStatus, countries };
+    return [
+      profileWorkSave(stored, page({ ...draft, country: stored.location.country })),
+      onboardingWorkSave(stored, card(draft), "Asia/Tokyo"),
+    ].map((saved) => {
+      if (!saved.ok) throw new Error(saved.error);
+      return { ...stored, ...saved.profile } as unknown as Profile;
+    });
+  };
+
+  // What the field shows for a list being edited, beside the visa status and country as typed.
+  const shown = (codes: string[], location: object) =>
+    withCodes(codes, workCountrySources({ location } as unknown as Profile).visa);
+
+  it.each(Object.entries(LOCATIONS))("are the ones used after a save: %s", (_, location) => {
+    const list = savedWorkCountries({ location } as unknown as Profile);
+    for (const visa of [location.visa_status, ...VISA_EDITS]) {
+      const edits = [{ value: list, changed: false }];
+      for (const edit of Object.values(LIST_EDITS))
+        edits.push({ value: edit(list), changed: true });
+      for (const countries of edits) {
+        const onScreen = shown(countries.value, { ...location, visa_status: visa });
+        for (const saved of saves(location, visa, countries)) {
+          const { countries: used } = workRights(saved);
+          expect([...used].sort(), `${visa} / ${countries.value}`).toEqual([...onScreen].sort());
+        }
+      }
+    }
+  });
+
+  it("stays unknown for someone who only gave a home country", () => {
+    for (const saved of saves(nigeria, "", { value: [], changed: false })) {
+      expect(workRights(saved)).toEqual({ countries: [], known: false });
+    }
+  });
+
+  it("follows a changed visa status, though a country was added to the list before", () => {
+    // Saving the German citizen's countries into the list would have kept them for good.
+    const [saved] = saves(german, "German citizen", { value: ["CA"], changed: true });
+    const [later] = saves(saved.location, "Indian citizen", { value: ["CA"], changed: false });
+    expect([...workRights(later).countries].sort()).toEqual(["CA", "IN"]);
   });
 });

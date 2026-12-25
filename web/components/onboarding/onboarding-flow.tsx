@@ -37,7 +37,12 @@ import {
 } from "@/lib/matching-defaults";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
 import { salaryDraft, type SalaryDraft } from "@/lib/salary";
-import { prefillLanguages, prefillWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
+import {
+  prefillLanguages,
+  savedWorkCountries,
+  workCountrySources,
+  type WorkLanguage,
+} from "@/lib/work-rights-options";
 import { onboardingWorkSave } from "@/lib/work-save";
 import { localTimeZone } from "../../../src/lib/dates";
 import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
@@ -1353,7 +1358,7 @@ function RevealStep({
  * Relocation places also join the scan's locations so those roles get found
  * in the first place.
  */
-function WorkPrefsCard({
+export function WorkPrefsCard({
   extracted,
   onSave,
 }: {
@@ -1367,7 +1372,7 @@ function WorkPrefsCard({
   const savedVisa: string = p?.location?.visa_status ?? "";
   const savedRelocate = relocationPlaces(flex).join(", ");
   // As strings, so the effects below follow what's saved only when it changes.
-  const savedCountries = React.useMemo(() => prefillWorkCountries(savedProfile).join(","), [savedProfile]);
+  const savedCountries = savedWorkCountries(savedProfile).join(",");
   const savedLanguages = React.useMemo(() => {
     const cvLanguages = (Array.isArray(savedCv?.languages) ? savedCv.languages : []).map((l: any) =>
       typeof l === "string" ? { language: l } : { language: l?.language, proficiency: l?.proficiency },
@@ -1383,11 +1388,16 @@ function WorkPrefsCard({
   const [countries, setCountries] = React.useState<string[]>(() => (savedCountries ? savedCountries.split(",") : []));
   const [languages, setLanguages] = React.useState<WorkLanguage[]>(() => JSON.parse(savedLanguages));
   const [salary, setSalary] = React.useState<SalaryDraft>(() => JSON.parse(savedSalary));
-  // What is pre-filled is a guess until the user changes it; only a changed list or salary is saved.
+  // Languages and salary may be pre-filled from the résumé; only what the user changed is saved.
   const [countriesChanged, setCountriesChanged] = React.useState(false);
   const [languagesChanged, setLanguagesChanged] = React.useState(false);
   const [salaryChanged, setSalaryChanged] = React.useState(false);
   const [visa, setVisa] = React.useState<string>(savedVisa);
+  // The countries follow the visa status as typed.
+  const countrySources = React.useMemo(
+    () => workCountrySources({ ...savedProfile, location: { ...savedProfile?.location, visa_status: visa } }),
+    [savedProfile, visa],
+  );
   const [relocate, setRelocate] = React.useState<string>(savedRelocate);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
@@ -1443,6 +1453,7 @@ function WorkPrefsCard({
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <WorkCountriesField
           value={countries}
+          sources={countrySources}
           onChange={(next) => { setCountries(next); setCountriesChanged(true); setSaved(false); }}
           editing
         />

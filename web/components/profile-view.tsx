@@ -39,7 +39,7 @@ import { buildMatchingPrefs } from "@/lib/matching-defaults";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
-import { knownWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
+import { savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
 import { profileWorkSave } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
 import type { Profile } from "../../src/lib/profile-store";
@@ -668,7 +668,7 @@ export function ProfileView() {
   const [draftCountry, setDraftCountry] = React.useState("");
   const [draftWorkCountries, setDraftWorkCountries] = React.useState<string[]>([]);
   const [draftWorkLanguages, setDraftWorkLanguages] = React.useState<WorkLanguage[]>([]);
-  // Only a list the user changed is saved: the countries shown may be inferred from the visa status.
+  // Only a list the user changed is saved.
   const [draftWorkCountriesChanged, setDraftWorkCountriesChanged] = React.useState(false);
   const [draftWorkLanguagesChanged, setDraftWorkLanguagesChanged] = React.useState(false);
   // matching (drives the job-scan matchers — expanded via buildMatchingPrefs)
@@ -788,7 +788,7 @@ export function ProfileView() {
     // anything already saved under the old, separate field isn't hidden.
     setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
     setDraftTimezone(l.timezone || localTimeZone()); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
-    setDraftWorkCountries(knownWorkCountries(profile as Profile | null));
+    setDraftWorkCountries(savedWorkCountries(profile as Profile | null));
     setDraftWorkLanguages((profile?.candidate?.languages ?? []).map(lg => ({ ...lg })));
     setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
     startEdit("work");
@@ -880,6 +880,10 @@ export function ProfileView() {
   const sectionError = (s: SectionKey) => errors[s] ?? null;
   // Only this section shows it, and the first country read builds the place tables.
   const savedSalary = activeSection === "section-work" ? salaryText(p.compensation, profileCountry(p)) : "";
+  // While editing, the countries follow the country and visa status as typed.
+  const workSources = workCountrySources(activeSection !== "section-work" ? null : (isEditing("work")
+    ? { ...p, location: { ...p.location, country: draftCountry, visa_status: draftVisaStatus } }
+    : p) as Profile);
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
@@ -1095,7 +1099,7 @@ export function ProfileView() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : knownWorkCountries(p as Profile)} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} />
+              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} />
               <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

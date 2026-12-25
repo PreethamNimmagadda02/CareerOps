@@ -1,8 +1,8 @@
 /**
  * The lists behind the "where can you work" and "languages" fields in onboarding and on the
  * profile page: country and language names to pick from, adding what the user types, the EU/EEA
- * shortcut and the free-movement partners to offer, what to pre-fill, and which of the two lists a
- * save sends.
+ * shortcut and the free-movement partners to offer, the countries the visa status gives, the home
+ * country to offer, the languages to pre-fill, and which of the two lists a save sends.
  *
  * Pure and synchronous, with no Node or DOM API: client components import this file.
  */
@@ -11,10 +11,11 @@ import { nameKey } from "../../src/lib/geo/fold";
 import { FREE_MOVEMENT_AREAS, type FreeMovementArea } from "../../src/lib/geo/free-movement";
 import { languageCode, languageItems, languageKey, orList } from "../../src/lib/geo/languages";
 import type { Profile } from "../../src/lib/profile-store";
-import { cleanCountryCodes, impliedWorkCountries } from "../../src/lib/work-rights";
-
-/** What the profile page shows and edits from: the saved list, else what the visa status gives; never the home guess. */
-export { knownWorkCountries } from "../../src/lib/work-rights";
+import {
+  cleanCountryCodes,
+  impliedWorkCountries,
+  knownWorkCountries,
+} from "../../src/lib/work-rights";
 
 export const EEA_SHORTCUT_LABEL = "All EU/EEA countries and Switzerland";
 
@@ -36,6 +37,14 @@ const SHORTCUT_WORDS: readonly string[] = [
 
 const COUNTRY_ERROR = "We don't know that country. Pick one from the list.";
 const LANGUAGE_ERROR = "We don't know that language. Try its English name.";
+
+/** More countries than this in `location.country` ("Europe") is a region, not a home to offer. */
+const MAX_HOMES = 3;
+/** How much of the visa status the note under the countries quotes, in characters. */
+const VISA_QUOTE_LENGTH = 60;
+/** Country names a sentence puts "the" before: "the United States", "the Cayman Islands". */
+const NAME_TAKES_THE =
+  /^(?:United |Netherlands$|Philippines$|Bahamas$|Maldives$|Gambia$|Comoros$|Seychelles$|Isle of )| (?:Republic|Islands|Territory|Territories)$/;
 
 /** A language the user works in, as `candidate.languages` stores it. */
 export interface WorkLanguage {
@@ -69,31 +78,40 @@ export function countryOptions(): Array<{ code: string; name: string }> {
 /**
  * `codes` with the country `input` names (in English, another language, or as a code) added at
  * the end; "EU", "EEA", "European Union" or "Schengen" adds the shortcut's countries
- * (`addAllEea`). A country already listed or a blank input leaves `codes` as it is; a name no
- * country has leaves it too, with an error to show.
+ * (`addAllEea`). A country already listed or in `granted` (what the visa status gives, shown
+ * beside the list), or a blank input, leaves `codes` as it is; a name no country has leaves it
+ * too, with an error to show.
  */
 export function addCountry(
   codes: string[],
   input: string,
+  granted: readonly string[] = [],
 ): { codes: string[]; error: string | null } {
   if (input.trim() === "") return { codes, error: null };
   const code = countryFromName(input);
   if (code === null) {
     return namesShortcut(input)
-      ? { codes: addAllEea(codes), error: null }
+      ? { codes: addAllEea(codes, granted), error: null }
       : { codes, error: COUNTRY_ERROR };
   }
-  return { codes: codes.includes(code) ? codes : [...codes, code], error: null };
+  return { codes: granted.includes(code) ? codes : withCodes(codes, [code]), error: null };
 }
 
-/** `codes` with each of `more` not yet listed added at the end. */
+/** `codes` with each of `more` not yet listed added at the end; `codes` itself when all are. */
 export function withCodes(codes: string[], more: readonly string[]): string[] {
-  return [...new Set([...codes, ...more])];
+  const added = [...new Set(more)].filter((code) => !codes.includes(code));
+  return added.length > 0 ? [...codes, ...added] : codes;
 }
 
-/** `codes` with every country of the shortcut (the EEA and Switzerland) not yet listed added at the end. */
-export function addAllEea(codes: string[]): string[] {
-  return withCodes(codes, eeaCodes());
+/**
+ * `codes` with every country of the shortcut (the EEA and Switzerland) added at the end that is
+ * neither listed yet nor in `granted`.
+ */
+export function addAllEea(codes: string[], granted: readonly string[] = []): string[] {
+  return withCodes(
+    codes,
+    eeaCodes().filter((code) => !granted.includes(code)),
+  );
 }
 
 /** An offer to add the rest of a free-movement area the list already has a member of. */
@@ -106,12 +124,16 @@ export interface AreaOffer {
   codes: string[];
 }
 
+/** "A", "A and B", "A, B and C". */
+function andList(names: readonly string[]): string {
+  const last = names[names.length - 1] ?? "";
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${last}` : last;
+}
+
 /** What an offer for `area` says: the one country left by name, else the shortcut's rest, else every name. */
 function offerLabel(area: FreeMovementArea, missing: readonly string[]): string {
   if (missing.length > 1 && area.name === SHORTCUT_AREA) return SHORTCUT_REST_LABEL;
-  const names = missing.map((code) => countryName(code));
-  const last = names.pop();
-  return `Also add ${names.length > 0 ? `${names.join(", ")} and ${last}` : last}`;
+  return `Also add ${andList(missing.map((code) => countryName(code)))}`;
 }
 
 /**
@@ -178,9 +200,97 @@ export function removeChip(codes: string[], chip: { codes: string[] }): string[]
   return codes.filter((code) => !chip.codes.includes(code));
 }
 
-/** Saved list; else inferred countries when the inference is known; else home countries (Ruling 13). */
-export function prefillWorkCountries(profile: Profile | null): string[] {
-  return impliedWorkCountries(profile);
+/** The list the user saved, which is what the field edits; never what `workCountrySources` adds. */
+export function savedWorkCountries(profile: Profile | null): string[] {
+  return cleanCountryCodes(profile?.location?.work_countries);
+}
+
+/** What decides where the user can work besides the list they saved. */
+export interface WorkCountrySources {
+  /**
+   * The countries the visa status gives. The fit check adds them to the saved list, whatever the
+   * list says (`workRights`), so the field shows them as chosen, with no way to remove them.
+   */
+  visa: string[];
+  /** The visa status they were read from, trimmed; "" when there is none. */
+  visaStatus: string;
+  /**
+   * The home country, when nothing says where the user can work: a guess to offer, never to show
+   * as chosen. Empty when the visa status decides, or when the country field names a region.
+   */
+  home: string[];
+}
+
+/** `WorkCountrySources` for a profile, saved or as a form has it now. The saved list plays no part. */
+export function workCountrySources(profile: Profile | null): WorkCountrySources {
+  if (!profile) return { visa: [], visaStatus: "", home: [] };
+  const unlisted: Profile = {
+    ...profile,
+    location: { ...profile.location, work_countries: undefined },
+  };
+  const visa = knownWorkCountries(unlisted);
+  // With a visa status that gives no country (a visa tied to an employer), this is empty too.
+  const home = visa.length > 0 ? [] : impliedWorkCountries(unlisted);
+  // `workRights` reads the older field when the newer one is blank.
+  const texts: unknown[] = [profile.location?.visa_status, profile.matching?.visa_status];
+  const visaStatus = texts
+    .map((text) => (typeof text === "string" ? text.trim() : ""))
+    .find(Boolean);
+  return { visa, visaStatus: visaStatus ?? "", home: home.length > MAX_HOMES ? [] : home };
+}
+
+/** The home countries to offer under the field: the question to ask, and a button for each. */
+export interface HomeOffer {
+  question: string;
+  countries: Array<{ code: string; label: string }>;
+}
+
+/**
+ * The offer to add the `home` countries (`workCountrySources`) not in `shown`, the countries the
+ * field shows; null when there are none. It stays while other countries are added: once a list is
+ * saved, jobs in a country it leaves out count as needing a sponsor, home included.
+ */
+export function homeOffer(shown: readonly string[], home: readonly string[]): HomeOffer | null {
+  const countries = home
+    .filter((code) => !shown.includes(code))
+    .map((code) => ({ code, name: countryName(code) }));
+  if (countries.length === 0) return null;
+  const names = countries.map(({ name }) => (NAME_TAKES_THE.test(name) ? `the ${name}` : name));
+  return {
+    question: `Can you work in ${orList(names)} without a sponsor?`,
+    countries: countries.map(({ code, name }) => ({ code, label: `Add ${name}` })),
+  };
+}
+
+/** The visa status on one line, cut at a word when it is long. */
+function visaQuote(visaStatus: string): string {
+  const text = visaStatus.replace(/\s+/g, " ").trim();
+  const characters = [...text];
+  if (characters.length <= VISA_QUOTE_LENGTH) return text;
+  // One more than fits, so a word that ends exactly at the limit is kept.
+  const end = characters
+    .slice(0, VISA_QUOTE_LENGTH + 1)
+    .join("")
+    .lastIndexOf(" ");
+  return `${end > 0 ? text.slice(0, end) : characters.slice(0, VISA_QUOTE_LENGTH).join("")}…`;
+}
+
+/**
+ * What to say under the field when the visa status gives some of the countries in `shown`, so the
+ * user knows what to edit; null when it gives none. The countries are named only when the list
+ * adds others.
+ */
+export function visaNote(
+  shown: readonly string[],
+  { visa, visaStatus }: WorkCountrySources,
+): string | null {
+  if (visa.length === 0) return null;
+  const source = `From your visa status, "${visaQuote(visaStatus)}"`;
+  if (shown.every((code) => visa.includes(code))) {
+    return `${source}. Change that to change these.`;
+  }
+  const names = andList(workCountryChips([...visa]).map((chip) => chip.label));
+  return `${source}: ${names}. Change that to change ${visa.length > 1 ? "them" : "it"}.`;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -264,11 +374,13 @@ export interface FieldEdit<T> {
 }
 
 /**
- * The lists a save sends, each only when the user changed it. An untouched field sends nothing,
- * so a pre-filled guess (the onboarding home country, what the visa status implies) is never saved
- * as something the user didn't confirm, and a saved list stays as it is. The résumé upload saves
- * its own languages before this, its list plus the language it is written in
- * (`normalizeExtraction` in resume-extract.ts), so those reach the field as the saved list.
+ * The lists a save sends, each only when the user changed it. An untouched field sends nothing, so
+ * a saved list stays as it is, and languages pre-filled from the CV are never saved as something
+ * the user confirmed. `countries` holds only what the user listed: the home country is offered,
+ * not pre-filled, and what the visa status gives is shown beside the list, never in it, so it
+ * keeps following the visa status. The résumé upload saves its own languages before this, its list
+ * plus the language it is written in (`normalizeExtraction` in resume-extract.ts), so those reach
+ * the field as the saved list.
  */
 export function workPrefsPatch(
   countries: FieldEdit<string[]>,
