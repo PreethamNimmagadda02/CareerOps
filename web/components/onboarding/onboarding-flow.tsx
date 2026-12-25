@@ -1432,7 +1432,11 @@ export function WorkPrefsCard({
   const [problem, setProblem] = React.useState<WorkProblem | null>(null);
   const cardRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    if (problem) cardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const box = problem ? cardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
+    if (!box) return;
+    // The browser counts a box behind the sticky header as in view, so it's scrolled to by hand.
+    box.focus({ preventScroll: true });
+    box.scrollIntoView({ block: "center" });
   }, [problem]);
 
   /** Any edit makes "Saved" out of date, and an edit to the box a save stopped at clears its error. */
