@@ -7,7 +7,6 @@ This section covers operational tasks: managing the database, debugging issues, 
 | Command | Purpose | Typical Use |
 |---------|---------|------------|
 | `npm run db:backfill` | Update all applications with missing scores | After LLM model change |
-| `npm run db:normalize-keywords` | Deduplicate and normalize keywords | Data cleanup |
 | `npm run db:migrate-multitenant` | Initialize multi-user schema | First-time setup |
 | `npm run db:migrate-bucket` | Migrate reports to different MinIO bucket | Bucket consolidation |
 | `npm run db:restore` | Restore applications from backup | After accidental delete |
@@ -77,20 +76,6 @@ This:
 - After changing score weighting in `src/lib/prompt.ts`
 - After bulk JD updates
 - To fix parsing bugs in `parseScore()`
-
-### Normalize Keywords
-
-Deduplicate and normalize title-filter keywords:
-
-```bash
-npm run db:normalize-keywords          # Apply changes
-npm run db:normalize-keywords:dry      # Preview (dry-run)
-```
-
-**When to use:**
-- After manually editing keywords in database
-- To remove case-sensitivity issues
-- After bulk keyword import
 
 ### Check Portal Health
 
@@ -280,19 +265,14 @@ npm run tracker -- list | wc -l
 # Check portals
 npm run portals -- list
 # Should show at least one enabled portal
-
-# Check keywords
-npm run portals -- keywords list
-# Should show at least one positive keyword
 ```
+
+Also check the job titles, avoided roles and locations on the dashboard's Profile page, under **Job Matching**.
 
 **Fix:**
 ```bash
 # Add a portal if missing
 npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
-
-# Add positive keywords if missing
-npm run portals -- keywords add --kind positive --value "software engineer"
 
 # Try scan again
 npm run scan:fallback
@@ -431,7 +411,6 @@ docker compose logs postgres | grep "duration:"
 | File | Purpose |
 |------|---------|
 | `scripts/backfill-scores.ts` | Backfill score calculation |
-| `scripts/normalize-keywords.ts` | Deduplicate keywords |
 | `scripts/check-portals.ts` | Validate portals |
 | `scripts/restore-recovered.ts` | Restore applications from backup |
 | `scripts/migrate-bucket.ts` | Migrate MinIO buckets |

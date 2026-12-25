@@ -4,7 +4,7 @@ CareerOps uses three data stores, each optimized for its use case:
 
 | Store | Technology | Purpose | Scope |
 |-------|-----------|---------|-------|
-| **Applications & Config** | PostgreSQL (Prisma) | Applications, users, portals, keywords, sessions | Multi-user |
+| **Applications & Config** | PostgreSQL (Prisma) | Applications, users, portals, sessions | Multi-user |
 | **Evaluation Reports** | MinIO (S3-compatible) | Full A–F evaluation reports (markdown) | Per-application |
 | **Candidate Context** | DynamoDB | CV and profile data (JSON) | Per-user |
 
@@ -32,7 +32,6 @@ model User {
   accounts       Account[]
   sessions       Session[]
   applications   Application[]    // User owns these apps
-  filterKeywords FilterKeyword[]  // User's title-filter keywords
 }
 ```
 
@@ -87,26 +86,6 @@ model Portal {
 - `npm run scan` reads all enabled Portals
 - Each Portal maps to one company/job board
 
-#### FilterKeyword
-Title-filter keywords. Scoped per user (allow different users to have different filters).
-
-```prisma
-model FilterKeyword {
-  id     String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId String @index
-  kind   String // "positive" or "negative"
-  value  String // "software engineer", "sales engineer", etc.
-  
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@unique([userId, kind, value])
-}
-```
-
-**Usage:**
-- `npm run portals -- keywords list` queries this table
-- `npm run scan` loads keywords and uses them to filter jobs
-- Positive keywords are required (at least one); negative keywords are optional
-
 #### Account, Session (Auth.js)
 NextAuth v5 tables for OAuth session management. Auto-managed by NextAuth.
 
@@ -145,10 +124,6 @@ Key indexes for performance:
 Application:
   - (userId, url) UNIQUE — Deduplication
   - (userId, createdAt DESC) — List/sort by user
-
-FilterKeyword:
-  - (userId, kind, value) UNIQUE — Dedup keywords per user
-  - userId — Find keywords for a user
 ```
 
 ### Migrations
@@ -321,7 +296,7 @@ npm run dynamo:profile  # Upload profile to DynamoDB
 
 ```
 Scan Pipeline:
-  Postgres (Portal, FilterKeyword)
+  Postgres (Portal) + DynamoDB (profile)
     ↓
   Scanner finds jobs
     ↓
