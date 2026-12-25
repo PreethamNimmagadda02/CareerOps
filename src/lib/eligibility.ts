@@ -978,31 +978,27 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
   return { countries, pinned, anywhere };
 }
 
-/** Whether a region is the EU or the EEA: the whole EU, and nothing outside its free movement. */
-function isEuOrEea(members: readonly string[]): boolean {
-  const eu = regionMembers("European Union") ?? [];
-  const eea = regionMembers("EEA") ?? [];
-  return (
-    eu.every((country) => members.includes(country)) &&
-    members.every((country) => eea.includes(country))
-  );
-}
-
 /**
- * The posting asks for the right to work somewhere the user has it: in a country or a territory it
- * names, or in the EU or EEA for someone who can work in all of it. One country of a wider region
- * isn't the region: a British citizen has no right to work in "Europe".
+ * How much of what the posting asks the right to work in the user holds: "all" when it names a
+ * country they can work in or a territory of one, or a region they can work in completely (DACH for
+ * an Austrian), "part" when they can work in some of a region's countries (Europe for a British or
+ * a German citizen), else "none". A territory isn't such a country: French Guiana gives nobody a
+ * part of Latin America.
  */
-function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): boolean {
+function rightsHeld(facts: EligibilityFacts | null, rights: WorkRights): "all" | "part" | "none" {
   const holds = (country: string): boolean =>
     rights.countries.includes(country) || rights.countries.includes(sovereignOf(country) ?? "");
   const { entries, read } = readLimit(facts?.workAuthorization.value ?? []);
-  return (
+  const regions = entries.flatMap((entry) => mentionedRegions(entry));
+  if (
     read.some(({ pinned, unpinned }) => [...pinned, ...unpinned].some(holds)) ||
-    entries
-      .flatMap((entry) => mentionedRegions(entry))
-      .some((members) => isEuOrEea(members) && members.every(holds))
-  );
+    regions.some((members) => members.every(holds))
+  ) {
+    return "all";
+  }
+  return regions.some((members) => members.some((country) => rights.countries.includes(country)))
+    ? "part"
+    : "none";
 }
 
 /**
@@ -1014,8 +1010,9 @@ function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): 
  * count, so "Remote - LATAM" is not France). A remote limit's time zone written with a country ("US
  * time zones") adds that country, unpinned: the work can be done from there, though the job isn't
  * placed there. A user who can work nowhere needs one for every job (Ruling 3). A job pinned
- * nowhere that asks for a right to work the user has (`asksForRightsHeld`) needs none, wherever they
+ * nowhere that asks for a right to work the user has (`rightsHeld`) needs none, wherever they
  * live: "Remote", "authorized to work in the United States" is a US job to a US citizen in Mexico.
+ * One that asks for a region they can work in only partly may be in the other part: unknown.
  * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
  * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays
  * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. The sponsor
@@ -1041,9 +1038,8 @@ export function jobNeed(
     return sovereign !== null && rights.countries.includes(sovereign);
   };
   if (where.some(workable)) return { need: "no_need", country: null };
-  if (places.pinned.length === 0 && asksForRightsHeld(facts, rights)) {
-    return { need: "no_need", country: null };
-  }
+  const held = places.pinned.length === 0 ? rightsHeld(facts, rights) : "none";
+  if (held !== "none") return { need: held === "all" ? "no_need" : "unknown", country: null };
   const opensWider = places.zoned.some((country) => !pinnedWhere.includes(country));
   if (rights.countries.length === 0 || (pinnedWhere.length > 0 && !opensWider)) {
     const country =
