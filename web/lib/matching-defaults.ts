@@ -41,6 +41,7 @@ import {
   unknownTown,
 } from "../../src/lib/geo/place-entries";
 import { placeInfo } from "../../src/lib/geo/places";
+import { subdivisionIdForCode } from "../../src/lib/geo/subdivisions";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 
 /** Common trailing "role noun" words used to split a title into domain + noun. */
@@ -150,6 +151,22 @@ function wantsWholeCountry(moves: string[], homeCountry: string | null): boolean
     (move) =>
       countryNamed(move) === null &&
       (isBareCode(move) || placeInfo(move).namedCountries.includes(homeCountry)),
+  );
+}
+
+/**
+ * True for a code that is a state's in a country the relocation places name: beside "United
+ * States", the "de" of "Ulm, DE" would read as Delaware and narrow the search to it.
+ */
+function narrows(entry: string, moves: string[]): boolean {
+  return (
+    isBareCode(entry) &&
+    moves.some((move) => {
+      const country = countryNamed(move);
+      return (
+        country !== null && subdivisionIdForCode(country, entry.trim().toUpperCase()) !== undefined
+      );
+    })
   );
 }
 
@@ -342,11 +359,14 @@ export function deriveMatchingDefaults(profile: {
   const homeCountry =
     countryNamed(country) ??
     home.map(countryNamed).find((code) => code !== null) ??
-    placeInfo(profile.candidate?.location ?? "").namedCountries[0] ??
+    // A code left open leaves the country open too: "Ulm, DE" may be in Germany or Delaware.
+    (home.some(isBareCode)
+      ? null
+      : placeInfo(profile.candidate?.location ?? "").namedCountries[0]) ??
     null;
   const places = wantsWholeCountry(moves, homeCountry)
     ? home.filter((entry) => countryNamed(entry) !== null)
-    : withTownInCountry(home);
+    : withTownInCountry(home.filter((entry) => homeCountry !== null || !narrows(entry, moves)));
   const locations = [...places, ...moves];
   return buildMatchingPrefs({ titles, avoid, locations, remoteOk: true });
 }

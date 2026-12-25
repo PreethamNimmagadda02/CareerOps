@@ -75,6 +75,11 @@ function countryOf(text: string): string | null {
   return countryFromName(text) ?? (COUNTRY_CODES.includes(code) ? code : null);
 }
 
+/** True for a code in capitals that is both a country's and a state's: "DE", "IN", "CO". */
+function isCountryAndState(code: string): boolean {
+  return COUNTRY_CODES.includes(code) && subdivisionCountriesForCode(code).length > 0;
+}
+
 /** What to store for a state so that it reads as that state and nothing else. */
 function subdivisionEntry(id: string): string | null {
   const record = SUBDIVISIONS.find((each) => subdivisionId(each) === id);
@@ -104,7 +109,8 @@ function entriesIn(country: string, code: string): string[] | null {
 /**
  * What a two-letter code stands for, as entries to store. The text it is in decides first when it
  * names a known city, then the `home` country, then the text alone. A code that could be several
- * places stays a code, which the matcher reads in capitals only; one that is none is dropped.
+ * places, such as a country and a state ("Ulm, DE"), stays a code, which the matcher reads in
+ * capitals only. One that is none is dropped.
  */
 function entriesForCode(code: string, info: PlaceInfo, home: string | null): string[] {
   const inText = info.namedCountries.flatMap((country) => entriesIn(country, code) ?? []);
@@ -116,6 +122,7 @@ function entriesForCode(code: string, info: PlaceInfo, home: string | null): str
     if (atHome !== null) return atHome;
     if (home === "US" && isTerritory) return entriesIn(code, code) ?? [];
   }
+  if (home === null && info.cities.length === 0 && isCountryAndState(code)) return [code];
   // With no country given, a territory's name would read as a country that isn't the US.
   const isOnlyTerritory = home === null && isTerritory && info.namedCountries.includes(code);
   if (inText.length > 0 && !isOnlyTerritory) return inText;
