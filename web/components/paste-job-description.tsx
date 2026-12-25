@@ -43,6 +43,7 @@ export function PasteJobDescription({
         score the job from it.
       </p>
       <textarea
+        dir="auto"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         maxLength={JD_PASTE_MAX_CHARS}

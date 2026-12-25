@@ -100,6 +100,14 @@ describe("TailoredLine badges", () => {
   });
 });
 
+describe("TailoredLine text", () => {
+  it("lets the CV line and the tailored line set their own direction", () => {
+    const markup = renderLine([]);
+    expect(markup).toMatch(/<p dir="auto"[^>]*>Cut payment failures by 30% by adding retries<\/p>/);
+    expect(markup).toMatch(/<p dir="auto"[^>]*>Cut payment failures by 30%<\/p>/);
+  });
+});
+
 // P5-FW-I4: the shared dialog is named by its title and keeps Tab inside it.
 describe("Modal", () => {
   it("names the dialog by its title", () => {
@@ -117,7 +125,10 @@ describe("Modal", () => {
       markup,
     )?.[1];
     expect(labelledBy).toBeTruthy();
-    expect(markup).toContain(`<div id="${labelledBy}" class="truncate text-lg font-semibold">`);
+    // dir="auto": a title in Arabic or Hebrew reads, and is cut short, from its own end.
+    expect(markup).toContain(
+      `<div id="${labelledBy}" dir="auto" class="truncate text-lg font-semibold">`,
+    );
     expect(markup).toMatch(new RegExp(`id="${labelledBy}"[^>]*>Acme — Backend Engineer</div>`));
   });
 

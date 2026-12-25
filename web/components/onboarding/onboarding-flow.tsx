@@ -35,6 +35,7 @@ import {
   deriveMatchingDefaults,
   relocationPlaces,
 } from "@/lib/matching-defaults";
+import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
 import { salaryDraft, type SalaryDraft } from "@/lib/salary";
 import { prefillLanguages, prefillWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
 import { onboardingWorkSave } from "@/lib/work-save";
@@ -208,8 +209,8 @@ function ActivityFeed({ roles, active }: { roles: FoundRole[]; active: boolean }
         ) : (
           shown.map((r) => (
             <div key={r.num} className="animate-ticker-in flex items-baseline gap-1.5 text-sm">
-              <span className="truncate font-medium">{r.role}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">· {r.company}</span>
+              <span dir="auto" className="truncate font-medium">{r.role}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">· <span dir="auto">{r.company}</span></span>
             </div>
           ))
         )}
@@ -922,9 +923,12 @@ const inputCls =
 
 function EditRow({
   label,
+  hint,
   children,
 }: {
   label: string;
+  /** Shown under the field. */
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -933,6 +937,7 @@ function EditRow({
         {label}
       </span>
       {children}
+      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
     </label>
   );
 }
@@ -1116,7 +1121,7 @@ function ExtractedFields({
             <input className={inputCls} value={dHeadline} onChange={(e) => setDHeadline(e.target.value)} placeholder="e.g. Senior Backend Engineer" />
           </EditRow>
         </div>
-        <EditRow label="Target titles (comma-separated)">
+        <EditRow label="Target titles (comma-separated)" hint={TITLES_HINT}>
           <input className={inputCls} value={dTitles} onChange={(e) => setDTitles(e.target.value)} placeholder="Backend Engineer, Platform Engineer" />
         </EditRow>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1456,7 +1461,7 @@ function WorkPrefsCard({
             placeholder="e.g. Indian citizen; need sponsorship abroad"
           />
         </EditRow>
-        <EditRow label="Open to relocating to">
+        <EditRow label="Open to relocating to" hint={LOCATIONS_HINT}>
           <input
             className={inputCls}
             value={relocate}

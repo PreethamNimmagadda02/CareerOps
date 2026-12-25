@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Plus, X } from "lucide-react";
 
+import { isComposing } from "@/lib/ime";
 import { languageOptions } from "../../src/lib/geo/languages";
 import {
   EEA_SHORTCUT_LABEL,
@@ -148,7 +149,7 @@ function ChipPicker({
               }}
               onKeyDown={(e) => {
                 // Enter adds; it never submits a surrounding form, nor ends an IME composition early.
-                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                if (e.key !== "Enter" || isComposing(e)) return;
                 e.preventDefault();
                 add();
               }}

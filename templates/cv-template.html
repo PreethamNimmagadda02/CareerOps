@@ -129,6 +129,11 @@
     color: #333;
   }
 
+  /* Right-to-left text reads in its own order, and stays in the page's left-aligned column */
+  [dir="auto"] {
+    text-align: left;
+  }
+
   /* Links must never break across lines */
   a {
     white-space: nowrap;
@@ -339,7 +344,7 @@
 
   <!-- HEADER -->
   <div class="header">
-    <h1>{{NAME}}</h1>
+    <h1 dir="auto">{{NAME}}</h1>
     <div class="header-gradient"></div>
     <div class="contact-row">
       <span>{{EMAIL}}</span>
@@ -350,14 +355,14 @@
       <span class="separator">|</span>
       <a href="{{PORTFOLIO_URL}}">{{PORTFOLIO_DISPLAY}}</a>
       <span class="separator">|</span>
-      <span>{{LOCATION}}</span>
+      <span dir="auto">{{LOCATION}}</span>
     </div>
   </div>
 
   <!-- PROFESSIONAL SUMMARY -->
   <div class="section">
     <div class="section-title">{{SECTION_SUMMARY}}</div>
-    <div class="summary-text">{{SUMMARY_TEXT}}</div>
+    <div class="summary-text" dir="auto">{{SUMMARY_TEXT}}</div>
   </div>
 
   <!-- CORE COMPETENCIES -->

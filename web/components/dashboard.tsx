@@ -42,6 +42,7 @@ import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
 import { TailoredResumeModal } from "@/components/tailored-resume-modal";
 import { useToast } from "@/components/ui/toast";
+import { searchFilter } from "@/lib/app-search";
 import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
 import { retryAfterMs, rowPdfLabel, tailorButtonLabel } from "@/lib/tailored-resume";
@@ -230,18 +231,8 @@ function DashboardInner() {
     hiddenStale,
     hiddenBlocked,
   } = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = apps.filter((a) => {
-      if (!inTab(a, tab)) return false;
-      if (!q) return true;
-      return (
-        a.company.toLowerCase().includes(q) ||
-        a.role.toLowerCase().includes(q) ||
-        (a.location ?? "").toLowerCase().includes(q) ||
-        (a.notes ?? "").toLowerCase().includes(q) ||
-        (a.status ?? "").toLowerCase().includes(q)
-      );
-    });
+    const matchesSearch = searchFilter(search);
+    const list = apps.filter((a) => inTab(a, tab) && matchesSearch(a));
 
     // Never hides a job already applied to (see isBlockedUnapplied).
     const visible = hideBlocked ? list.filter((a) => !isBlockedUnapplied(a)) : list;
@@ -552,6 +543,7 @@ function DashboardInner() {
               <input
                 id="app-search"
                 type="search"
+                dir="auto"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by company, role, location, status, or notes…"
@@ -822,9 +814,12 @@ const AppRow = React.memo(function AppRow({
       <td className="whitespace-nowrap px-3 py-2">
         <ScoreBadge score={app.score} />
       </td>
-      <td className="px-3 py-2 font-medium">{app.company}</td>
+      <td className="px-3 py-2 font-medium">
+        <span dir="auto">{app.company}</span>
+      </td>
       <td className="max-w-[24rem] px-3 py-2 text-muted-foreground">
-        <span className="line-clamp-1" title={app.role}>
+        {/* dir on the clipped element itself, so a right-to-left title loses its end, not its start. */}
+        <span dir="auto" className="line-clamp-1 text-left" title={app.role}>
           {app.role}
         </span>
         {(app.location || app.trustLevel != null) && (
@@ -835,7 +830,7 @@ const AppRow = React.memo(function AppRow({
                 title={app.location}
               >
                 <MapPin className="h-3 w-3 shrink-0" />
-                <span className="line-clamp-1">{app.location}</span>
+                <span dir="auto" className="line-clamp-1">{app.location}</span>
               </span>
             )}
             <TrustLabel app={app} variant="row" />

@@ -198,6 +198,14 @@ describe("cvPdfFilename", () => {
     expect(cvPdfFilename("")).toBe("resume.pdf");
   });
 
+  it("spells accented letters out plainly", () => {
+    expect(cvPdfFilename("Müller GmbH")).toBe("resume-muller-gmbh.pdf");
+    expect(cvPdfFilename("Nestlé")).toBe("resume-nestle.pdf");
+    expect(cvPdfFilename("Łódź Straße")).toBe("resume-lodz-strasse.pdf");
+    // A name with no Latin letters still has none left.
+    expect(cvPdfFilename("楽天")).toBe("resume.pdf");
+  });
+
   it("keeps only letters, digits and dashes, so the name can't break the header", () => {
     expect(cvPdfFilename('Evil"; filename="x.exe')).toBe("resume-evil-filename-x-exe.pdf");
     expect(cvPdfFilename("!!!")).toBe("resume.pdf");

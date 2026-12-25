@@ -7,6 +7,7 @@
 import type { TailoredResume } from "@prisma/client";
 
 import type { CV } from "../../src/lib/cv-store";
+import { foldText } from "../../src/lib/geo/fold";
 import {
   describeFlag,
   isDraftStale,
@@ -114,9 +115,12 @@ export function tailorPreconditions(
   return null;
 }
 
-/** The download's file name: "resume-acme-corp.pdf", or "resume.pdf" when the slug is empty. */
+/**
+ * The download's file name: "resume-acme-corp.pdf", or "resume.pdf" when the slug is empty.
+ * Accented letters become plain ones, so "Müller" gives "muller", not "m-ller".
+ */
 export function cvPdfFilename(company: string): string {
-  const slug = slugify(company);
+  const slug = slugify(foldText(company));
   return slug ? `resume-${slug}.pdf` : "resume.pdf";
 }
 

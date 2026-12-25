@@ -91,6 +91,7 @@ export function AddJobDialog({
             <span className="mb-1 block font-medium">Company</span>
             <input
               className={inputCls}
+              dir="auto"
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Acme"
@@ -100,6 +101,7 @@ export function AddJobDialog({
             <span className="mb-1 block font-medium">Job title</span>
             <input
               className={inputCls}
+              dir="auto"
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="Backend Engineer"
@@ -112,6 +114,7 @@ export function AddJobDialog({
           </span>
           <input
             className={inputCls}
+            dir="auto"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="City, country, or Remote"
@@ -123,6 +126,7 @@ export function AddJobDialog({
           </span>
           <textarea
             className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+            dir="auto"
             rows={4}
             maxLength={JD_PASTE_MAX_CHARS}
             value={jdText}

@@ -41,6 +41,7 @@ export function ApplicationNotes({
         <NotebookPen className="h-3.5 w-3.5" /> Your notes
       </label>
       <textarea
+        dir="auto"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         maxLength={NOTES_MAX_CHARS}

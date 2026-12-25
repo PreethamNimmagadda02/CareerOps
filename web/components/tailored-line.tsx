@@ -135,7 +135,7 @@ export function TailoredLine({
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Your CV
         </p>
-        <p className="mt-1 break-words text-sm text-muted-foreground">
+        <p dir="auto" className="mt-1 break-words text-sm text-muted-foreground">
           {original || <span className="italic">No matching line in your CV</span>}
         </p>
       </div>
@@ -167,6 +167,7 @@ export function TailoredLine({
             <textarea
               id={`${id}-box`}
               ref={boxRef}
+              dir="auto"
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -224,7 +225,9 @@ export function TailoredLine({
           </div>
         ) : (
           <>
-            <p className="mt-1 break-words text-sm text-foreground">{line.text}</p>
+            <p dir="auto" className="mt-1 break-words text-sm text-foreground">
+              {line.text}
+            </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {original !== "" && !isUnchangedText(line.text, original) && (
                 <Button

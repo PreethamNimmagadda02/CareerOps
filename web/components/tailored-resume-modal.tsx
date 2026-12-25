@@ -576,12 +576,20 @@ function DraftLines({
 
       {draft.experience.map((entry, e) => {
         const job = view.jobs[e];
-        const header = [job?.role, job?.company, job?.period].filter(Boolean).join(" · ");
+        const header = [job?.role, job?.company, job?.period].filter(Boolean);
         return (
           <section key={e} className="space-y-2">
             <div>
               <h3 className="text-sm font-semibold text-foreground">
-                {header || "A job no longer in your CV"}
+                {/* Each part on its own, so an Arabic role beside a Latin company keeps its place. */}
+                {header.length === 0
+                  ? "A job no longer in your CV"
+                  : header.map((part, i) => (
+                      <React.Fragment key={i}>
+                        {i > 0 && " · "}
+                        <span dir="auto">{part}</span>
+                      </React.Fragment>
+                    ))}
               </h3>
               <p className="text-xs text-muted-foreground">From your CV</p>
             </div>

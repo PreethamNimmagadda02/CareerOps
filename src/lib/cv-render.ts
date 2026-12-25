@@ -86,6 +86,12 @@ function link(raw: unknown): string | null {
   return url === null ? null : `<a href="${esc(url)}">${esc(linkText(url))}</a>`;
 }
 
+/**
+ * The user's own text as HTML. `dir="auto"` lets a name or a line in Arabic or Hebrew read right
+ * to left, on its own, without moving the text beside it.
+ */
+const userText = (value: unknown): string => `<span dir="auto">${esc(value)}</span>`;
+
 // ─── Blocks ───────────────────────────────────────────────────────────────────
 
 const SEPARATOR = '<span class="separator">|</span>';
@@ -100,7 +106,7 @@ function contactRow(profile: Profile): string {
     phone ? `<span>${esc(phone)}</span>` : null,
     link(who?.linkedin),
     link(who?.portfolio_url),
-    place ? `<span>${esc(place)}</span>` : null,
+    place ? userText(place) : null,
   ].filter((item): item is string => item !== null);
   return `<div class="contact-row">${items.join(SEPARATOR)}</div>`;
 }
@@ -109,19 +115,19 @@ const bullets = (texts: readonly string[], style = ""): string => {
   const items = texts.filter((text) => str(text).trim() !== "");
   return items.length === 0
     ? ""
-    : `<ul${style}>${items.map((text) => `<li>${esc(text)}</li>`).join("")}</ul>`;
+    : `<ul${style}>${items.map((text) => `<li>${userText(text)}</li>`).join("")}</ul>`;
 };
 
 function experienceBlock(entry: TailoredExperience, cv: CV): string {
   const job = list(cv.experience)[entry.source];
   if (!job) return "";
   const place = str(job.location).trim();
-  const location = place ? `<span class="job-location"> · ${esc(place)}</span>` : "";
+  const location = place ? `<span class="job-location"> · ${userText(place)}</span>` : "";
   return (
     `<div class="job"><div class="job-header">` +
-    `<span class="job-company">${esc(job.company)}</span>` +
+    `<span class="job-company" dir="auto">${esc(job.company)}</span>` +
     `<span class="job-period">${esc(job.period)}</span></div>` +
-    `<div class="job-role">${esc(job.role)}${location}</div>` +
+    `<div class="job-role">${userText(job.role)}${location}</div>` +
     `${bullets(list(entry.highlights).map((line) => line.text))}</div>`
   );
 }
@@ -134,11 +140,13 @@ function projectBlock(project: NonNullable<CV["projects"]>[number]): string {
   const name = str(project.name).trim();
   if (!name) return "";
   const url = safeUrl(project.url);
-  const title = url ? `<a href="${esc(url)}"${PROJECT_LINK_STYLE}>${esc(name)}</a>` : esc(name);
+  const title = url
+    ? `<a href="${esc(url)}"${PROJECT_LINK_STYLE}>${userText(name)}</a>`
+    : userText(name);
   const description = str(project.description).trim();
   return (
     `<div class="project"><div class="project-title">${title}</div>` +
-    (description ? `<div class="project-desc">${esc(description)}</div>` : "") +
+    (description ? `<div class="project-desc" dir="auto">${esc(description)}</div>` : "") +
     `${bullets(list(project.highlights), PROJECT_LIST_STYLE)}</div>`
   );
 }
@@ -151,11 +159,11 @@ function educationBlock(item: NonNullable<CV["education"]>[number]): string {
   const details = str(item.details).trim();
   return (
     `<div class="edu-item"><div class="edu-header">` +
-    `<span class="edu-title">${esc(title)}</span>` +
+    `<span class="edu-title" dir="auto">${esc(title)}</span>` +
     (period ? `<span class="edu-year">${esc(period)}</span>` : "") +
     `</div>` +
-    (institution ? `<div class="edu-org">${esc(institution)}</div>` : "") +
-    (details ? `<div class="edu-desc">${esc(details)}</div>` : "") +
+    (institution ? `<div class="edu-org" dir="auto">${esc(institution)}</div>` : "") +
+    (details ? `<div class="edu-desc" dir="auto">${esc(details)}</div>` : "") +
     `</div>`
   );
 }
@@ -166,8 +174,8 @@ function certificationBlock(item: NonNullable<CV["certifications"]>[number]): st
   const issuer = str(item.issuer).trim();
   const year = str(item.year).trim();
   return (
-    `<div class="cert-item"><span class="cert-title">${esc(name)}` +
-    (issuer ? ` — <span class="cert-org">${esc(issuer)}</span>` : "") +
+    `<div class="cert-item"><span class="cert-title">${userText(name)}` +
+    (issuer ? ` — <span class="cert-org" dir="auto">${esc(issuer)}</span>` : "") +
     `</span>` +
     (year ? `<span class="cert-year">${esc(year)}</span>` : "") +
     `</div>`

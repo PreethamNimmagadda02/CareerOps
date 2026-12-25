@@ -34,7 +34,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
+import { isComposing } from "@/lib/ime";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
+import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
 import { knownWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
@@ -224,9 +226,11 @@ const AUTOCOMPLETE_ENDPOINTS = {
  * is set, the component fetches suggestions from the matching public-data
  * API route as the user types (see `AUTOCOMPLETE_ENDPOINTS`).
  */
-function ChipsField({ label, values, editing, onChange, placeholder, helpText, maxItems, autocomplete }: {
+function ChipsField({ label, values, editing, onChange, placeholder, hint, maxItems, autocomplete }: {
   label: string; values: string[]; editing: boolean;
-  onChange: (v: string[]) => void; placeholder?: string; helpText?: string; maxItems?: number;
+  onChange: (v: string[]) => void; placeholder?: string; maxItems?: number;
+  /** Shown under the input while editing. */
+  hint?: string;
   autocomplete?: keyof typeof AUTOCOMPLETE_ENDPOINTS;
 }) {
   const [draft, setDraft] = React.useState("");
@@ -236,6 +240,7 @@ function ChipsField({ label, values, editing, onChange, placeholder, helpText, m
   const isAtMax = Boolean(maxItems && values.length >= maxItems);
 
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const hintId = React.useId();
 
   // Fetch suggestions from the matching public API when draft has 2+ chars.
   React.useEffect(() => {
@@ -297,6 +302,8 @@ function ChipsField({ label, values, editing, onChange, placeholder, helpText, m
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
+    // While an input method is choosing a word, every key belongs to it.
+    if (isComposing(e)) return;
     if (e.key === "ArrowDown" && autoList.length > 0) {
       e.preventDefault();
       setAutoIdx(i => Math.min(i + 1, autoList.length - 1));
@@ -318,11 +325,6 @@ function ChipsField({ label, values, editing, onChange, placeholder, helpText, m
     <div className="space-y-1.5">
       <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
         {label}
-        {helpText && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground/70 font-normal">
-            {helpText}
-          </span>
-        )}
         {maxItems && <span className="text-xs text-muted-foreground/60">{values.length}/{maxItems}</span>}
       </label>
       <div className="flex flex-wrap gap-1.5 min-h-[44px]">
@@ -357,12 +359,14 @@ function ChipsField({ label, values, editing, onChange, placeholder, helpText, m
               aria-expanded={autocompleteOpen ? "true" : "false"}
               aria-autocomplete={autocomplete ? "list" : undefined}
               aria-controls={autocomplete ? `${label}-autocomplete-list` : undefined}
+              aria-describedby={hint ? hintId : undefined}
               className="h-8 flex-1 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
             />
             <button type="submit" disabled={!draft.trim() || isAtMax} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-accent hover:text-foreground disabled:opacity-40 transition-colors">
               <Plus className="h-4 w-4" /> Add
             </button>
           </form>
+          {hint && <p id={hintId} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
 
           {autocompleteOpen && autoList.length > 0 && (
             <ul
@@ -1139,7 +1143,7 @@ export function ProfileView() {
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">Roles</p>
               <div className="space-y-3">
-                <ChipsField label="Job titles you want" values={isEditing("matching") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("matching")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" />
+                <ChipsField label="Job titles you want" values={isEditing("matching") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("matching")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" hint={TITLES_HINT} />
                 <ChipsField label="Avoid these roles" values={isEditing("matching") ? draftAvoid : [...new Set([...(p.matching?.exclude_titles ?? []), ...(p.matching?.seniority_exclusions ?? [])])]} editing={isEditing("matching")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" autocomplete="job-titles" />
                 {!isEditing("matching") && (p.matching?.include_titles?.length ?? 0) > 0 && (
                   <p className="text-xs text-muted-foreground">
@@ -1153,7 +1157,7 @@ export function ProfileView() {
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">Location</p>
               <div className="space-y-3">
-                <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" />
+                <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} />
                 <ChipsField label="Eligible work locations (optional)" values={isEditing("matching") ? draftEligibleLocations : (p.matching?.eligible_locations ?? [])} editing={isEditing("matching")} onChange={setDraftEligibleLocations} placeholder="Start typing a country…" autocomplete="locations" />
 
                 {/* Remote toggle — styled as a toggle chip */}

@@ -80,6 +80,7 @@ export function ReferralDraft({
         </div>
       )}
       <textarea
+        dir="auto"
         value={draft}
         onChange={(e) => setText(e.target.value)}
         rows={10}

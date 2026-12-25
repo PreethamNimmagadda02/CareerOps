@@ -84,7 +84,10 @@ export function Modal({ open, onClose, title, subtitle, children, className }: M
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
     >
-      <div className="absolute inset-0 animate-fade-in bg-background/70 backdrop-blur-sm" onClick={onClose} />
+      <div
+        className="absolute inset-0 animate-fade-in bg-background/70 backdrop-blur-sm"
+        onClick={onClose}
+      />
       <div
         ref={panelRef}
         className={cn(
@@ -95,11 +98,13 @@ export function Modal({ open, onClose, title, subtitle, children, className }: M
         <div className="flex items-start justify-between gap-4 border-b border-border p-4">
           <div className="min-w-0">
             {title && (
-              <div id={titleId} className="truncate text-lg font-semibold">
+              <div id={titleId} dir="auto" className="truncate text-lg font-semibold">
                 {title}
               </div>
             )}
-            {subtitle && <div className="mt-0.5 truncate text-sm text-muted-foreground">{subtitle}</div>}
+            {subtitle && (
+              <div className="mt-0.5 truncate text-sm text-muted-foreground">{subtitle}</div>
+            )}
           </div>
           <button
             onClick={onClose}

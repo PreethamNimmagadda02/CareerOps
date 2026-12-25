@@ -160,6 +160,12 @@ describe("NewForYou", () => {
     expect(html).toContain('aria-label="Open the Platform Lead posting at Globex"');
   });
 
+  it("lets the company and role read right to left when they are written so", () => {
+    const html = show({ count: 1, items: [item({ company: "شركة", role: "مهندس برمجيات" })] });
+    expect(html).toMatch(/<span [^>]*dir="auto"[^>]*>شركة<\/span>/);
+    expect(html).toMatch(/<span [^>]*dir="auto"[^>]*>مهندس برمجيات<\/span>/);
+  });
+
   it('has a real "Mark all as seen" button, aria-disabled with a spinner while it saves', () => {
     const idle = show({ count: 1, items: [item({})], marking: false });
     const saving = show({ count: 1, items: [item({})], marking: true });

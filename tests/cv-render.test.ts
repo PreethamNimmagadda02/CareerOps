@@ -56,7 +56,7 @@ const FULL_CV: CV = {
 describe("renderCvHtml", () => {
   it("fills the header from the profile", () => {
     const html = renderCvHtml(draft, CV_FIXTURE, PROFILE_FIXTURE);
-    expect(html).toContain("<h1>Jane Doe</h1>");
+    expect(html).toContain('<h1 dir="auto">Jane Doe</h1>');
     expect(html).toContain('href="https://www.linkedin.com/in/janedoe/"');
     expect(html).toContain(">linkedin.com/in/janedoe<");
   });
@@ -100,7 +100,9 @@ describe("renderCvHtml", () => {
     expect(jobs[0]).not.toContain("Migrated 12 services");
     expect(jobs[1]).toContain("Globex");
     expect(jobs[1]).toContain("Migrated 12 services");
-    expect(jobs[0]).toContain('<span class="job-location"> · Austin, TX</span>');
+    expect(jobs[0]).toContain(
+      '<span class="job-location"> · <span dir="auto">Austin, TX</span></span>',
+    );
   });
 
   it("leaves the location out of a job that has none", () => {
@@ -109,7 +111,7 @@ describe("renderCvHtml", () => {
       experience: [{ ...CV_FIXTURE.experience[0], location: " " }, CV_FIXTURE.experience[1]],
     };
     const html = renderCvHtml(draft, cv, PROFILE_FIXTURE);
-    expect(html).not.toContain('<span class="job-location"> · </span>');
+    expect(html).not.toContain('<span class="job-location"> · <span dir="auto"></span></span>');
     expect(html.match(/class="job-location"/g)).toHaveLength(1);
   });
 
@@ -124,7 +126,7 @@ describe("renderCvHtml", () => {
     const html = renderCvHtml(sparse, CV_FIXTURE, PROFILE_FIXTURE);
 
     const [, emptyJob, otherJob] = html.split('<div class="job">');
-    expect(emptyJob).toContain('<span class="job-company">Initech</span>');
+    expect(emptyJob).toContain('<span class="job-company" dir="auto">Initech</span>');
     expect(emptyJob).toContain('<span class="job-period">2021 – Present</span>');
     expect(emptyJob).toContain("Senior Software Engineer");
     expect(emptyJob).not.toContain("<ul");
@@ -190,13 +192,13 @@ describe("renderCvHtml", () => {
 
     expect(html).not.toContain("<img");
     expect(html).not.toContain('"onmouseover="');
-    expect(html).toContain(`<h1>Jane ${HOSTILE_ESCAPED}</h1>`);
+    expect(html).toContain(`<h1 dir="auto">Jane ${HOSTILE_ESCAPED}</h1>`);
     expect(html).toContain(`<title>Jane ${HOSTILE_ESCAPED} — CV</title>`);
     for (const where of [
       `jane${HOSTILE_ESCAPED}@example.com`,
       `Austin ${HOSTILE_ESCAPED}`,
       `Summary ${HOSTILE_ESCAPED}`,
-      `<li>Did a thing ${HOSTILE_ESCAPED}</li>`,
+      `<li><span dir="auto">Did a thing ${HOSTILE_ESCAPED}</span></li>`,
       `Initech ${HOSTILE_ESCAPED}`,
       `Engineer ${HOSTILE_ESCAPED}`,
       `2021 ${HOSTILE_ESCAPED}`,
@@ -305,13 +307,15 @@ describe("renderCvHtml", () => {
   it("renders projects, education and certifications from the CV unchanged", () => {
     const html = renderCvHtml(draft, FULL_CV, PROFILE_FIXTURE);
     expect(html).toContain(`<div class="project-title"><a href="https://example.com/ledger"`);
-    expect(html).toContain(`<div class="project-desc">Double-entry ${HOSTILE_ESCAPED}</div>`);
-    expect(html).toContain(`<li>Used by 3 teams ${HOSTILE_ESCAPED}</li>`);
     expect(html).toContain(
-      `<span class="edu-title">BSc, Computer Science ${HOSTILE_ESCAPED}</span>`,
+      `<div class="project-desc" dir="auto">Double-entry ${HOSTILE_ESCAPED}</div>`,
+    );
+    expect(html).toContain(`<li><span dir="auto">Used by 3 teams ${HOSTILE_ESCAPED}</span></li>`);
+    expect(html).toContain(
+      `<span class="edu-title" dir="auto">BSc, Computer Science ${HOSTILE_ESCAPED}</span>`,
     );
     expect(html).toContain('<span class="edu-year">2014 – 2018</span>');
-    expect(html).toContain(`<div class="edu-org">State U ${HOSTILE_ESCAPED}</div>`);
+    expect(html).toContain(`<div class="edu-org" dir="auto">State U ${HOSTILE_ESCAPED}</div>`);
     expect(html).toContain('<span class="cert-year">2022</span>');
   });
 
@@ -479,6 +483,52 @@ describe("jobPaperFormat", () => {
     expect(jobPaperFormat("Remote", null)).toBe("a4");
     expect(jobPaperFormat("Berlin or Toronto", "US")).toBe("letter");
     expect(jobPaperFormat("Berlin or Toronto", "IN")).toBe("a4");
+  });
+});
+
+describe("text written right to left", () => {
+  it("lets names, titles, companies, places and free text set their own direction", () => {
+    const cv: CV = {
+      ...CV_FIXTURE,
+      experience: CV_FIXTURE.experience.map((job) => ({
+        ...job,
+        company: "شركة",
+        role: "مهندس",
+        location: "دبي",
+      })),
+      projects: [{ name: "مشروع", description: "وصف", highlights: ["بند"] }],
+      education: [
+        { institution: "جامعة", degree: "بكالوريوس", field: "", period: "2014", details: "تفاصيل" },
+      ],
+      certifications: [{ name: "شهادة", issuer: "جهة", year: "2020" }],
+    };
+    const html = renderCvHtml(
+      draft,
+      cv,
+      withCandidate({ full_name: "ليلى حداد", location: "القاهرة" }),
+    );
+    for (const text of [
+      "ليلى حداد",
+      "القاهرة",
+      "شركة",
+      "مهندس",
+      "دبي",
+      "مشروع",
+      "وصف",
+      "بند",
+      "بكالوريوس",
+      "جامعة",
+      "تفاصيل",
+      "شهادة",
+      "جهة",
+    ]) {
+      expect(html).toMatch(new RegExp(`<[a-z0-9]+ [^>]*dir="auto"[^>]*>${text}</`));
+    }
+    // The summary and each highlight too; the page itself stays left to right.
+    expect(html).toContain('<div class="summary-text" dir="auto">');
+    expect(html).toContain('<li><span dir="auto">');
+    expect(html).toContain('<html lang="en">');
+    divsBalance(html);
   });
 });
 

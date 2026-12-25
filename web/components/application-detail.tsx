@@ -81,7 +81,10 @@ function EligibilitySummary({ view }: { view: EligibilityView }) {
             <span className="min-w-0">
               <span className="font-medium">{reason.text}</span>
               {reason.quote && (
-                <span className="italic text-muted-foreground"> — “{reason.quote}”</span>
+                <span className="italic text-muted-foreground">
+                  {" "}
+                  — “<span dir="auto">{reason.quote}</span>”
+                </span>
               )}
             </span>
           </p>
@@ -91,7 +94,10 @@ function EligibilitySummary({ view }: { view: EligibilityView }) {
             <span className="min-w-0">
               {reason.text}
               {reason.quote && (
-                <span className="text-xs text-muted-foreground"> — “{reason.quote}”</span>
+                <span className="text-xs text-muted-foreground">
+                  {" "}
+                  — “<span dir="auto">{reason.quote}</span>”
+                </span>
               )}
             </span>
           </p>
