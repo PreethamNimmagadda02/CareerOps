@@ -6,7 +6,7 @@ Welcome to CareerOps, an AI-powered job-search pipeline that automates repetitiv
 
 CareerOps helps you manage a structured job search by automating four core workflows:
 
-1. **Scan** — Discover relevant roles across job boards, company portals, and APIs (Greenhouse, Ashby, Lever, or Playwright browser fallback)
+1. **Scan** — Discover relevant roles across job boards, company portals, and APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday, or Playwright browser fallback)
 2. **Evaluate** — Fetch each job description and run a structured A–F evaluation through an LLM (OpenAI-compatible), storing scored reports in MinIO
 3. **PDF** — Render a personalized, ATS-parseable CV from an HTML template
 4. **Track** — Manage applications in Postgres; view and edit the pipeline through the CLI or Next.js web dashboard

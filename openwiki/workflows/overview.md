@@ -27,10 +27,8 @@ npm run scan:fallback # API + Playwright browser fallback
 
 **Data Flow:**
 1. Load scan targets from Postgres (`Portal`, `FilterKeyword` tables)
-2. For each enabled company, fetch jobs using one of four methods:
-   - **Greenhouse API** (fast, structured)
-   - **Ashby API** (fast, structured)
-   - **Lever API** (fast, structured)
+2. For each enabled company, fetch jobs one of two ways:
+   - **Job-board API** (fast, structured) — Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
    - **Playwright** (fallback for non-API boards)
 3. Filter by title keywords (positive/negative), engineering relevance, location
 4. Deduplicate by URL against existing Postgres rows
@@ -38,7 +36,7 @@ npm run scan:fallback # API + Playwright browser fallback
 
 **Key Files:**
 - `src/cli/scan.ts` — Main CLI orchestrator
-- `src/lib/scanner.ts` — Job board integrations
+- `src/lib/scanner.ts`, `src/lib/sources/` — Job board integrations
 - `src/lib/matching.ts` — Title/location/engineering filters
 - `src/lib/portals-db.ts` — Load Portal + FilterKeyword from Postgres
 

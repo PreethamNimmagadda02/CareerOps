@@ -4,8 +4,8 @@
 
 CareerOps automates the repetitive parts of a focused job search:
 
-1. **Scan** — discover relevant roles across the companies stored in Postgres (Greenhouse / Ashby / Lever APIs, with a Playwright browser fallback).
-2. **Evaluate** — fetch each job description and run a structured A–F evaluation through an OpenAI-compatible LLM, storing a scored report per role in Nextcloud.
+1. **Scan** — discover relevant roles across the companies stored in Postgres (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio and Workday job boards, with a Playwright browser fallback for the rest).
+2. **Evaluate** — fetch each job description and run a structured A–F evaluation through an OpenAI-compatible LLM, storing a scored report per role in MinIO.
 3. **PDF** — render a personalized, ATS-parseable CV from an HTML template.
 4. **Track** — applications live in Postgres; manage the pipeline through the `tracker` CLI **or** the web dashboard (Next.js).
 
@@ -14,7 +14,7 @@ CareerOps automates the repetitive parts of a focused job search:
 ## Requirements
 
 - **Node.js >= 20** (developed on Node 22)
-- **PostgreSQL** (applications store) and **Nextcloud** (report storage) — both provided by `docker compose up`
+- **PostgreSQL** (applications store) and **MinIO** (report storage) — both provided by `docker compose up`
 - Playwright's Chromium (installed automatically with the `playwright` dependency; run `npx playwright install chromium` if missing)
 
 ## Setup
@@ -50,15 +50,15 @@ All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/p
 | `npm run tailor -- --application <id>` | Tailor the résumé for one job: the AI picks and rewords lines from the CV, and every line is checked against the CV before it's saved as a draft to review. The worker runs it when the user presses "Tailor my résumé". |
 | `npm run render-cv -- --application <id>` | Make the PDF of an approved tailored résumé and store it for download from the job's row. The worker runs it when the user presses "Approve and make PDF". |
 | `npm run pdf -- <in.html> <out.pdf> [--format=a4\|letter]` | Render an HTML CV to PDF. |
-| `npm run tracker -- list\|add\|update\|save` | Read/write applications in Postgres and reports in Nextcloud. |
+| `npm run tracker -- list\|add\|update\|save` | Read/write applications in Postgres and reports in MinIO. |
 
 ### Typical flow
 
 ```bash
-docker compose up -d      # start Postgres + Nextcloud
+docker compose up -d      # start Postgres + MinIO
 npm run portals -- import scripts/portals.json # add the shared company list; existing rows are left alone
 npm run scan:fallback     # discover roles → adds shortlist to Postgres
-npm run evaluate:all      # score pending roles → reports to Nextcloud, rows to Postgres
+npm run evaluate:all      # score pending roles → reports to MinIO, rows to Postgres
 cd web && npm run dev      # browse the pipeline (web UI at http://localhost:3000)
 ```
 
@@ -88,7 +88,7 @@ src/
     scan.ts         Job-board scanner (reads targets from Postgres)
     evaluate.ts     LLM evaluation agent
     pdf.ts          HTML → PDF renderer
-    tracker.ts      Persist applications (Postgres) + reports (Nextcloud)
+    tracker.ts      Persist applications (Postgres) + reports (MinIO)
     portals.ts      Migrate/list scan targets in Postgres
   lib/              Pure, unit-tested building blocks
     args.ts         Argv parsing
@@ -99,14 +99,16 @@ src/
     llm.ts          Provider resolution + chat completion
     logger.ts       Leveled console logging
     matching.ts     Title/engineering/location/high-signal filters
-    nextcloud.ts    Report upload via WebDAV
+    minio.ts        Report and file storage (MinIO, S3 in production)
     paths.ts        Centralized project paths
     pdf.ts          Chromium PDF rendering
     portals-db.ts   Postgres-backed scan config (loadConfigFromDb)
     prompt.ts       Evaluation prompt + score parsing
-    scanner.ts      Greenhouse/Ashby/Lever + browser scraping
+    scanner.ts      Reads a company's job board, or its careers page in a browser
+    sources/        One reader per job board: Greenhouse, Lever, Ashby,
+                    SmartRecruiters, Workable, Recruitee, Personio, Workday
     text.ts         String helpers (slugify, dedup keys, ...)
-    tracker.ts      Postgres reads/writes + Nextcloud report writing
+    tracker.ts      Postgres reads/writes + MinIO report writing
   types.ts          Shared domain types
 tests/              Vitest unit tests
 web/                Next.js web dashboard (App Router + Tailwind + shadcn-style UI)
@@ -119,7 +121,7 @@ web/                Next.js web dashboard (App Router + Tailwind + shadcn-style 
 ## Web dashboard
 
 A Next.js dashboard lives in `web/`. It reads applications from Postgres and
-reports from Nextcloud through a small REST API, so it stays in sync with the CLI.
+reports from MinIO through a small REST API, so it stays in sync with the CLI.
 
 ```bash
 cd web
@@ -181,9 +183,15 @@ docker run --rm --env-file .env -v "$PWD:/work" -w /work \
 ## Data & privacy
 
 Personal data is **git-ignored** by design (`cv.md`, `config/profile.yml`,
-`data/*`, `output/*`). Applications and scan targets live in Postgres; reports
-live in Nextcloud — none of this is in the repo. Secrets live only in `.env`
-(also git-ignored); never commit real API keys — see `.env.example`.
+`output/*`), and so are the visa sponsor lists you download to `data/uscis/` and
+`data/sponsors/`. Applications and scan targets live in Postgres, profiles and
+CVs in DynamoDB, and reports, uploaded résumés and PDFs in MinIO (S3 in
+production) — none of this is in the repo. Secrets live only in `.env` (also
+git-ignored); never commit real API keys — see `.env.example`.
+
+In the web dashboard, `/privacy` says what is stored about a user, who else sees
+it and how long it is kept. Under "Your data" in their profile, a user can
+download a copy of it or delete their account.
 
 ## License
 

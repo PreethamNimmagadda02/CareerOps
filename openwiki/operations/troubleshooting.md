@@ -71,7 +71,7 @@ npm run scan
 
 **Fix:**
 ```bash
-npm run portals -- add --name "Acme" --url "https://acme.ashbyhq.com"
+npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 npm run scan
 ```
 
@@ -88,7 +88,7 @@ npm run portals -- keywords list
 npm run portals -- list
 
 # Check if jobs exist on websites
-curl "https://acme.ashbyhq.com"
+curl "https://jobs.ashbyhq.com/acme"
 ```
 
 **Fix:**

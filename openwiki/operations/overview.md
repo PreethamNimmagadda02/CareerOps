@@ -289,7 +289,7 @@ npm run portals -- keywords list
 **Fix:**
 ```bash
 # Add a portal if missing
-npm run portals -- add --name "Acme" --url "https://acme.ashbyhq.com/..."
+npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 
 # Add positive keywords if missing
 npm run portals -- keywords add --kind positive --value "software engineer"

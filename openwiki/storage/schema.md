@@ -41,7 +41,7 @@ Job applications, the core data entity.
 **Fields:**
 - `id` (UUID, PK) — UUID primary key
 - `userId` (String, FK) — Owner user
-- `date` (String) — Application date (YYYY-MM-DD)
+- `date` (String) — The day the job was added (YYYY-MM-DD); `appliedAt` is when the user applied
 - `company` (String) — Company name
 - `role` (String) — Job title
 - `score` (String) — Score string (e.g., "4.5/5")

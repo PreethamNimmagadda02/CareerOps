@@ -26,12 +26,13 @@ This document describes the **Profile View** page (`web/components/profile-view.
 | `section-resume` | Résumé / CV file | Upload/replace/delete PDF/Word, auto‑fill button | Drag‑and‑drop area, status notices, download link |
 | `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | Simple form fields |
 | `section-career` | Career Profile | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
-| `section-work` | Work Preferences | Compensation (target range, minimum, currency), location flexibility, timezone, visa status, remote/open‑to‑hybrid flag | Grouped input rows, combined “flexibility” text field |
-| `section-matching` | Job Matching | Desired job titles, preferred locations, remote ok toggle, titles to avoid | Chips input, badge *“Required for scans”* when incomplete |
+| `section-work` | Work Preferences | Target salary (from, to, currency, a year / month / hour), minimum, salary note, countries where the user can work without a visa sponsor, languages they can work in, timezone, country, visa status, remote / location flexibility | Grouped input rows, country and language pickers, combined “flexibility” text field |
+| `section-matching` | Job Matching | Desired job titles, titles to avoid, preferred locations, eligible work locations (optional), remote work toggle | Chips input, badge *“Required for scans”* when incomplete |
 | `section-experience` | Work Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
 | `section-education` | Education | Institution, degree, field, location, period |
 | `section-skills` | Skills | Category + list of items (repeatable) |
 | `section-certLang` | Certifications & Languages | Certification name/issuer/date, language + proficiency |
+| `section-data` | Your data | “Download my data” and “Delete my account” (type DELETE to confirm) | Link to `/privacy` |
 
 ### Profile Completeness Banner
 
@@ -65,7 +66,7 @@ This document describes the **Profile View** page (`web/components/profile-view.
 
 - **Twitter** field removed from `candidate` (no longer displayed).
 - **Archetype `level`** and **fit** UI collapsed; only `name` and a simplified `fit` selection remain.
-- Duplicate location fields merged – city/country lives solely in *Personal Info*; onsite availability merged into a free‑form *flexibility* field.
+- Duplicate location fields merged – *Personal Info* has the location shown on the CV, *Work Preferences* the country the user lives in; onsite availability merged into a free‑form *flexibility* field.
 
 ---
 

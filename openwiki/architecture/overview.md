@@ -59,7 +59,8 @@ This document explains how CareerOps is structured, how data flows through the s
 ```
 Postgres (Portal + FilterKeyword) 
     ↓
-scanner.ts (Greenhouse/Ashby/Lever/Playwright)
+scanner.ts + sources/ (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday;
+  Playwright for the rest)
     ↓
 Title matching (matching.ts: title, location, engineering)
     ↓
@@ -310,9 +311,9 @@ See [Operations & Maintenance](../operations/overview.md) for deployment details
 
 ### Add a New Job Board Scanner
 
-1. Add scanner logic to `src/lib/scanner.ts` (new `case "boardName":` in `scanCompany()`)
-2. Add test in `tests/scanner.test.ts`
-3. Register the board in `Portal.api` column or auto-detect from domain
+1. Add a reader in `src/lib/sources/` (a `JobSource`; `lever.ts` is a short one) and its name to `BoardType` in `src/types.ts`
+2. List it in `SOURCES` in `src/lib/sources/index.ts`; its `slugFrom()` recognises the board's careers URLs
+3. Add tests in `tests/`, next to `sources.test.ts`
 4. Run `npm run scan` to test
 
 ### Add a New LLM Provider

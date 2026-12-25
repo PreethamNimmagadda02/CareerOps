@@ -226,6 +226,48 @@ GitHub Actions will automatically:
 
 ---
 
+## This Release
+
+Do these in order. Steps 1–3 come before the merge to `main`.
+
+1. **Plan and apply Terraform.** CI doesn't run it. Deleting an account needs
+   two S3 permissions this release adds, `s3:ListBucketVersions` and
+   `s3:DeleteObjectVersion`. Without them every account deletion fails.
+
+   ```bash
+   terraform -chdir=deploy/terraform plan
+   terraform -chdir=deploy/terraform apply
+   ```
+
+   The plan should add those two permissions to
+   `aws_iam_role_policy.ecs_task_s3`, and make the scanner changes listed under
+   "Background refreshes" if they were never applied. If it changes anything
+   else, stop and find out why first.
+2. **Set `PRIVACY_CONTACT`** in `web/lib/privacy.ts` to the address people
+   should write to about their data. Until then `/privacy` says "Contact
+   address to be added."
+3. **Read `/privacy`** (run `npm run dev` in `web/`, then open
+   http://localhost:3000/privacy) and check that it is true for your setup, such
+   as the AI provider and where the data is stored.
+4. **Merge to `main`.** GitHub Actions builds the image, runs the database
+   migrations and deploys. Wait for "Deploy to AWS" to finish.
+5. **Add the new companies.** Set up the tunnel and `PROD_DB_URL` with steps 3
+   and 4 of "Load USCIS H-1B data", then run this from the project root. The
+   dry run lists the companies it would add and writes nothing. Companies
+   already there are never changed. The next scheduled scan reads the new ones.
+
+   ```bash
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run portals -- import scripts/portals.json --dry-run
+   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+     npm run portals -- import scripts/portals.json
+   ```
+
+6. **Import the visa sponsor lists**, each with `--dry-run` first: see "Load
+   USCIS H-1B data" and "Load other countries' sponsor registers".
+
+---
+
 ## Day-to-Day Operations
 
 ### View logs
@@ -337,6 +379,9 @@ drops everything from the `?` on.
 psql "${PROD_DB_URL%%\?*}" -c "DELETE FROM \"EmployerSponsorship\" WHERE country <> 'US' OR source <> 'uscis-h1b'"
 ```
 
+An older release that already checks eligibility also shows "Needs English" on
+jobs the new code scored, until they are scored again.
+
 1. **Download the file by hand.**
    - The UK: gov.uk's
      ["Register of licensed sponsors: workers"](https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers).
@@ -396,8 +441,8 @@ To start the worker, the scanner's ECS task needs `ECS_CLUSTER_NAME` and
 `WORKER_SERVICE_NAME`, as the app and worker tasks already have.
 `deploy/terraform/eventbridge.tf` sets them, but CI deploys images and doesn't
 run Terraform. Until someone applies it, refreshes are queued but wait until
-the worker starts for some other reason. Do this once, after the change that
-added them has deployed:
+the worker starts for some other reason. Do this once. Step 1 of "This Release"
+is the same plan and apply, so it covers this too:
 
 1. **Preview the change** from the project root.
 
@@ -408,7 +453,8 @@ added them has deployed:
    The scanner task definition (`aws_ecs_task_definition.scanner`) should be
    replaced by a new revision whose only change is the two variables above.
    The schedule (`aws_scheduler_schedule.scan`) follows it to the new
-   revision. If the plan changes anything else, stop and find out why first.
+   revision. The plan can also add the two S3 permissions from "This Release".
+   If it changes anything else, stop and find out why first.
 2. **Apply it.**
 
    ```bash

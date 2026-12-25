@@ -46,8 +46,10 @@ GET /api/applications
       "jobUrl": "https://jobs.anthropic.com/...",
       "archetype": "AI Platform",
       "tldr": "Build AI infrastructure for model training",
-      "remote": true,
-      "comp": "$180–220K + equity"
+      "remote": "Hybrid, 2 days in the office",
+      "comp": "EUR 85,000–105,000 a year",
+      "location": "Berlin, Germany",
+      "appliedAt": null
     }
   ]
 }
@@ -59,7 +61,7 @@ GET /api/applications
 **Filters:** (implemented in component)
 - Status tab (Evaluated, Applied, Interview, etc.)
 - Sort (score, date, company, status)
-- Search (company name)
+- Search (company, role, location, notes, status; accents ignored)
 
 #### PATCH /api/applications
 
@@ -263,6 +265,31 @@ file: <pdf-file>
 { "error": "File must be a PDF" }  // 400
 { "error": "File too large (max 10MB)" }  // 413
 ```
+
+### Your data
+
+#### GET /api/account/export
+
+Download everything kept about the signed-in user as one JSON file. The résumé, reports and tailored PDFs are listed by name. One download per 10 seconds.
+
+#### POST /api/account/delete
+
+Delete the signed-in user's account and everything in it: files, profile, CV and database rows. It can't be undone.
+
+**Request:**
+```
+POST /api/account/delete
+Content-Type: application/json
+
+{ "confirm": "DELETE" }
+```
+
+**Response:** `200 OK`
+```json
+{ "ok": true }
+```
+
+`409` means a run is still stopping and nothing was deleted. `500` means it stopped part-way: send it again to finish.
 
 ### Keywords
 

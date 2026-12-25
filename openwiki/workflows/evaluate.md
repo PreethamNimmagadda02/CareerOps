@@ -174,14 +174,14 @@ Assessment: Downleveled by 1 level. Acceptable because:
 
 ### **D) Compensation**
 
-- **Estimated salary range** for the role, location, and seniority
+- **Estimated pay range** for the role in the job's country and currency, with your own currency beside it when it differs
 - **Does it match your target?** (from your profile)
 - **Total comp estimate** (salary + equity/bonus)
 
 Example:
 ```
-Estimated Range: $180–220K base + 20% bonus + RSUs
-Your Target: $200K base + equity
+Estimated Range: EUR 85,000–105,000 a year (about CHF 80,000–99,000)
+Your Target: CHF 90,000 a year
 Assessment: ✓ Meets target, upper end
 ```
 
@@ -276,23 +276,30 @@ npm run dynamo:cv  # Reads from /cv.md and uploads to DynamoDB
 
 **Example profile (YAML):**
 ```yaml
-name: John Doe
+candidate:
+  full_name: John Doe
+  location: São Paulo, Brazil
 target_roles:
-  - AI Platform Engineer
-  - LLMOps Engineer
-target_salary: 200000
-target_location: Remote or San Francisco
-excluded_roles:
-  - QA Engineer
-  - Sales Engineer
-skills:
-  - Python
-  - Rust
-  - Kubernetes
-  - LLMs
-education:
-  - BS Computer Science, MIT
+  primary: [AI Platform Engineer, LLMOps Engineer]
+narrative:
+  headline: Platform engineer for AI teams
+compensation:
+  min_amount: 240000
+  max_amount: 300000
+  currency_code: BRL
+  period: year               # year, month or hour
+location:
+  country: Brazil
+  visa_status: Brazilian citizen
+  work_countries: [BR]       # where you can work without a visa sponsor
+matching:
+  include_titles: [AI Platform Engineer, LLMOps Engineer]
+  exclude_titles: [QA Engineer, Sales Engineer]
+  preferred_locations: [São Paulo, Portugal]
+  remote_ok: true
 ```
+
+Skills and education are part of the CV, not the profile.
 
 **Upload profile to DynamoDB:**
 ```bash
