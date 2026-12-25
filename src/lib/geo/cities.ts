@@ -34,31 +34,47 @@ export interface City {
 export const CITIES: readonly City[] = [
   // ——— Asia ———
   // India
-  { key: "bengaluru|IN", country: "IN", names: ["Bengaluru", "Bangalore"] },
-  { key: "mumbai|IN", country: "IN", names: ["Mumbai", "Bombay"] },
-  { key: "delhi|IN", country: "IN", names: ["Delhi", "New Delhi", "Delhi NCR"] },
-  { key: "gurugram|IN", country: "IN", names: ["Gurugram", "Gurgaon"] },
-  { key: "noida|IN", country: "IN", names: ["Noida"] },
-  { key: "hyderabad|IN", country: "IN", names: ["Hyderabad"] },
-  { key: "chennai|IN", country: "IN", names: ["Chennai", "Madras"] },
-  { key: "kolkata|IN", country: "IN", names: ["Kolkata", "Calcutta"] },
-  { key: "pune|IN", country: "IN", names: ["Pune", "Poona"] },
-  { key: "ahmedabad|IN", country: "IN", names: ["Ahmedabad"] },
-  { key: "jaipur|IN", country: "IN", names: ["Jaipur"] },
-  { key: "chandigarh|IN", country: "IN", names: ["Chandigarh"] },
-  { key: "mohali|IN", country: "IN", names: ["Mohali"] },
-  { key: "kochi|IN", country: "IN", names: ["Kochi", "Cochin"] },
-  { key: "thiruvananthapuram|IN", country: "IN", names: ["Thiruvananthapuram", "Trivandrum"] },
-  { key: "coimbatore|IN", country: "IN", names: ["Coimbatore"] },
-  { key: "indore|IN", country: "IN", names: ["Indore"] },
-  { key: "nagpur|IN", country: "IN", names: ["Nagpur"] },
-  { key: "lucknow|IN", country: "IN", names: ["Lucknow"] },
-  { key: "bhubaneswar|IN", country: "IN", names: ["Bhubaneswar"] },
-  { key: "mysuru|IN", country: "IN", names: ["Mysuru", "Mysore"] },
-  { key: "mangaluru|IN", country: "IN", names: ["Mangaluru", "Mangalore"] },
-  { key: "visakhapatnam|IN", country: "IN", names: ["Visakhapatnam", "Vizag"] },
-  { key: "vadodara|IN", country: "IN", names: ["Vadodara", "Baroda"] },
-  { key: "navi mumbai|IN", country: "IN", names: ["Navi Mumbai"] },
+  {
+    key: "bengaluru|IN",
+    country: "IN",
+    names: ["Bengaluru", "Bangalore", "बेंगलुरु", "बैंगलोर", "ಬೆಂಗಳೂರು"],
+  },
+  { key: "mumbai|IN", country: "IN", names: ["Mumbai", "Bombay", "मुंबई", "मुम्बई"] },
+  {
+    key: "delhi|IN",
+    country: "IN",
+    names: ["Delhi", "New Delhi", "Delhi NCR", "दिल्ली", "नई दिल्ली"],
+  },
+  { key: "gurugram|IN", country: "IN", names: ["Gurugram", "Gurgaon", "गुरुग्राम", "गुड़गांव"] },
+  { key: "noida|IN", country: "IN", names: ["Noida", "नोएडा"] },
+  { key: "hyderabad|IN", country: "IN", names: ["Hyderabad", "हैदराबाद", "హైదరాబాద్"] },
+  { key: "chennai|IN", country: "IN", names: ["Chennai", "Madras", "चेन्नई", "சென்னை"] },
+  { key: "kolkata|IN", country: "IN", names: ["Kolkata", "Calcutta", "कोलकाता", "কলকাতা"] },
+  { key: "pune|IN", country: "IN", names: ["Pune", "Poona", "पुणे"] },
+  { key: "ahmedabad|IN", country: "IN", names: ["Ahmedabad", "अहमदाबाद", "અમદાવાદ"] },
+  { key: "jaipur|IN", country: "IN", names: ["Jaipur", "जयपुर"] },
+  { key: "chandigarh|IN", country: "IN", names: ["Chandigarh", "चंडीगढ़", "ਚੰਡੀਗੜ੍ਹ"] },
+  { key: "mohali|IN", country: "IN", names: ["Mohali", "मोहाली", "ਮੋਹਾਲੀ"] },
+  { key: "kochi|IN", country: "IN", names: ["Kochi", "Cochin", "कोच्चि", "കൊച്ചി"] },
+  {
+    key: "thiruvananthapuram|IN",
+    country: "IN",
+    names: ["Thiruvananthapuram", "Trivandrum", "तिरुवनंतपुरम", "തിരുവനന്തപുരം"],
+  },
+  { key: "coimbatore|IN", country: "IN", names: ["Coimbatore", "कोयंबटूर", "கோயம்புத்தூர்"] },
+  { key: "indore|IN", country: "IN", names: ["Indore", "इंदौर"] },
+  { key: "nagpur|IN", country: "IN", names: ["Nagpur", "नागपुर", "नागपूर"] },
+  { key: "lucknow|IN", country: "IN", names: ["Lucknow", "लखनऊ"] },
+  { key: "bhubaneswar|IN", country: "IN", names: ["Bhubaneswar", "भुवनेश्वर", "ଭୁବନେଶ୍ୱର"] },
+  { key: "mysuru|IN", country: "IN", names: ["Mysuru", "Mysore", "मैसूर", "ಮೈಸೂರು"] },
+  { key: "mangaluru|IN", country: "IN", names: ["Mangaluru", "Mangalore", "मंगलुरु", "ಮಂಗಳೂರು"] },
+  {
+    key: "visakhapatnam|IN",
+    country: "IN",
+    names: ["Visakhapatnam", "Vizag", "विशाखापट्टनम", "విశాఖపట్నం"],
+  },
+  { key: "vadodara|IN", country: "IN", names: ["Vadodara", "Baroda", "वडोदरा", "વડોદરા"] },
+  { key: "navi mumbai|IN", country: "IN", names: ["Navi Mumbai", "नवी मुंबई"] },
   // China
   { key: "beijing|CN", country: "CN", names: ["Beijing", "北京", "Peking"] },
   { key: "shanghai|CN", country: "CN", names: ["Shanghai", "上海"] },
@@ -966,6 +982,25 @@ export const CITY_CODES: Readonly<Record<string, string>> = {
  */
 export const CITY_CODES_BESIDE_A_CITY: Readonly<Record<string, string>> = {
   SEA: "seattle|US",
+};
+
+/**
+ * Towns and districts that share a hub's name, by the city they are written with: in "San
+ * Francisco, Córdoba, Argentina" the first is a town in the province of Córdoba, and in "Waterloo,
+ * London, UK" a district. Only pairs the author is sure of, and that nobody would write for two
+ * offices: "San Francisco, Buenos Aires, Argentina" is such a list, so it isn't here.
+ */
+export const HUB_NAMESAKES: Readonly<Record<string, readonly string[]>> = {
+  "buenos aires|AR": ["Palermo"],
+  "cordoba|AR": ["San Francisco"],
+  "heredia|CR": ["San Francisco"],
+  "london|GB": ["Victoria", "Waterloo"],
+  "makati|PH": ["San Antonio"],
+  "panama city|PA": ["San Francisco"],
+  "pasig|PH": ["San Antonio"],
+  "pretoria|ZA": ["Menlo Park"],
+  "sydney|AU": ["Alexandria", "Liverpool", "Waterloo"],
+  "valparaiso|CL": ["San Antonio"],
 };
 
 /** Every city one of whose names has this nameKey; built lazily; [] when none. */

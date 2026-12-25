@@ -329,3 +329,51 @@ describe("a code typed after its city", () => {
     for (const job of others) expect(match([typed], job).eligible, job).toBe(false);
   });
 });
+
+describe("a place listed with its country, and a town of that name in another", () => {
+  it.each([
+    [["san francisco, united states"], ["San Francisco, Córdoba, Argentina"]],
+    [["san francisco, ca"], ["San Francisco, Córdoba, Argentina", "San Francisco, Argentina"]],
+    [["san francisco, united states"], ["San Francisco, Heredia, Costa Rica"]],
+    [["san antonio, united states"], ["San Antonio, Valparaíso, Chile"]],
+    [["palermo, italy"], ["Palermo, Buenos Aires, Argentina"]],
+  ])("%j doesn't match %j", (preferred, jobs) => {
+    for (const job of jobs) {
+      expect(match(preferred, job), job).toMatchObject({ eligible: false, preferred: false });
+    }
+  });
+
+  it.each([
+    [
+      ["san francisco, united states"],
+      [
+        "San Francisco",
+        "San Francisco, CA",
+        "San Francisco, California, United States",
+        "San Francisco / Córdoba, Argentina",
+        "San Francisco, Buenos Aires, Argentina",
+        "San Francisco, Toronto, Canada",
+      ],
+    ],
+    [["london, united kingdom"], ["London, Berlin, Germany", "London, Montreal, Singapore"]],
+    [["córdoba, argentina"], ["Córdoba", "San Francisco, Córdoba, Argentina"]],
+  ])("%j still matches %j", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+});
+
+describe("an Indian city in its own scripts", () => {
+  it.each([
+    [["bangalore"], ["बेंगलुरु", "ಬೆಂಗಳೂರು, ಕರ್ನಾಟಕ", "बेंगलुरु, भारत"]],
+    [["ಬೆಂಗಳೂರು"], ["Bengaluru", "Bangalore, India"]],
+    [["mumbai, india"], ["मुंबई"]],
+    [["சென்னை"], ["Chennai, Tamil Nadu"]],
+  ])("%j matches %j", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+
+  it("isn't another city", () => {
+    expect(match(["mumbai"], "नवी मुंबई").preferred).toBe(false);
+    expect(match(["pune"], "बेंगलुरु").preferred).toBe(false);
+  });
+});

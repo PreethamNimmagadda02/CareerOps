@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY } from "../src/lib/geo/cities.js";
+import {
+  CITIES,
+  citiesNamed,
+  CITY_CODES,
+  CITY_CODES_BESIDE_A_CITY,
+  HUB_NAMESAKES,
+} from "../src/lib/geo/cities.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
 import {
   clearPlaceCache,
@@ -592,7 +598,66 @@ describe("locationWithCountry on long input", () => {
   });
 });
 
+describe("a town or district that shares a hub's name", () => {
+  it.each<Row>([
+    ["San Francisco, Córdoba, Argentina", ["AR"], ["cordoba|AR"]],
+    ["San Francisco, Cordoba, Argentina (Hybrid)", ["AR"], ["cordoba|AR"]],
+    ["San Antonio, Valparaíso, Chile", ["CL"], ["valparaiso|CL"]],
+    ["San Francisco, Heredia, Costa Rica", ["CR"], ["heredia|CR"]],
+    ["San Antonio, Pasig, Philippines", ["PH"], ["pasig|PH"]],
+    ["Palermo, Buenos Aires, Argentina", ["AR"], ["buenos aires|AR"]],
+    ["Alexandria, Sydney, Australia", ["AU"], ["sydney|AU"]],
+    ["Waterloo, London, UK", ["GB"], ["london|GB"]],
+    ["Menlo Park, Pretoria, South Africa", ["ZA"], ["pretoria|ZA"]],
+  ])("%s", (text, countries, cities) => {
+    expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it.each<Row>([
+    // A list of offices is written the same way, so any pair the table doesn't hold keeps both.
+    ["London, Berlin, Germany", ["GB", "DE"], ["london|GB", "berlin|DE"]],
+    ["London, New York, USA", ["GB", "US"], ["london|GB", "new york|US"]],
+    [
+      "San Francisco, Buenos Aires, Argentina",
+      ["US", "AR"],
+      ["san francisco|US", "buenos aires|AR"],
+    ],
+    [
+      "London, Montreal, Singapore",
+      ["GB", "CA", "SG"],
+      ["london|GB", "montreal|CA", "singapore|SG"],
+    ],
+    // So does a pair it holds, when anything but a comma joins the two or no country follows.
+    ["San Francisco or Córdoba, Argentina", ["US", "AR"], ["san francisco|US", "cordoba|AR"]],
+    ["San Francisco / Córdoba, Argentina", ["US", "AR"], ["san francisco|US", "cordoba|AR"]],
+    ["San Francisco & Córdoba, Argentina", ["US", "AR"], ["san francisco|US", "cordoba|AR"]],
+    ["San Francisco, CA, Córdoba, Argentina", ["US", "AR"], ["san francisco|US", "cordoba|AR"]],
+    ["San Francisco, Córdoba", ["US", "AR"], ["san francisco|US", "cordoba|AR"]],
+    ["Córdoba, San Francisco, United States", ["US", "AR"], ["cordoba|AR", "san francisco|US"]],
+  ])("keeps both of %s", (text, countries, cities) => {
+    const info = placeInfo(text);
+    expect(new Set(info.countries)).toEqual(new Set(countries));
+    expect(new Set(info.cities)).toEqual(new Set(cities));
+  });
+});
+
 describe("place data", () => {
+  it("writes each hub's namesake with a city of the table, and another city's name", () => {
+    const keys = new Set(CITIES.map((city) => city.key));
+    for (const [city, names] of Object.entries(HUB_NAMESAKES)) {
+      expect(keys.has(city), city).toBe(true);
+      for (const name of names) {
+        const hubs = citiesNamed(name);
+        expect(hubs.length, name).toBeGreaterThan(0);
+        const country = city.slice(city.indexOf("|") + 1);
+        expect(
+          hubs.map((hub) => hub.country),
+          name,
+        ).not.toContain(country);
+      }
+    }
+  });
+
   it("reads every city code as a city in the city table", () => {
     const keys = new Set(CITIES.map((city) => city.key));
     for (const [code, key] of Object.entries(CITY_CODES)) {

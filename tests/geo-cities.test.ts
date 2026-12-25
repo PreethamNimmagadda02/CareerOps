@@ -6,6 +6,38 @@ import { foldText, nameKey } from "../src/lib/geo/fold.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { subdivisionCountry } from "../src/lib/geo/subdivisions.js";
 
+/**
+ * Indian cities in Hindi and in their state's own script. "Mumbai" and "Pune" are written the same
+ * in Marathi as in Hindi, but for a spelling or two.
+ */
+const INDIAN_NAMES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["bengaluru|IN", ["बेंगलुरु", "बैंगलोर", "ಬೆಂಗಳೂರು"]],
+  ["mumbai|IN", ["मुंबई", "मुम्बई"]],
+  ["navi mumbai|IN", ["नवी मुंबई"]],
+  ["delhi|IN", ["दिल्ली", "नई दिल्ली"]],
+  ["gurugram|IN", ["गुरुग्राम", "गुड़गांव"]],
+  ["noida|IN", ["नोएडा"]],
+  ["hyderabad|IN", ["हैदराबाद", "హైదరాబాద్"]],
+  ["chennai|IN", ["चेन्नई", "சென்னை"]],
+  ["kolkata|IN", ["कोलकाता", "কলকাতা"]],
+  ["pune|IN", ["पुणे"]],
+  ["ahmedabad|IN", ["अहमदाबाद", "અમદાવાદ"]],
+  ["vadodara|IN", ["वडोदरा", "વડોદરા"]],
+  ["jaipur|IN", ["जयपुर"]],
+  ["chandigarh|IN", ["चंडीगढ़", "ਚੰਡੀਗੜ੍ਹ"]],
+  ["mohali|IN", ["मोहाली", "ਮੋਹਾਲੀ"]],
+  ["kochi|IN", ["कोच्चि", "കൊച്ചി"]],
+  ["thiruvananthapuram|IN", ["तिरुवनंतपुरम", "തിരുവനന്തപുരം"]],
+  ["coimbatore|IN", ["कोयंबटूर", "கோயம்புத்தூர்"]],
+  ["indore|IN", ["इंदौर"]],
+  ["nagpur|IN", ["नागपुर", "नागपूर"]],
+  ["lucknow|IN", ["लखनऊ"]],
+  ["bhubaneswar|IN", ["भुवनेश्वर", "ଭୁବନେଶ୍ୱର"]],
+  ["mysuru|IN", ["मैसूर", "ಮೈಸೂರು"]],
+  ["mangaluru|IN", ["मंगलुरु", "ಮಂಗಳೂರು"]],
+  ["visakhapatnam|IN", ["विशाखापट्टनम", "విశాఖపట్నం"]],
+];
+
 /** [key, names] rows: every name must find exactly that one city. */
 const SAMPLE: ReadonlyArray<readonly [string, readonly string[]]> = [
   // Asia
@@ -17,6 +49,7 @@ const SAMPLE: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["pune|IN", ["Poona"]],
   ["delhi|IN", ["New Delhi"]],
   ["hyderabad|IN", ["Hyderabad"]],
+  ...INDIAN_NAMES,
   ["tokyo|JP", ["東京", "東京都"]],
   ["osaka|JP", ["大阪"]],
   ["seoul|KR", ["서울"]],
