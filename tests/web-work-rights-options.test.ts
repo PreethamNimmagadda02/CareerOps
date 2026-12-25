@@ -269,6 +269,20 @@ describe("final review I5: free-movement partners", () => {
     expect(addCountry([], "APAC")).toEqual({ codes: [], error: COUNTRY_ERROR });
   });
 
+  it.each(["Benelux", "DACH", "Baltics", "Nordics", "Scandinavia"])(
+    "refuses %j: only the EU, the EEA and Schengen use the shortcut (re-review minor 4)",
+    (typed) => {
+      expect(addCountry(["IN"], typed)).toEqual({ codes: ["IN"], error: COUNTRY_ERROR });
+    },
+  );
+
+  it.each(["E.U.", "the European Union", "schengen area", "EEA "])(
+    "takes the spelling %j",
+    (typed) => {
+      expect(addCountry([], typed)).toEqual({ codes: EEA_AND_CH, error: null });
+    },
+  );
+
   it("offers the rest of the EU/EEA and Switzerland once one member is listed", () => {
     expect(areaOffers(["DE"])).toEqual([
       {

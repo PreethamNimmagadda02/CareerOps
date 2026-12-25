@@ -1,3 +1,6 @@
+/** Any dash (`\p{Pd}`: the hyphen, en and em dashes, …) or the minus sign. */
+const STARTS_WITH_DASH = /^[\p{Pd}\u2212]/u;
+
 /** Lightweight argv parsing helpers (no external dependency). */
 export class Args {
   private readonly argv: string[];
@@ -32,12 +35,13 @@ export class Args {
   }
 
   /**
-   * The arguments that look like flags ("--…") but aren't exactly one of `known`, in order:
-   * "--dryrun", "--year=2025", a bare "--". Opt-in: a CLI that must not run on a mistyped flag
-   * checks this first, since `has` and `get` simply don't see one.
+   * The arguments that start with a dash but aren't exactly one of `known`, in order: "--dryrun",
+   * "--year=2025", "-dry-run", and "–dry-run" with a dash pasted from a document. Opt-in: a CLI that
+   * must not run on a mistyped flag checks this first, since `has` and `get` simply don't see one. A
+   * file whose name starts with a dash is given as "./-name".
    */
   unknownFlags(known: readonly string[]): string[] {
-    return this.argv.filter((arg) => arg.startsWith("--") && !known.includes(arg));
+    return this.argv.filter((arg) => STARTS_WITH_DASH.test(arg) && !known.includes(arg));
   }
 
   /** Positional (non-flag, non-option-value) arguments. */

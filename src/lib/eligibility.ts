@@ -36,8 +36,8 @@ import {
   listItems,
   orList,
 } from "./geo/languages.js";
-import { placeInfo, unpinnedCountries } from "./geo/places.js";
-import { mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
+import { placeInfo, type PlaceInfo, unpinnedCountries } from "./geo/places.js";
+import { mentionedRegions, mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
 import {
@@ -578,9 +578,10 @@ export interface JobNeed {
  * What one location or remote-limit entry says: its countries, those it pins, and those it reads
  * only as a guess (`unpinnedCountries`: "Tamuning (GU)"), never through a region. A time-zone
  * entry has no countries, only `zoned`: those it is written with ("US time zones": US). `open`
- * holds the countries the work can be done from: all of `countries`, except that beside a place
- * the entry pins, a region counts only as a remote option ("Paris, France or Remote (EU)"), never
- * as the area an office is in ("Singapore (APAC)" is Singapore).
+ * holds the countries the work can be done from: all of `countries`, less the members of a region
+ * that holds a place the entry pins. Such a region is the area the office is in ("Singapore (APAC)"
+ * is Singapore), unless it is a remote option ("Paris, France or Remote (EU)"). Any other region is
+ * one more place ("US, EMEA").
  */
 interface Places {
   countries: readonly string[];
@@ -784,15 +785,34 @@ function withoutPins(places: Places): Places {
 }
 
 /**
+ * The countries of `info`, read from `text`, that the work can be done from beside the `pinned`
+ * ones: every one but those that come only from a region that holds a pinned country.
+ */
+function openBeside(text: string, info: PlaceInfo, pinned: readonly string[]): readonly string[] {
+  const regions = mentionedRegions(text);
+  const around = regions.filter((members) => members.some((each) => pinned.includes(each)));
+  if (around.length === 0) return info.countries;
+  const elsewhere = new Set([
+    ...info.namedCountries,
+    ...unpinnedCountries(info),
+    ...(info.remote && Array.isArray(info.remoteCountries) ? info.remoteCountries : []),
+    ...regions.filter((members) => !around.includes(members)).flat(),
+  ]);
+  return info.countries.filter(
+    (country) => elsewhere.has(country) || !around.some((members) => members.includes(country)),
+  );
+}
+
+/**
  * A job location: a whole region gives its members, pinning none; otherwise the countries
  * `placeInfo` reads, of which those still named once every region segment is blanked out are
  * pinned. Never a whole-text country name: "Remote (PT)" is Pacific Time, not Portugal. An
  * excluded place is never read where the wording says which it is (`withExclusionsSpelledOut`):
  * "LATAM (not Brazil)" is Latin America without Brazil, and "Remote (Non-US)" names no country.
  * And a location that takes a place out pins nothing at all (`holdsExclusion`), so no exclusion
- * reading can ever make a block. A region beside a pinned place opens the job to its members only
- * when it is a remote option (`Places.open`), as `locationMatch` reads it: "Singapore (APAC)" is
- * Singapore, "Paris, France or Remote (EU)" is Paris or anywhere in the EU.
+ * reading can ever make a block. A region that holds a pinned place opens the job to its members
+ * only when it is a remote option (`Places.open`): "Singapore (APAC)" is Singapore, "Paris, France
+ * or Remote (EU)" is Paris or anywhere in the EU, and "US, EMEA" is the US or anywhere in EMEA.
  */
 function readPlace(location: string | null): Places {
   if (location === null || location.trim() === "") return NO_PLACES;
@@ -806,17 +826,7 @@ function readPlace(location: string | null): Places {
   const pinned = placed.namedCountries.filter((country) => countries.includes(country));
   const unpinned = unpinnedCountries(placed).filter((country) => countries.includes(country));
   const excludes = holdsExclusion(location);
-  const remoteOption =
-    info.remote && Array.isArray(info.remoteCountries) ? info.remoteCountries : [];
-  const open =
-    excludes || pinned.length === 0
-      ? countries
-      : countries.filter(
-          (country) =>
-            pinned.includes(country) ||
-            unpinned.includes(country) ||
-            remoteOption.includes(country),
-        );
+  const open = excludes || pinned.length === 0 ? countries : openBeside(text, info, pinned);
   const read: Places = { countries, pinned, unpinned, zoned: [], open };
   return excludes ? withoutPins(read) : read;
 }

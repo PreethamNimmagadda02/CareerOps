@@ -550,6 +550,24 @@ describe("final review I3: the language the résumé is written in", () => {
     ).toEqual([{ name: "German", level: "" }]);
   });
 
+  it("adds each language when the model names more than one (re-review minor 6)", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "English and Spanish",
+      cv: { languages: [{ language: "Spanish", proficiency: "Native" }] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Spanish", level: "Native" },
+      { name: "English", level: "" },
+    ]);
+    expect(
+      normalizeExtraction({ resume_language: "English / Spanish, english" }).profile.candidate
+        .languages,
+    ).toEqual([
+      { name: "English", level: "" },
+      { name: "Spanish", level: "" },
+    ]);
+  });
+
   it("a US citizen whose English résumé lists only Spanish passes an English-only job", () => {
     const { profile } = normalizeExtraction({
       resume_language: "English",

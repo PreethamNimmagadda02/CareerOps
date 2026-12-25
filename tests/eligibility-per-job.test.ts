@@ -1376,7 +1376,7 @@ describe("final review: Italian provincial capitals written with their province 
 
   it("reads the city on its own, or with its country, as Italy", () => {
     for (const location of ["Palermo", "Monza, Italy", "Perugia (Italia)"]) {
-      expect(jobPlaces(cantSponsor, location).pinned, location).toEqual(["IT"]);
+      expect(jobPlaces(cantSponsor, location).countries, location).toEqual(["IT"]);
       expect(judgeEligibility(cantSponsor, ITALIAN, location), location).toEqual({
         status: "ok",
         reasons: [],
@@ -1401,6 +1401,109 @@ describe("final review: a saved list adds to the visa status, per job", () => {
 
   it("an H-1B holder who saved India is still blocked from a US job that can't sponsor", () => {
     expect(judgeEligibility(cantSponsor, withList("H-1B"), "Austin, TX").status).toBe("blocked");
+  });
+});
+
+describe("re-review minor 1: an added Italian city on its own is a guess", () => {
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const verdict = (country: string, location: string): string =>
+    judgeEligibility(cantSponsor, ctx({ countries: [country], known: true }, [country]), location)
+      .status;
+
+  it.each(["Ravenna", "Mantua", "Palermo", "Como", "Siena", "Modena", "Bergamo"])(
+    "a bare %j pins nothing: a US citizen gets a check, an Italian no block",
+    (location) => {
+      expect(jobPlaces(cantSponsor, location)).toMatchObject({ countries: ["IT"], pinned: [] });
+      expect(verdict("US", location)).toBe("check");
+      expect(verdict("IT", location)).not.toBe("blocked");
+    },
+  );
+
+  it.each([
+    ["Palermo Soho", "AR"],
+    ["Palermo", "AR"],
+    ["Pavia, Iloilo", "PH"],
+    ["Remoto Como Contratista", "MX"],
+    ["REMOTO COMO CONTRATISTA", "MX"],
+  ])("%j never blocks a citizen of %s", (location, country) => {
+    expect(verdict(country, location)).not.toBe("blocked");
+  });
+
+  it.each(["Palermo, Italy", "Como, IT", "Bergamo (Italia)", "Milan, Bergamo"])(
+    "%j, with Italy or a city that is certain beside it, still pins Italy",
+    (location) => {
+      expect(jobPlaces(cantSponsor, location).pinned).toEqual(["IT"]);
+      expect(verdict("US", location)).toBe("blocked");
+    },
+  );
+
+  it("the cities the table had before still pin Italy on their own", () => {
+    for (const location of ["Rome", "Milan", "Turin", "Bologna", "Florence", "Naples", "Genoa"]) {
+      expect(jobPlaces(cantSponsor, location).pinned, location).toEqual(["IT"]);
+    }
+  });
+});
+
+describe("re-review minor 2: Venice is in Italy and the US", () => {
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const italian = ctx({ countries: ["IT"], known: true }, ["IT"]);
+
+  it("never blocks an Italian citizen at Venice's own province code", () => {
+    for (const location of [
+      "Venice, VE",
+      "Venice (VE)",
+      "Venezia, VE",
+      "Venice",
+      "Venice, Italy",
+    ]) {
+      expect(judgeEligibility(cantSponsor, italian, location).status, location).not.toBe("blocked");
+    }
+    expect(jobPlaces(cantSponsor, "Venice, Italy").pinned).toEqual(["IT"]);
+  });
+
+  it.each(["Venice, CA", "Venice, FL"])("%j still reads as the US", (location) => {
+    expect(jobPlaces(cantSponsor, location).countries).toEqual(["US"]);
+    expect(judgeEligibility(cantSponsor, USC, location)).toEqual({ status: "ok", reasons: [] });
+  });
+});
+
+describe("re-review N2: a region beside a place it doesn't hold is another place", () => {
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const german = ctx({ countries: ["DE"], known: true }, ["DE"]);
+
+  it.each([
+    "London, UK; North America",
+    "London, UK or North America",
+    "UK, North America",
+    "London or North America",
+  ])("a US citizen can take %j", (location) => {
+    expect(judgeEligibility(cantSponsor, USC, location)).toEqual({ status: "ok", reasons: [] });
+  });
+
+  it.each(["US/EU", "US, EMEA", "United States; Europe", "New York, NY; EMEA"])(
+    "a German citizen can take %j",
+    (location) => {
+      expect(judgeEligibility(cantSponsor, german, location)).toEqual({
+        status: "ok",
+        reasons: [],
+      });
+    },
+  );
+
+  it("a country named beside a region stays open", () => {
+    expect(judgeEligibility(cantSponsor, USC, "Toronto, Canada; US or EMEA").status).toBe("ok");
+  });
+
+  it.each(["Singapore (APAC)", "Sydney, Australia (APAC)", "Tokyo (APAC)", "Singapore; US; APAC"])(
+    "a region that holds the pinned place says where it is: %j",
+    (location) => {
+      expect(judgeEligibility(cantSponsor, IN, location).status).toBe("blocked");
+    },
+  );
+
+  it("a remote option stays open, whatever place it holds", () => {
+    expect(judgeEligibility(cantSponsor, german, "Paris, France or Remote (EU)").status).toBe("ok");
+    expect(judgeEligibility(cantSponsor, german, "Paris, France (EU)").status).toBe("blocked");
   });
 });
 

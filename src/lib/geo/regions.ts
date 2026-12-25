@@ -261,6 +261,21 @@ function regionAcronyms(): RegExp {
   return regionAcronymPattern;
 }
 
+/** The members of each region the text holds, by `mentionsRegion`'s rules: one list per region. */
+export function mentionedRegions(text: string): string[][] {
+  if (!mentionsRegion(text)) return [];
+  const everywhere = (pattern: RegExp, within: string): string[] =>
+    [...within.matchAll(new RegExp(pattern.source, "gu"))].map((match) => match[0]);
+  const names = [
+    ...everywhere(regionAcronyms(), text),
+    ...everywhere(regionNames(), nameKey(text).replace(regionHolders(), " ")),
+  ];
+  return [...new Set(names)].flatMap((name) => {
+    const members = regionMembers(name);
+    return members === null ? [] : [members];
+  });
+}
+
 /**
  * True when the text holds, as whole words, a region name (any case) or a region acronym written in
  * capitals. A region word inside a country's name is no region ("South Africa", "Caribbean

@@ -577,18 +577,21 @@ export function normalizeExtraction(raw: unknown): ExtractionResult {
 }
 
 /**
- * The résumé's languages plus the one it is written in, when that is a known language the list
- * lacks (compared by `languageKey`, an entry like "Hindi, English" read as two). Writing a résumé
- * in a language shows the user works in it.
+ * The résumé's languages plus the one it is written in ("English and Spanish" is two), when that is
+ * a known language the list lacks (compared by `languageKey`, an entry like "Hindi, English" read as
+ * two). Writing a résumé in a language shows the user works in it.
  */
 function withResumeLanguage(
   languages: Array<{ name: string; level: string }>,
   written: unknown,
 ): Array<{ name: string; level: string }> {
-  const code = typeof written === "string" ? languageCode(written) : null;
-  if (code === null) return languages;
   const listed = languages.flatMap((l) => languageItems(l.name).map(languageKey));
-  return listed.includes(code) ? languages : [...languages, { name: languageName(code), level: "" }];
+  const added = new Set<string>();
+  for (const item of typeof written === "string" ? languageItems(written) : []) {
+    const code = languageCode(item);
+    if (code !== null && !listed.includes(code)) added.add(code);
+  }
+  return [...languages, ...[...added].map((code) => ({ name: languageName(code), level: "" }))];
 }
 
 // ── Fill-empty merge ─────────────────────────────────────────────────────────
