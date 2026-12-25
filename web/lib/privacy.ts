@@ -6,7 +6,7 @@
  */
 
 /** When the notice last changed. */
-export const PRIVACY_UPDATED = "24 Dec 2026";
+export const PRIVACY_UPDATED = "25 Dec 2026";
 
 export interface AiProvider {
   /** The id in `BUILTIN_PROVIDERS` in `src/lib/llm.ts`. */

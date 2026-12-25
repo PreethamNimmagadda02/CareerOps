@@ -12,6 +12,7 @@ import {
   PRIVACY_CONTACT,
   PRIVACY_UPDATED,
 } from "@/lib/privacy";
+import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Privacy" };
 
@@ -69,11 +70,26 @@ export default function PrivacyPage() {
       <Section title="Who else sees it">
         <ul className={LIST}>
           <li>
-            AI services. The text of your résumé, including your contact details, is sent to an AI
-            service to fill in your profile. To score a job or tailor your résumé, the AI reads your
-            CV, your preferences and the job description.{" "}
-            {`We use ${defaultProvider.name} (${defaultProvider.site}).`}
-            {otherProviders && ` CareerOps can also be set to use ${otherProviders}.`}
+            <p>
+              {`AI services. We use ${defaultProvider.name} (${defaultProvider.site}).`}
+              {otherProviders && ` CareerOps can also be set to use ${otherProviders}.`} What we
+              send:
+            </p>
+            <ul className={cn(LIST, "mt-2")}>
+              <li>
+                To fill in your profile: the text of your résumé, including your contact details.
+              </li>
+              <li>
+                To score a job: your whole profile, your CV and the job&apos;s listing. Your profile
+                holds your name, email address, phone number, location and links, your languages,
+                salary expectations and job preferences, your visa status, and the countries where
+                you can work.
+              </li>
+              <li>
+                To tailor your résumé: your CV&apos;s summary, experience and skills, the job&apos;s
+                listing, and the suggestions from its score report.
+              </li>
+            </ul>
           </li>
           <li>Google or GitHub, only to sign you in.</li>
           <li>

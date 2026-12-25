@@ -158,9 +158,10 @@ export async function readApplications(
         try {
           found = await sponsorHistoryFor(companies, country);
         } catch (err) {
+          // No country: it would say where this user needs a sponsor.
           console.error(
-            `[tracker] sponsor lookup failed for user ${userId} (${country}):`,
-            err instanceof Error ? err.message : "unknown error",
+            `[tracker] sponsor lookup failed for user ${userId}:`,
+            err instanceof Error ? err.name : "unknown error",
           );
         }
         return [country, found] as const;

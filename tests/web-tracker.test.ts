@@ -1072,7 +1072,7 @@ describe("readApplications: dates and the taken-down notice", () => {
         row("a1", null, { company: "Stripe", eligibility: FACTS }),
         row("a2", null, { company: "Acme", eligibility: FACTS }),
       ]);
-      vi.mocked(sponsorHistoryFor).mockRejectedValue(new Error("db down"));
+      vi.mocked(sponsorHistoryFor).mockRejectedValue(new TypeError("db down"));
 
       const { applications } = await readApplications(USER, { eligibility: NEEDS });
 
@@ -1080,7 +1080,10 @@ describe("readApplications: dates and the taken-down notice", () => {
       expect(applications.map((a) => a.eligibility?.sponsorHistory)).toEqual([null, null]);
       expect(applications.map((a) => a.eligibility?.status)).toEqual(["blocked", "blocked"]);
       expect(log).toHaveBeenCalledTimes(1);
-      expect(String(log.mock.calls[0]?.join(" "))).toContain(USER);
+      // The id and the error's name: no country, which would say where the user needs a sponsor.
+      expect(log.mock.calls[0]?.join(" ")).toBe(
+        `[tracker] sponsor lookup failed for user ${USER}: TypeError`,
+      );
     });
   });
 });

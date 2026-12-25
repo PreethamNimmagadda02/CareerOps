@@ -116,6 +116,23 @@ describe("the privacy notice", () => {
       expect(html).toContain(text);
   });
 
+  it("says what each AI step sends, contact details and visa status included", () => {
+    const html = renderToStaticMarkup(createElement(PrivacyPage));
+    for (const text of [
+      // web/lib/resume-extract.ts sends the résumé's whole text.
+      "To fill in your profile: the text of your résumé, including your contact details.",
+      // profileToYaml and cvToMarkdown (src/lib/candidate-loader.ts) in buildPrompt.
+      "To score a job: your whole profile, your CV and the job&#x27;s listing.",
+      "your name, email address, phone number, location and links, your languages, salary " +
+        "expectations and job preferences, your visa status, and the countries where you can work.",
+      // cvLinesForPrompt and section E of the report in buildTailorPrompt.
+      "To tailor your résumé: your CV&#x27;s summary, experience and skills, the job&#x27;s " +
+        "listing, and the suggestions from its score report.",
+    ])
+      expect(html).toContain(text);
+    expect(html).not.toContain("the AI reads your CV, your preferences and the job description");
+  });
+
   it("names OpenStreetMap and says the outside services keep data by their own rules", () => {
     const html = renderToStaticMarkup(createElement(PrivacyPage));
     // web/app/api/locations/route.ts sends a location box's text to nominatim.openstreetmap.org.
