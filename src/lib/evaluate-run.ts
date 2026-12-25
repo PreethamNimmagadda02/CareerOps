@@ -41,6 +41,7 @@ import { getProfile } from "./profile-store.js";
 import { getCV } from "./cv-store.js";
 import { validateCandidateReadiness } from "./profile-validation.js";
 import { today } from "./text.js";
+import { profileCountry, profileCurrency } from "./user-locale.js";
 import type { ProviderConfig } from "../types.js";
 
 export interface EvaluateOptions {
@@ -130,6 +131,8 @@ export async function evaluatePending(
     return { status: "not_ready", missing: readiness.missing };
   }
   const eligibilityCtx = eligibilityContext(profileRec);
+  const candidateCountry = profileCountry(profileRec);
+  const candidateCurrency = profileCurrency(profileRec);
 
   const { cv, profileYml } = await loadCandidateContext(userId);
   const allJobs = await getApplications(userId);
@@ -289,6 +292,8 @@ export async function evaluatePending(
                 jdText,
                 company: job.company,
                 role: job.role,
+                candidateCountry,
+                candidateCurrency,
               });
               evaluation = await callLLM({ prompt, apiKey, baseURL: provider.baseURL, model });
               log.info(`${tag} 🤖 ✓`);

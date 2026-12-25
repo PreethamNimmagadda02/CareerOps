@@ -29,7 +29,22 @@ describe("alerts view helpers", () => {
   });
 
   it("shows the date once a match is 30 days old, as the listing age does", () => {
-    expect(ago(30 * 86_400_000)).toBe("found 22 Nov");
+    expect(ago(30 * 86_400_000)).toBe("found 22 Nov 2026");
+  });
+
+  it("dates an old match in the user's time zone", () => {
+    const foundAt = new Date("2026-11-21T20:00:00Z");
+    expect(foundAgo(foundAt, NOW, "Asia/Tokyo")).toBe("found 22 Nov 2026");
+    expect(foundAgo(foundAt, NOW)).toBe("found 21 Nov 2026");
+    const recent = new Date(NOW.getTime() - 5 * 3_600_000);
+    expect(foundAgo(recent, NOW, "Asia/Tokyo")).toBe("found 5 hours ago");
+  });
+
+  it("doesn't date a match whose time can't be read", () => {
+    const bad = new Date("garbage");
+    expect(foundAgo(bad, NOW)).toBe("found earlier");
+    expect(foundAgo(bad, NOW, "Asia/Tokyo")).toBe("found earlier");
+    expect(foundAgo(new Date("2026-11-21T20:00:00Z"), bad)).toBe("found earlier");
   });
 
   it("hides the badge at zero and caps it at 99+", () => {

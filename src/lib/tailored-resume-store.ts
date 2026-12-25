@@ -67,6 +67,18 @@ export async function getOwnedApplication(
   });
 }
 
+/** The application's location, trimmed, or null when unknown or not the user's. */
+export async function getApplicationLocation(
+  userId: string,
+  applicationId: string,
+): Promise<string | null> {
+  const row = await db.application.findFirst({
+    where: { id: applicationId, userId },
+    select: { location: true },
+  });
+  return row?.location?.trim() || null;
+}
+
 export async function getTailoredResume(
   userId: string,
   applicationId: string,

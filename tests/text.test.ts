@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   dedupKey,
@@ -61,5 +61,16 @@ describe("slugify", () => {
 describe("today", () => {
   it("returns an ISO date string", () => {
     expect(today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("stamps today in the zone it is given", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T20:00:00Z") });
+    try {
+      expect(today()).toBe("2026-12-22");
+      expect(today("Asia/Kolkata")).toBe("2026-12-23");
+      expect(today("Mars/Base")).toBe("2026-12-22");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

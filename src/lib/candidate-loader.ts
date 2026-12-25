@@ -15,6 +15,7 @@ import { getCV, type CV } from "./cv-store.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { TABLE_CV, TABLE_PROFILE } from "./dynamo.js";
 import { log } from "./logger.js";
+import { profileSalary } from "./user-locale.js";
 
 export interface CandidateContext {
   cv: string;
@@ -180,6 +181,12 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  currency: "${comp.currency}"`);
   lines.push(`  minimum: "${comp.minimum}"`);
   lines.push(`  location_flexibility: "${comp.location_flexibility}"`);
+  // The structured salary as the app reads it, so a damaged or injected value never reaches the AI.
+  const salary = profileSalary(profile);
+  if (salary?.min !== undefined) lines.push(`  min_amount: ${salary.min}`);
+  if (salary?.max !== undefined) lines.push(`  max_amount: ${salary.max}`);
+  if (salary?.currency) lines.push(`  currency_code: "${salary.currency}"`);
+  if (salary?.period) lines.push(`  period: "${salary.period}"`);
   lines.push("");
 
   lines.push("location:");

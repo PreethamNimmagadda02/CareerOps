@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { foundAgo, stripSummary } from "@/lib/alerts-view";
+import { localTimeZone } from "../../src/lib/dates";
 
 /**
  * "New for you": the jobs that became a good match since the user last looked,
@@ -71,7 +72,7 @@ export function NewForYou() {
                 </span>
               </p>
               <p className="text-xs text-muted-foreground">
-                {foundAgo(new Date(item.foundAt), now)}
+                {foundAgo(new Date(item.foundAt), now, localTimeZone())}
               </p>
             </div>
             <a

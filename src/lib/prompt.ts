@@ -1,3 +1,22 @@
+import { COUNTRY_CODES, countryName } from "./geo/countries.js";
+import { isCurrencyCode } from "./geo/locale-data.js";
+
+/**
+ * The prompt's "country and currency" block: the lines whose value is known, or "" when neither
+ * is. Starts with a blank line, so it can follow the profile directly.
+ */
+function candidateLocaleBlock(
+  country: string | null | undefined,
+  currency: string | null | undefined,
+): string {
+  const lines: string[] = [];
+  if (typeof country === "string" && COUNTRY_CODES.includes(country)) {
+    lines.push(`Country: ${countryName(country)} (${country})`);
+  }
+  if (isCurrencyCode(currency)) lines.push(`Currency: ${currency}`);
+  return lines.length > 0 ? `\n\n## CANDIDATE COUNTRY AND CURRENCY\n${lines.join("\n")}` : "";
+}
+
 /** Build the structured A–F evaluation prompt for a single job. */
 export function buildPrompt(opts: {
   cv: string;
@@ -5,15 +24,20 @@ export function buildPrompt(opts: {
   jdText: string;
   company: string;
   role: string;
+  /** ISO code of the candidate's country. */
+  candidateCountry?: string | null;
+  /** ISO 4217 code of the candidate's currency. */
+  candidateCurrency?: string | null;
 }): string {
   const { cv, profileYml, jdText, company, role } = opts;
+  const localeBlock = candidateLocaleBlock(opts.candidateCountry, opts.candidateCurrency);
   return `You are an expert career advisor evaluating a job opportunity for a candidate.
 
 ## CANDIDATE CV
 ${cv}
 
 ## CANDIDATE PROFILE
-${profileYml}
+${profileYml}${localeBlock}
 
 ## JOB: ${company} — ${role}
 ${jdText}
@@ -48,7 +72,9 @@ Map each key JD requirement to a specific line/project from the CV:
 - If likely downleveled: acceptable and why?
 
 ## D) COMPENSATION
-- Estimated salary range for this role in the candidate's location (see profile) or remote
+- Estimated pay range for this role in the job's country, in that country's currency, with its ISO 4217 code (for example "<ISO code> <low>–<high> a year"). For a remote role, use the candidate's country unless the posting states pay for another country.
+- If the candidate's currency (see CANDIDATE COUNTRY AND CURRENCY) is different, add the range in the candidate's currency in brackets, marked "about".
+- Name the pay sources you used: ones people in the job's country rely on (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country). If you have no data, say so instead of guessing.
 - Does it meet the candidate's target based on their profile?
 
 ## E) CV PERSONALIZATION (Top 5 changes)

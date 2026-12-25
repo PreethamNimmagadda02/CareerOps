@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 
 import { Providers } from "@/components/providers";
+import { TimeZoneCookie } from "@/components/time-zone-cookie";
 import "./globals.css";
 
 /** Brand body face — humanist, highly legible at data-dense sizes. */
@@ -41,9 +42,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${spaceGrotesk.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${dmSans.variable} ${spaceGrotesk.variable}`}
+      suppressHydrationWarning
+    >
       <body className="min-h-screen font-sans antialiased">
         <Providers>{children}</Providers>
+        <TimeZoneCookie />
       </body>
     </html>
   );

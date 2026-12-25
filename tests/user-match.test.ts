@@ -110,6 +110,36 @@ describe("which postings it reads", () => {
   });
 });
 
+describe("the day a new row is stamped with", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The `date` of the one row the default corpus adds, with the clock at noon UTC on 22 Dec 2026. */
+  async function stampedDate(timezone: string | undefined): Promise<string> {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T12:00:00Z") });
+    const profile = await m.getProfile(); // the beforeEach profile
+    m.getProfile.mockResolvedValue({
+      ...profile,
+      ...(timezone === undefined ? {} : { location: { timezone } }),
+    });
+    await matchNewPostingsForUser("u1");
+    return m.createMany.mock.calls[0][0].data[0].date;
+  }
+
+  it("stamps new rows with the day in the user's time zone", async () => {
+    expect(await stampedDate("Pacific/Auckland")).toBe("2026-12-23");
+  });
+
+  it("stamps new rows with the day in UTC when the profile has no time zone", async () => {
+    expect(await stampedDate(undefined)).toBe("2026-12-22");
+  });
+
+  it("stamps new rows with the day in UTC when the time zone is not one Intl knows", async () => {
+    expect(await stampedDate("Mars/Base")).toBe("2026-12-22");
+  });
+});
+
 describe("when the profile isn't ready", () => {
   const MISSING = ["Add at least one job title"];
 

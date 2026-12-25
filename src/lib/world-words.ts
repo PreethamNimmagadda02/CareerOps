@@ -636,6 +636,276 @@ export const LANGUAGE_VARIANT_WORDS: readonly string[] = [
   "cyrillic",
 ];
 
+// ——— Money words (Part 3) ———
+
+/**
+ * Words after an amount that say how often it is paid, per period. Each entry is a word or phrase
+ * stored folded; an entry that starts with "/" ("/yr") is a unit written straight after a number.
+ */
+export const PAY_PERIOD_WORDS: Readonly<Record<"year" | "month" | "hour", readonly string[]>> = {
+  year: [
+    "a year",
+    "per year",
+    "per annum",
+    "p.a.",
+    "pa",
+    "annual",
+    "annually",
+    "yearly",
+    "/yr",
+    "/year",
+    "/y",
+    "/annum",
+    "pro jahr",
+    "/jahr",
+    "jahrlich",
+    "im jahr",
+    "par an",
+    "/an",
+    "annuel",
+    "al ano",
+    "por ano",
+    "/ano",
+    "anual",
+    "anuales",
+    "anuais",
+    "per jaar",
+    "all'anno",
+    "rocznie",
+    "na rok",
+    "per tahun",
+    "setahun",
+  ],
+  month: [
+    "a month",
+    "per month",
+    "monthly",
+    "/mo",
+    "/month",
+    "pm",
+    "p.m.",
+    "pro monat",
+    "/monat",
+    "monatlich",
+    "im monat",
+    "par mois",
+    "/mois",
+    "mensuel",
+    "al mes",
+    "por mes",
+    "/mes",
+    "mensual",
+    "mensuales",
+    "mensal",
+    "mensais",
+    "per maand",
+    "miesiecznie",
+    "al mese",
+    "per bulan",
+    "sebulan",
+  ],
+  hour: [
+    "an hour",
+    "per hour",
+    "hourly",
+    "/h",
+    "/hr",
+    "/hour",
+    "p.h.",
+    "pro stunde",
+    "/stunde",
+    "par heure",
+    "/heure",
+    "por hora",
+    "/hora",
+    "per uur",
+    "all'ora",
+    "per jam",
+  ],
+};
+
+/**
+ * Period words that are also everyday text ("Pittsburgh, PA", "9 am to 5 pm", "5 p.m."): they
+ * count only right after the amount, its scale or its currency. Each is in PAY_PERIOD_WORDS.
+ */
+export const PAY_PERIOD_RIGHT_AFTER_WORDS: readonly string[] = ["pa", "p.a.", "pm", "p.m."];
+
+/**
+ * Scale words right after a number, stored folded, each with what it multiplies the number by
+ * ("30 lakh", "1.2 crore", "180k", "2,5 Mio."). "lpa" (lakhs per annum) also says the pay is yearly.
+ * The Japanese, Chinese and Korean scales are one character, written straight after the number
+ * and before the currency ("500万円", "2万元", "5000만원").
+ */
+export const MONEY_SCALE_WORDS: Readonly<Record<string, number>> = {
+  k: 1e3,
+  thousand: 1e3,
+  mil: 1e3,
+  tsd: 1e3,
+  l: 1e5,
+  lakh: 1e5,
+  lakhs: 1e5,
+  lac: 1e5,
+  lacs: 1e5,
+  lpa: 1e5,
+  m: 1e6,
+  mm: 1e6,
+  mn: 1e6,
+  million: 1e6,
+  millions: 1e6,
+  millionen: 1e6,
+  mio: 1e6,
+  millon: 1e6,
+  millones: 1e6,
+  milhao: 1e6,
+  milhoes: 1e6,
+  cr: 1e7,
+  crore: 1e7,
+  crores: 1e7,
+  b: 1e9,
+  bn: 1e9,
+  billion: 1e9,
+  mrd: 1e9,
+  milliard: 1e9,
+  milliarden: 1e9,
+  万: 1e4,
+  萬: 1e4,
+  億: 1e8,
+  亿: 1e8,
+  만: 1e4,
+  억: 1e8,
+};
+
+/**
+ * Words between two amounts that make them a range ("30 to 40 lakh", "60-70k", "400〜600万円").
+ * Stored folded.
+ */
+export const PAY_RANGE_WORDS: readonly string[] = [
+  "-",
+  "~",
+  "〜",
+  "to",
+  "till",
+  "bis",
+  "a",
+  "au",
+  "hasta",
+  "ate",
+  "tot",
+  "do",
+];
+
+/**
+ * Words before the first of two amounts that make an "and" word between them a range word:
+ * "between 100k and 120k", "entre 30 y 40 mil", "zwischen 50.000 und 60.000 €". Stored folded.
+ */
+export const PAY_BETWEEN_WORDS: readonly string[] = ["between", "entre", "zwischen"];
+
+/** The "and" words that join a range after a PAY_BETWEEN_WORDS word, and only then. Stored folded. */
+export const PAY_BETWEEN_AND_WORDS: readonly string[] = ["and", "y", "e", "et", "und"];
+
+/** Words before a lone amount that make it a maximum ("up to $200k"). Stored folded. */
+export const PAY_UP_TO_WORDS: readonly string[] = [
+  "up to",
+  "upto",
+  "max",
+  "maximum",
+  "bis zu",
+  "jusqu'a",
+  "hasta",
+  "ate",
+];
+
+/** Stems spelled -ize in US English and -ise in UK English ("optim" → optimize / optimise). */
+export const IZE_ISE_STEMS: readonly string[] = [
+  "optim",
+  "organ",
+  "util",
+  "priorit",
+  "standard",
+  "custom",
+  "modern",
+  "recogn",
+  "special",
+  "real",
+  "minim",
+  "maxim",
+  "central",
+  "visual",
+  "summar",
+  "author",
+  "categor",
+  "emphas",
+  "final",
+  "initial",
+  "normal",
+  "synchron",
+  "container",
+  "virtual",
+  "monet",
+  "personal",
+  "local",
+];
+
+/** The US endings of IZE_ISE_STEMS, longest first; ISE_ENDINGS has the UK one at the same index. */
+export const IZE_ENDINGS: readonly string[] = [
+  "izations",
+  "ization",
+  "izers",
+  "izer",
+  "izing",
+  "ized",
+  "izes",
+  "ize",
+];
+
+/** The UK endings of IZE_ISE_STEMS, in IZE_ENDINGS' order. */
+export const ISE_ENDINGS: readonly string[] = [
+  "isations",
+  "isation",
+  "isers",
+  "iser",
+  "ising",
+  "ised",
+  "ises",
+  "ise",
+];
+
+/** Other [US, UK] spelling pairs, whole words. */
+export const US_UK_SPELLINGS: readonly (readonly [string, string])[] = [
+  ["color", "colour"],
+  ["colors", "colours"],
+  ["colored", "coloured"],
+  ["colorful", "colourful"],
+  ["behavior", "behaviour"],
+  ["behaviors", "behaviours"],
+  ["behavioral", "behavioural"],
+  ["favor", "favour"],
+  ["favorite", "favourite"],
+  ["favorable", "favourable"],
+  ["labor", "labour"],
+  ["honor", "honour"],
+  ["center", "centre"],
+  ["centers", "centres"],
+  ["centered", "centred"],
+  ["defense", "defence"],
+  ["modeling", "modelling"],
+  ["modeled", "modelled"],
+  ["traveling", "travelling"],
+  ["traveled", "travelled"],
+  ["canceled", "cancelled"],
+  ["canceling", "cancelling"],
+  ["labeled", "labelled"],
+  ["labeling", "labelling"],
+  ["catalog", "catalogue"],
+  ["analyze", "analyse"],
+  ["analyzed", "analysed"],
+  ["analyzing", "analysing"],
+  ["enroll", "enrol"],
+  ["enrollment", "enrolment"],
+  ["fulfill", "fulfil"],
+  ["fulfillment", "fulfilment"],
+];
+
 // ——— Job page words (Part 4) ———
 
 /**

@@ -1,7 +1,8 @@
 /**
- * Pure helpers behind the "New for you" strip and the header badge. No React, no
- * Next and no `src/lib` value imports: client components import this file.
+ * Pure helpers behind the "New for you" strip and the header badge. No React, no Next, and
+ * from `src/lib` only the pure `dates` module: client components import this file.
  */
+import { formatDay } from "../../src/lib/dates";
 import type { AlertsResponse } from "./types";
 
 /** How often the badge asks for new matches while the tab is visible. */
@@ -21,23 +22,20 @@ function plural(n: number, unit: string): string {
 }
 
 /**
- * "found just now", "found 5 hours ago", "found 3 days ago"; "found 6 Nov" from 30
- * days on, the same date format as the listing age. A found time in the future
- * (clock skew) reads "found just now".
+ * "found just now", "found 5 hours ago", "found 3 days ago"; "found 6 Nov 2026" from 30
+ * days on, the same date format as the listing age, with the day taken in `timeZone` (UTC
+ * when missing or unknown). A found time in the future (clock skew) reads "found just now".
+ * A time that isn't a valid date reads "found earlier".
  */
-export function foundAgo(foundAt: Date, now: Date): string {
+export function foundAgo(foundAt: Date, now: Date, timeZone?: string | null): string {
   const gap = now.getTime() - foundAt.getTime();
+  if (Number.isNaN(gap)) return "found earlier";
   if (gap < MINUTE_MS) return "found just now";
   if (gap < HOUR_MS) return `found ${plural(Math.floor(gap / MINUTE_MS), "minute")} ago`;
   if (gap < DAY_MS) return `found ${plural(Math.floor(gap / HOUR_MS), "hour")} ago`;
   const days = Math.floor(gap / DAY_MS);
   if (days < 30) return `found ${plural(days, "day")} ago`;
-  const date = foundAt.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-  return `found ${date}`;
+  return `found ${formatDay(foundAt, timeZone)}`;
 }
 
 /** The header badge's text: hidden (null) at zero, capped at "99+". */

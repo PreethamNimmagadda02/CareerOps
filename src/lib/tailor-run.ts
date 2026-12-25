@@ -15,7 +15,7 @@
  */
 import type { TailoredResume } from "@prisma/client";
 
-import { paperFormat, renderCvHtml } from "./cv-render.js";
+import { jobPaperFormat, renderCvHtml } from "./cv-render.js";
 import type { CV } from "./cv-store.js";
 import type { PdfFormat } from "./pdf.js";
 import type { Profile } from "./profile-store.js";
@@ -29,6 +29,7 @@ import {
 } from "./tailor.js";
 import { buildTailorPrompt, extractReportSection, parseTailoredJson } from "./tailor-prompt.js";
 import type { OwnedApplication } from "./tailored-resume-store.js";
+import { profileCountry } from "./user-locale.js";
 
 export type RunOutcome = { ok: true } | { ok: false; error: string };
 
@@ -52,6 +53,8 @@ export interface RenderDeps {
   ): Promise<Pick<TailoredResume, "status" | "draft" | "createdAt"> | null>;
   loadCv(userId: string): Promise<CV | null>;
   loadProfile(userId: string): Promise<Profile | null>;
+  /** The job's location as tracked; optional, and a failure falls back to the user's paper. */
+  loadJobLocation?(userId: string, applicationId: string): Promise<string | null>;
   makePdf(html: string, format: PdfFormat): Promise<Buffer>;
   /** Stores the PDF and returns its key. */
   uploadPdf(userId: string, applicationId: string, pdf: Buffer): Promise<string>;
@@ -188,11 +191,11 @@ export async function runTailor(
 }
 
 /**
- * Turn an approved draft into a stored PDF (`rendering` → `ready`). Every line is checked
- * against the CV once more, for the PDF only: the stored draft keeps its badges. A row that
- * isn't `rendering` is left alone. If the row moved on while the PDF was made (the user edited
- * or tried again), the run doesn't report success and doesn't fail the row; the PDF it stored
- * stays at its key, where the next render overwrites it.
+ * Turn an approved draft into a stored PDF (`rendering` → `ready`), on the paper of the job's
+ * country (else the user's). Every line is checked against the CV once more, for the PDF only:
+ * the stored draft keeps its badges. A row that isn't `rendering` is left alone. If the row moved
+ * on while the PDF was made (the user edited or tried again), the run doesn't report success and
+ * doesn't fail the row; the PDF it stored stays at its key, where the next render overwrites it.
  */
 export async function runRenderCv(
   userId: string,
@@ -222,11 +225,22 @@ export async function runRenderCv(
 
     // Lines the user typed (`yours`) pass; every other line is re-checked. Never saved back.
     const final = verifyTailoredCv(draft, cv);
-    const html = renderCvHtml(final, cv, profile);
+
+    // The paper follows the job's country; the user's country decides when the job doesn't.
+    let jobLocation: string | null = null;
+    if (deps.loadJobLocation) {
+      try {
+        jobLocation = await deps.loadJobLocation(userId, applicationId);
+      } catch (err) {
+        deps.log(`⚠️  Couldn't read the job's location for ${where}: ${errorName(err)}`);
+      }
+    }
+    const paper = jobPaperFormat(jobLocation, profileCountry(profile));
+    const html = renderCvHtml(final, cv, profile, undefined, paper);
 
     let pdf: Buffer;
     try {
-      pdf = await deps.makePdf(html, paperFormat(profile.location?.country));
+      pdf = await deps.makePdf(html, paper);
     } catch (err) {
       deps.log(`⚠️  Printing the PDF failed for ${where}: ${errorName(err)}`);
       return await fail(TAILOR_ERRORS.pdfFailed);

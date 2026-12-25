@@ -1,5 +1,7 @@
-// Pure listing-trust helpers. Imports only pure data, because the web client imports this module too.
+// Pure listing-trust helpers. Imports only the pure `./dates.js` and pure data from `./world-words.js`,
+// because the web client imports this module too.
 
+import { calendarDaysAgo, formatDay } from "./dates.js";
 import { OPEN_ENDED_JD_PHRASES, OPEN_ENDED_TITLE_PHRASES } from "./world-words.js";
 
 const TECH_NAMES: Array<[RegExp, string]> = [
@@ -203,30 +205,35 @@ export function planTrustUpdates(
   return updates;
 }
 
+/** The date itself, or null when it is missing or invalid: an invalid date is no date. */
+const validDate = (date: Date | null): Date | null =>
+  date !== null && !Number.isNaN(date.getTime()) ? date : null;
+
 /**
- * "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov"; null when there is no date.
- * A publish date more than a day after we first saw the listing was re-stamped by the
- * board, so the first-seen date is used instead.
+ * "Posted 3 days ago", "First seen yesterday", "Posted 6 Nov 2026"; null when there is no
+ * date (an invalid date counts as none). Days are calendar days in `timeZone` (UTC when
+ * missing or unknown), so a listing posted late yesterday for the user reads "yesterday"
+ * even when under 24 hours old. A publish date more than a day after we first saw the
+ * listing was re-stamped by the board, so the first-seen date is used instead.
  */
 export function listingAgeLabel(
   postedAt: Date | null,
   firstSeenAt: Date | null,
   now: Date,
+  timeZone?: string | null,
 ): string | null {
+  if (validDate(now) === null) return null;
+  const postedOn = validDate(postedAt);
+  const firstSeenOn = validDate(firstSeenAt);
   const posted =
-    postedAt !== null &&
-    (firstSeenAt === null || postedAt.getTime() <= firstSeenAt.getTime() + DAY_MS);
-  const since = posted ? postedAt : firstSeenAt;
+    postedOn !== null &&
+    (firstSeenOn === null || postedOn.getTime() <= firstSeenOn.getTime() + DAY_MS);
+  const since = posted ? postedOn : firstSeenOn;
   if (!since) return null;
   const verb = posted ? "Posted" : "First seen";
-  const days = ageInDays(since, now);
+  const days = calendarDaysAgo(since, now, timeZone);
   if (days === 0) return `${verb} today`;
   if (days === 1) return `${verb} yesterday`;
   if (days < 30) return `${verb} ${days} days ago`;
-  const date = since.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-  return `${verb} ${date}`;
+  return `${verb} ${formatDay(since, timeZone)}`;
 }

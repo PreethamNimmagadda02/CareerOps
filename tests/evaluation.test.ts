@@ -255,6 +255,32 @@ describe("parseComp", () => {
   it("returns null without money mentions", () => {
     expect(parseComp("## D) COMPENSATION\n- Unknown.\n## E) NEXT")).toBeNull();
   });
+
+  it("finds pay written in any currency", () => {
+    const report = (lines: string) => `## D) COMPENSATION\n${lines}\n## E) NEXT`;
+    expect(parseComp(report("- Estimated pay range: CHF 120’000–140’000 a year."))).toContain(
+      "CHF 120’000–140’000",
+    );
+    expect(
+      parseComp(
+        report("- Based on 3 sources.\n- SGD 96,000–120,000 a year (about ₹58,00,000–₹72,00,000)"),
+      ),
+    ).toMatch(/^SGD 96,000/);
+    expect(parseComp(report("- kr 600 000–700 000 a year"))).toContain("kr 600 000");
+    // parseComp strips leading digits with the bullet, so a line can't start with its amount.
+    expect(parseComp(report("- About 45 lakh to 60 lakh a year"))).toContain("45 lakh");
+  });
+
+  it("skips lines that only have numbers", () => {
+    expect(parseComp("## D) COMPENSATION\n- Top 5 perks.\n## E) NEXT")).toBeNull();
+  });
+
+  // Ruling 8: ISO codes count only in capitals, so a lower-case code is no money mention.
+  it("reads a currency code only in capitals", () => {
+    const report = (lines: string) => `## D) COMPENSATION\n${lines}\n## E) NEXT`;
+    expect(parseComp(report("- usd 120,000 a year"))).toBeNull();
+    expect(parseComp(report("- USD 120,000 a year"))).toBe("USD 120,000 a year");
+  });
 });
 
 describe("parseGaps", () => {

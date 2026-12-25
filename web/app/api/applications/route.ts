@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { touchLastActive } from "../../../../src/lib/alerts";
+import { timeZoneFromCookies } from "../../../../src/lib/dates";
 import {
   addManualApplication,
   readApplications,
@@ -196,6 +197,8 @@ export async function POST(request: Request) {
       role: bodyText(body.role),
       location: bodyText(body.location),
       jdText,
+      // The day the row is stamped with is the user's, not the server's.
+      timeZone: timeZoneFromCookies(request.headers.get("cookie")) ?? undefined,
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ id: result.id }, { status: 201 });

@@ -362,6 +362,93 @@ describe("runRenderCv", () => {
     expect(vi.mocked(noLocation.makePdf).mock.calls[0]?.[1]).toBe("a4");
   });
 
+  describe("paper by the job's country", () => {
+    const india = (): Profile => ({
+      ...PROFILE_FIXTURE,
+      location: { ...PROFILE_FIXTURE.location, country: "India" },
+    });
+
+    it("prints on the job's country's paper", async () => {
+      const berlin = fakeRenderDeps({ loadJobLocation: async () => "Berlin, Germany" });
+      expect(await runRenderCv(USER_ID, APP_ID, berlin)).toEqual({ ok: true });
+      expect(vi.mocked(berlin.makePdf).mock.calls[0]?.[1]).toBe("a4");
+      expect(html(berlin)).toContain("max-width: 210mm;");
+
+      const toronto = fakeRenderDeps({
+        loadProfile: async () => india(),
+        loadJobLocation: async () => "Toronto, ON",
+      });
+      expect(await runRenderCv(USER_ID, APP_ID, toronto)).toEqual({ ok: true });
+      expect(vi.mocked(toronto.makePdf).mock.calls[0]?.[1]).toBe("letter");
+      expect(html(toronto)).toContain("max-width: 8.5in;");
+    });
+
+    it("asks for the location of this user's application", async () => {
+      const loadJobLocation = vi.fn(async () => "Berlin, Germany");
+      await runRenderCv(USER_ID, APP_ID, fakeRenderDeps({ loadJobLocation }));
+      expect(loadJobLocation).toHaveBeenCalledWith(USER_ID, APP_ID);
+    });
+
+    it("uses the profile's paper when the job doesn't decide", async () => {
+      for (const location of ["Remote", "", null]) {
+        const deps = fakeRenderDeps({ loadJobLocation: async () => location });
+        expect(await runRenderCv(USER_ID, APP_ID, deps)).toEqual({ ok: true });
+        expect(vi.mocked(deps.makePdf).mock.calls[0]?.[1], String(location)).toBe("letter");
+      }
+      const mixed = fakeRenderDeps({
+        loadProfile: async () => india(),
+        loadJobLocation: async () => "London, UK; New York, NY",
+      });
+      await runRenderCv(USER_ID, APP_ID, mixed);
+      expect(vi.mocked(mixed.makePdf).mock.calls[0]?.[1]).toBe("a4");
+    });
+
+    it("reads a profile country written as a lower-case code", async () => {
+      for (const country of ["ca", "Ca"]) {
+        const deps = fakeRenderDeps({
+          loadProfile: async () => ({
+            ...PROFILE_FIXTURE,
+            location: { ...PROFILE_FIXTURE.location, country },
+          }),
+          loadJobLocation: async () => "Remote",
+        });
+        expect(await runRenderCv(USER_ID, APP_ID, deps)).toEqual({ ok: true });
+        expect(vi.mocked(deps.makePdf).mock.calls[0]?.[1], country).toBe("letter");
+      }
+    });
+
+    it("keeps a US user on Letter for a US job and for a location it can't read", async () => {
+      for (const location of ["New York, NY", "Qzxv Wplk"]) {
+        const deps = fakeRenderDeps({ loadJobLocation: async () => location });
+        expect(await runRenderCv(USER_ID, APP_ID, deps)).toEqual({ ok: true });
+        expect(vi.mocked(deps.makePdf).mock.calls[0]?.[1], location).toBe("letter");
+        expect(html(deps), location).toContain("max-width: 8.5in;");
+      }
+    });
+
+    it("goes on when the job's location can't be read", async () => {
+      const deps = fakeRenderDeps({
+        loadJobLocation: vi.fn(async () => {
+          throw new TypeError("db down");
+        }),
+      });
+      expect(await runRenderCv(USER_ID, APP_ID, deps)).toEqual({ ok: true });
+      expect(vi.mocked(deps.makePdf).mock.calls[0]?.[1]).toBe("letter");
+      expect(deps.markFailed).not.toHaveBeenCalled();
+      const lines = logged(deps);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("Couldn't read the job's location");
+      expect(lines[0]).toContain("TypeError");
+      expect(lines.some((line) => line.includes("db down"))).toBe(false);
+    });
+
+    it("never logs the location it read", async () => {
+      const deps = fakeRenderDeps({ loadJobLocation: async () => "Berlin, Germany" });
+      await runRenderCv(USER_ID, APP_ID, deps);
+      expect(logged(deps)).toEqual([]);
+    });
+  });
+
   it("never renders an unverified number unless the user typed it", async () => {
     const invented = fakeRenderDeps({
       loadTailoredResume: async () => row(draftWith(INVENTED, [])),

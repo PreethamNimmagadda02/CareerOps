@@ -5,11 +5,13 @@
  * back is untrusted: `parseTailoredJson` only turns the reply into an object, and
  * `verifyTailoredCv` (tailor.ts) decides what may be shown.
  *
- * Pure: no I/O. It imports `section` from evaluation.ts, which loads only prompt.ts.
+ * Pure: no I/O. Everything it imports is pure too.
  */
 import type { CV } from "./cv-store.js";
 import { section } from "./evaluation.js";
+import { escapeRegExp, foldText } from "./geo/fold.js";
 import { TAILOR_ERRORS, TAILOR_MAX_SKILLS } from "./tailor.js";
+import { ISE_ENDINGS, IZE_ENDINGS, IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
 
 // ─── The CV, as the model sees it ─────────────────────────────────────────────
 
@@ -79,6 +81,63 @@ function jobDescriptionBlock(jdText: string): string {
   ].join("\n");
 }
 
+// ─── The job description's English spelling ───────────────────────────────────
+
+/**
+ * One pattern for a spelling: the -ize/-ise stems with their endings, or the pair words, in a
+ * single group with one Unicode word fence on each side. Fences are costly to compile: on Node 22,
+ * for text with an accent in it, a fence on each of these alternatives took about 25 ms, and on
+ * each spelled-out word about 280 ms, against about 1 ms for one shared pair. Longer words come
+ * first, so a word is never cut short by one it starts with.
+ */
+function spellingPattern(endings: readonly string[], words: readonly string[]): RegExp {
+  const stems = IZE_ISE_STEMS.map(escapeRegExp).join("|");
+  const longestFirst = [...words].sort((a, b) => b.length - a.length).map(escapeRegExp);
+  const group = [`(?:${stems})(?:${endings.join("|")})`, ...longestFirst].join("|");
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${group})(?![\\p{L}\\p{N}])`, "gu");
+}
+
+/** Both patterns, built on first use, so a caller that never reads spelling doesn't pay to compile them. */
+let spellingPatterns: { us: RegExp; uk: RegExp } | undefined;
+
+function patterns(): { us: RegExp; uk: RegExp } {
+  spellingPatterns ??= {
+    us: spellingPattern(
+      IZE_ENDINGS,
+      US_UK_SPELLINGS.map(([us]) => us),
+    ),
+    uk: spellingPattern(
+      ISE_ENDINGS,
+      US_UK_SPELLINGS.map(([, uk]) => uk),
+    ),
+  };
+  return spellingPatterns;
+}
+
+/** "us" or "uk" when the job description's spelling leans that way; null on a tie or no evidence. */
+export function englishVariant(jdText: string): "us" | "uk" | null {
+  const text = foldText(jdText);
+  const { us, uk } = patterns();
+  const usCount = text.match(us)?.length ?? 0;
+  const ukCount = text.match(uk)?.length ?? 0;
+  if (usCount === ukCount) return null;
+  return usCount > ukCount ? "us" : "uk";
+}
+
+const SPELLING_RULE_TAIL =
+  "Change only the spelling of ordinary words; keep names, tools and numbers exactly as the CV writes them.";
+
+/** Rule 15: which spelling the model writes in. */
+function spellingRule(variant: "us" | "uk" | null): string {
+  if (variant === "uk") {
+    return `15. Use UK English spelling, as this job description does ("optimise", "colour", "centre"). ${SPELLING_RULE_TAIL}`;
+  }
+  if (variant === "us") {
+    return `15. Use US English spelling, as this job description does ("optimize", "color", "center"). ${SPELLING_RULE_TAIL}`;
+  }
+  return "15. Keep the CV's English spelling.";
+}
+
 export function buildTailorPrompt(opts: {
   cv: CV;
   jdText: string;
@@ -88,6 +147,7 @@ export function buildTailorPrompt(opts: {
 }): string {
   return [
     RULES,
+    spellingRule(englishVariant(opts.jdText)),
     "",
     "CANDIDATE CV (each line starts with its path)",
     cvLinesForPrompt(opts.cv),

@@ -110,6 +110,71 @@ describe("profileToYaml", () => {
     expect(yaml).not.toContain("twitter:");
     expect(yaml).not.toContain("onsite_availability:");
   });
+
+  it("writes the structured salary for the AI", () => {
+    const yaml = profileToYaml({
+      ...profile,
+      compensation: {
+        ...profile.compensation,
+        min_amount: 3000000,
+        max_amount: 4000000,
+        currency_code: "INR",
+        period: "year",
+      },
+    });
+    expect(yaml).toContain("  min_amount: 3000000");
+    expect(yaml).toContain("  max_amount: 4000000");
+    expect(yaml).toContain('  currency_code: "INR"');
+    expect(yaml).toContain('  period: "year"');
+  });
+
+  it("writes a damaged currency or period nowhere, and injects no line", () => {
+    const withCompensation = (extra: object) =>
+      profileToYaml({
+        ...profile,
+        compensation: { ...profile.compensation, ...extra },
+      } as Profile);
+
+    // A code or period carrying a newline can't start a line of its own.
+    const injected = withCompensation({
+      min_amount: 1000,
+      currency_code: '"\nfoo: bar',
+      period: 'year"\nvisa_status: "citizen',
+    });
+    expect(injected).not.toContain("foo");
+    expect(injected).not.toContain("currency_code");
+    expect(injected).not.toContain("period:");
+    expect(injected.split("\n").filter((l) => l.startsWith("visa_status"))).toEqual([]);
+    expect(injected).toContain("  min_amount: 1000");
+
+    // The rest of a damaged salary is dropped the same way the app drops it.
+    const damaged = withCompensation({
+      min_amount: -5,
+      max_amount: Number.POSITIVE_INFINITY,
+      currency_code: "inr",
+      period: "weekly",
+    });
+    for (const key of ["min_amount", "max_amount", "currency_code", "period:"]) {
+      expect(damaged).not.toContain(key);
+    }
+    expect(withCompensation({ min_amount: Number.NaN, max_amount: "5" })).not.toContain(
+      "min_amount",
+    );
+
+    // One damaged field doesn't cost the valid ones.
+    const partly = withCompensation({ max_amount: 90000, currency_code: "USD", period: "week" });
+    expect(partly).toContain("  max_amount: 90000");
+    expect(partly).toContain('  currency_code: "USD"');
+    expect(partly).not.toContain("period:");
+  });
+
+  it("writes no structured lines for an older profile", () => {
+    const yaml = profileToYaml(profile);
+    expect(yaml).not.toContain("min_amount");
+    expect(yaml).not.toContain("max_amount");
+    expect(yaml).not.toContain("currency_code");
+    expect(yaml).not.toContain("period:");
+  });
 });
 
 describe("loadCandidateContext", () => {

@@ -1079,6 +1079,161 @@ describe("verifyTailoredCv: other scripts and punctuation (M1, M2)", () => {
   });
 });
 
+describe("numbers written the way other countries write them (Part 3)", () => {
+  const cited = "experience[0].highlights[0]";
+  const flagsAgainst = (sourceLine: string, text: string) =>
+    verifyLineIn(withFirstLine(sourceLine), text, cited).flags;
+
+  it("reads a decimal comma", () => {
+    expect(findNewNumbers("Cut costs by 2,5 Mio", "Cut costs by 25 Mio")).toEqual(["2.5"]);
+    expect(findNewNumbers("Ran in 1,5 seconds", "Ran in 15 seconds")).toEqual(["1.5"]);
+  });
+
+  it.each([
+    ["€1.200.000", "€1,200,000"],
+    ["€70.000", "€70,000"],
+    ["₹1,20,000", "₹120,000"],
+    ["CHF 120'000", "CHF 120,000"],
+    ["CHF 120’000", "CHF 120,000"],
+    ["kr 600\u00a0000", "kr 600,000"],
+    ["€1.234,5", "€1,234.5"],
+  ])("reads European, Indian and Swiss grouping: %s against %s", (text, source) => {
+    expect(findNewNumbers(text, source)).toEqual([]);
+  });
+
+  it("still flags a grouped number the source doesn't have", () => {
+    expect(findNewNumbers("CHF 120'000", "CHF 120")).toEqual(["120000"]);
+    expect(findNewNumbers("€70.000", "€70")).toEqual(["70.000"]);
+  });
+
+  it("never joins numbers across a plain space", () => {
+    expect(findNewNumbers("Led five teams", "Led 5 100-person teams")).toEqual([]);
+  });
+
+  it("reads lakh, crore, Mio and Mrd as scales", () => {
+    expect(findNewNumbers("₹30 lakh", "₹30 crore")).toEqual(["30 lakh"]);
+    expect(findNewNumbers("₹5Cr", "₹5 crore")).toEqual([]);
+    expect(findNewNumbers("₹5Cr", "₹5 lakh")).toEqual(["5cr"]);
+    expect(findNewNumbers("30 LPA", "30 lakh")).toEqual([]);
+    expect(findNewNumbers("€2 Mio.", "€2M")).toEqual([]);
+    expect(findNewNumbers("€2 Mrd", "€2bn")).toEqual([]);
+    expect(findNewNumbers("€2 Mrd", "€2 Mio")).toEqual(["2 mrd"]);
+  });
+
+  it("leaves a spaced Mio or Cr to the number check, not the name check", () => {
+    expect(
+      flagsAgainst(
+        "Raised €2M for the billing service in Python",
+        "Raised €2 Mio for the billing service in Python",
+      ),
+    ).toEqual(["rewritten"]);
+    expect(
+      flagsAgainst(
+        "Raised ₹5 crore for the billing service in Python",
+        "Raised ₹5 Cr for the billing service in Python",
+      ),
+    ).toEqual(["rewritten"]);
+  });
+
+  it("reads one dot before three digits and a scale or unit as a decimal point", () => {
+    expect(findNewNumbers("Raised $1,250M", "Raised $1.250M")).toEqual(["1250"]);
+    expect(findNewNumbers("Grew traffic 1,500x", "Grew traffic 1.500x")).toEqual(["1500"]);
+    expect(findNewNumbers("Lifted margin 1,250%", "Lifted margin 1.250%")).toEqual(["1250"]);
+    expect(findNewNumbers("Raised ₹1,250 Cr", "Raised ₹1.250 Cr")).toEqual(["1250"]);
+    // The same number, written the same way, still passes.
+    expect(findNewNumbers("Raised $1.250M", "Raised $1.250M")).toEqual([]);
+  });
+
+  it("reads a source number both ways when it has no unit", () => {
+    expect(findNewNumbers("Served 70,000 users", "Served 70.000 users")).toEqual([]);
+    expect(findNewNumbers("Served 70000 users", "Served 70.000 users")).toEqual([]);
+    expect(findNewNumbers("Served 70.5 users", "Served 70.000 users")).toEqual(["70.5"]);
+  });
+
+  it("keeps a unit on a number the source reads both ways", () => {
+    // "70.000" in the source is 70.000 or 70000; neither carries "k".
+    expect(findNewNumbers("Served 70.000k users", "Served 70.000 users")).toEqual(["70.000k"]);
+  });
+
+  it("tells 25 from 2,5 both ways", () => {
+    expect(findNewNumbers("Cut costs by 25 Mio", "Cut costs by 2,5 Mio")).toEqual(["25"]);
+    expect(findNewNumbers("Cut costs by 2,5 Mio", "Cut costs by 2.5 Mio")).toEqual([]);
+  });
+
+  it.each([
+    ["narrow no-break", "\u202f"],
+    ["thin", "\u2009"],
+  ])("reads a %s space between digits as grouping", (_name, space) => {
+    expect(findNewNumbers(`kr 600${space}000`, "kr 600,000")).toEqual([]);
+    expect(findNewNumbers("kr 600,000", `kr 600${space}000`)).toEqual([]);
+    expect(findNewNumbers(`kr 600${space}000`, "kr 600")).toEqual(["600000"]);
+  });
+
+  it("leaves a capitalised Lakh or Crore to the number check, not the name check", () => {
+    expect(
+      flagsAgainst(
+        "Raised ₹5 LPA for the billing service in Python",
+        "Raised ₹5 Lakh for the billing service in Python",
+      ),
+    ).toEqual(["rewritten"]);
+    expect(
+      flagsAgainst(
+        "Raised ₹5 Cr for the billing service in Python",
+        "Raised ₹5 Crores for the billing service in Python",
+      ),
+    ).toEqual(["rewritten"]);
+  });
+
+  it("reads a long run of separators in linear time", () => {
+    const hostile = "1,2".repeat(6667).slice(0, 20_000);
+    const started = performance.now();
+    expect(findNewNumbers(hostile, hostile)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe("a line respelled to match the job description (rule 15)", () => {
+  const flagsAgainst = (sourceLine: string, text: string) =>
+    verifyLineIn(withFirstLine(sourceLine), text, "experience[0].highlights[0]").flags;
+
+  // Passes before and after the spelling rule: it pins that the verifier allows rule 15.
+  it("accepts a respelled line (rule 15)", () => {
+    expect(
+      flagsAgainst(
+        "Optimized the billing service and organized its on-call rota in the data center",
+        "Optimised the billing service and organised its on-call rota in the data centre",
+      ),
+    ).toEqual(["rewritten"]);
+  });
+
+  it("accepts capitalised words respelled either way (rule 15)", () => {
+    expect(
+      flagsAgainst(
+        "Ran the Data Center Modernization for the Organization's Behavior analytics team",
+        "Ran the Data Centre Modernisation for the Organisation's Behaviour analytics team",
+      ),
+    ).toEqual(["rewritten"]);
+    expect(
+      flagsAgainst(
+        "Ran the Data Centre Modernisation for the Organisations team",
+        "Ran the Data Center Modernization for the Organizations team",
+      ),
+    ).toEqual(["rewritten"]);
+  });
+
+  it("still flags a name the CV has in neither spelling", () => {
+    expect(
+      flagsAgainst(
+        "Ran the Data Center Modernization for the billing team",
+        "Ran the Data Centre Modernisation for the Stripe team",
+      ),
+    ).toEqual(["reverted:term:Stripe"]);
+    expect(
+      flagsAgainst("Ran the billing team in Python", "Ran the billing team for the Organisation"),
+    ).toEqual(["reverted:term:Organisation"]);
+  });
+});
+
 it("passes the VERIFIED fixture through unchanged", () => {
   expect(verifyTailoredCv(VERIFIED, CV_FIXTURE)).toEqual(VERIFIED);
 });

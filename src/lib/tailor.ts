@@ -19,6 +19,7 @@ import {
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "./skill-lexicon.js";
+import { ISE_ENDINGS, IZE_ENDINGS, IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
 
 // ─── Types and constants ──────────────────────────────────────────────────────
 
@@ -143,7 +144,43 @@ function fold(s: string): string {
   return s.normalize("NFKC").replace(ZERO_WIDTH, "").replace(NON_ASCII_DIGIT, asciiDigit);
 }
 
-const NUMBER_RE = /(?<![A-Za-z])\d+(?:[.,]\d+)*/g; // "EC2", "Q3", "b2b" are not numbers
+/**
+ * `fold` for the number check. Between two digits, an apostrophe (' or ’) or a no-break, narrow
+ * no-break or thin space is a grouping mark ("CHF 120'000", or "kr 600 000" written with a
+ * no-break space). Each becomes "'" before NFKC runs, since NFKC would turn those spaces into
+ * plain ones, and a plain space never joins digits. The name check calls `fold` instead.
+ */
+function numberText(s: string): string {
+  return fold(s.replace(/(?<=\p{Nd})[\u00a0\u202f\u2009\u2019'](?=\p{Nd})/gu, "'"));
+}
+
+/** Digits with the marks between them: "10,000", "1.200.000", "2,5", "120'000". */
+const NUMBER_RE = /(?<![A-Za-z])\d+(?:[.,']\d+)*/g; // "EC2", "Q3", "b2b" are not numbers
+
+/**
+ * How a number reads, as one value or as two when it could be either. "'" is grouping. With "."
+ * and "," both, the last one is the decimal mark ("1.234,5", "1,234.5"). Commas only: two or more,
+ * or one followed by exactly three digits, are grouping ("1,20,000", "10,000"); otherwise it is
+ * the decimal mark ("2,5" is 2.5). Dots only: two or more with three-digit groups are grouping
+ * ("1.200.000"); one followed by exactly three digits reads both ways ("70.000" is 70.000 and
+ * 70000), unless a scale or unit follows, which numberTokens checks: then it is a decimal point
+ * ("$1.250M" is 1.25 million). Numbers are compared as written, never by value across scales.
+ */
+function numberReadings(raw: string): [string] | [string, string] {
+  const s = raw.replace(/'/g, "");
+  const commas = s.split(",").length - 1;
+  const dots = s.split(".").length - 1;
+  if (commas > 0 && dots > 0) {
+    const decimalAt = Math.max(s.lastIndexOf("."), s.lastIndexOf(","));
+    return [`${s.slice(0, decimalAt).replace(/[.,]/g, "")}.${s.slice(decimalAt + 1)}`];
+  }
+  if (commas > 0) {
+    return [commas >= 2 || /,\d{3}$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".")];
+  }
+  if (dots >= 2) return [/^\d+(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s];
+  if (/^\d+\.\d{3}$/.test(s)) return [s, s.replace(".", "")];
+  return [s];
+}
 
 // Number words are numbers too: "a team of five" against "a team of 4" is an invented number.
 const UNITS = (
@@ -182,11 +219,13 @@ const NUMBER_WORD_SET: ReadonlySet<string> = new Set(NUMBER_WORDS);
 /** A scale or unit right after a number: glued ("10k", "30x", "30×", "$1.2M", "5bn", "$10MM"),
  *  one space away ("10 M", "5 bn"), "%", or a word ("10 thousand", "30 percent"). A spaced scale
  *  counts only before the end, a space, `, ; : ! ? ) ] + /` or a "." that ends it, so "10 M+"
- *  and "$10 M/yr" carry one and "5 M&A", "5 K-12", "3 M.S." and "2 B.A." don't. Sticky: it is
- *  matched where the number ends. */
+ *  and "$10 M/yr" carry one and "5 M&A", "5 K-12", "3 M.S." and "2 B.A." don't. The last
+ *  alternative is the lakh, crore, Mio and Mrd scales, glued or spaced, with an optional "."
+ *  ("₹5Cr", "30 LPA", "€2 Mio."). Sticky: it is matched where the number ends. */
 const NUMBER_UNIT_RE =
-  /\s?(%)|(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|\s(bn|mm|mn|[kmb])(?=$|\s|[,;:!?)\]+/]|\.(?![\p{L}\p{N}]))|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])/iuy;
-/** Scales and units that mean the same thing: "10k" and "10 thousand", "30%" and "30 percent". */
+  /\s?(%)|(bn|mm|mn|[kmb])(?![\p{L}\p{N}])|\s(bn|mm|mn|[kmb])(?=$|\s|[,;:!?)\]+/]|\.(?![\p{L}\p{N}]))|([x×])(?![\p{L}\p{N}])|\s+(thousand|million|billion|percent|per\s+cent|times)(?![\p{L}\p{N}])|\s?(lakhs?|lacs?|lpa|crores?|cr|mio|mrd)\.?(?![\p{L}\p{N}])/iuy;
+/** Scales and units that mean the same thing: "10k" and "10 thousand", "30%" and "30 percent",
+ *  "5 lakh" and "5 LPA", "2 Mio" and "2M". */
 const UNIT_OF: Readonly<Record<string, string>> = {
   k: "k",
   thousand: "k",
@@ -194,9 +233,19 @@ const UNIT_OF: Readonly<Record<string, string>> = {
   mm: "m",
   mn: "m",
   million: "m",
+  mio: "m",
   b: "b",
   bn: "b",
   billion: "b",
+  mrd: "b",
+  lakh: "lakh",
+  lakhs: "lakh",
+  lac: "lakh",
+  lacs: "lakh",
+  lpa: "lakh",
+  crore: "crore",
+  crores: "crore",
+  cr: "crore",
   "%": "%",
   percent: "%",
   "per cent": "%",
@@ -212,9 +261,11 @@ const oneLine = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 interface NumberToken {
   at: number;
-  /** Digits without thousands separators ("10,000" → "10000"), or a number word's digit form,
-   *  or "" for a word that has none ("half", "tenfold"). */
+  /** Digits without grouping marks and with "." for a decimal ("10,000" → "10000", "2,5" →
+   *  "2.5"), or a number word's digit form, or "" for a word that has none ("half", "tenfold"). */
   digits: string;
+  /** The other way to read digits that could be either ("70.000" is "70.000" or "70000"), or "". */
+  alt: string;
   /** The number word or multiplier, lower case and without a hyphen ("five", "tenfold",
    *  "30fold"), or "" for digits. */
   word: string;
@@ -237,7 +288,7 @@ function numberTokens(s: string): NumberToken[] {
     re.lastIndex = at;
     return re.exec(s);
   };
-  const add = (at: number, text: string, digits: string, word: string) => {
+  const add = (at: number, text: string, digits: string, word: string, alt = "") => {
     const end = at + text.length;
     const fold = digits === "" ? null : matchAt(FOLD_RE, end);
     if (fold) {
@@ -245,6 +296,7 @@ function numberTokens(s: string): NumberToken[] {
       tokens.push({
         at,
         digits: "",
+        alt: "",
         word: `${word || digits}fold`,
         unit: "",
         name: written,
@@ -255,12 +307,25 @@ function numberTokens(s: string): NumberToken[] {
     const unit = digits === "" ? null : matchAt(NUMBER_UNIT_RE, end);
     const unitWord = unit?.[5];
     if (unit && unitWord !== undefined) unitWordsAt.add(end + unit[0].length - unitWord.length);
-    const unitName = oneLine(unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? unit?.[4] ?? unitWord ?? "");
+    const unitName = oneLine(
+      unit?.[1] ?? unit?.[2] ?? unit?.[3] ?? unit?.[4] ?? unitWord ?? unit?.[6] ?? "",
+    );
     const written = oneLine(text + (unit?.[0] ?? ""));
-    tokens.push({ at, digits, word, unit: UNIT_OF[unitName] ?? "", name: word || digits, written });
+    const unitOf = UNIT_OF[unitName] ?? "";
+    tokens.push({
+      at,
+      digits,
+      // With a scale or unit, "1.250" is only the decimal: "$1.250M" isn't $1,250M.
+      alt: unitOf ? "" : alt,
+      word,
+      unit: unitOf,
+      name: word || digits,
+      written,
+    });
   };
   for (const match of s.matchAll(NUMBER_RE)) {
-    add(match.index, match[0], match[0].replace(/,/g, ""), "");
+    const [digits, alt] = numberReadings(match[0]);
+    add(match.index, match[0], digits, "", alt);
   }
   for (const match of s.matchAll(NUMBER_WORD_RE)) {
     const word = match[0].toLowerCase();
@@ -280,24 +345,33 @@ function numberTokens(s: string): NumberToken[] {
  * - A number the source has, but with a scale or unit that none of the source's copies of it
  *   carries ("10M" against "10k", "30x" against "30%"), is new too; the flag is the number as
  *   written, lower-cased ("10m"). A number with no scale or unit needs only the digits.
+ * - Numbers are read the way the writer's country writes them: "2,5" is 2.5, "1.200.000",
+ *   "1,20,000" and "CHF 120'000" are grouped, and "70.000" is 70.000 or 70000, but "1.250M" is
+ *   only 1.25 million. They are compared as written, never converted: "€2M" against "€2,000,000"
+ *   is new.
  */
 export function findNewNumbers(text: string, sourceText: string): string[] {
-  const source = numberTokens(fold(sourceText));
-  const sourceDigits = new Set(source.filter((t) => !t.word).map((t) => t.digits));
+  const source = numberTokens(numberText(sourceText));
+  const readings = (t: NumberToken) => (t.alt ? [t.digits, t.alt] : [t.digits]);
+  const sourceDigits = new Set(source.filter((t) => !t.word).flatMap(readings));
   const sourceWords = new Set(source.filter((t) => t.word).map((t) => t.word));
   const sourceUnits = new Map<string, Set<string>>(); // digits, written either way → units
   for (const t of source) {
-    if (t.digits) sourceUnits.set(t.digits, (sourceUnits.get(t.digits) ?? new Set()).add(t.unit));
+    for (const digits of t.digits ? readings(t) : []) {
+      sourceUnits.set(digits, (sourceUnits.get(digits) ?? new Set()).add(t.unit));
+    }
   }
 
   const newValue = (t: NumberToken): string | null => {
     const known = t.word
       ? sourceWords.has(t.word) || sourceDigits.has(t.digits)
-      : sourceUnits.has(t.digits);
+      : readings(t).some((digits) => sourceUnits.has(digits));
     if (!known) return t.name;
-    return t.unit && !sourceUnits.get(t.digits)?.has(t.unit) ? t.written : null;
+    return t.unit && !readings(t).some((digits) => sourceUnits.get(digits)?.has(t.unit))
+      ? t.written
+      : null;
   };
-  const found = numberTokens(fold(text))
+  const found = numberTokens(numberText(text))
     .map(newValue)
     .filter((v): v is string => v !== null);
   return [...new Set(found)];
@@ -440,8 +514,8 @@ function isTerm(word: string, position: WordPosition): boolean {
 /** A chunk that ends in a number as the number check reads one: "10", "$1.2", not "EC2". One
  *  digit is enough to test, so a long chunk costs one scan. */
 const NUMBER_AT_END = /(?<![A-Za-z])\d$/;
-/** A scale on its own, with any "+" after it: "M", "M+", "BN", "mm". */
-const BARE_SCALE = /^(?:bn|mm|mn|[kmb])\+*$/i;
+/** A scale on its own, with any "+" after it: "M", "M+", "BN", "mm", "Mio.", "Cr", "lakh". */
+const BARE_SCALE = /^(?:bn|mm|mn|[kmb]|lakhs?|lacs?|lpa|crores?|cr|mio|mrd)\.?\+*$/i;
 
 /**
  * Whether `chunk` is the spaced scale of a number that ends the chunk before it, `gap` apart:
@@ -450,7 +524,8 @@ const BARE_SCALE = /^(?:bn|mm|mn|[kmb])\+*$/i;
 function isSpacedScale(before: string, gap: string, chunk: string): boolean {
   if (gap.length !== 1 || !NUMBER_AT_END.test(before)) return false;
   NUMBER_UNIT_RE.lastIndex = 0;
-  return NUMBER_UNIT_RE.exec(` ${chunk}`)?.[3] !== undefined;
+  const unit = NUMBER_UNIT_RE.exec(` ${chunk}`);
+  return unit?.[3] !== undefined || unit?.[6] !== undefined;
 }
 
 /** Whether `word` stands in `text` as a whole word: not touching a letter or a digit (or, with
@@ -476,6 +551,36 @@ function cvHas(cvText: string, word: string): boolean {
   const w = word.toLowerCase();
   const forms = [w, w + "s", ...(w.length > 3 && w.endsWith("s") ? [w.slice(0, -1)] : [])];
   return forms.some((f) => hasWholeWord(cvText, f, false));
+}
+
+/** [US, UK] spelling pairs, both ways round, built on first use. */
+let pairedSpellings: Map<string, string> | undefined;
+
+/**
+ * The lower-case word in the other English spelling when the spelling tables know it, else null:
+ * "organisation" → "organization", "behaviour" → "behavior". Prompt rule 15 respells the CV to
+ * match the job description, so a respelled name is still the CV's.
+ */
+function otherSpelling(lower: string): string | null {
+  if (!pairedSpellings) {
+    pairedSpellings = new Map();
+    for (const [us, uk] of US_UK_SPELLINGS) {
+      pairedSpellings.set(us, uk);
+      pairedSpellings.set(uk, us);
+    }
+  }
+  const paired = pairedSpellings.get(lower);
+  if (paired !== undefined) return paired;
+  for (const [from, to] of [
+    [IZE_ENDINGS, ISE_ENDINGS],
+    [ISE_ENDINGS, IZE_ENDINGS],
+  ] as const) {
+    const index = from.findIndex((ending) => lower.endsWith(ending));
+    if (index === -1) continue;
+    const stem = lower.slice(0, lower.length - (from[index] ?? "").length);
+    if (IZE_ISE_STEMS.includes(stem)) return stem + (to[index] ?? "");
+  }
+  return null;
 }
 
 /** The same spelling, case-sensitive, as a whole word: "go-to-market" has no "Go". */
@@ -509,7 +614,13 @@ export function findUnknownTerms(
   const isInCv = (word: string) => {
     let found = inCv.get(word);
     if (found === undefined) {
-      found = isAmbiguousSkill(word) ? cvHasExactly(cvCased, word) : cvHas(cvLower, word);
+      if (isAmbiguousSkill(word)) {
+        found = cvHasExactly(cvCased, word);
+      } else {
+        // "Organisation" mid-sentence is the CV's "Organization", respelled under rule 15.
+        const respelled = otherSpelling(word.toLowerCase());
+        found = cvHas(cvLower, word) || (respelled !== null && cvHas(cvLower, respelled));
+      }
       inCv.set(word, found);
     }
     return found;

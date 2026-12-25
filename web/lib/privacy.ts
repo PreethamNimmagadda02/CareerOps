@@ -6,7 +6,7 @@
  */
 
 /** When the notice last changed. */
-export const PRIVACY_UPDATED = "23 Dec 2026";
+export const PRIVACY_UPDATED = "24 Dec 2026";
 
 export interface AiProvider {
   /** The id in `BUILTIN_PROVIDERS` in `src/lib/llm.ts`. */
@@ -51,7 +51,7 @@ export const DB_BACKUP_DAYS = 1;
 /** Auth.js's default session length; `web/auth.config.ts` sets none. */
 export const SIGN_IN_DAYS = 30;
 
-/** The cookies the app sets: only Auth.js's. */
+/** The cookies the app sets: Auth.js's, and `tz`, which the browser writes. */
 export const COOKIES: readonly { name: string; purpose: string }[] = [
   {
     name: "authjs.session-token",
@@ -63,6 +63,11 @@ export const COOKIES: readonly { name: string; purpose: string }[] = [
     name: "authjs.pkce.code_verifier",
     purpose:
       "Set, along with similar cookies, for a few minutes while you sign in with Google or GitHub.",
+  },
+  {
+    name: "tz",
+    purpose:
+      "Your time zone, sent with each request so a job you add by hand is dated with your day. Kept for a year.",
   },
 ];
 

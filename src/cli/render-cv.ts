@@ -5,9 +5,10 @@
  * The worker runs this for a queued `render-cv` job, with CAREER_OPS_TARGET set
  * to the application's id. It checks the approved draft against the CV once
  * more, fills the résumé template, prints it with headless Chromium on the
- * profile's paper size and stores it at cv/<userId>/<applicationId>.pdf. The
- * run itself lives in `runRenderCv` (src/lib/tailor-run.ts); this CLI wires in
- * the stores, the PDF maker and object storage.
+ * job's country's paper size (else the profile's) and stores it at
+ * cv/<userId>/<applicationId>.pdf. The run itself lives in `runRenderCv`
+ * (src/lib/tailor-run.ts); this CLI wires in the stores, the PDF maker and
+ * object storage.
  *
  * Usage: career-ops-render-cv --application <id>   (or CAREER_OPS_TARGET=<id>)
  */
@@ -24,6 +25,7 @@ import { readTarget } from "../lib/pipeline-commands.js";
 import { getProfile } from "../lib/profile-store.js";
 import { runRenderCv } from "../lib/tailor-run.js";
 import {
+  getApplicationLocation,
   getTailoredResume,
   markTailorFailed,
   markTailorReady,
@@ -47,6 +49,7 @@ async function main(): Promise<void> {
     // Consistent: a CV saved moments ago must be seen, or a stale draft could pass the check.
     loadCv: (u) => getCV(u, { consistent: true }),
     loadProfile: (u) => getProfile(u),
+    loadJobLocation: getApplicationLocation,
     makePdf: (html, format) => generatePdf({ html, format }).then((result) => result.buffer),
     uploadPdf: uploadCvPdf,
     markReady: markTailorReady,
