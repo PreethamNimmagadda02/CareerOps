@@ -1231,21 +1231,21 @@ function onlyPinned(places: Places): boolean {
 /**
  * A list of places the posting limits the role to (a remote limit, a required work
  * authorization), read by `readLimit`: whether it fits the user, because any one entry does
- * (`fitsEntry`); and, when it doesn't, whether it can block them. It blocks only when their
- * rights and home are both known, the quote was found in the posting, and every entry is a pinned
- * country (Rulings 5 and 6).
+ * (`fitsEntry`); and, when it doesn't, whether it surely leaves them out as far as their home
+ * says, and whether it can block them. It leaves them out only when their home is known, the
+ * quote was found in the posting, and every entry is a pinned country; it blocks only when their
+ * rights are known too (Rulings 5 and 6).
  */
 function judgePlaces(
   written: readonly string[],
   quote: string | null,
   ctx: EligibilityContext,
-): { entries: string[]; read: Places[]; fits: boolean; blocks: boolean } {
+): { entries: string[]; read: Places[]; fits: boolean; leavesOut: boolean; blocks: boolean } {
   const { entries, read } = readLimit(written);
   const theirs = new Set([...ctx.rights.countries, ...ctx.home]);
   const fits = read.some((places) => fitsEntry(places, ctx.rights, theirs));
-  const blocks =
-    !fits && ctx.rights.known && ctx.home.length > 0 && quote !== null && read.every(onlyPinned);
-  return { entries, read, fits, blocks };
+  const leavesOut = !fits && ctx.home.length > 0 && quote !== null && read.every(onlyPinned);
+  return { entries, read, fits, leavesOut, blocks: leavesOut && ctx.rights.known };
 }
 
 /**
@@ -1270,22 +1270,30 @@ function remoteReason(scope: Fact<RemoteScope>, ctx: EligibilityContext): Eligib
 }
 
 /**
- * The block for a posting that requires an existing right to work in countries the user can't
+ * The reason for a posting that requires an existing right to work in countries the user can't
  * work in or doesn't live in, or null. Any one listed country fits ("authorized to work in the US
- * or Canada"), and it blocks only as `judgePlaces` says; it is never a check.
+ * or Canada"), and it blocks only as `judgePlaces` says. When they haven't said where they can
+ * work, it is a check for someone who lives in another country, who may well not have that right.
+ * It says nothing to someone at home there (nearly every US posting asks for the right to work in
+ * the US) or whose home isn't known; a territory and its sovereign are one home.
  */
 function workAuthorizationReason(
   fact: Fact<string[]>,
   ctx: EligibilityContext,
 ): EligibilityReason | null {
   if (fact.value.length === 0) return null;
-  const { read, blocks } = judgePlaces(fact.value, fact.quote, ctx);
-  if (!blocks) return null;
-  const countries = distinct(read.flatMap((places) => places.pinned)).map(countryName);
+  const { read, leavesOut, blocks } = judgePlaces(fact.value, fact.quote, ctx);
+  if (!leavesOut) return null;
+  const required = distinct(read.flatMap((places) => places.pinned));
+  if (!blocks) {
+    const sovereign = (country: string) => sovereignOf(country) ?? country;
+    const homes = ctx.home.map(sovereign);
+    if (required.some((country) => homes.includes(sovereign(country)))) return null;
+  }
   return {
     kind: "work_authorization",
-    level: "blocked",
-    text: `Needs existing right to work in ${orList(countries)}`,
+    level: blocks ? "blocked" : "check",
+    text: `Needs existing right to work in ${orList(required.map(countryName))}`,
     quote: fact.quote,
   };
 }

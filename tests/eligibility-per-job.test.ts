@@ -275,6 +275,64 @@ describe("judgeEligibility, per job", () => {
     ]);
   });
 
+  describe("a required right to work, when the user hasn't said where they can work", () => {
+    const at = (home: string[]) => ({ ...unknownEligibilityContext(), home });
+    const SINGAPORE_QUOTE = "Only Singapore citizens and permanent residents can apply";
+    const singaporeOnly = authorizedIn(["Singapore"], SINGAPORE_QUOTE);
+
+    it("is something to check when they live in another country", () => {
+      for (const home of [["IN"], ["US"], ["NG"], ["DE"]]) {
+        expect(judgeEligibility(singaporeOnly, at(home), "Singapore"), home.join()).toEqual({
+          status: "check",
+          reasons: [
+            {
+              kind: "work_authorization",
+              level: "check",
+              text: "Needs existing right to work in Singapore",
+              quote: SINGAPORE_QUOTE,
+            },
+          ],
+        });
+      }
+      expect(judgeEligibility(authorizedIn(["US", "Canada"]), at(["IN"]), null)).toMatchObject({
+        status: "check",
+        reasons: [{ text: "Needs existing right to work in United States or Canada" }],
+      });
+    });
+
+    it("says nothing when they live there, or haven't said where they live", () => {
+      const ok = { status: "ok", reasons: [] };
+      expect(judgeEligibility(singaporeOnly, at(["SG"]), "Singapore")).toEqual(ok);
+      expect(judgeEligibility(singaporeOnly, unknownEligibilityContext(), "Singapore")).toEqual(ok);
+      expect(judgeEligibility(authorizedIn(["US"]), at(["US"]), "Austin, TX")).toEqual(ok);
+      expect(judgeEligibility(authorizedIn(["US", "Canada"]), at(["CA"]), null)).toEqual(ok);
+      // A territory and its sovereign are one place here, either way round.
+      expect(judgeEligibility(authorizedIn(["US"]), at(["PR"]), null)).toEqual(ok);
+      expect(judgeEligibility(authorizedIn(["Puerto Rico"]), at(["US"]), null)).toEqual(ok);
+    });
+
+    it("says nothing without a quote, or when it doesn't name a country outright", () => {
+      const ok = { status: "ok", reasons: [] };
+      expect(judgeEligibility(authorizedIn(["Singapore"], null), at(["IN"]), null)).toEqual(ok);
+      expect(judgeEligibility(authorizedIn(["European Union"]), at(["IN"]), null)).toEqual(ok);
+      expect(judgeEligibility(authorizedIn(["US", "EMEA"]), at(["IN"]), null)).toEqual(ok);
+    });
+
+    it("never changes what someone with known rights sees", () => {
+      expect(judgeEligibility(singaporeOnly, IN, "Singapore").status).toBe("blocked");
+      const noHome = ctx({ countries: ["IN"], known: true }, []);
+      expect(judgeEligibility(singaporeOnly, noHome, "Singapore").status).toBe("ok");
+    });
+
+    it("reads a real profile: a home country, and work text that settles nothing", () => {
+      const profile = (location: object) => eligibilityContext({ location } as unknown as Profile);
+      expect(
+        judgeEligibility(singaporeOnly, profile({ country: "India" }), "Singapore").status,
+      ).toBe("check");
+      expect(judgeEligibility(singaporeOnly, profile({}), "Singapore").status).toBe("ok");
+    });
+  });
+
   it("lists the work authorization block after the remote block", () => {
     const facts = quiet({
       sponsorship: CANT_SPONSOR,
