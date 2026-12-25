@@ -236,6 +236,12 @@ describe("refusesSponsorship", () => {
     "Vi tilbyr visa sponsorship. Kontakt jobb@firma.no",
     "Vi tilbyr visa sponsorship, se firma.no for mer",
     "We offer visa sponsorship. Contact jobs@firma.no",
+    "Vi tilbyr visa sponsorship. Les mer på firma.no",
+    "Offriamo visa sponsorship, trasferimento no.",
+    "Ofrecemos patrocinio de visa; reubicación no.",
+    "Ofrecemos visa sponsorship. Viajes: no.",
+    "Patrocinamos tu visa, cómo no.",
+    "¿Necesitas visa? No. Nosotros te la tramitamos",
   ])("doesn't take another language's 'no' for an English refusal: %s", (quote) => {
     expect(refusesSponsorship(quote)).toBe(false);
   });
@@ -289,6 +295,12 @@ describe("refusesSponsorship", () => {
     "Las Vegas - no visas",
     "Visa sponsorship: no (San José, CA)",
     "Visa sponsorship available? No.",
+    // beside a name that is a word in another language
+    "Sponsorship available: No. Contact: Tu Nguyen",
+    "Sponsorship available: No. Client: Con Edison",
+    "Sponsorship available: No. Event: Comic-Con",
+    "Con Edison | Sponsorship: No | Hybrid",
+    "H-1B sponsorship: No; Contact: Tu Nguyen",
     "No C2C or visa sponsorship",
     "dont sponsor visas",
     "Visa sponsorship is offered; however, remote roles are not eligible",
