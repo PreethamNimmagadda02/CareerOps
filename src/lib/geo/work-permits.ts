@@ -16,6 +16,8 @@ export interface WorkPermit {
   names: readonly string[];
   /** ISO alpha-2 code of the issuing country; null for a generic name ("work permit", "Blue Card", "ICT"). */
   country: string | null;
+  /** The region that issues it, for a permit no single country does ("Blue Card" is the EU's). */
+  region?: string;
   /** "visa": tied to an employer or sponsor, so the holder still needs one; "residence": free to work in `country`. */
   kind: "visa" | "residence";
   /** Counts only next to "visa", "status" or "holder", or after "on" ("TN visa", not "Nashville, TN"). */
@@ -91,7 +93,7 @@ export const WORK_PERMITS: readonly WorkPermit[] = [
   // Saudi Arabia
   { names: ["iqama"], country: "SA", kind: "visa" },
   // Named by no country
-  { names: ["Blue Card", "EU Blue Card"], country: null, kind: "visa" },
+  { names: ["Blue Card", "EU Blue Card"], country: null, region: "EU", kind: "visa" },
   { names: ["ICT"], country: null, kind: "visa", needsVisaWord: true },
   { names: ["Intra-Company Transfer"], country: null, kind: "visa" },
   { names: ["work permit"], country: null, kind: "visa" },

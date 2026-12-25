@@ -10,7 +10,7 @@
  */
 import { COUNTRY_CODES, countryFromName, demonymCountry } from "./geo/countries.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
-import { FREE_MOVEMENT_AREAS, freeMovementCountries } from "./geo/free-movement.js";
+import { FREE_MOVEMENT_AREAS, freeMovementCountries, sovereignOf } from "./geo/free-movement.js";
 import { placeInfo } from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
 import { subdivisionCountriesForCode } from "./geo/subdivisions.js";
@@ -29,6 +29,12 @@ export interface WorkRights {
   countries: string[];
   /** False when the profile doesn't say enough; then nothing blocks on sponsorship. */
   known: boolean;
+  /**
+   * The user's home countries, when the visa status only talks about needing a visa somewhere else
+   * ("Need an H-1B to work in the US", from someone in India): it says nothing about home, so a job
+   * there never blocks on sponsorship. Absent otherwise.
+   */
+  homeUnsaid?: string[];
 }
 
 const unknownRights = (): WorkRights => ({ countries: [], known: false });
@@ -791,6 +797,10 @@ interface Reading {
   /** The countries the visas seen belong to. */
   visaCountries: string[];
   needsSponsor: boolean;
+  /** The countries a visa or a need for sponsorship is about, a region's members included. */
+  needPlaces: string[];
+  /** A visa that names no country, and so may be the one the user holds at home. */
+  visaUnplaced: boolean;
   abroad: boolean;
   citizenAtHome: boolean;
   residentAtHome: boolean;
@@ -802,6 +812,8 @@ const emptyReading = (): Reading => ({
   sawVisa: false,
   visaCountries: [],
   needsSponsor: false,
+  needPlaces: [],
+  visaUnplaced: false,
   abroad: false,
   citizenAtHome: false,
   residentAtHome: false,
@@ -813,6 +825,8 @@ function mergeReading(into: Reading, from: Reading): void {
   into.visaCountries.push(...from.visaCountries);
   into.sawVisa ||= from.sawVisa;
   into.needsSponsor ||= from.needsSponsor;
+  into.needPlaces.push(...from.needPlaces);
+  into.visaUnplaced ||= from.visaUnplaced;
   into.abroad ||= from.abroad;
   into.citizenAtHome ||= from.citizenAtHome;
   into.residentAtHome ||= from.residentAtHome;
@@ -1645,6 +1659,51 @@ function blankNegatedStatus(clause: Clause, caps: boolean): void {
   }
 }
 
+/** What introduces the place a need is about: "to work in Canada", "for UK roles", "within the EU". */
+const NEED_INTRO =
+  /(?<![\p{L}\p{N}])(?:in|for|within|to)(?![\p{L}\p{N}])\s*(?:(?:the|any|all)\s+)?/gu;
+/** Words between a country and "sponsorship": "UK work visa sponsorship". */
+const VISA_WORD = /^(?:work|employment|visas?|permits?)$/i;
+/** The codes read before another word ("US roles"); any other may be a field of work ("IT roles"). */
+const PLAIN_COUNTRY_CODE = /^(?:US|UK|EU)$/;
+
+/** The countries at the start of `text`, a region's members included; [] when it starts with no place. */
+function placesAtStart(text: string, caps: boolean): readonly string[] {
+  const first = /^\S+/.exec(text)?.[0] ?? "";
+  if (!PLAIN_COUNTRY_CODE.test(first) && !codeStandsAlone(first, text.slice(first.length))) {
+    return [];
+  }
+  const { country, place } = readPlaceStart(text, caps);
+  if (country?.kind === "named") return residenceReach(country.named);
+  if (place === null) return [];
+  return place.region ? placeInfo(text.slice(0, place.end)).countries : place.countries;
+}
+
+/** `text` up to its last word that isn't a visa word: "Need UK work visa " is "Need UK". */
+function withoutVisaWordsAtEnd(text: string): string {
+  const words = [...text.matchAll(/\S+/g)];
+  while (VISA_WORD.test(words[words.length - 1]?.[0] ?? "")) words.pop();
+  const last = words[words.length - 1];
+  return last === undefined ? "" : text.slice(0, last.index + last[0].length);
+}
+
+/**
+ * The places a clause about a visa or sponsorship names: after "in", "for", "within" or "to", and
+ * straight before the sponsorship words in `sponsor` ("UK visa sponsorship").
+ */
+function readNeedPlaces(clause: Clause, sponsor: readonly Range[], caps: boolean): string[] {
+  const places: string[] = [];
+  for (const match of [...clause.low.matchAll(NEED_INTRO)].slice(0, MAX_WORDS_PER_CLAUSE)) {
+    places.push(...placesAtStart(clause.cased.slice(match.index + match[0].length), caps));
+  }
+  for (const { start } of sponsor) {
+    const before = withoutVisaWordsAtEnd(clause.cased.slice(0, start));
+    const named = countriesBefore(before, { caps, strict: true })?.named;
+    if (named) places.push(...residenceReach(named));
+  }
+  return places;
+}
+
 /** What `readClause` is given: the text of a clause, and whether a bracket beside it names an unreadable place. */
 interface ClauseText {
   text: string;
@@ -1662,6 +1721,7 @@ function readClause(input: ClauseText, reading: Reading, home: readonly string[]
   // 1. "not authorized": sponsorship is needed.
   if (NOT_AUTHORIZED_PHRASE.test(clause.low)) {
     local.needsSponsor = true;
+    local.needPlaces = readNeedPlaces(clause, [], caps);
     mergeReading(reading, local);
     return;
   }
@@ -1705,19 +1765,27 @@ function readClause(input: ClauseText, reading: Reading, home: readonly string[]
 
   // 8. Permits. A residence permit adds its country; a visa is seen, with its country.
   const permits = readPermits(clause.low);
+  let genericVisa = false;
   for (const { permit, index, length } of permits.found) {
     blankOut(clause, index, index + length);
     if (permit.kind === "residence") {
       if (permit.country !== null) local.countries.push(permit.country);
     } else {
       local.sawVisa = true;
-      if (permit.country !== null) local.visaCountries.push(permit.country);
+      if (permit.country !== null) {
+        local.visaCountries.push(permit.country);
+        local.needPlaces.push(permit.country);
+      } else if (permit.region !== undefined) {
+        local.needPlaces.push(...(regionMembers(permit.region) ?? []));
+      } else {
+        genericVisa = true;
+      }
     }
   }
 
   // The words about needing sponsorship or jobs abroad come out before a citizenship is read, so
   // "Citizen - need sponsorship abroad" has no answer to read after the dash.
-  const sponsorWord = blankWord(clause, words.needsSponsor);
+  const sponsorWords = blankWordRanges(clause, words.needsSponsor);
   const abroadWord = blankWord(clause, words.abroad);
 
   // 9. Citizenship, expanded by free movement.
@@ -1733,8 +1801,15 @@ function readClause(input: ClauseText, reading: Reading, home: readonly string[]
 
   // 11. Needing sponsorship, and for jobs abroad. A negation or an empty answer beside the
   // sponsorship wording ("Sponsorship: N/A") makes it unclear, so it never reads as a need.
-  if (sponsorWord && !NEGATION_OR_EMPTY.test(clause.low)) local.needsSponsor = true;
+  if (sponsorWords.length > 0 && !NEGATION_OR_EMPTY.test(clause.low)) local.needsSponsor = true;
   if (abroadWord) local.abroad = true;
+
+  // 12. Where that visa or need is for: "Need a work permit for Canada", "sponsorship in the US".
+  if (local.sawVisa || local.needsSponsor) {
+    const places = readNeedPlaces(clause, sponsorWords, caps);
+    local.needPlaces.push(...places);
+    local.visaUnplaced = genericVisa && places.length === 0;
+  }
 
   mergeReading(reading, local);
 }
@@ -2039,6 +2114,9 @@ function readClauses(
  * brought the visa's country is left out ("Citizen of India, Canada, USA (H-1B)"), the text is read
  * without that item, and so without the countries its free movement would have brought; failing
  * that, without every list item.
+ *
+ * When the text reaches no country and every visa and need in it is about somewhere else ("Need an
+ * H-1B to work in the US", from India), it says nothing about home: see `homeUnsaid`.
  */
 export function inferWorkRights(visaStatus: string, country: string): WorkRights {
   if (typeof visaStatus !== "string") return unknownRights();
@@ -2066,10 +2144,24 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
     }
   }
   if (clashesWithVisa(reading, countries) || authorizedOnlyByNeed(reading)) return unknownRights();
-  return {
+  const rights: WorkRights = {
     countries: [...countries],
     known: countries.size > 0 || reading.sawVisa || reading.needsSponsor,
   };
+  return countries.size === 0 && needsOnlyElsewhere(reading, home)
+    ? { ...rights, homeUnsaid: [...home] }
+    : rights;
+}
+
+/**
+ * Every place the visas and the need for sponsorship are about is away from home. A territory and
+ * its sovereign are one place: an H-1B is the visa of someone living in Puerto Rico.
+ */
+function needsOnlyElsewhere(reading: Reading, home: readonly string[]): boolean {
+  if (home.length === 0 || reading.needPlaces.length === 0 || reading.visaUnplaced) return false;
+  const sovereign = (code: string): string => sovereignOf(code) ?? code;
+  const homes = new Set(home.map(sovereign));
+  return !reading.needPlaces.some((code) => homes.has(sovereign(code)));
 }
 
 /**
@@ -2138,8 +2230,9 @@ export function workRights(profile: Profile | null): WorkRights {
 /**
  * The countries the profile already grants, as a list to offer to the user: when `workRights`
  * knows where the user can work, those countries (the saved list joined with what the visa status
- * reaches; a work visa alone is known and reaches none: `[]`); else the countries
- * `location.country` names. No profile gives `[]`. A new list every time.
+ * reaches; a work visa alone is known and reaches none: `[]`); else, or when the visa status is only
+ * about somewhere else (`homeUnsaid`), the countries `location.country` names. No profile gives `[]`.
+ * A new list every time.
  *
  * The last step is a guess: someone who says nothing about a visa is read as living and working at
  * home. That is fine for a form that offers the country and has the user add it by hand
@@ -2151,7 +2244,7 @@ export function workRights(profile: Profile | null): WorkRights {
 export function impliedWorkCountries(profile: Profile | null): string[] {
   if (!profile) return [];
   const rights = workRights(profile);
-  if (rights.known) return [...rights.countries];
+  if (rights.known) return [...(rights.homeUnsaid ?? rights.countries)];
   return homeCountries(profileText(profile.location?.country));
 }
 

@@ -137,7 +137,7 @@ describe("loadEligibilityContext", () => {
     });
 
     await expect(loadEligibilityContext("u", read)).resolves.toEqual({
-      rights: { countries: [], known: true },
+      rights: { countries: [], known: true, homeUnsaid: ["IN"] },
       languages: [],
       home: ["IN"],
     });

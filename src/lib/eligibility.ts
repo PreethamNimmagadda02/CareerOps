@@ -1019,7 +1019,9 @@ function rightsHeld(facts: EligibilityFacts | null, rights: WorkRights): "all" |
  * One that asks for a region they can work in only partly may be in the other part: unknown.
  * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
  * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays
- * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. The sponsor
+ * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. A user whose visa
+ * status is only about another country (`homeUnsaid`) hasn't said whether they need one at home, so a
+ * job that is or may be there is unknown, as is one with no place. The sponsor
  * country is a pinned country the user lives in, else the first pinned one, else their first home
  * country (Ruling 10).
  */
@@ -1044,6 +1046,12 @@ export function jobNeed(
   if (where.some(workable)) return { need: "no_need", country: null };
   const held = places.pinned.length === 0 ? rightsHeld(facts, rights) : "none";
   if (held !== "none") return { need: held === "all" ? "no_need" : "unknown", country: null };
+  const unsaid = rights.homeUnsaid ?? [];
+  const mayBeHome = (country: string): boolean =>
+    unsaid.includes(country) || unsaid.includes(sovereignOf(country) ?? "");
+  if (unsaid.length > 0 && (where.length === 0 || [...where, ...unpinned].some(mayBeHome))) {
+    return { need: "unknown", country: null };
+  }
   const opensWider = places.zoned.some((country) => !pinnedWhere.includes(country));
   if (rights.countries.length === 0 || (pinnedWhere.length > 0 && !opensWider)) {
     const country =

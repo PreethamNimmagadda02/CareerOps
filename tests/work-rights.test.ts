@@ -62,7 +62,7 @@ describe("inferWorkRights", () => {
     ["Authorised to work in the UK", "India", ["GB"], true],
     ["Need sponsorship for jobs outside India", "India", ["IN"], true],
     ["Will require visa sponsorship", "United States", [], true],
-    ["H-1B, needs sponsorship", "India", [], true],
+    ["H-1B, needs sponsorship", "United States", [], true],
     ["Citizen", "Brazil", ["BR"], true],
     ["Permanent resident", "Australia", ["AU"], true],
     ["Not a citizen, green card holder", "", ["US"], true],

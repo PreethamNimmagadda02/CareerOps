@@ -149,7 +149,7 @@ beforeEach(() => {
   m.resolveOwnerUserId.mockResolvedValue("u1");
   // A visa status and a country, so each job gets a real eligibility status.
   m.getProfile.mockResolvedValue({
-    location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+    location: { visa_status: "H-1B, needs sponsorship", country: "United States" },
   });
   m.getCV.mockResolvedValue(CV);
   m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });

@@ -41,7 +41,7 @@ import { POST as extractResume } from "../web/app/api/profile/resume/extract/rou
 
 const USER = "user-1";
 const NEEDS_SPONSORSHIP = {
-  location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+  location: { visa_status: "H-1B, needs sponsorship", country: "United States" },
 };
 const US_CITIZEN = { location: { visa_status: "US citizen", country: "United States" } };
 
@@ -81,7 +81,7 @@ describe("PATCH /api/profile", () => {
     expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
       rights: { countries: [], known: true },
       languages: [],
-      home: ["IN"],
+      home: ["US"],
     });
     expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(rejudgeEligibility).mock.invocationCallOrder[0] as number,
@@ -632,7 +632,7 @@ describe("POST /api/profile/resume/extract", () => {
     expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
       rights: { countries: [], known: true },
       languages: [],
-      home: ["IN"],
+      home: ["US"],
     });
   });
 

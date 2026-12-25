@@ -233,7 +233,7 @@ describe("rejudgeAfterEvaluate", () => {
     sponsorship: { value: "no", quote: "We cannot sponsor visas" },
   });
   const needsSponsorship = {
-    location: { visa_status: "F-1 OPT", country: "India" },
+    location: { visa_status: "F-1 OPT", country: "United States" },
   } as unknown as Profile;
 
   beforeEach(() => {
