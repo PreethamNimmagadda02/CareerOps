@@ -3,10 +3,10 @@
  * to sponsor visas, and whether it is in a language other than English. `eligibility.ts` uses it
  * before it believes a fact.
  */
-import { escapeRegExp, foldText } from "./geo/fold.js";
+import { escapeRegExp, foldText, unicodeWordPattern } from "./geo/fold.js";
 import {
   ENGLISH_SENTENCE_WORDS,
-  NOT_NEEDED_WORDS,
+  EXCEPTION_WORDS,
   OTHER_LANGUAGE_WORDS,
   SPONSORSHIP_REFUSAL_WORDS,
   type SponsorshipRefusalWords,
@@ -167,7 +167,15 @@ function isForeignCue(evidence: string): boolean {
   );
 }
 
-function refusesInEnglish(evidence: string): boolean {
+/**
+ * What holds a "no" that isn't English's: an e-mail or web address in Norway ("jobs@firma.no"), and
+ * Spanish "no hay", "no te preocupes", "no patrocinamos".
+ */
+const FOREIGN_NO =
+  /[\w.+-]{1,64}@[\w.-]{1,255}|\b(?:https?:\/\/|www\.)\S{1,255}|\bno\s+(?:hay|te|se|lo|me|nos|le|les|[a-z]{3,20}[aei]mos)\b/g;
+
+function refusesInEnglish(quote: string): boolean {
+  const evidence = quote.replace(FOREIGN_NO, " ");
   if (!SPONSORSHIP_TOPIC.test(evidence) || !RESTRICTIVE_CUE.test(evidence)) return false;
   if (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)) return false;
   if (WORK_AUTHORIZATION_WORDING.test(evidence) && !BEYOND_WORK_AUTHORIZATION.test(evidence)) {
@@ -178,49 +186,68 @@ function refusesInEnglish(evidence: string): boolean {
 
 // --- refusing to sponsor, in other languages --------------------------------
 
-/** The most small words between the two halves of a refusal. */
-const MAX_BETWEEN = 6;
+/** The most small words in a row in a refusal. */
+const MAX_SMALL_WORDS = 8;
+/** Where a sentence begins: at the start of the quote, or after another sentence or a bullet. */
+const SENTENCE_START = "(?:^|[.!?;。•·|])[\\s\"'(*-]{0,4}";
+/** Where one ends. A question mark isn't here ("Kein Visa-Sponsoring?"), nor is a comma. */
+const SENTENCE_END = " ?(?:$|[.!;。•·|)\"']| - )";
 
 let refusalPatterns: readonly RegExp[] | undefined;
-
-function anyOf(words: readonly string[]): string {
-  const longestFirst = [...words].sort((a, b) => b.length - a.length);
-  return `(?:${longestFirst.map(escapeRegExp).join("|")})`;
-}
+let exceptionPattern: RegExp | undefined;
 
 /**
- * The refusals of one language: the halves in order with only small words between, so "kein
- * Firmenwagen, aber Visa-Sponsoring" is none. Every repeat is bounded, so matching is linear.
+ * The refusals of one language: a whole sentence made of a refusal, in two halves, and small words.
+ * Any other word may turn it into an offer or a request ("无法提供工作签证者请勿投递" turns away
+ * applicants without a visa), so then it is none. Every repeat is bounded, so matching is linear.
  */
 function refusalPattern(words: SponsorshipRefusalWords): RegExp {
-  const { spaced, support, refusedBefore, refusedAfter, refusesToSponsor, visas, between } = words;
-  const gap = spaced ? " " : " ?";
-  const start = spaced ? "(?<![\\p{L}\\p{N}])" : "";
-  // 不可欠 ("essential") isn't 不可 ("not possible").
-  const end = spaced ? "(?![\\p{L}\\p{N}])" : "(?!欠)";
-  const links = `(?:${gap}${anyOf(between)}){0,${MAX_BETWEEN}}${gap}`;
-  const needed = `(?!(?:${gap}${anyOf(between)}){0,2}${gap}${anyOf(NOT_NEEDED_WORDS)})`;
-  const joined = (first: readonly string[], second: readonly string[], after: string): string[] =>
-    first.length === 0 || second.length === 0
-      ? []
-      : [`${start}${anyOf(first)}${links}${anyOf(second)}${end}${after}`];
-  // "Patrocinio de visa: no disponible", but not "… - no se ofrece reubicación".
-  const labelled =
-    refusedAfter.length === 0
-      ? []
-      : [`${start}${anyOf(support)} ?[:-] ?${anyOf(refusedAfter)}(?=$| ?[.,;!?)。、])`];
-  const alternatives = [
-    ...joined(refusedBefore, support, needed),
-    ...joined(refusesToSponsor, visas, needed),
-    ...joined(support, refusedAfter, ""),
-    ...labelled,
+  const { gap, support, refusedBefore, refusedAfter, refusesToSponsor, visas, no, small } = words;
+  const smallWord = `(?:${longestFirst(small).map(escapeRegExp).join("|")})`;
+  const smallWords = (before: string, after: string): string =>
+    `(?:${before}${smallWord}${after}){0,${MAX_SMALL_WORDS}}`;
+  const links = `${smallWords(gap, "")}${gap}`;
+  const anyOf = (list: readonly string[]): string => {
+    const written = longestFirst(list).map((entry) =>
+      entry
+        .split(" * ")
+        .map((part) =>
+          part
+            .split(" ")
+            .map(escapeRegExp)
+            .join(gap === " ?" ? " ?" : " "),
+        )
+        .join(links),
+    );
+    return `(?:${written.join("|")})`;
+  };
+  const joined = (first: readonly string[], second: readonly string[]): string[] =>
+    first.length === 0 || second.length === 0 ? [] : [`${anyOf(first)}${links}${anyOf(second)}`];
+  const refusals = [
+    ...joined(refusedBefore, support),
+    ...joined(refusesToSponsor, visas),
+    ...joined(support, refusedAfter),
+    `${anyOf(support)} ?[:-] ?${anyOf([...refusedAfter, ...no])}`,
   ];
-  return new RegExp(alternatives.join("|"), "u");
+  const and =
+    words.and.length === 0 ? "" : `|${gap}${anyOf(words.and)}${gap === " " ? "(?= )" : ""}`;
+  // "Actualmente, no ofrecemos …": a comma or space may follow a small word at the start.
+  const opening = smallWords("", gap === " " ? ",? " : "[,、]? ?");
+  return new RegExp(
+    `${SENTENCE_START}${opening}(?:${refusals.join("|")})${smallWords(gap, "")}(?=${SENTENCE_END}${and})`,
+    "u",
+  );
+}
+
+function longestFirst(words: readonly string[]): string[] {
+  return [...words].sort((a, b) => b.length - a.length);
 }
 
 function refusesInAnotherLanguage(quote: string): boolean {
-  refusalPatterns ??= SPONSORSHIP_REFUSAL_WORDS.map(refusalPattern);
   const text = foldText(quote);
+  exceptionPattern ??= unicodeWordPattern(EXCEPTION_WORDS);
+  if (exceptionPattern.test(text)) return false;
+  refusalPatterns ??= SPONSORSHIP_REFUSAL_WORDS.map(refusalPattern);
   return refusalPatterns.some((pattern) => pattern.test(text));
 }
 
@@ -250,16 +277,16 @@ function usesOtherLanguageWords(quote: string): boolean {
   const latin = quote.match(LATIN_LETTER) ?? [];
   if (letters.length - latin.length > latin.length) return true;
   const words = foldText(quote).match(WORD) ?? [];
-  return !hasEnglishWord(words) && words.some((word) => OTHER_LANGUAGE_WORDS.includes(word));
+  return !hasEnglishWords(quote) && words.some((word) => OTHER_LANGUAGE_WORDS.includes(word));
 }
 
-function hasEnglishWord(words: readonly string[]): boolean {
-  return words.some((word) => ENGLISH_SENTENCE_WORDS.includes(word));
-}
-
-/** True when the quote holds a word only English sentences use ("must", "with", "only"). */
+/**
+ * True when the quote holds a word only English sentences use ("must", "with", "only"). Accents are
+ * kept, so French "expérience" isn't English "experience".
+ */
 export function hasEnglishWords(quote: string): boolean {
-  return hasEnglishWord(foldText(quote).match(WORD) ?? []);
+  const words = fold(quote).match(WORD) ?? [];
+  return words.some((word) => ENGLISH_SENTENCE_WORDS.includes(word));
 }
 
 /**
@@ -268,6 +295,5 @@ export function hasEnglishWords(quote: string): boolean {
  */
 export function isInAnotherLanguage(quote: string): boolean {
   if (usesOtherLanguageWords(quote)) return true;
-  const text = quote.normalize("NFC");
-  return ACCENTED_WORD.test(text) && !hasEnglishWord(foldText(text).match(WORD) ?? []);
+  return ACCENTED_WORD.test(quote.normalize("NFC")) && !hasEnglishWords(quote);
 }
