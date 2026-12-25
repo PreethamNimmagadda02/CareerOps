@@ -11,6 +11,7 @@ import {
   languageOptions,
   orList,
 } from "../src/lib/geo/languages.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 
 describe("languageCode", () => {
   it.each([
@@ -256,6 +257,22 @@ describe("languageItems (moved from the judge; final review '&' and '+')", () =>
     ["", []],
   ])("splits %j outside brackets", (value, items) => {
     expect(languageItems(value)).toEqual(items);
+  });
+});
+
+describe("a CV entry that is no language name at all", () => {
+  // A CV's languages reach `languageCode` when the profile lists none, however long they are.
+  it.each([
+    ["words", "x y "],
+    ["words in another script", "बेंगलुरु "],
+    ["brackets that never close", "(x "],
+    ["brackets that close once", "(x ", ")"],
+    ["spaces", " ", "x"],
+    ["dashes", "x - "],
+  ])("is read in linear time: %s", (_what, unit, end = "") => {
+    languageCode("English");
+    const read = (size: number) => languageCode(`x${unit.repeat(size)}${end}`);
+    expect(growth(read, 400)).toBeLessThan(LINEAR);
   });
 });
 
