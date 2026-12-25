@@ -23,6 +23,7 @@ import {
   countryName,
   demonymCountry,
 } from "./geo/countries.js";
+import { countrySentenceForms, longerCountryNames } from "./geo/country-forms.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
 import {
@@ -39,6 +40,13 @@ import {
 import { placeInfo, type PlaceInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionedRegions, mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
 import type { Profile } from "./profile-store.js";
+import {
+  fold,
+  foundIn,
+  isInAnotherLanguage,
+  normaliseForQuote,
+  refusesSponsorship,
+} from "./quote-evidence.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
 import {
   EXCLUSION_CUE_WORDS,
@@ -52,6 +60,7 @@ import {
 
 // Moved to work-rights.ts; re-exported so existing imports keep working.
 export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
+export { quoteFound } from "./quote-evidence.js";
 
 export interface Fact<T> {
   value: T;
@@ -62,6 +71,14 @@ export type SponsorshipValue = "yes" | "no" | "unknown";
 /** "anywhere", "not_remote", or the countries a remote role is limited to, as written. */
 export type RemoteScope = "anywhere" | "not_remote" | string[];
 
+/**
+ * `unread`: the posting holds the quote, but in words that couldn't be matched to the listed
+ * places, so the limit is known and its countries aren't. Such a fact has no quote.
+ */
+export interface RemoteScopeFact extends Fact<RemoteScope> {
+  unread?: true;
+}
+
 export interface EligibilityFacts {
   sponsorship: Fact<SponsorshipValue>;
   /** [] = NONE */
@@ -69,7 +86,7 @@ export interface EligibilityFacts {
   /** null = NONE */
   minYears: Fact<number | null>;
   clearance: Fact<boolean>;
-  remoteScope: Fact<RemoteScope>;
+  remoteScope: RemoteScopeFact;
   /**
    * [] = NONE. Every language the posting requires, English included, as written. Facts stored
    * before English was kept never contain it.
@@ -114,43 +131,6 @@ const NOT_REMOTE_VALUE = /^(?:not[\s_-]*remote|hybrid|on[\s_-]*site|in[\s_-]*off
 const MAX_MIN_YEARS = 40;
 
 /**
- * What a quote must be about to count as evidence for `SPONSORSHIP: NO`. Each
- * term starts a word and isn't glued to a hyphen on its left, so
- * "company-sponsored lunches" and "advisable" aren't about sponsorship.
- */
-const SPONSORSHIP_TOPIC =
-  /(?:^|[^\w-])(?:sponsor\w*|visas?|h-?1b|citizen\w*|permanent\s+resident\w*|green\s+card|authori[sz]ed\s+to\s+work|work\s+authori[sz]ation|eligible\s+to\s+work|right\s+to\s+work|work\s+permit|immigration)\b/;
-
-/**
- * What a quote must also say to count as evidence for `SPONSORSHIP: NO`: a word
- * that restricts. "We offer visa sponsorship" is on topic and found in the
- * posting, but it says the opposite.
- */
-const RESTRICTIVE_CUE =
-  /\b(?:not|no|never|unable|unavailable|ineligible|cannot|can't|cant|won't|wont|don't|dont|doesn't|doesnt|isn't|isnt|aren't|arent|will\s+not|without|only|must|requires?|required|requirement)\b/;
-
-/**
- * Equal-opportunity wording. It often mentions citizenship or visas ("does not
- * discriminate on the basis of ... citizenship status", "visa status will not
- * be a factor"), which is about hiring fairly, not about sponsoring visas.
- */
-const EQUAL_OPPORTUNITY =
-  /discriminat|equal opportunity|without regard|regardless of|\b(?:citizenship|immigration|visa)\s+status\b/;
-
-/** A quote that names sponsorship itself; only this keeps an equal-opportunity sentence as evidence. */
-const NAMES_SPONSORSHIP = /(?:^|[^\w-])sponsor\w*\b/;
-
-/**
- * Work-authorization boilerplate: "must be authorized to work in the US",
- * "valid work authorization is required". Postings that do sponsor say it too.
- */
-const WORK_AUTHORIZATION_WORDING =
-  /authori[sz]ed\s+to\s+work|eligible\s+to\s+work|work\s+authori[sz]ation|right\s+to\s+work|work\s+permit/;
-
-/** What makes that boilerplate a refusal: "without sponsorship", "US citizens", "green card holders". */
-const BEYOND_WORK_AUTHORIZATION = /sponsor|without|citizen|permanent\s+resident|green\s+card/;
-
-/**
  * What a remote limit's quote talks about when it is about where the work
  * happens. "Based" glued to a hyphen ("cloud-based") doesn't count.
  */
@@ -163,42 +143,6 @@ const SLASHED_ECHO = /^(?:yes|no|unknown)\s*\/\s*(?:yes|no|unknown)\b/i;
 interface RawLine {
   value: string;
   quote: string | null;
-}
-
-// --- quote checking ---------------------------------------------------------
-
-/** Quote-insensitive folding: Unicode form, quote and dash variants, invisible marks, case. */
-function fold(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/[‘’‚‛′`´]/g, "'")
-    .replace(/[“”„‟″«»]/g, '"')
-    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-")
-    .replace(/[\u200B-\u200D\uFEFF\u00AD*]/g, "")
-    .toLowerCase();
-}
-
-/** `fold`, then one space around every dash and one space between words. */
-function normaliseForQuote(text: string): string {
-  return fold(text)
-    .replace(/\s*-+\s*/g, " - ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function foundIn(quote: string, normalisedSource: string): boolean {
-  const q = normaliseForQuote(quote).replace(/^["'.,;:!? -]+|["'.,;:!? -]+$/g, "");
-  if (q.length < 8 || q.split(" ").length < 2) return false;
-  return normalisedSource.includes(q);
-}
-
-/**
- * True when `quote` appears in `source`, ignoring case, spacing, smart quotes
- * and dashes. A quote of fewer than 2 words or 8 characters proves nothing and
- * is never found.
- */
-export function quoteFound(quote: string, source: string): boolean {
-  return foundIn(quote, normaliseForQuote(source));
 }
 
 // --- parsing ----------------------------------------------------------------
@@ -340,6 +284,21 @@ function readLanguages(value: string): string[] {
 }
 
 /**
+ * The remote limit, checked against its quote. A limit to some countries whose found quote isn't
+ * about where the work happens isn't stated, so the role isn't remote. When that quote is in
+ * another language, it may state the limit in words the app doesn't know: the limit stays, marked
+ * `unread` and without its quote, so it can ask the user to check but never blocks. An exclusion
+ * kept whole is checked by the places it lists, as a split list would be.
+ */
+function checkedRemoteScope({ value, quote }: Fact<RemoteScope>): RemoteScopeFact {
+  if (!Array.isArray(value) || quote === null) return { value, quote };
+  const places = value.flatMap((entry) => readList(entry, LIST_SEPARATOR));
+  if (isRemoteEvidence(quote, places)) return { value, quote };
+  if (isInAnotherLanguage(quote)) return { value, quote: null, unread: true };
+  return { value: "not_remote", quote: null };
+}
+
+/**
  * Read the `## ELIGIBILITY` section of a scoring report. Returns null when
  * there is no section or none of its lines is a real fact line. A missing fact
  * gets a quiet default (unknown / none / not remote). Every quote is checked
@@ -375,32 +334,12 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
   }
 
   const sponsorship = fact<SponsorshipValue>("sponsorship", "unknown", readSponsorship);
-  const evidence = sponsorship.quote === null ? null : fold(sponsorship.quote);
   if (
     sponsorship.value === "no" &&
-    (evidence === null ||
-      !SPONSORSHIP_TOPIC.test(evidence) ||
-      !RESTRICTIVE_CUE.test(evidence) ||
-      (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)) ||
-      (WORK_AUTHORIZATION_WORDING.test(evidence) && !BEYOND_WORK_AUTHORIZATION.test(evidence)))
+    (sponsorship.quote === null || !refusesSponsorship(sponsorship.quote))
   ) {
     sponsorship.value = "unknown";
     sponsorship.quote = null;
-  }
-
-  // A limit to some countries whose found quote isn't about where the work happens isn't stated.
-  // An exclusion kept whole is checked by the places it lists, as a split list would be.
-  const remoteScope = fact<RemoteScope>("remoteScope", "not_remote", readRemoteScope);
-  if (
-    Array.isArray(remoteScope.value) &&
-    remoteScope.quote !== null &&
-    !isRemoteEvidence(
-      remoteScope.quote,
-      remoteScope.value.flatMap((entry) => readList(entry, LIST_SEPARATOR)),
-    )
-  ) {
-    remoteScope.value = "not_remote";
-    remoteScope.quote = null;
   }
 
   return {
@@ -408,7 +347,9 @@ export function parseEligibility(report: string, jdText: string): EligibilityFac
     workAuthorization: fact("workAuthorization", [], (value) => readList(value, LIST_SEPARATOR)),
     minYears: fact("minYears", null, readMinYears),
     clearance: fact("clearance", false, (value) => /^yes\b/i.test(value)),
-    remoteScope,
+    remoteScope: checkedRemoteScope(
+      fact<RemoteScope>("remoteScope", "not_remote", readRemoteScope),
+    ),
     languages: fact("languages", [], readLanguages),
   };
 }
@@ -551,7 +492,15 @@ export function readEligibilityFacts(value: unknown): EligibilityFacts | null {
   if (!sponsorship || !workAuthorization || !minYears || !clearance || !remoteScope || !languages) {
     return null;
   }
-  return { sponsorship, workAuthorization, minYears, clearance, remoteScope, languages };
+  const isUnread = isRecord(value.remoteScope) && value.remoteScope.unread === true;
+  return {
+    sponsorship,
+    workAuthorization,
+    minYears,
+    clearance,
+    remoteScope: isUnread ? { ...remoteScope, unread: true } : remoteScope,
+    languages,
+  };
 }
 
 // --- where a job is ---------------------------------------------------------
@@ -985,14 +934,18 @@ function distinct(items: readonly string[]): string[] {
 /**
  * `jobPlaces`, with the countries read only as a guess beside them (`Places.unpinned`), those the
  * remote limit's time zones are written with (`Places.zoned`), and those the work can be done
- * from (`Places.open`).
+ * from (`Places.open`). An unread remote limit names its countries only as a guess.
  */
 function readJobPlaces(
   facts: EligibilityFacts | null,
   jobLocation: string | null,
 ): JobPlaces & { unpinned: string[]; zoned: string[]; open: string[] } {
   const scope = facts?.remoteScope.value;
-  const read = [readPlace(jobLocation), ...(Array.isArray(scope) ? readLimit(scope).read : [])];
+  const limits = Array.isArray(scope) ? readLimit(scope).read : [];
+  const read = [
+    readPlace(jobLocation),
+    ...(facts?.remoteScope.unread ? limits.map(withoutPins) : limits),
+  ];
   const countries = distinct(read.flatMap((places) => places.countries));
   const pinned = distinct(read.flatMap((places) => places.pinned));
   const unpinned = distinct(read.flatMap((places) => places.unpinned));
@@ -1192,19 +1145,21 @@ function placeNames(): readonly PlaceName[] {
 
 /**
  * The names a quote may use for one remote-limit entry: the entry itself without its filler words
- * ("US only" is "us"), and the English name and aliases of each country it names outright or as a
- * guess (never through a region): "UK" is also "united kingdom" and "great britain".
+ * ("US only" is "us"), and the names of each country it names outright or as a guess (never
+ * through a region), aliases and other languages included: "UK" is also "great britain", and
+ * "Germany" is also "deutschlands".
  */
-function entryNames(entry: string): string[] {
+function entryNames(entry: string, codes: readonly string[]): string[] {
   const words = evidenceKey(entry)
     .split(" ")
     .filter((word) => word !== "" && !ENTRY_FILLER_WORDS.includes(word));
-  const places = readLimitEntry(entry);
-  const codes = distinct([...places.pinned, ...places.unpinned]);
   const aliases = Object.entries(COUNTRY_NAME_ALIASES)
     .filter(([, code]) => codes.includes(code))
     .map(([alias]) => alias);
-  const names = [...codes.map(countryName), ...aliases].map(evidenceKey);
+  const names = [
+    ...[...codes.map(countryName), ...aliases].map(evidenceKey),
+    ...codes.flatMap(countrySentenceForms),
+  ];
   return distinct([words.join(" "), ...names].filter((name) => name !== ""));
 }
 
@@ -1215,23 +1170,27 @@ function entryNames(entry: string): string[] {
  * "Australia and New Zealand", and "Middle East and Africa" is in "Europe, Middle East and Africa".
  */
 function namesEntry(text: string, entry: string): boolean {
-  const names = entryNames(entry);
-  if (names.length === 0) return false;
+  const places = readLimitEntry(entry);
+  const codes = distinct([...places.pinned, ...places.unpinned]);
+  const names = entryNames(entry, codes);
+  const named = unicodeWordPattern(names);
+  if (names.length === 0 || !named.test(text)) return false;
   const listedIn = (name: string, items: readonly string[]): boolean =>
     name.split(" and ").every((item) => items.includes(item));
-  const longer = placeNames()
+  const longerPlaces = placeNames()
     .filter(
       ({ key, items }) =>
         !names.includes(key) &&
         names.some((name) => ` ${key} `.includes(` ${name} `) && !listedIn(name, items)),
     )
     .map(({ key }) => key);
+  const longer = [...longerPlaces, ...longerCountryNames(names, codes)];
   let rest = text;
   if (longer.length > 0) {
     const pattern = unicodeWordPattern(longer);
     rest = text.replace(new RegExp(pattern.source, `${pattern.flags}g`), " ");
   }
-  return unicodeWordPattern(names).test(rest);
+  return named.test(rest);
 }
 
 /**
