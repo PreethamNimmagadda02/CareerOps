@@ -113,6 +113,8 @@ interface Mark {
    * letters around it don't matter, since those languages write it against the number and words.
    */
   cjk: boolean;
+  /** Letters, a space and a symbol ("AU $"): in "Bureau $5" or French "au $5" it is no mark. */
+  twoWords: boolean;
   /**
    * How Intl writes a letters-only mark ("Ft", "kr", "KM"). Such a mark matches only that way or
    * in all capitals, so "6 ft" and "10 km" are not money. Left out for marks people write in any
@@ -159,6 +161,7 @@ function buildMarks(): Map<string, Mark> {
     codes: [],
     lettersOnly: LETTERS_AND_DOTS.test(key),
     cjk: CJK_LETTER.test(key),
+    twoWords: / \p{Sc}$/u.test(key),
   });
   const add = (mark: string, code: string, primary: boolean) => {
     const key = LETTER.test(mark) ? mark.toLowerCase() : mark;
@@ -593,6 +596,9 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
         } else if (!directlyBeforeAmount(end) && !directlyAfterAmount(index)) {
           continue;
         }
+      } else if (mark.twoWords) {
+        const written = t.slice(index, end);
+        if (LETTER.test(t.charAt(index - 1)) || written !== written.toUpperCase()) continue;
       }
       return {
         start: index,
@@ -971,7 +977,7 @@ export function readTypedAmount(
   if (!amount) return "amount";
   if (reading.amounts.length > 1) return "one";
   if (mentionsDayOrWeek(t)) return "otherPeriod";
-  // Range words are more text here: "up to 120k", and "au" (French) would hide "AU $120k".
+  // Range words are more text here: "up to 120k", and French "au $120k".
   if (saysMore(t, reading, false)) return "one";
   if (reading.occurrences.some(({ codes }) => currency === null || !codes.includes(currency))) {
     return "otherCurrency";
