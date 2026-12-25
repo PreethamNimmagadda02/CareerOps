@@ -132,6 +132,27 @@ function relocationEntries(places: string[]): string[] {
   });
 }
 
+/** The country an entry is the name of. A bare code is none's: "CA" may be California. */
+function countryNamed(entry: string | undefined): string | null {
+  return entry === undefined || isBareCode(entry) ? null : countryFromName(entry);
+}
+
+/**
+ * True when the relocation places name the candidate's own country and no place in it: they'd
+ * work anywhere there, so the home city must not narrow the search to itself. With a place in it
+ * named too ("Seattle, United States"), the matcher looks in the places, home included.
+ */
+function wantsWholeCountry(moves: string[], homeCountry: string | null): boolean {
+  if (homeCountry === null || !moves.some((move) => countryNamed(move) === homeCountry)) {
+    return false;
+  }
+  return !moves.some(
+    (move) =>
+      countryNamed(move) === null &&
+      (isBareCode(move) || placeInfo(move).namedCountries.includes(homeCountry)),
+  );
+}
+
 /**
  * `entries` with the résumé's town written before its country, when no table knows the town and no
  * other entry is a place in that country: ["Ulm", "Germany"] → ["Ulm, Germany", "Germany"]. The
@@ -139,7 +160,7 @@ function relocationEntries(places: string[]): string[] {
  */
 function withTownInCountry(entries: string[]): string[] {
   const [town] = entries;
-  const country = entries.find((entry) => !isBareCode(entry) && countryFromName(entry) !== null);
+  const country = entries.find((entry) => countryNamed(entry) !== null);
   if (town === undefined || country === undefined) return entries;
   const entry = `${town}, ${country}`;
   const code = countryFromName(country);
@@ -289,7 +310,8 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
  * already-discrete chip values. Relocation places count as preferred
  * locations, so a scan finds roles there — and re-deriving after any profile
  * edit keeps them. A two-letter code is stored as the state or country it
- * stands for (`placeEntries`): "Austin, TX" → "austin", "texas".
+ * stands for (`placeEntries`): "Austin, TX" → "austin", "texas". Relocating to
+ * one's own country opens all of it, so the home city and state are left out.
  *
  * `target_roles.primary` is deliberately a wide list — the extraction prompt
  * asks for naming variants and adjacent roles, not just the titles the
@@ -316,9 +338,15 @@ export function deriveMatchingDefaults(profile: {
     ...placeEntries(profile.location?.city, country),
     ...placeEntries(country),
   ];
-  const locations = [
-    ...withTownInCountry(home),
-    ...relocationEntries(relocationPlaces(profile.compensation?.location_flexibility)),
-  ];
+  const moves = relocationEntries(relocationPlaces(profile.compensation?.location_flexibility));
+  const homeCountry =
+    countryNamed(country) ??
+    home.map(countryNamed).find((code) => code !== null) ??
+    placeInfo(profile.candidate?.location ?? "").namedCountries[0] ??
+    null;
+  const places = wantsWholeCountry(moves, homeCountry)
+    ? home.filter((entry) => countryNamed(entry) !== null)
+    : withTownInCountry(home);
+  const locations = [...places, ...moves];
   return buildMatchingPrefs({ titles, avoid, locations, remoteOk: true });
 }

@@ -6,7 +6,7 @@ import {
   relocationPlaces,
   withRelocationPlaces,
 } from "../web/lib/matching-defaults.ts";
-import { engineeringMatch } from "../src/lib/matching.js";
+import { engineeringMatch, locationMatch } from "../src/lib/matching.js";
 
 describe("buildMatchingPrefs", () => {
   it("splits titles into role_domains/role_nouns and keeps include_titles verbatim", () => {
@@ -322,6 +322,44 @@ describe("places filled from a résumé", () => {
       "ontario",
       "uk",
     ]);
+  });
+});
+
+describe("relocating within one's own country", () => {
+  function fill(location: string, country: string | undefined, places: string) {
+    return deriveMatchingDefaults({
+      target_roles: { primary: ["Backend Engineer"] },
+      candidate: { location },
+      location: { country },
+      compensation: { location_flexibility: `Open to relocating to ${places}` },
+    });
+  }
+
+  it.each([
+    ["Austin, TX", "United States", "United States", "New York, NY"],
+    ["Austin, TX", "United States", "USA", "Austin, TX"],
+    ["Austin, TX", undefined, "United States", "New York, NY"],
+    ["Bengaluru, Karnataka", "India", "India", "Pune"],
+    ["Berlin", "Germany", "Deutschland", "München"],
+    ["Ulm, Germany", undefined, "Germany", "Berlin"],
+    ["Austin, TX", "United States", "United States, Berlin", "Berlin"],
+  ])("opens the whole country: %s (%s) to %s takes %s", (location, country, places, job) => {
+    expect(locationMatch(job, fill(location, country, places)).preferred).toBe(true);
+  });
+
+  it("keeps the home city for a move to another country or city", () => {
+    const canada = fill("Austin, TX", "United States", "Canada");
+    expect(canada.preferred_locations).toEqual(["austin", "texas", "united states", "canada"]);
+    expect(locationMatch("Austin, TX", canada).preferred).toBe(true);
+    expect(locationMatch("Toronto, ON", canada).preferred).toBe(true);
+    expect(locationMatch("New York, NY", canada).preferred).toBe(false);
+  });
+
+  it("looks in the places when a place in the country is named too", () => {
+    const both = fill("Austin, TX", "United States", "Seattle, United States");
+    expect(locationMatch("Austin, TX", both).preferred).toBe(true);
+    expect(locationMatch("Seattle, WA", both).preferred).toBe(true);
+    expect(locationMatch("Boston, MA", both).preferred).toBe(false);
   });
 });
 
