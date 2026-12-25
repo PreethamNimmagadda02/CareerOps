@@ -14,6 +14,7 @@ import {
   moneyLocale,
   paperForCountry,
 } from "../src/lib/geo/locale-data.js";
+import { parseSalary } from "../src/lib/money.js";
 
 describe("geo/locale-data", () => {
   it("has a currency for every country code, and only Antarctica has none", () => {
@@ -163,6 +164,23 @@ describe("geo/locale-data", () => {
     }
     expect(CURRENCY_MARK_EXTRAS.rs).toContain("INR");
     expect(CURRENCY_MARK_EXTRAS.rs).toContain("PKR");
+  });
+
+  it.each([
+    ["CDN$120k", "CAD"],
+    ["Cdn$ 120,000 - 140,000", "CAD"],
+    ["CDN $120k", "CAD"],
+    ["AU $120k", "AUD"],
+    ["Salary: AU $120,000 – $140,000", "AUD"],
+    ["(AU $120k)", "AUD"],
+    ["Bureau $120k", "USD"],
+    ["BUREAU $120k", "USD"],
+    ["jusqu'au $120k", "USD"],
+    ["AU$120k", "AUD"],
+    ["$120k", "USD"],
+    ["500 000 f cfa", "XOF"],
+  ])("reads the currency of %s as %s", (text, currency) => {
+    expect(parseSalary(text, "USD")?.currency).toBe(currency);
   });
 
   it("gives an extra mark a currency of its own only where it is one of the mark's", () => {

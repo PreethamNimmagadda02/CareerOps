@@ -32,7 +32,15 @@
  * domain's.
  */
 
+import { countryFromName } from "../../src/lib/geo/countries";
 import { foldText, unicodeWordPattern } from "../../src/lib/geo/fold";
+import {
+  countryEntry,
+  isBareCode,
+  placeEntries,
+  unknownTown,
+} from "../../src/lib/geo/place-entries";
+import { placeInfo } from "../../src/lib/geo/places";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 
 /** Common trailing "role noun" words used to split a title into domain + noun. */
@@ -111,13 +119,55 @@ function splitTitle(title: string): { domain?: string; noun?: string } {
   return { domain: domain || undefined, noun: last };
 }
 
-/** Split a free-form location string ("Bengaluru, Karnataka, India") into lowercase tokens. */
-function locationTokens(value: string | undefined): string[] {
-  if (!value) return [];
-  return value
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter((s) => s.length > 1);
+/**
+ * The relocation places as entries to store. The clause splits "Austin, TX" at its comma, so a
+ * two-letter code is read with the place before it.
+ */
+function relocationEntries(places: string[]): string[] {
+  return places.flatMap((place, at) => {
+    if (!isBareCode(place)) return [place];
+    const before = places[at - 1];
+    if (before === undefined || isBareCode(before)) return placeEntries(place);
+    return placeEntries(`${before}, ${place}`).slice(1);
+  });
+}
+
+/** The country an entry is the name of. A bare code is none's: "CA" may be California. */
+function countryNamed(entry: string | undefined): string | null {
+  return entry === undefined || isBareCode(entry) ? null : countryFromName(entry);
+}
+
+/**
+ * True when the relocation places name the candidate's own country and no place in it: they'd
+ * work anywhere there, so the home city must not narrow the search to itself. With a place in it
+ * named too ("Seattle, United States"), the matcher looks in the places, home included.
+ */
+function wantsWholeCountry(moves: string[], homeCountry: string | null): boolean {
+  if (homeCountry === null || !moves.some((move) => countryNamed(move) === homeCountry)) {
+    return false;
+  }
+  return !moves.some(
+    (move) =>
+      countryNamed(move) === null &&
+      (isBareCode(move) || placeInfo(move).namedCountries.includes(homeCountry)),
+  );
+}
+
+/**
+ * `entries` with the résumé's town written before its country, when no table knows the town and no
+ * other entry is a place in that country: ["Ulm", "Germany"] → ["Ulm, Germany", "Germany"]. The
+ * matcher then looks in Ulm, not in all of Germany.
+ */
+function withTownInCountry(entries: string[]): string[] {
+  const [town] = entries;
+  const country = entries.find((entry) => countryNamed(entry) !== null);
+  if (town === undefined || country === undefined) return entries;
+  const entry = `${town}, ${country}`;
+  const code = countryFromName(country);
+  const placed = entries.some(
+    (each) => each !== country && placeInfo(each).namedCountries.includes(code ?? ""),
+  );
+  return placed || unknownTown(entry) === null ? entries : [entry, ...entries.slice(1)];
 }
 
 function uniqueLower(values: (string | undefined)[]): string[] {
@@ -259,7 +309,9 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
  * ("Bengaluru, Karnataka, India"), unlike `buildMatchingPrefs`'s
  * already-discrete chip values. Relocation places count as preferred
  * locations, so a scan finds roles there — and re-deriving after any profile
- * edit keeps them.
+ * edit keeps them. A two-letter code is stored as the state or country it
+ * stands for (`placeEntries`): "Austin, TX" → "austin", "texas". Relocating to
+ * one's own country opens all of it, so the home city and state are left out.
  *
  * `target_roles.primary` is deliberately a wide list — the extraction prompt
  * asks for naming variants and adjacent roles, not just the titles the
@@ -280,11 +332,21 @@ export function deriveMatchingDefaults(profile: {
     ...(profile.target_roles?.archetypes ?? []).map((a) => a.name),
   ];
   const avoid = profile.target_roles?.avoid ?? [];
-  const locations = [
-    ...locationTokens(profile.candidate?.location),
-    ...locationTokens(profile.location?.city),
-    ...locationTokens(profile.location?.country),
-    ...relocationPlaces(profile.compensation?.location_flexibility),
+  const country = countryEntry(profile.location?.country?.trim());
+  const home = [
+    ...placeEntries(profile.candidate?.location, country),
+    ...placeEntries(profile.location?.city, country),
+    ...placeEntries(country),
   ];
+  const moves = relocationEntries(relocationPlaces(profile.compensation?.location_flexibility));
+  const homeCountry =
+    countryNamed(country) ??
+    home.map(countryNamed).find((code) => code !== null) ??
+    placeInfo(profile.candidate?.location ?? "").namedCountries[0] ??
+    null;
+  const places = wantsWholeCountry(moves, homeCountry)
+    ? home.filter((entry) => countryNamed(entry) !== null)
+    : withTownInCountry(home);
+  const locations = [...places, ...moves];
   return buildMatchingPrefs({ titles, avoid, locations, remoteOk: true });
 }

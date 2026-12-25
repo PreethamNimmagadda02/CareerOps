@@ -1,0 +1,283 @@
+import { describe, expect, it } from "vitest";
+import {
+  eligibilityContext,
+  jobNeed,
+  judgeEligibility,
+  parseEligibility,
+  quoteFound,
+  readEligibilityFacts,
+} from "../src/lib/eligibility.js";
+import { countrySentenceForms } from "../src/lib/geo/country-forms.js";
+import { foldText } from "../src/lib/geo/fold.js";
+import type { Profile } from "../src/lib/profile-store.js";
+import { isInAnotherLanguage, refusesSponsorship } from "../src/lib/quote-evidence.js";
+import {
+  ENGLISH_SENTENCE_WORDS,
+  NOT_NEEDED_WORDS,
+  OTHER_LANGUAGE_WORDS,
+  SPONSORSHIP_REFUSAL_WORDS,
+} from "../src/lib/world-words.js";
+
+// Review A, finding 6: quotes in other languages lost the facts they back.
+
+const INDIAN = eligibilityContext({
+  location: { visa_status: "Indian citizen", country: "India" },
+} as Profile);
+const GERMAN = eligibilityContext({
+  location: { visa_status: "German citizen", country: "Germany" },
+} as Profile);
+
+function factsFrom(jd: string, lines: { sponsorship?: string; remote?: string }) {
+  const report = [
+    "## ELIGIBILITY",
+    `SPONSORSHIP: ${lines.sponsorship ?? "UNKNOWN — none"}`,
+    "WORK_AUTHORIZATION: NONE — none",
+    "MIN_YEARS: NONE — none",
+    "CLEARANCE: NO — none",
+    `REMOTE_SCOPE: ${lines.remote ?? "NOT_REMOTE — none"}`,
+    "LANGUAGES: NONE — none",
+  ].join("\n");
+  const facts = parseEligibility(report, `About us. ${jd} Apply now.`);
+  if (facts === null) throw new Error("no facts");
+  return facts;
+}
+
+describe("a quote in a script without spaces", () => {
+  it.each([
+    ["Japanese", "日本国内在住の方のみ応募可能"],
+    ["Chinese", "本职位不提供工作签证担保"],
+    ["Korean", "비자스폰서십은제공하지않습니다"],
+    ["Thai", "ต้องมีใบอนุญาตทำงานในประเทศไทย"],
+  ])("is found in %s", (_, quote) => {
+    expect(quoteFound(quote, `説明 ${quote}。`)).toBe(true);
+    expect(quoteFound(`${quote}。`, `説明 ${quote}`)).toBe(true);
+    expect(quoteFound(quote, "日本 別の文 签证 비자 งาน")).toBe(false);
+  });
+
+  it("needs 8 letters of that script, or 8 characters over 2 words", () => {
+    expect(quoteFound("日本国内在住", "日本国内在住の方")).toBe(false);
+    expect(quoteFound("日本。。。。。。語", "日本。。。。。。語")).toBe(false);
+    expect(quoteFound("Arbeitserlaubnis", "Arbeitserlaubnis erforderlich")).toBe(false);
+    expect(quoteFound("Visum nötig", "Ein Visum nötig")).toBe(true);
+  });
+});
+
+describe("refusesSponsorship", () => {
+  it.each([
+    ["German", "Wir können leider kein Visum sponsern und keine Visa-Unterstützung anbieten."],
+    ["German", "Visa-Sponsoring ist leider nicht möglich"],
+    ["French", "Nous ne sommes pas en mesure de parrainer un visa de travail"],
+    ["French", "Pas de sponsoring de visa pour ce poste"],
+    ["Spanish", "No ofrecemos patrocinio de visado; se requiere permiso de trabajo en España"],
+    ["Spanish", "Patrocinio de visa: no disponible"],
+    ["Portuguese", "Não oferecemos patrocínio de visto"],
+    ["Italian", "Non offriamo la sponsorizzazione del visto"],
+    ["Dutch", "Wij kunnen helaas geen visum sponsoren"],
+    ["Polish", "Nie oferujemy sponsorowania wizy"],
+    ["Swedish", "Vi erbjuder tyvärr inte visumsponsring"],
+    ["Norwegian", "Vi tilbyr ikke visumsponsing"],
+    ["Danish", "Vi tilbyder ikke visumsponsorering"],
+    ["Finnish", "Emme tarjoa viisumisponsorointia"],
+    ["Czech", "Nenabízíme vízové sponzorství"],
+    ["Turkish", "Vize sponsorluğu sağlamıyoruz"],
+    ["Russian", "Мы не предоставляем визовую поддержку"],
+    ["Ukrainian", "Ми не надаємо візову підтримку"],
+    ["Arabic", "لا نقدم كفالة التأشيرة"],
+    ["Hebrew", "איננו מציעים חסות לוויזה"],
+    ["Indonesian", "Kami tidak menyediakan sponsor visa"],
+    ["Vietnamese", "Công ty không hỗ trợ visa"],
+    ["Japanese", "就労ビザのスポンサーはできません。日本での就労資格が必要です。"],
+    ["Chinese", "本职位不提供工作签证担保"],
+    ["Traditional Chinese", "本職位不提供工作簽證擔保"],
+    ["Korean", "비자 스폰서십은 제공하지 않습니다"],
+    ["Thai", "บริษัทไม่สนับสนุนวีซ่า"],
+  ])("reads a refusal in %s: %s", (_, quote) => {
+    expect(refusesSponsorship(quote)).toBe(true);
+  });
+
+  it.each([
+    "Visa-Sponsoring ist kein Problem",
+    "Wir bieten Visa-Sponsoring an, aber keinen Firmenwagen",
+    "Wir bieten nicht nur Visa-Sponsoring, sondern auch Umzugshilfe",
+    "Leider keine Umzugshilfe; Visa-Sponsoring möglich",
+    "Visa-Unterstützung ist nicht ausgeschlossen",
+    "N'hésitez pas à postuler, nous offrons le parrainage de visa",
+    "Nous offrons le parrainage de visa, dont les frais",
+    "Pas d'aide au déménagement mais parrainage de visa possible",
+    "Ofrecemos patrocinio de visa, no importa tu país",
+    "No ofrecemos reubicación, pero sí patrocinio de visa",
+    "Ofrecemos patrocinio de visa. No se ofrece coche de empresa",
+    "Oferecemos patrocínio de visto, mas não oferecemos carro",
+    "Oferecemos patrocínio de visto no Brasil",
+    "Offriamo sponsorizzazione del visto, nessuna auto aziendale",
+    "Wij bieden visumsponsoring, maar geen leaseauto",
+    "Oferujemy sponsorowanie wizy, ale nie zapewniamy samochodu",
+    "Vi erbjuder visumsponsring men ingen flytthjälp",
+    "Предоставляем визовую поддержку, релокацию не предлагаем",
+    "ビザサポートあり、引越し手当はありません",
+    "ビザサポートが不可欠な方も歓迎",
+    "提供工作签证担保,不提供搬迁补助",
+    "비자 지원 제공, 이사 비용은 지원하지 않습니다",
+    "비자 지원에 제한이 없습니다",
+  ])("never reads an offer as a refusal: %s", (quote) => {
+    expect(refusesSponsorship(quote)).toBe(false);
+  });
+
+  it.each(["Kein Visa-Sponsoring nötig", "Kein Visum erforderlich", "无需签证担保"])(
+    "doesn't read 'not needed' as a refusal: %s",
+    (quote) => {
+      expect(refusesSponsorship(quote)).toBe(false);
+    },
+  );
+
+  it.each([
+    "We offer visa sponsorship but do not offer relocation",
+    "We offer visa sponsorship; no company car",
+    "No relocation, visa sponsorship offered",
+    "We will sponsor visas. A degree is required.",
+  ])("reads an English offer beside another refusal: %s", (quote) => {
+    expect(refusesSponsorship(quote)).toBe(false);
+  });
+
+  it.each([
+    "We do not, at this time, offer visa sponsorship",
+    "We offer visa sponsorship but not for this role",
+    "Visa sponsorship is available, but not at this time for this position",
+    "We do not offer relocation, or provide visa sponsorship",
+    "Must be authorized to work in the US; we cannot sponsor",
+    "No visa sponsorship, San José or El Paso",
+    "Las Vegas - no visas",
+    "Visa sponsorship: no (San José, CA)",
+    "Visa sponsorship is offered; however, remote roles are not eligible",
+  ])("still reads an English refusal: %s", (quote) => {
+    expect(refusesSponsorship(quote)).toBe(true);
+  });
+
+  it("blocks someone who needs a sponsor, and only them", () => {
+    const quote = "Wir können leider kein Visum sponsern";
+    const facts = factsFrom(`${quote}.`, { sponsorship: `NO — "${quote}"` });
+    expect(facts.sponsorship).toEqual({ value: "no", quote });
+    expect(judgeEligibility(facts, INDIAN, "Berlin, Germany").status).toBe("blocked");
+    expect(judgeEligibility(facts, GERMAN, "Berlin, Germany").status).toBe("ok");
+  });
+});
+
+describe("a remote limit quoted in another language", () => {
+  it.each([
+    ["Germany", "Homeoffice innerhalb Deutschlands möglich"],
+    ["Poland", "Praca zdalna wyłącznie z terenu Polski"],
+    ["Austria", "Arbeiten aus ganz Österreich, Teil Österreichs"],
+    ["Switzerland", "Arbeitsort: überall in der Schweiz"],
+    ["Czech Republic", "Práce z domova v rámci České republiky"],
+    ["Norway", "Hjemmekontor innenfor Norges grenser"],
+    ["Finland", "Etätyö mahdollinen kaikkialla Suomessa"],
+    ["Hungary", "Távmunka Magyarországon belül"],
+    ["Russia", "Удалённая работа только на территории России"],
+    ["Ukraine", "Віддалена робота лише в межах України"],
+    ["Israel", "עבודה מהבית בישראל בלבד"],
+    ["Egypt", "العمل عن بعد للمقيمين بمصر فقط"],
+    ["Japan", "フルリモート勤務可（日本国内在住の方に限る）"],
+    ["South Korea", "한국에서 거주하는 분만 재택근무 가능"],
+    ["China", "仅限中国境内远程办公人员"],
+  ])("names %s in a sentence", (country, quote) => {
+    const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(facts.remoteScope).toEqual({ value: [country], quote });
+    expect(judgeEligibility(facts, INDIAN, "Remote").status).toBe("blocked");
+  });
+
+  it("doesn't find a country inside another country's name", () => {
+    const quote = "仅限印度尼西亚境内远程办公";
+    expect(factsFrom(quote, { remote: `India — "${quote}"` }).remoteScope.quote).toBeNull();
+    expect(factsFrom(quote, { remote: `Indonesia — "${quote}"` }).remoteScope.quote).toBe(quote);
+  });
+
+  const UNREAD = "Homeoffice nur mit Wohnsitz im Inland möglich";
+
+  it("stays a limit without a country when the quote names none", () => {
+    const facts = factsFrom(UNREAD, { remote: `Germany — "${UNREAD}"` });
+    expect(facts.remoteScope).toEqual({ value: ["Germany"], quote: null, unread: true });
+    expect(judgeEligibility(facts, INDIAN, "Remote").status).toBe("check");
+    expect(judgeEligibility(facts, GERMAN, "Remote").status).toBe("ok");
+    expect(jobNeed(facts, INDIAN, "Remote").need).toBe("unknown");
+  });
+
+  it("keeps the mark in storage", () => {
+    const facts = factsFrom(UNREAD, { remote: `Germany — "${UNREAD}"` });
+    expect(readEligibilityFacts(JSON.parse(JSON.stringify(facts)))).toEqual(facts);
+  });
+
+  it("never blocks on an unread limit, even beside a refusal to sponsor", () => {
+    const refusal = "Kein Visa-Sponsoring";
+    const facts = factsFrom(`${UNREAD}. ${refusal}.`, {
+      sponsorship: `NO — "${refusal}"`,
+      remote: `Germany — "${UNREAD}"`,
+    });
+    expect(judgeEligibility(facts, INDIAN, "Remote").status).toBe("check");
+  });
+
+  it("still drops an English quote about something else", () => {
+    const quote = "5+ years of backend experience";
+    expect(factsFrom(quote, { remote: `Germany — "${quote}"` }).remoteScope).toEqual({
+      value: "not_remote",
+      quote: null,
+    });
+  });
+});
+
+describe("isInAnotherLanguage", () => {
+  it.each([
+    "Homeoffice innerhalb der EU",
+    "Nur für Bewerber",
+    "日本国内在住の方のみ",
+    "Télétravail possible",
+  ])("is true for %s", (text) => expect(isInAnotherLanguage(text)).toBe(true));
+  it.each([
+    "Based in San José with our team",
+    "Los Angeles, Del Mar or Las Vegas",
+    "Open to US residents",
+    "San José office",
+    "Life at Nestlé",
+    "résumé needed",
+    "Distributed systems",
+  ])("is false for %s", (text) => expect(isInAnotherLanguage(text)).toBe(false));
+});
+
+describe("the word lists", () => {
+  it("are stored folded", () => {
+    const words = [
+      ...SPONSORSHIP_REFUSAL_WORDS.flatMap((language) =>
+        Object.values(language).flatMap((list) => (Array.isArray(list) ? (list as string[]) : [])),
+      ),
+      ...NOT_NEEDED_WORDS,
+      ...ENGLISH_SENTENCE_WORDS,
+      ...OTHER_LANGUAGE_WORDS,
+    ];
+    expect(words.filter((word) => foldText(word) !== word)).toEqual([]);
+  });
+
+  it("don't share a word between English and the other languages", () => {
+    expect(OTHER_LANGUAGE_WORDS.filter((word) => ENGLISH_SENTENCE_WORDS.includes(word))).toEqual(
+      [],
+    );
+  });
+
+  it("give Iceland no form that is the English word 'islands'", () => {
+    expect(countrySentenceForms("IS")).not.toContain("islands");
+    expect(countrySentenceForms("DE")).toContain("deutschlands");
+  });
+});
+
+describe("hostile quotes", () => {
+  // Each takes well under a tenth of the limit.
+  it.each(["kein ", "pas de ", "no ofrecemos ", "ビザ", "비자 지원 ", "visa, no ", "不提供任何"])(
+    "are read in linear time: %s",
+    (unit) => {
+      const text = unit.repeat(Math.ceil(100_000 / unit.length));
+      const start = performance.now();
+      refusesSponsorship(text);
+      isInAnotherLanguage(text);
+      quoteFound(text, text);
+      expect(performance.now() - start).toBeLessThan(5_000);
+    },
+  );
+});

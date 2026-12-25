@@ -35,8 +35,10 @@ import {
   EXCLUSION_WORDS,
   LIST_ARTICLE_WORDS,
   LIST_JOINING_WORDS,
+  NEGATION_AFTER_WORDS,
   NEGATION_WORDS,
   NEW_PREFIX_WORDS,
+  HYPHENATED_WORK_WORDS,
   PLACE_FILLER_WORDS,
   PLACE_QUALIFIER_WORDS,
   PLACE_SIDE_WORDS,
@@ -46,6 +48,8 @@ import {
   STREET_WORDS,
   TIME_ZONE_CODES,
   TIME_ZONE_WORDS,
+  WEAK_REMOTE_WORDS,
+  WORK_WORDS,
   WORLDWIDE_WORDS,
 } from "../world-words.js";
 import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY, type City } from "./cities.js";
@@ -199,6 +203,8 @@ interface Reading {
   readonly cities: readonly string[];
   /** For each of `cities`, the subdivisions it is written with (`citySubdivisions`). */
   readonly citySubdivisions: ReadonlyArray<readonly string[]>;
+  /** The ids of the subdivisions the mention names by itself (`namedSubdivisions`). */
+  readonly subdivisions: readonly string[];
   /** The mention names a country itself, as "Brazil" or "BR" does and "São Paulo" or "Texas" doesn't. */
   readonly namesCountry: boolean;
 }
@@ -277,6 +283,11 @@ let exclusionLead: ReadonlySet<string> | undefined;
 let worldwideTokens: ReadonlySet<string> | undefined;
 let remotePhrases: PhraseIndex | undefined;
 let remotePattern: RegExp | undefined;
+let weakRemotePattern: RegExp | undefined;
+let weakUnspacedPattern: RegExp | undefined;
+let workPhrases: PhraseIndex | undefined;
+let weakRemotePhrases: PhraseIndex | undefined;
+let unspacedFiller: ReadonlyMap<string, readonly string[]> | undefined;
 let worldwidePattern: RegExp | undefined;
 
 // ——— Lazy data ———
@@ -365,10 +376,73 @@ function placeFillerWords(): ReadonlySet<string> {
 
 /** Folded words of the remote and worldwide phrases ("wfh", "work", "from", "home"). */
 function remoteAndWorldwideWords(): ReadonlySet<string> {
+  // A phrase's short words aren't any by themselves: "pa" is from "pa distans", but "Remote PA" is
+  // in Pennsylvania.
   remoteWords ??= new Set(
-    [...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => entry.match(TOKEN) ?? []),
+    [...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => {
+      const words = entry.match(TOKEN) ?? [];
+      return words.length === 1 ? words : words.filter((word) => word.length > 3);
+    }),
   );
   return remoteWords;
+}
+
+/** A country's code, two or three letters long, or a subdivision's. */
+function isPlaceCode(code: string): boolean {
+  return (
+    isCountryCode(code) ||
+    Object.hasOwn(ALPHA3_CODES, code) ||
+    subdivisionCountriesForCode(code).length > 0
+  );
+}
+
+/** The words and phrases of a line about remote work, by first word. */
+function workPhraseWords(): PhraseIndex {
+  workPhrases ??= phraseIndex([...REMOTE_WORDS, ...WEAK_REMOTE_WORDS, ...WORK_WORDS]);
+  return workPhrases;
+}
+
+function weakRemotePhraseWords(): PhraseIndex {
+  weakRemotePhrases ??= phraseIndex(WEAK_REMOTE_WORDS);
+  return weakRemotePhrases;
+}
+
+/** Every word written without spaces that names no place, by its first character. */
+function unspacedFillerWords(): ReadonlyMap<string, readonly string[]> {
+  if (unspacedFiller === undefined) {
+    const byFirst = new Map<string, string[]>();
+    const lists = [
+      REMOTE_WORDS,
+      WEAK_REMOTE_WORDS,
+      WORK_WORDS,
+      WORLDWIDE_WORDS,
+      PLACE_FILLER_WORDS,
+    ];
+    for (const word of new Set(lists.flat())) {
+      if (!UNSPACED_KEY.test(word)) continue;
+      const first = word.charAt(0);
+      byFirst.set(first, [...(byFirst.get(first) ?? []), word]);
+    }
+    unspacedFiller = byFirst;
+  }
+  return unspacedFiller;
+}
+
+/**
+ * Whether a run of Han, kana or Thai is made up of filler words only: 在宅勤務可 is, 在宅医療 and
+ * 在宅勤務不可 aren't. One pass, so it is linear in the run's length.
+ */
+function isFillerRun(run: string): boolean {
+  const words = unspacedFillerWords();
+  const reached = new Array<boolean>(run.length + 1).fill(false);
+  reached[0] = true;
+  for (let at = 0; at < run.length; at += 1) {
+    if (!reached[at]) continue;
+    for (const word of words.get(run.charAt(at)) ?? []) {
+      if (run.startsWith(word, at)) reached[at + word.length] = true;
+    }
+  }
+  return reached[run.length] === true;
 }
 
 function isCountryCode(code: string): boolean {
@@ -399,15 +473,7 @@ function listArticleWords(): ReadonlySet<string> {
 /** Negation words that are also a country or subdivision code when written in capitals ("NO", "SIN"). */
 function negationCodes(): ReadonlySet<string> {
   negationCodeWords ??= new Set(
-    NEGATION_WORDS.filter((word) => {
-      const code = word.toUpperCase();
-      return (
-        !word.includes(" ") &&
-        (isCountryCode(code) ||
-          Object.hasOwn(ALPHA3_CODES, code) ||
-          subdivisionCountriesForCode(code).length > 0)
-      );
-    }),
+    NEGATION_WORDS.filter((word) => !word.includes(" ") && isPlaceCode(word.toUpperCase())),
   );
   return negationCodeWords;
 }
@@ -489,18 +555,61 @@ function exclusionLeadWords(): ReadonlySet<string> {
  * exec, not matchAll: matchAll copies the pattern on every call, and a text can hold many parts.
  */
 function isRemotePart(part: string, folded: string): boolean {
+  return hasRemoteWord(part, folded) || hasWeakRemoteWord(part, folded);
+}
+
+function hasRemoteWord(part: string, folded: string): boolean {
   remotePattern ??= new RegExp(unicodeWordPattern(REMOTE_WORDS).source, "gu");
   // Read on first need, once for the whole part.
   let written: string | undefined;
   let lowercase: boolean | undefined;
   remotePattern.lastIndex = 0;
   for (let match = remotePattern.exec(folded); match !== null; match = remotePattern.exec(folded)) {
+    if (negatedAfter(folded, match.index + match[0].length)) continue;
     const negation = negationBefore(folded, match.index);
     if (negation === null) return true;
     if (!negationCodes().has(negation.word)) continue;
     written ??= foldTextKeepingCase(part);
     lowercase ??= HAS_LOWERCASE.test(part);
     if (lowercase && writtenAsCode(negation, folded, written)) return true;
+  }
+  return false;
+}
+
+/** A negation word follows at `end`, maybe after a space or colon: リモート不可, 재택근무: 불가. */
+function negatedAfter(folded: string, end: number): boolean {
+  let at = end;
+  while (at < end + 2 && /[\s:]/u.test(folded.charAt(at))) at += 1;
+  return NEGATION_AFTER_WORDS.some((word) => folded.startsWith(word, at));
+}
+
+/**
+ * A `WEAK_REMOTE_WORDS` entry with only filler before it in its segment and no negation right
+ * before it: "Modalidad a distancia" and "Madrid (a distancia)", not "Educación a Distancia". One
+ * in a run without spaces counts when the whole run is filler (在宅可, not 在宅医療).
+ */
+function hasWeakRemoteWord(part: string, folded: string): boolean {
+  weakRemotePattern ??= unicodeWordPattern(WEAK_REMOTE_WORDS);
+  weakUnspacedPattern ??= unicodeWordPattern(
+    WEAK_REMOTE_WORDS.filter((word) => UNSPACED_KEY.test(word)),
+  );
+  if (!weakRemotePattern.test(folded)) return false;
+  const tokens = tokenize(part);
+  let segment = -1;
+  let onlyFiller = true;
+  for (const [at, token] of tokens.entries()) {
+    if (token.segment !== segment) {
+      segment = token.segment;
+      onlyFiller = true;
+    }
+    if (!onlyFiller) continue;
+    const found = token.unspaced
+      ? token.filler && weakUnspacedPattern.test(token.fold)
+      : phraseLengthAt(tokens, at, weakRemotePhraseWords()) > 0;
+    const previous = tokens[at - 1];
+    const negated = previous?.segment === segment && NEGATION_WORDS.includes(previous.fold);
+    if (found && !negated) return true;
+    onlyFiller = token.filler;
   }
   return false;
 }
@@ -605,6 +714,16 @@ function timeZoneCoverage(tokens: ReadonlyArray<Omit<Token, "timeZone">>): boole
   return covered;
 }
 
+/** For each token, whether it is part of a phrase about work that names no place. */
+function workCoverage(tokens: ReadonlyArray<Omit<Token, "timeZone">>): boolean[] {
+  const covered = tokens.map((token) => token.unspaced && isFillerRun(token.fold));
+  tokens.forEach((_token, at) => {
+    const length = phraseLengthAt(tokens, at, workPhraseWords());
+    covered.fill(true, at, at + length);
+  });
+  return covered;
+}
+
 function tokenize(part: string): Token[] {
   const text = part
     .normalize("NFC")
@@ -631,7 +750,12 @@ function tokenize(part: string): Token[] {
     });
   }
   const timeZone = timeZoneCoverage(tokens);
-  return tokens.map((token, at) => ({ ...token, timeZone: timeZone[at] === true }));
+  const work = workCoverage(tokens);
+  return tokens.map((token, at) => ({
+    ...token,
+    filler: token.filler || work[at] === true,
+    timeZone: timeZone[at] === true,
+  }));
 }
 
 /** An upper-case first letter ("Como", "COMO"). */
@@ -1192,6 +1316,10 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
     for (let at = first; at <= last; at += 1) {
       const token = tokens[at];
       if (token === undefined || holder[at] !== undefined || !CAPITALS_CODE.test(token.raw)) {
+        continue;
+      }
+      const next = tokens[at + 1];
+      if (next?.gap === "-" && HYPHENATED_WORK_WORDS.includes(`${token.fold}-${next.fold}`)) {
         continue;
       }
       // After "the", only a code English writes there is a country: "the HR team" names none.
@@ -2278,6 +2406,24 @@ function readTokens(written: readonly Token[]): PartReading {
   };
 }
 
+/**
+ * The ids of the subdivisions a mention is: a name that is no city or country ("Texas"; "New York"
+ * may be the city), or a code read as a country's subdivision, not as a country ("TX").
+ */
+function subdivisionsOf(mention: Mention): string[] {
+  const { code, countries } = mention;
+  if (code === null) {
+    if (isCity(mention)) return [];
+    return mention.entries.flatMap((entry) =>
+      entry.kind === "subdivision" && countries.includes(entry.country) ? [entry.id] : [],
+    );
+  }
+  const own = ownCountry(code);
+  return countries.flatMap((country) =>
+    own.includes(country) ? [] : (subdivisionIdForCode(country, code) ?? []),
+  );
+}
+
 /** What one standing mention adds to the answer. An unpinned country counts like a region's. */
 function readingOf(
   mention: Mention,
@@ -2291,6 +2437,7 @@ function readingOf(
     unpinnedCountries: unpinned ? countries : [],
     cities,
     citySubdivisions: cities.map((key) => statesOf(mention, cityWithKey(key)?.country ?? "")),
+    subdivisions: subdivisionsOf(mention),
     namesCountry: namesCountry(mention),
   };
 }
@@ -2423,6 +2570,9 @@ const remembered = new Map<string, PlaceInfo>();
 /** The countries each answer read from an unpinned mention; built on first use. */
 let unpinnedByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
 
+/** The subdivisions each answer names by themselves; built on first use. */
+let namedSubdivisionsByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
+
 /** The subdivisions each answer's cities are written with, by city key; built on first use. */
 let subdivisionsByInfo: WeakMap<PlaceInfo, ReadonlyMap<string, readonly string[]>> | undefined;
 
@@ -2432,6 +2582,7 @@ function readText(text: string): PlaceInfo {
   const cities = new Map<string, readonly string[]>();
   const limit = new Set<string>();
   const unpinned = new Set<string>();
+  const subdivisions = new Set<string>();
   let remote = false;
   let anywhere = false;
   for (const part of splitParts(text)) {
@@ -2442,6 +2593,7 @@ function readText(text: string): PlaceInfo {
       for (const country of [...regionCountries, ...unpinnedCountries, ...own]) named.add(country);
       for (const country of unpinnedCountries) unpinned.add(country);
       for (const country of reading.countries) namedCountries.add(country);
+      for (const id of reading.subdivisions) subdivisions.add(id);
       for (const [at, city] of reading.cities.entries()) {
         const written = reading.citySubdivisions[at] ?? [];
         cities.set(city, eitherSubdivisions(cities.get(city), written));
@@ -2468,6 +2620,10 @@ function readText(text: string): PlaceInfo {
   if ([...cities.values()].some((written) => written.length > 0)) {
     subdivisionsByInfo ??= new WeakMap();
     subdivisionsByInfo.set(info, cities);
+  }
+  if (subdivisions.size > 0) {
+    namedSubdivisionsByInfo ??= new WeakMap();
+    namedSubdivisionsByInfo.set(info, Object.freeze([...subdivisions]));
   }
   const notNamed = [...unpinned].filter((country) => !namedCountries.has(country));
   if (notNamed.length > 0) {
@@ -2502,6 +2658,15 @@ export function placeInfo(text: string): PlaceInfo {
  */
 export function unpinnedCountries(info: PlaceInfo): readonly string[] {
   return unpinnedByInfo?.get(info) ?? [];
+}
+
+/**
+ * The ids of the subdivisions ("US-TX") `info` names by name or code, whatever stands beside them:
+ * `["US-TX"]` for "Texas", "Remote - TX" and "Cedar Park, TX". A name that is also a city's gives none
+ * ("New York"), and `citySubdivisions` may still know it as the state of another city.
+ */
+export function namedSubdivisions(info: PlaceInfo): readonly string[] {
+  return namedSubdivisionsByInfo?.get(info) ?? [];
 }
 
 /**

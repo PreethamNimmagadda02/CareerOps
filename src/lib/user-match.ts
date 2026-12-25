@@ -13,6 +13,7 @@
  */
 import { AppStatus } from "@prisma/client";
 
+import { countryName } from "./geo/countries.js";
 import { log } from "./logger.js";
 import {
   engineeringMatch,
@@ -22,11 +23,12 @@ import {
 } from "./matching.js";
 import { getActivePostings, postingCorpusStatus } from "./postings.js";
 import { pruneableApplicationsWhere } from "./prune.js";
-import { getProfile } from "./profile-store.js";
+import { getProfile, type MatchingPrefs, type Profile } from "./profile-store.js";
 import { validateMatchingReadiness } from "./profile-validation.js";
 import { normalizeUrl, today } from "./text.js";
 import { profileTimeZone } from "./user-locale.js";
 import { validateJobUrls } from "./url-validator.js";
+import { workRights } from "./work-rights.js";
 import { db } from "./db.js";
 import type { RelevantJob } from "../types.js";
 
@@ -48,6 +50,21 @@ export type MatchResult =
   | { status: "not_ready"; missing: string[] }
   | { status: "ok"; shortlist: RelevantJob[]; added: number; pruned: number };
 
+/**
+ * The preferences one user's jobs are matched with: the saved ones, with the countries the profile
+ * says they can work in added to the eligible locations. Those decide only whether a remote role's
+ * country limit lets them in, so no on-site job starts matching. Nothing is stored, so a changed
+ * visa or passport counts from the next scan. A profile that doesn't say where they can work adds
+ * nothing.
+ */
+function matchingPrefsFor(profile: Profile | null): MatchingPrefs {
+  const prefs = normalizeMatchingPrefs(profile?.matching);
+  const rights = workRights(profile);
+  if (!rights.known) return prefs;
+  const countries = rights.countries.map(countryName);
+  return { ...prefs, eligible_locations: [...(prefs.eligible_locations ?? []), ...countries] };
+}
+
 export async function matchNewPostingsForUser(
   userId: string,
   opts: MatchOptions = {},
@@ -64,7 +81,7 @@ export async function matchNewPostingsForUser(
     );
     return { status: "not_ready", missing: matchingReadiness.missing };
   }
-  const matchingPrefs = normalizeMatchingPrefs(profile?.matching);
+  const matchingPrefs = matchingPrefsFor(profile);
 
   // ── Read the shared corpus ───────────────────────────────────────────────
   const corpus = await postingCorpusStatus();

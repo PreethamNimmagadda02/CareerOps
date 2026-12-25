@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
-import { US_GATE_PROFILES, US_GATE_ROWS, type UsGateProfile } from "./helpers/us-gate-fixture.js";
+import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
+import {
+  US_GATE_PROFILES,
+  US_GATE_RESUME_ROWS,
+  US_GATE_RESUMES,
+  US_GATE_ROWS,
+  type UsGateProfile,
+  type UsGateResume,
+} from "./helpers/us-gate-fixture.js";
 
 // progress.md:131: the legacy reader's "worldwide" counts only when the place reader found no
 // limit, and it called every limit outside a-z worldwide. These name a place abroad.
@@ -63,5 +71,50 @@ describe("the US-user gate (Ruling final recommendation 2)", () => {
         );
       }
     }
+  });
+});
+
+describe("the US-user gate for lists filled from a résumé", () => {
+  function resumePrefs(preferred: readonly string[]) {
+    return normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: [...preferred],
+      remote_ok: true,
+    });
+  }
+
+  it.each(Object.keys(US_GATE_RESUMES) as UsGateResume[])(
+    "keeps every location that was eligible for %s before the country tables",
+    (resume) => {
+      const prefs = resumePrefs(US_GATE_RESUMES[resume].saved);
+      const lost = US_GATE_RESUME_ROWS.filter(
+        ([location, eligible]) =>
+          eligible.includes(resume) && !locationMatch(location, prefs).eligible,
+      ).map(([location]) => location);
+      expect(lost).toEqual([]);
+    },
+  );
+
+  it.each(Object.keys(US_GATE_RESUMES) as UsGateResume[])(
+    "keeps them for %s when the list is filled again",
+    (resume) => {
+      const { location } = US_GATE_RESUMES[resume];
+      const filled = deriveMatchingDefaults({
+        candidate: { location },
+        location: { country: "United States" },
+      });
+      const prefs = resumePrefs(filled.preferred_locations);
+      const lost = US_GATE_RESUME_ROWS.filter(
+        ([place, eligible]) => eligible.includes(resume) && !locationMatch(place, prefs).eligible,
+      ).map(([place]) => place);
+      expect(lost).toEqual([]);
+    },
+  );
+
+  it("doesn't take the rest of the country, which the résumé's country never asked for", () => {
+    const elsewhere = ["New York, NY", "Seattle, WA", "Boston, MA", "San Francisco", "Chicago, IL"];
+    const austin = resumePrefs(US_GATE_RESUMES.resumeAustin.saved);
+    for (const location of elsewhere) expect(locationMatch(location, austin).eligible).toBe(false);
   });
 });

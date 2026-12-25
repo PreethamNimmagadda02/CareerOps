@@ -59,7 +59,7 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
     [["NH"], ["New Hampshire"]],
     [["NJ"], ["New Jersey"]],
     [["NM"], ["New Mexico"]],
-    [["NY"], ["New York"]],
+    [["NY"], ["New York", "New York State"]],
     [["NC"], ["North Carolina"]],
     [["ND"], ["North Dakota"]],
     [["OH"], ["Ohio"]],
@@ -174,13 +174,13 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
     [["PR"], ["Paraná"]],
     [["PE"], ["Pernambuco"]],
     [["PI"], ["Piauí"]],
-    [["RJ"], ["Rio de Janeiro"]],
+    [["RJ"], ["Rio de Janeiro", "State of Rio de Janeiro", "Estado do Rio de Janeiro"]],
     [["RN"], ["Rio Grande do Norte"]],
     [["RS"], ["Rio Grande do Sul"]],
     [["RO"], ["Rondônia"]],
     [["RR"], ["Roraima"]],
     [["SC"], ["Santa Catarina"]],
-    [["SP"], ["São Paulo"]],
+    [["SP"], ["São Paulo", "State of São Paulo", "Estado de São Paulo"]],
     [["SE"], ["Sergipe"]],
     [["TO"], ["Tocantins"]],
   ]),
@@ -285,10 +285,14 @@ export const US_TOWNS_NAMED_AFTER_STATES: Readonly<Record<string, readonly strin
  */
 const SPLIT_FROM: Readonly<Record<string, string>> = { "IN-TG": "IN-AP" };
 
+/** Subdivision names that alone may also mean a city the tables only know by a longer name. */
+const ALSO_A_CITY: ReadonlySet<string> = new Set(["washington"]);
+
 const CODE_TOKEN = /^[A-Z]{2,4}$/;
 
 let codeIndex: ReadonlyMap<string, readonly string[]> | undefined;
 let idIndex: ReadonlyMap<string, string> | undefined;
+let idsByName: ReadonlyMap<string, readonly string[]> | undefined;
 let nameIndex: ReadonlyMap<string, readonly string[]> | undefined;
 
 /** Distinct countries, FIRST_COUNTRY_FOR_CODE first, then A–Z. */
@@ -328,6 +332,24 @@ export function subdivisionIdForCode(country: string, code: string): string | un
     ),
   );
   return idIndex.get(`${country}-${code}`);
+}
+
+/**
+ * The ids of the subdivisions the whole text names, in every country that has one of the name:
+ * "Texas" → ["US-TX"], "Punjab" → ["IN-PB", "PK-Punjab"]. None for "Washington", which may be the
+ * capital; "Washington State" is the state.
+ */
+export function subdivisionsNamed(text: string): readonly string[] {
+  if (idsByName === undefined) {
+    const ids = new Map<string, string[]>();
+    for (const record of SUBDIVISIONS) {
+      for (const key of new Set(record.names.map(subdivisionKey))) {
+        if (!ALSO_A_CITY.has(key)) ids.set(key, [...(ids.get(key) ?? []), subdivisionId(record)]);
+      }
+    }
+    idsByName = ids;
+  }
+  return idsByName.get(subdivisionKey(text)) ?? [];
 }
 
 /** The ids a place in subdivision `id` may be written with: its own, and the one it was split from. */

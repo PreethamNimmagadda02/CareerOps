@@ -240,7 +240,7 @@ describe("compensationFromDraft, reading a box", () => {
     ["70k euros", "INR", "year", "one"],
     ["25h", "USD", "year", "one"],
     // Nor are range words: "au" is one in French, and "a" in Spanish.
-    ["AU $120k", "USD", "year", "one"],
+    ["au $120k", "USD", "year", "one"],
     ["A $120k", "USD", "year", "one"],
     ["up to 120k", "USD", "year", "one"],
     ["$120k", "INR", "year", "otherCurrency"],
@@ -251,6 +251,8 @@ describe("compensationFromDraft, reading a box", () => {
     ["$120k CAD", "USD", "year", "otherCurrency"],
     ["$120k EUR", "USD", "year", "otherCurrency"],
     ["US$120k", "CAD", "year", "otherCurrency"],
+    ["AU $120k", "USD", "year", "otherCurrency"],
+    ["CDN$120k", "USD", "year", "otherCurrency"],
     ["kr 600 000", "INR", "year", "otherCurrency"],
     // No currency chosen: the one typed isn't dropped without a word.
     ["$120k", "", "year", "otherCurrency"],
@@ -293,6 +295,8 @@ describe("compensationFromDraft, reading a box", () => {
     ["$25/hour", "USD", "hour", 25],
     ["25 / hour", "USD", "hour", 25],
     ["$120k", "CAD", "year", 120000],
+    ["CDN$120k", "CAD", "year", 120000],
+    ["AU $120k", "AUD", "year", 120000],
     ["CAD 120k", "CAD", "year", 120000],
     ["120k cad", "CAD", "year", 120000],
     ["¥20,000", "CNY", "month", 20000],
