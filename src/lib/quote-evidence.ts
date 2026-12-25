@@ -183,6 +183,12 @@ const SHARED_CUES: readonly string[] = ["no", "dont"];
 /** "No" right before what it refuses, which is a refusal whatever else the sentence holds. */
 const REFUSES_IT =
   /\bno\s+(?:(?:work|h-?1b|us|u\.s\.|employment|immigration|current|future|new)\s+){0,3}(?:visas?|sponsor\w*)\b/;
+/**
+ * "No" as the whole answer about sponsorship ("Sponsorship available: No. Contact: Tu Nguyen"),
+ * which is one too. After anything else it may answer that: "Reubicación: no."
+ */
+const ANSWERS_NO =
+  /\b(?:sponsor\w*|h-?1b)(?:\s+(?:available|offered|provided|possible|support|transfer))?\s*[:?|-]\s*no\s*(?:$|[.;|)])/;
 
 /**
  * True when the only cue is a word another language shares ("Ofrecemos patrocinio de visa, no
@@ -193,6 +199,7 @@ function isForeignCue(evidence: string): boolean {
   return (
     cues.every((cue) => SHARED_CUES.includes(cue)) &&
     !REFUSES_IT.test(evidence) &&
+    !ANSWERS_NO.test(evidence) &&
     usesOtherLanguageWords(evidence)
   );
 }

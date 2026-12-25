@@ -346,6 +346,7 @@ const PLACE_ONLY_NAMES: readonly PlaceWords[] = [
 const NOT_A_PLACE_AFTER: readonly string[] = [
   ...["bahasa", "berbahasa", "perusahaan", "budaya", "orang"],
   ...["tieng", "cong ty", "nguoi", "van hoa"],
+  "credit", // Credit Suisse
 ];
 
 /** Words after a name that make it a language: "Japán nyelvtudás", "Azərbaycan dili". */
@@ -371,6 +372,9 @@ const ROMANCE_ADJECTIVES: readonly string[] = [
 
 /** Two-letter codes that are units or fields of work: "16 GB", "IT", "HR". */
 const NOT_NAMES: readonly string[] = ["gb", "it", "hr", "ai", "qa"];
+
+/** Country names in other languages that are English adjectives: "Swiss watch industry". */
+const ENGLISH_ADJECTIVES: readonly string[] = ["swiss", "argentine", "somali", "filipina"];
 
 /** Slavic compounds, which name peoples: "česko-německý tým", "polsko-niemiecka firma". */
 const SLAVIC_COMPOUND = /(?<![\p{L}\p{M}])[\p{L}\p{M}]{1,20}[sc]ko\p{Pd}(?=\p{L})/giu;
@@ -454,6 +458,16 @@ export function placeText(quote: string, isEnglish: boolean): PlaceText {
   return { key: cased.toLowerCase(), cased, isEnglish, isAllCapitals: !/\p{Ll}/u.test(cased) };
 }
 
+/** Whether the words beside the name at `at` make it a language, a people or a firm. */
+function namesLanguageOrFirm({ key }: PlaceText, name: string, at: number): boolean {
+  notAPlaceAfter ??= wordsBefore(NOT_A_PLACE_AFTER);
+  const end = at + name.length;
+  return (
+    notAPlaceAfter.test(key.slice(Math.max(0, at - CONTEXT), at)) ||
+    LANGUAGE_AFTER.test(key.slice(end, end + CONTEXT))
+  );
+}
+
 /** Whether the name at `at` stands for the place, by its script, its capital and its neighbours. */
 function standsForPlace(
   text: PlaceText,
@@ -473,9 +487,7 @@ function standsForPlace(
   // A name with an ending is a form of its own; the bare name needs a word after it.
   if (HANGUL_END.test(name)) return !isBareKorean(name) || HANGUL_PLACE_AFTER.test(after);
 
-  if (NOT_NAMES.includes(name)) return false;
-  notAPlaceAfter ??= wordsBefore(NOT_A_PLACE_AFTER);
-  if (notAPlaceAfter.test(before) || LANGUAGE_AFTER.test(after)) return false;
+  if (NOT_NAMES.includes(name) || namesLanguageOrFirm(text, name, at)) return false;
   const isInEnglish = text.isEnglish || ENGLISH_PLACE_BEFORE.test(before);
   // Another language's name has its capital; without one it is an adjective or a language.
   if (/^\p{Ll}/u.test(text.cased.slice(at, at + 1))) {
@@ -496,6 +508,27 @@ function isBareKorean(name: string): boolean {
   return countryNameIndex().has(name) || SHORT_KOREAN_NAMES.includes(name);
 }
 
+/** Whether any of `names` in `text`, outside the `longer` names that hold it, passes `test`. */
+function someName(
+  text: PlaceText,
+  names: readonly string[],
+  longer: readonly string[],
+  test: (text: PlaceText, name: string, at: number) => boolean,
+): boolean {
+  let { key } = text;
+  if (longer.length > 0) {
+    const inside = unicodeWordPattern(longer);
+    // Blanked, not cut, so `cased` still lines up.
+    key = key.replace(new RegExp(inside.source, "gu"), (match) => " ".repeat(match.length));
+  }
+  const rest = { ...text, key };
+  const named = new RegExp(unicodeWordPattern(names).source, "gu");
+  for (const match of key.matchAll(named)) {
+    if (test(rest, match[0], match.index)) return true;
+  }
+  return false;
+}
+
 /**
  * True when `text` uses one of `names` (`nameKey`s) for the place. `longer` are longer names that
  * hold one of them and mean somewhere else. `english` are the names English uses, which count
@@ -507,16 +540,20 @@ export function namesPlace(
   longer: readonly string[],
   english: ReadonlySet<string>,
 ): boolean {
-  let { key } = text;
-  if (longer.length > 0) {
-    const inside = unicodeWordPattern(longer);
-    // Blanked, not cut, so `cased` still lines up.
-    key = key.replace(new RegExp(inside.source, "gu"), (match) => " ".repeat(match.length));
-  }
-  const rest = { ...text, key };
-  const named = new RegExp(unicodeWordPattern(names).source, "gu");
-  for (const match of key.matchAll(named)) {
-    if (standsForPlace(rest, match[0], match.index, english)) return true;
-  }
-  return false;
+  return someName(text, names, longer, (rest, name, at) => standsForPlace(rest, name, at, english));
+}
+
+/**
+ * True when `text` holds one of `names` with its capital, so it may name the place without a word
+ * that shows it: "Vain Suomi" (Finland only). `longer` is as for `namesPlace`.
+ */
+export function mayNamePlace(
+  text: PlaceText,
+  names: readonly string[],
+  longer: readonly string[],
+): boolean {
+  return someName(text, names, longer, (rest, name, at) => {
+    if (NOT_NAMES.includes(name) || ENGLISH_ADJECTIVES.includes(name)) return false;
+    return !namesLanguageOrFirm(rest, name, at) && !/^\p{Ll}/u.test(rest.cased.slice(at, at + 1));
+  });
 }

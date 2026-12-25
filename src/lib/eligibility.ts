@@ -27,6 +27,7 @@ import {
 import {
   countrySentenceForms,
   longerCountryNames,
+  mayNamePlace,
   namesPlace,
   type PlaceText,
   placeText,
@@ -295,15 +296,18 @@ function readLanguages(value: string): string[] {
 /**
  * The remote limit, checked against its quote. A limit to some countries whose found quote isn't
  * about where the work happens isn't stated, so the role isn't remote. When that quote is in
- * another language, it may state the limit in words the app doesn't know: the limit stays, marked
- * `unread` and without its quote, so it can ask the user to check but never blocks. An exclusion
- * kept whole is checked by the places it lists, as a split list would be.
+ * another language, or may name a listed place in one ("Vain Suomi"), it may state the limit in
+ * words the app doesn't know: the limit stays, marked `unread` and without its quote, so it can ask
+ * the user to check but never blocks. An exclusion kept whole is checked by the places it lists, as
+ * a split list would be.
  */
 function checkedRemoteScope({ value, quote }: Fact<RemoteScope>): RemoteScopeFact {
   if (!Array.isArray(value) || quote === null) return { value, quote };
   const places = value.flatMap((entry) => readList(entry, LIST_SEPARATOR));
   if (isRemoteEvidence(quote, places)) return { value, quote };
-  if (isInAnotherLanguage(quote)) return { value, quote: null, unread: true };
+  if (isInAnotherLanguage(quote) || mayNameListedPlace(quote, places)) {
+    return { value, quote: null, unread: true };
+  }
   return { value: "not_remote", quote: null };
 }
 
@@ -978,31 +982,27 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
   return { countries, pinned, anywhere };
 }
 
-/** Whether a region is the EU or the EEA: the whole EU, and nothing outside its free movement. */
-function isEuOrEea(members: readonly string[]): boolean {
-  const eu = regionMembers("European Union") ?? [];
-  const eea = regionMembers("EEA") ?? [];
-  return (
-    eu.every((country) => members.includes(country)) &&
-    members.every((country) => eea.includes(country))
-  );
-}
-
 /**
- * The posting asks for the right to work somewhere the user has it: in a country or a territory it
- * names, or in the EU or EEA for someone who can work in all of it. One country of a wider region
- * isn't the region: a British citizen has no right to work in "Europe".
+ * How much of what the posting asks the right to work in the user holds: "all" when it names a
+ * country they can work in or a territory of one, or a region they can work in completely (DACH for
+ * an Austrian), "part" when they can work in some of a region's countries (Europe for a British or
+ * a German citizen), else "none". A territory isn't such a country: French Guiana gives nobody a
+ * part of Latin America.
  */
-function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): boolean {
+function rightsHeld(facts: EligibilityFacts | null, rights: WorkRights): "all" | "part" | "none" {
   const holds = (country: string): boolean =>
     rights.countries.includes(country) || rights.countries.includes(sovereignOf(country) ?? "");
   const { entries, read } = readLimit(facts?.workAuthorization.value ?? []);
-  return (
+  const regions = entries.flatMap((entry) => mentionedRegions(entry));
+  if (
     read.some(({ pinned, unpinned }) => [...pinned, ...unpinned].some(holds)) ||
-    entries
-      .flatMap((entry) => mentionedRegions(entry))
-      .some((members) => isEuOrEea(members) && members.every(holds))
-  );
+    regions.some((members) => members.every(holds))
+  ) {
+    return "all";
+  }
+  return regions.some((members) => members.some((country) => rights.countries.includes(country)))
+    ? "part"
+    : "none";
 }
 
 /**
@@ -1014,8 +1014,9 @@ function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): 
  * count, so "Remote - LATAM" is not France). A remote limit's time zone written with a country ("US
  * time zones") adds that country, unpinned: the work can be done from there, though the job isn't
  * placed there. A user who can work nowhere needs one for every job (Ruling 3). A job pinned
- * nowhere that asks for a right to work the user has (`asksForRightsHeld`) needs none, wherever they
+ * nowhere that asks for a right to work the user has (`rightsHeld`) needs none, wherever they
  * live: "Remote", "authorized to work in the United States" is a US job to a US citizen in Mexico.
+ * One that asks for a region they can work in only partly may be in the other part: unknown.
  * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
  * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays
  * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. The sponsor
@@ -1041,9 +1042,8 @@ export function jobNeed(
     return sovereign !== null && rights.countries.includes(sovereign);
   };
   if (where.some(workable)) return { need: "no_need", country: null };
-  if (places.pinned.length === 0 && asksForRightsHeld(facts, rights)) {
-    return { need: "no_need", country: null };
-  }
+  const held = places.pinned.length === 0 ? rightsHeld(facts, rights) : "none";
+  if (held !== "none") return { need: held === "all" ? "no_need" : "unknown", country: null };
   const opensWider = places.zoned.some((country) => !pinnedWhere.includes(country));
   if (rights.countries.length === 0 || (pinnedWhere.length > 0 && !opensWider)) {
     const country =
@@ -1205,7 +1205,7 @@ function entryNames(
  * lists each place it lists itself: "Australia" is in "Australia and New Zealand", and "Middle
  * East and Africa" is in "Europe, Middle East and Africa".
  */
-function namesEntry(text: PlaceText, entry: string): boolean {
+function namesEntry(text: PlaceText, entry: string, isNamed = namesPlace): boolean {
   const places = readLimitEntry(entry);
   const codes = distinct([...places.pinned, ...places.unpinned]);
   const { english, all: names } = entryNames(entry, codes);
@@ -1219,18 +1219,34 @@ function namesEntry(text: PlaceText, entry: string): boolean {
         names.some((name) => ` ${key} `.includes(` ${name} `) && !listedIn(name, items)),
     )
     .map(({ key }) => key);
-  return namesPlace(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
+  return isNamed(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
 }
+
+/** "GB" as a country's code, in `PlaceText.cased`. After a number it is a unit: "16 GB of RAM". */
+const GB_CODE = /(?<![\p{L}\p{M}\p{N}]|\d )GB(?![\p{L}\p{M}\p{N}])/u;
 
 /**
  * True when a remote limit's quote is about where the work happens: it uses
  * remote, location or residence wording, or names one of the listed places.
- * The pronoun "us" never names the US; only "US" or "U.S." do.
+ * The pronoun "us" never names the US; only "US" or "U.S." do. "GB" counts only
+ * for a limit written "GB".
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
   const text = placeText(joinBrokenWords(quote), hasEnglishWords(quote));
-  return places.some((place) => namesEntry(text, place));
+  return places.some(
+    (place) => (place === "GB" && GB_CODE.test(text.cased)) || namesEntry(text, place),
+  );
+}
+
+/**
+ * True when the quote has no English word and holds a listed place's name with its capital, in
+ * words that don't show whether it means the place: "Lieu de travail: Suisse", "SOLO ARGENTINA".
+ */
+function mayNameListedPlace(quote: string, places: string[]): boolean {
+  if (hasEnglishWords(quote)) return false;
+  const text = placeText(joinBrokenWords(quote), false);
+  return places.some((place) => namesEntry(text, place, mayNamePlace));
 }
 
 /**

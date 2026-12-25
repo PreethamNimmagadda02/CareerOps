@@ -118,4 +118,50 @@ describe("a job with no place that asks for the right to work in the US", () => 
     expect(jobNeed(facts, user, "Hybrid").need).toBe("no_need");
     expect(judgeEligibility(facts, user, "Hybrid").status).toBe("ok");
   });
+
+  // H1 review, Important 1: living outside the region doesn't change what the user holds in it.
+  it.each([
+    ["DACH", person("Austrian citizen", "Brazil")],
+    ["DACH", person("Austrian citizen", "Austria")],
+    ["European Union", person("German citizen", "Mexico")],
+    ["Benelux", person("Dutch citizen", "Netherlands")],
+  ])("takes a right to work in %s as held by someone who can work in all of it", (region, user) => {
+    for (const scope of SCOPES) {
+      const facts = read(scope, `${region} — none`);
+      for (const location of NO_PLACE) {
+        expect(jobNeed(facts, user, location).need).toBe("no_need");
+        expect(judgeEligibility(facts, user, location).status).toBe("ok");
+      }
+    }
+  });
+
+  it.each([
+    ["Europe", person("German citizen", "Mexico")],
+    ["Europe", person("British citizen", "Singapore")],
+    ["EMEA", person("French citizen", "Canada")],
+    ["Nordics", person("Swedish citizen", "Thailand")],
+    ["North America", person("US Citizen", "Mexico")],
+    ["Americas", person("US Citizen", "India")],
+    ["European Union", person("Indian citizen", "United States", ["DE"])],
+  ])("asks about a right to work in %s that someone abroad holds in part", (region, user) => {
+    for (const scope of SCOPES) {
+      const facts = read(scope, `${region} — none`);
+      for (const location of NO_PLACE) {
+        expect(jobNeed(facts, user, location).need).toBe("unknown");
+        expect(judgeEligibility(facts, user, location).status).toBe("check");
+      }
+    }
+  });
+
+  it("still needs a sponsor where the user can work in none of the region", () => {
+    const facts = read(SCOPES[0] as string, "Europe — none");
+    expect(jobNeed(facts, person("Indian citizen", "United States"), "Remote").need).toBe("needs");
+    // French Guiana and Puerto Rico are no part of Latin America to work in.
+    const latam = read(SCOPES[0] as string, "LATAM — none");
+    expect(jobNeed(latam, person("French citizen", "Canada"), "Remote").need).toBe("needs");
+    const pinned = read("NOT_REMOTE — none", "Europe — none");
+    expect(jobNeed(pinned, person("German citizen", "Mexico"), "Toronto, Canada").need).toBe(
+      "needs",
+    );
+  });
 });

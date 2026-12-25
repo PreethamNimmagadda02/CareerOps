@@ -177,6 +177,7 @@ describe("refusesSponsorship", () => {
     "不能提供工作簽證者，恕不受理",
     "관광비자 지원 불가 (취업비자 소지자만 지원 가능)",
     "학생 비자 지원 불가, 취업비자 소지자는 환영합니다",
+    "해당 비자 지원 불가",
     // offers to people without a visa
     "Bewerber ohne Arbeitsvisum sponsern wir gerne",
     "Auch Kandidaten ohne Visum sponsern wir",
@@ -236,6 +237,12 @@ describe("refusesSponsorship", () => {
     "Vi tilbyr visa sponsorship. Kontakt jobb@firma.no",
     "Vi tilbyr visa sponsorship, se firma.no for mer",
     "We offer visa sponsorship. Contact jobs@firma.no",
+    "Vi tilbyr visa sponsorship. Les mer på firma.no",
+    "Offriamo visa sponsorship, trasferimento no.",
+    "Ofrecemos patrocinio de visa; reubicación no.",
+    "Ofrecemos visa sponsorship. Viajes: no.",
+    "Patrocinamos tu visa, cómo no.",
+    "¿Necesitas visa? No. Nosotros te la tramitamos",
   ])("doesn't take another language's 'no' for an English refusal: %s", (quote) => {
     expect(refusesSponsorship(quote)).toBe(false);
   });
@@ -289,6 +296,12 @@ describe("refusesSponsorship", () => {
     "Las Vegas - no visas",
     "Visa sponsorship: no (San José, CA)",
     "Visa sponsorship available? No.",
+    // beside a name that is a word in another language
+    "Sponsorship available: No. Contact: Tu Nguyen",
+    "Sponsorship available: No. Client: Con Edison",
+    "Sponsorship available: No. Event: Comic-Con",
+    "Con Edison | Sponsorship: No | Hybrid",
+    "H-1B sponsorship: No; Contact: Tu Nguyen",
     "No C2C or visa sponsorship",
     "dont sponsor visas",
     "Visa sponsorship is offered; however, remote roles are not eligible",
@@ -393,6 +406,9 @@ describe("a remote limit quoted in another language", () => {
     ["United Kingdom", "Process 500 GB per day of logs"],
     ["UK", "Datasets of 100GB and more"],
     ["GB", "Laptop, 16 GB RAM"],
+    ["GB", "Laptop with 16-GB memory"],
+    ["GB", "Datasets of 100GB and more"],
+    ["United Kingdom", "GB applicants only"],
     ["Switzerland", "Projets chez Credit Suisse"],
     ["Guernsey", "Company jerseys and guernseys"],
     // a word that is a country's name in capitals
@@ -445,6 +461,8 @@ describe("a remote limit quoted in another language", () => {
     ["Thailand", "ทำงานทางไกลได้ทั่วไทยเท่านั้น"],
     ["United States", "Trabajo a distancia solo en USA"],
     ["India", "open to india applicants"],
+    ["GB", "GB applicants only"],
+    ["GB", "Applicants from G.B. only"],
     ["Argentina", "OPEN TO ARGENTINA APPLICANTS"],
   ])("is proved by the country's name or its place form: %s, %s", (country, quote) => {
     const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
@@ -488,6 +506,45 @@ describe("a remote limit quoted in another language", () => {
     const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
     expect(facts.remoteScope).toEqual({ value: [country], quote: null, unread: true });
     expect(judgeEligibility(facts, INDIAN, "Remote").status).toBe("check");
+  });
+
+  // H1 review, Important 2: short limits that name the country without a word that makes it a place.
+  it.each([
+    ["Finland", "Vain Suomi"],
+    ["Finland", "Sijainti: Suomi"],
+    ["Croatia", "Lokacija: Hrvatska"],
+    ["Croatia", "Samo za Hrvatsku"],
+    ["Switzerland", "Lieu de travail: Suisse"],
+    ["Poland", "Rezydencja podatkowa: Polska"],
+    ["Estonia", "Asukoht: Eesti"],
+    ["Slovakia", "Rezidenti Slovenska"],
+    ["Italy", "Einsatzort Italien"],
+    ["Argentina", "SOLO ARGENTINA"],
+    ["India", "SOLO INDIA"],
+  ])("asks when a quote may name the country: %s, %s", (country, quote) => {
+    const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(facts.remoteScope).toEqual({ value: [country], quote: null, unread: true });
+    const mexican = eligibilityContext({
+      location: { visa_status: "Mexican citizen", country: "Mexico" },
+    } as Profile);
+    expect(judgeEligibility(facts, mexican, "Remote").status).toBe("check");
+  });
+
+  it.each([
+    ["Ireland", "Northern Ireland clients"],
+    ["Guinea", "Papua New Guinea project"],
+    ["Sudan", "South Sudan mission"],
+    ["Samoa", "American Samoa office"],
+    ["Switzerland", "Swiss watch industry"],
+    ["Switzerland", "Credit Suisse account team"],
+    ["Argentina", "Argentine tax law"],
+    ["Somalia", "Somali interpreter"],
+    ["Philippines", "Filipina caregiver community"],
+    ["United Kingdom", "Laptop, 16 GB RAM"],
+    ["China", "Fine china sales"],
+  ])("still drops an English quote that isn't about %s: %s", (country, quote) => {
+    const { remoteScope } = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(remoteScope).toEqual({ value: "not_remote", quote: null });
   });
 
   it("keeps the mark in storage", () => {

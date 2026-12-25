@@ -4433,7 +4433,6 @@ export const SPONSORSHIP_REFUSAL_WORDS: readonly SponsorshipRefusalWords[] = [
       "당사는",
       "저희는",
       "본",
-      "해당",
       "포지션은",
       "직무는",
       "회사는",
