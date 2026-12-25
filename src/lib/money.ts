@@ -462,11 +462,13 @@ function rangeBetween(t: string, first: NumberRead, second: NumberRead, tab: Tab
 
 /**
  * Whether a retirement plan's name starts here ("401(k)"). With a currency right before it, or as
- * the end of a range ("$380k-401k", "380k to 401k"), it is an amount.
+ * the end of a range ("$380k-401k", "380k to 401k"), it is an amount; "$120k-401(k)" is no range.
  */
 function isRetirementPlan(t: string, start: number, tab: Tables): boolean {
-  if (!tab.retirementPlan.test(t.slice(start, start + 8))) return false;
-  if (/\p{N}k?(?:\p{Pd}|\s+to\s+)$/iu.test(t.slice(Math.max(0, start - 8), start))) return false;
+  const name = tab.retirementPlan.exec(t.slice(start, start + 8))?.[0];
+  if (name === undefined) return false;
+  const endsRange = /\p{N}k?(?:\p{Pd}|\s+to\s+)$/iu.test(t.slice(Math.max(0, start - 8), start));
+  if (endsRange && !name.includes("(")) return false;
   const before = t.slice(0, start).trimEnd();
   return !/\p{Sc}$/u.test(before) && !isCurrencyCode(ISO_CODE_AT_END.exec(before)?.[1]);
 }
@@ -905,27 +907,34 @@ export function mentionsDayOrWeek(text: string): boolean {
   return dayOrWeek.test(foldText(prepare(text)).replace(/\p{N}/gu, " "));
 }
 
-let salaryWords: RegExp | undefined;
+let periodWords: RegExp | undefined;
+let rangeWords: RegExp | undefined;
 
-/** Whether text has letters or digits besides its amounts, currencies, and period and range words. */
-function saysMore(t: string, { amounts, occurrences }: Reading): boolean {
-  salaryWords ??= anyOf(
-    [
-      ...PAY_PERIODS.flatMap((period) => PAY_PERIOD_WORDS[period]),
-      ...PAY_DAY_WEEK_WORDS,
-      ...PAY_RANGE_WORDS,
-      ...PAY_RANGE_END_WORDS,
-      ...PAY_BETWEEN_WORDS,
-      ...PAY_BETWEEN_AND_WORDS,
-      ...PAY_UP_TO_WORDS,
-    ],
+/** Whether text has letters or digits besides its amounts, currencies and period words. */
+function saysMore(t: string, { amounts, occurrences }: Reading, allowRangeWords: boolean): boolean {
+  periodWords ??= anyOf(
+    [...PAY_PERIODS.flatMap((period) => PAY_PERIOD_WORDS[period]), ...PAY_DAY_WEEK_WORDS],
     "gu",
   );
   let rest = t;
   for (const { start, end } of [...amounts, ...occurrences]) {
     rest = rest.slice(0, start) + " ".repeat(end - start) + rest.slice(end);
   }
-  return /[\p{L}\p{N}]/u.test(foldText(rest).replace(salaryWords, " "));
+  rest = foldText(rest).replace(periodWords, " ");
+  if (allowRangeWords) {
+    rangeWords ??= anyOf(
+      [
+        ...PAY_RANGE_WORDS,
+        ...PAY_RANGE_END_WORDS,
+        ...PAY_BETWEEN_WORDS,
+        ...PAY_BETWEEN_AND_WORDS,
+        ...PAY_UP_TO_WORDS,
+      ],
+      "gu",
+    );
+    rest = rest.replace(rangeWords, " ");
+  }
+  return /[\p{L}\p{N}]/u.test(rest);
 }
 
 /** Whether text states a salary and nothing else: "€70k a year" does, "€70k + equity" doesn't. */
@@ -933,7 +942,7 @@ export function isOnlySalary(text: string): boolean {
   if (typeof text !== "string" || text.normalize("NFKC").length > MAX_TEXT_LENGTH) return false;
   const t = prepare(text);
   const reading = readMoney(t);
-  return reading.amounts.length > 0 && !saysMore(t, reading);
+  return reading.amounts.length > 0 && !saysMore(t, reading, true);
 }
 
 /** Why text typed in an amount box can't be used. */
@@ -960,13 +969,15 @@ export function readTypedAmount(
   const reading = readMoney(t);
   const [amount] = reading.amounts;
   if (!amount) return "amount";
-  if (reading.amounts.length > 1 || saysMore(t, reading)) return "one";
+  if (reading.amounts.length > 1) return "one";
+  if (mentionsDayOrWeek(t)) return "otherPeriod";
+  // Range words are more text here: "up to 120k", and "au" (French) would hide "AU $120k".
+  if (saysMore(t, reading, false)) return "one";
   if (reading.occurrences.some(({ codes }) => currency === null || !codes.includes(currency))) {
     return "otherCurrency";
   }
   const stated = readPeriod(t, reading, [amount], getTables());
-  if (mentionsDayOrWeek(t) || (stated !== undefined && stated !== period)) return "otherPeriod";
-  return amount;
+  return stated !== undefined && stated !== period ? "otherPeriod" : amount;
 }
 
 let formatters: Map<string, Intl.NumberFormat> | undefined;

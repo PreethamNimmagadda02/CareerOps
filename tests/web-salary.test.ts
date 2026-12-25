@@ -231,6 +231,10 @@ describe("compensationFromDraft, reading a box", () => {
     // Words the reader doesn't know may name a currency or a period, so they aren't dropped.
     ["70k euros", "INR", "year", "one"],
     ["25h", "USD", "year", "one"],
+    // Nor are range words: "au" is one in French, and "a" in Spanish.
+    ["AU $120k", "USD", "year", "one"],
+    ["A $120k", "USD", "year", "one"],
+    ["up to 120k", "USD", "year", "one"],
     ["$120k", "INR", "year", "otherCurrency"],
     ["USD 120k", "INR", "year", "otherCurrency"],
     ["120k usd", "INR", "year", "otherCurrency"],

@@ -278,6 +278,9 @@ const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> =
   ["USD 401k", undefined, { min: 401000, currency: "USD" }],
   ["$380k-401k", undefined, { min: 380000, max: 401000, currency: "USD" }],
   ["$380k to 401k", undefined, { min: 380000, max: 401000, currency: "USD" }],
+  // Spelled with brackets, it is always the plan.
+  ["$120k-401(k)", undefined, { min: 120000, currency: "USD" }],
+  ["$120k to 401(k)", undefined, { min: 120000, currency: "USD" }],
 ];
 
 describe("money", () => {
