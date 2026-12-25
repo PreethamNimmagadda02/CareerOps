@@ -296,10 +296,10 @@ describe("profileToYaml languages and work rights", () => {
     expect(yaml.indexOf("  languages:")).toBeLessThan(yaml.indexOf("target_roles:"));
   });
 
-  it("says a list the user filled in is complete, with English country names", () => {
+  it("gives a saved list as what the profile says, with English country names", () => {
     const yaml = profileToYaml(withRights({ work: ["gb", "NG"] }));
     expect(block(yaml, "can_work_without_sponsor")).toEqual([
-      "  # Every country where the candidate can already work without a visa sponsor. Anywhere else, they need one.",
+      "  # Countries the profile lists as open to the candidate without a visa sponsor. Treat other countries as needing one.",
       "  can_work_without_sponsor:",
       '    - "United Kingdom"',
       '    - "Nigeria"',

@@ -228,11 +228,15 @@ GitHub Actions will automatically:
 
 ## This Release
 
-Do these in order. Steps 1–3 come before the merge to `main`.
+Do these in order. Steps 1–3 come before the merge to `main` and use this
+release's branch. Steps 5 and 6 come after it and use the merged `main`.
 
 1. **Plan and apply Terraform.** CI doesn't run it. Deleting an account needs
    two S3 permissions this release adds, `s3:ListBucketVersions` and
-   `s3:DeleteObjectVersion`. Without them every account deletion fails.
+   `s3:DeleteObjectVersion`. Without them every account deletion fails. Run
+   this from the release's branch: `main` doesn't have the change yet. Use the
+   checkout that holds your `deploy/terraform/terraform.tfstate`, which git
+   ignores.
 
    ```bash
    terraform -chdir=deploy/terraform plan
@@ -243,18 +247,19 @@ Do these in order. Steps 1–3 come before the merge to `main`.
    `aws_iam_role_policy.ecs_task_s3`, and make the scanner changes listed under
    "Background refreshes" if they were never applied. If it changes anything
    else, stop and find out why first.
-2. **Set `PRIVACY_CONTACT`** in `web/lib/privacy.ts` to the address people
-   should write to about their data. Until then `/privacy` says "Contact
-   address to be added."
-3. **Read `/privacy`** (run `npm run dev` in `web/`, then open
+2. **Set `PRIVACY_CONTACT`** in `web/lib/privacy.ts`, on the release's branch,
+   to the address people should write to about their data. Until then `/privacy`
+   says "Contact address to be added."
+3. **Read `/privacy`** on the same branch (run `npm run dev` in `web/`, then open
    http://localhost:3000/privacy) and check that it is true for your setup, such
    as the AI provider and where the data is stored.
 4. **Merge to `main`.** GitHub Actions builds the image, runs the database
    migrations and deploys. Wait for "Deploy to AWS" to finish.
 5. **Add the new companies.** Set up the tunnel and `PROD_DB_URL` with steps 3
-   and 4 of "Load USCIS H-1B data", then run this from the project root. The
-   dry run lists the companies it would add and writes nothing. Companies
-   already there are never changed. The next scheduled scan reads the new ones.
+   and 4 of "Load USCIS H-1B data", then check out the merged `main` and run
+   this from the project root. The dry run lists the companies it would add and
+   writes nothing. Companies already there are never changed. The next scheduled
+   scan reads the new ones.
 
    ```bash
    AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
@@ -263,8 +268,9 @@ Do these in order. Steps 1–3 come before the merge to `main`.
      npm run portals -- import scripts/portals.json
    ```
 
-6. **Import the visa sponsor lists**, each with `--dry-run` first: see "Load
-   USCIS H-1B data" and "Load other countries' sponsor registers".
+6. **Import the visa sponsor lists**, also from the merged `main` and each with
+   `--dry-run` first: see "Load USCIS H-1B data" and "Load other countries'
+   sponsor registers".
 
 ---
 
@@ -461,7 +467,8 @@ is the same plan and apply, so it covers this too:
    terraform -chdir=deploy/terraform apply
    ```
 
-3. **Check the next scheduled scan.** Its log shows
+3. **Check the first scheduled scan after the deploy.** Applying Terraform
+   isn't enough: the line comes from the new code. The scan's log shows
    `🔔 Queued a background refresh for N user(s).`, and the worker service
    starts if any were queued.
 

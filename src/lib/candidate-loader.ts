@@ -154,8 +154,8 @@ function languageLines(profile: Profile): string[] {
 /**
  * Where the candidate can work without a sponsor, as the eligibility check reads it
  * (`workRights`), or no lines when that isn't known or reaches no country (a work visa: the visa
- * status says so). A saved list is the whole answer; one read from the visa status is a guess, and
- * the comment says which.
+ * status says so). A saved list comes from the user or from their résumé, so the comment doesn't
+ * call it complete; one read from the visa status is a guess, and the comment says so.
  */
 function workRightsLines(profile: Profile): string[] {
   const rights = workRights(profile);
@@ -163,7 +163,7 @@ function workRightsLines(profile: Profile): string[] {
   const saved = cleanCountryCodes(profile.location.work_countries).length > 0;
   return [
     saved
-      ? "  # Every country where the candidate can already work without a visa sponsor. Anywhere else, they need one."
+      ? "  # Countries the profile lists as open to the candidate without a visa sponsor. Treat other countries as needing one."
       : "  # A guess from the visa status, so countries may be missing. If they disagree, trust the visa status.",
     "  can_work_without_sponsor:",
     ...rights.countries.map((code) => `    - "${countryName(code)}"`),
