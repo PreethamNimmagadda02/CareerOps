@@ -613,6 +613,24 @@ describe("readApplications: dates and the taken-down notice", () => {
     expect(applications[0]?.postingClosedAt).toBe(closedAt.toISOString());
   });
 
+  it("sends the other names of the job's city, for the search box", async () => {
+    pageIs([
+      row("a1", null, { location: "München, Deutschland" }),
+      row("a2", null, { location: "Austin, TX" }),
+      row("a3", null),
+    ]);
+
+    const { applications } = await readApplications(USER);
+
+    expect(applications.map((app) => app.cityNames)).toEqual([
+      { names: ["Munich", "Muenchen"] },
+      undefined,
+      undefined,
+    ]);
+    // Nothing is sent at all for a job with nothing to add.
+    expect(JSON.stringify(applications[1])).not.toContain("cityNames");
+  });
+
   it("falls back to the last time it was seen for postings closed before this release", async () => {
     const url = "https://boards.greenhouse.io/groww/jobs/456";
     const lastSeenAt = new Date("2026-11-20T06:00:00.000Z");

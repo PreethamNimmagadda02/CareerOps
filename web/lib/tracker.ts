@@ -10,6 +10,7 @@ import {
 import { sovereignOf } from "../../src/lib/geo/free-movement";
 import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
+import { otherCityNames } from "./city-names";
 import { toEligibilityView } from "./eligibility-view";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
 import { normalizeStatus } from "./status";
@@ -209,6 +210,7 @@ export async function readApplications(
       reportUrl: app.reportUrl ?? null,
       jobUrl: app.url ?? null,
       location: app.location ?? null,
+      cityNames: otherCityNames(app.location ?? null),
       notes: app.notes ?? null,
       manual: app.manual,
       jdError: app.jdError ?? null,
