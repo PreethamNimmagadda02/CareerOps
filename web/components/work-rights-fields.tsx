@@ -31,6 +31,16 @@ interface Chip {
   fixed?: boolean;
 }
 
+/** What both fields take from the form that saves them. */
+interface HostProps {
+  /** What is typed in the box but not added. The form keeps it, since a save adds it. */
+  text: string;
+  onText: (text: string) => void;
+  editing: boolean;
+  /** What stopped the form's last save, shown here when it is about this box. */
+  problem?: { box: string; error: string } | null;
+}
+
 /** A dashed button that suggests something to add. It grows with its text, which can wrap. */
 const SUGGESTION =
   "inline-flex min-h-8 items-center gap-1.5 rounded-md border border-dashed border-border px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/30 hover:text-foreground disabled:opacity-40";
@@ -48,6 +58,9 @@ function ChipPicker({
   chips,
   note,
   editing,
+  text,
+  onText,
+  problem,
   onAdd,
   onRemove,
   extra,
@@ -61,6 +74,10 @@ function ChipPicker({
   /** Shown under the chips, editing or not. */
   note?: string | null;
   editing: boolean;
+  text: string;
+  onText: (text: string) => void;
+  /** Why the form couldn't save what is typed here, until the text changes. */
+  problem: string | null;
   onAdd: (input: string) => string | null;
   onRemove: (key: string) => void;
   /** More buttons beside "Add". */
@@ -79,21 +96,20 @@ function ChipPicker({
   const noteId = `${id}-note`;
   const errorId = `${id}-error`;
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  // Why "Add" refused the text.
+  const [refused, setRefused] = React.useState<string | null>(null);
+  const error = problem ?? refused;
 
-  // Leaving edit mode drops what was typed, so the next edit starts clean.
+  // The next edit starts clean.
   React.useEffect(() => {
-    if (editing) return;
-    setDraft("");
-    setError(null);
+    if (!editing) setRefused(null);
   }, [editing]);
 
   function add() {
-    if (draft.trim() === "") return;
-    const problem = onAdd(draft);
-    setError(problem);
-    if (problem === null) setDraft("");
+    if (text.trim() === "") return;
+    const refusal = onAdd(text);
+    setRefused(refusal);
+    if (refusal === null) onText("");
   }
 
   function remove(key: string) {
@@ -171,10 +187,10 @@ function ChipPicker({
               ref={inputRef}
               id={inputId}
               list={listId}
-              value={draft}
+              value={text}
               onChange={(e) => {
-                setDraft(e.target.value);
-                setError(null);
+                onText(e.target.value);
+                setRefused(null);
               }}
               onKeyDown={(e) => {
                 // Enter adds; it never submits a surrounding form, nor ends an IME composition early.
@@ -186,7 +202,7 @@ function ChipPicker({
               autoComplete="off"
               aria-describedby={describedBy || undefined}
               aria-invalid={error ? true : undefined}
-              className="h-8 min-w-[10rem] flex-1 rounded-md border border-border bg-background px-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring"
+              className="h-8 min-w-[10rem] flex-1 rounded-md border border-border bg-background px-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring aria-[invalid=true]:border-destructive"
             />
             <datalist id={listId}>
               {options.map((option) => (
@@ -196,7 +212,7 @@ function ChipPicker({
             <button
               type="button"
               onClick={add}
-              disabled={!draft.trim()}
+              disabled={!text.trim()}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
             >
               <Plus className="h-4 w-4" aria-hidden="true" /> Add
@@ -227,12 +243,14 @@ export function WorkCountriesField({
   value,
   sources,
   onChange,
+  text,
+  onText,
   editing,
-}: {
+  problem,
+}: HostProps & {
   value: string[];
   sources: WorkCountrySources;
   onChange: (codes: string[]) => void;
-  editing: boolean;
 }) {
   const options = React.useMemo(() => countryOptions().map((country) => country.name), []);
   const shown = withCodes(value, sources.visa);
@@ -262,6 +280,9 @@ export function WorkCountriesField({
       }))}
       note={visaNote(shown, sources)}
       editing={editing}
+      text={text}
+      onText={onText}
+      problem={problem?.box === "countries" ? problem.error : null}
       onAdd={(input) => {
         const result = addCountry(value, input, sources.visa);
         if (result.codes !== value) onChange(result.codes);
@@ -341,11 +362,13 @@ function SuggestedCountries({
 export function WorkLanguagesField({
   value,
   onChange,
+  text,
+  onText,
   editing,
-}: {
+  problem,
+}: HostProps & {
   value: WorkLanguage[];
   onChange: (languages: WorkLanguage[]) => void;
-  editing: boolean;
 }) {
   const options = React.useMemo(() => languageOptions().map((language) => language.name), []);
   const chips = value.map((language) => ({
@@ -362,6 +385,9 @@ export function WorkLanguagesField({
       options={options}
       chips={chips}
       editing={editing}
+      text={text}
+      onText={onText}
+      problem={problem?.box === "languages" ? problem.error : null}
       onAdd={(input) => {
         const result = addLanguage(value, input);
         if (result.languages !== value) onChange(result.languages);

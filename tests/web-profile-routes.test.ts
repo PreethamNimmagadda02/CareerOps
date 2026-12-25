@@ -182,8 +182,8 @@ describe("PATCH /api/profile salary", () => {
         changed: true,
       },
       visaStatus: "Citizen",
-      countries: { value: ["DE", "FR"], changed: true },
-      languages: { value: [{ name: "German", level: "C1" }], changed: true },
+      countries: { value: ["DE", "FR"], changed: true, text: "" },
+      languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
     };
     const forms = {
       "the profile page": () =>

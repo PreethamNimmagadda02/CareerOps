@@ -38,9 +38,12 @@ export const SALARY_ERRORS = {
 
 type CompensationLike = Partial<Compensation> | null | undefined;
 
+/** A box an error can be about. */
+export type SalaryBox = "from" | "to" | "currency";
+
 type SalaryResult =
   | { ok: true; compensation: Partial<Compensation> }
-  | { ok: false; error: string };
+  | { ok: false; box: SalaryBox; error: string };
 
 const payText = (comp: CompensationLike): string =>
   typeof comp?.target_range === "string" ? comp.target_range.trim() : "";
@@ -71,17 +74,22 @@ export function salaryDraft(
   };
 }
 
-/** The compensation to save, keeping every other field, or the message to show. */
+/** The compensation to save, keeping every other field, or the box to fix and the message to show. */
 export function compensationFromDraft(draft: SalaryDraft, comp: CompensationLike): SalaryResult {
   const code = draft.currency.trim().toUpperCase();
-  if (code !== "" && !isCurrencyCode(code)) return { ok: false, error: SALARY_ERRORS.currency };
+  const refuse = (box: SalaryBox, problem: keyof typeof SALARY_ERRORS): SalaryResult => ({
+    ok: false,
+    box,
+    error: SALARY_ERRORS[problem],
+  });
+  if (code !== "" && !isCurrencyCode(code)) return refuse("currency", "currency");
 
   const read = (box: string) =>
     box.trim() === "" ? null : readTypedAmount(box, code || null, draft.period);
   const from = read(draft.from);
   const to = read(draft.to);
-  if (typeof from === "string") return { ok: false, error: SALARY_ERRORS[from] };
-  if (typeof to === "string") return { ok: false, error: SALARY_ERRORS[to] };
+  if (typeof from === "string") return refuse("from", from);
+  if (typeof to === "string") return refuse("to", to);
 
   const compensation: Partial<Compensation> = { ...comp };
   delete compensation.min_amount;
@@ -94,9 +102,7 @@ export function compensationFromDraft(draft: SalaryDraft, comp: CompensationLike
   if (from && to) {
     // "120" and "150k" are the range "120-150k", and two amounts are a range in either order.
     const ends = [valueInRange(from, to), valueInRange(to, from)];
-    if (Math.max(...ends) > Number.MAX_SAFE_INTEGER) {
-      return { ok: false, error: SALARY_ERRORS.amount };
-    }
+    if (Math.max(...ends) > Number.MAX_SAFE_INTEGER) return refuse("from", "amount");
     compensation.min_amount = Math.min(...ends);
     compensation.max_amount = Math.max(...ends);
   } else if (from) compensation.min_amount = from.value;

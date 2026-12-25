@@ -68,14 +68,21 @@ afterAll(() => {
 });
 
 /** The countries field as either form shows it for a profile with this location. */
-function countriesField(location: Partial<Profile["location"]>, editing = true): string {
+function countriesField(
+  location: Partial<Profile["location"]>,
+  editing = true,
+  typed: { text?: string; problem?: { box: string; error: string } } = {},
+): string {
   const profile = { location } as unknown as Profile;
   return readable(
     createElement(WorkCountriesField, {
       value: savedWorkCountries(profile),
       sources: workCountrySources(profile),
       onChange: () => {},
+      text: "",
+      onText: () => {},
       editing,
+      ...typed,
     }),
   );
 }
@@ -128,6 +135,27 @@ describe("WorkCountriesField", () => {
   });
 });
 
+describe("a save the boxes refuse", () => {
+  const problem = { box: "countries", error: "We don't know that country." };
+
+  it("keeps the text, and ties the error to its box", () => {
+    const html = countriesField({ country: "Nigeria" }, true, { text: "Narnia", problem });
+    const input = /<input[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).toContain('value="Narnia"');
+    expect(input).toContain('aria-invalid="true"');
+    const id = /<p id="([^"]+)" role="alert"[^>]*>We don&#x27;t know that country\./.exec(
+      html,
+    )?.[1];
+    expect(id).toBeDefined();
+    expect(/aria-describedby="([^"]+)"/.exec(input)?.[1]?.split(" ")).toContain(id);
+  });
+
+  it("shows no error that is about another box", () => {
+    const other = { ...problem, box: "languages" };
+    expect(countriesField({}, true, { problem: other })).toBe(countriesField({}));
+  });
+});
+
 describe("the onboarding card", () => {
   const card = (profile: object) =>
     readable(createElement(WorkPrefsCard, { extracted: { profile }, onSave: async () => {} }));
@@ -157,7 +185,15 @@ describe("the onboarding card", () => {
 describe("the two fields' small print", () => {
   const html = [
     countriesField({ country: "Germany", work_countries: ["DE"] }),
-    readable(createElement(WorkLanguagesField, { value: [], onChange: () => {}, editing: true })),
+    readable(
+      createElement(WorkLanguagesField, {
+        value: [],
+        onChange: () => {},
+        text: "",
+        onText: () => {},
+        editing: true,
+      }),
+    ),
   ].join("");
 
   it("uses the full-strength muted colour", () => {

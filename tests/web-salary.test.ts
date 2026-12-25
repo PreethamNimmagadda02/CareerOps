@@ -190,11 +190,19 @@ describe("compensationFromDraft", () => {
   });
 
   it("says what to fix", () => {
-    const amount = { ok: false, error: "Enter the amounts as numbers." };
-    const currency = { ok: false, error: "Enter a three-letter currency code." };
+    const amount = (box: "from" | "to") => ({
+      ok: false,
+      box,
+      error: "Enter the amounts as numbers.",
+    });
+    const currency = {
+      ok: false,
+      box: "currency",
+      error: "Enter a three-letter currency code.",
+    };
     const draft: SalaryDraft = { from: "100", to: "", currency: "USD", period: "year" };
-    expect(compensationFromDraft({ ...draft, from: "lots" }, null)).toEqual(amount);
-    expect(compensationFromDraft({ ...draft, to: "more" }, null)).toEqual(amount);
+    expect(compensationFromDraft({ ...draft, from: "lots" }, null)).toEqual(amount("from"));
+    expect(compensationFromDraft({ ...draft, to: "more" }, null)).toEqual(amount("to"));
     expect(compensationFromDraft({ ...draft, currency: "EURO" }, null)).toEqual(currency);
     expect(compensationFromDraft({ ...draft, currency: "zzz" }, null)).toEqual(currency);
 
@@ -284,9 +292,10 @@ describe("compensationFromDraft, reading a box", () => {
     ["99999999 billion", "USD", "year", "amount"],
   ];
   it.each(REFUSED)("refuses %s with %s and %s: %s", (from, currency, period, problem) => {
-    expect(typed(from, currency, period)).toEqual({ ok: false, error: ERRORS[problem] });
+    const error = { ok: false, error: ERRORS[problem] };
+    expect(typed(from, currency, period)).toEqual({ ...error, box: "from" });
     // The other box is read the same way.
-    expect(typed("", currency, period, from)).toEqual({ ok: false, error: ERRORS[problem] });
+    expect(typed("", currency, period, from)).toEqual({ ...error, box: "to" });
   });
 
   const TAKEN: ReadonlyArray<readonly [string, string, SalaryDraft["period"], number]> = [
@@ -507,9 +516,19 @@ describe("salaryText", () => {
 });
 
 describe("SalaryFields", () => {
-  const render = (draft: SalaryDraft, currencyHint: string | null) =>
+  const render = (
+    draft: SalaryDraft,
+    currencyHint: string | null,
+    problem: { box: string; error: string } | null = null,
+  ) =>
     renderToStaticMarkup(
-      createElement(SalaryFields, { draft, onChange: () => {}, currencyHint, inputClassName: "x" }),
+      createElement(SalaryFields, {
+        draft,
+        onChange: () => {},
+        currencyHint,
+        inputClassName: "x",
+        problem,
+      }),
     );
 
   it("renders the four salary fields", () => {
@@ -532,6 +551,31 @@ describe("SalaryFields", () => {
     expect(html).toContain('role="group"');
     expect(html).toContain('aria-label="Target salary"');
     expect(html).toContain('placeholder="Currency"');
+  });
+
+  it.each([
+    ["from", 0],
+    ["to", 1],
+    ["currency", 2],
+  ])("ties an error to the box it is about: %s", (box, at) => {
+    const draft: SalaryDraft = { from: "a", to: "b", currency: "c", period: "year" };
+    const html = render(draft, null, { box, error: "Fix this." });
+    const id = /<p id="([^"]+)" role="alert"[^>]*>Fix this\.<\/p>/.exec(html)?.[1];
+    expect(id).toBeDefined();
+    const boxes = html.match(/<(?:input|select)[^>]*>/g) ?? [];
+    expect(boxes.map((tag) => tag.includes('aria-invalid="true"'))).toEqual(
+      [0, 1, 2, 3].map((index) => index === at),
+    );
+    expect(boxes.map((tag) => tag.includes(`aria-describedby="${id}"`))).toEqual(
+      [0, 1, 2, 3].map((index) => index === at),
+    );
+  });
+
+  it("shows no error that is about another part of the form", () => {
+    const draft: SalaryDraft = { from: "", to: "", currency: "", period: "year" };
+    const html = render(draft, null, { box: "countries", error: "Fix this." });
+    expect(html).toBe(render(draft, null));
+    expect(html).not.toContain("aria-invalid");
   });
 });
 

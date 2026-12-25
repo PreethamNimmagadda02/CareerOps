@@ -43,7 +43,7 @@ import {
   workCountrySources,
   type WorkLanguage,
 } from "@/lib/work-rights-options";
-import { onboardingWorkSave } from "@/lib/work-save";
+import { onboardingWorkSave, type WorkProblem } from "@/lib/work-save";
 import { localTimeZone } from "../../../src/lib/dates";
 import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
@@ -1388,6 +1388,9 @@ export function WorkPrefsCard({
   const [countries, setCountries] = React.useState<string[]>(() => (savedCountries ? savedCountries.split(",") : []));
   const [languages, setLanguages] = React.useState<WorkLanguage[]>(() => JSON.parse(savedLanguages));
   const [salary, setSalary] = React.useState<SalaryDraft>(() => JSON.parse(savedSalary));
+  // What is typed in the two chip boxes but not added; a save adds it.
+  const [countryText, setCountryText] = React.useState("");
+  const [languageText, setLanguageText] = React.useState("");
   // Languages and salary may be pre-filled from the résumé; only what the user changed is saved.
   const [countriesChanged, setCountriesChanged] = React.useState(false);
   const [languagesChanged, setLanguagesChanged] = React.useState(false);
@@ -1402,6 +1405,18 @@ export function WorkPrefsCard({
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
+  // The box that stopped the last save, until it is edited.
+  const [problem, setProblem] = React.useState<WorkProblem | null>(null);
+  const cardRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (problem) cardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [problem]);
+
+  /** Any edit makes "Saved" out of date, and an edit to the box a save stopped at clears its error. */
+  function edited(...boxes: Array<WorkProblem["box"]>) {
+    setSaved(false);
+    setProblem((before) => (before && boxes.includes(before.box) ? null : before));
+  }
 
   // The résumé fields above save some of the same answers (visa), so follow
   // what's saved; otherwise saving here would put back an older value.
@@ -1414,6 +1429,7 @@ export function WorkPrefsCard({
   async function save() {
     setSaving(true);
     setErr(null);
+    setSaved(false);
     try {
       const work = onboardingWorkSave(
         p,
@@ -1421,17 +1437,17 @@ export function WorkPrefsCard({
           salary: { value: salary, changed: salaryChanged },
           relocate,
           visaStatus: visa,
-          countries: { value: countries, changed: countriesChanged },
-          languages: { value: languages, changed: languagesChanged },
+          countries: { value: countries, changed: countriesChanged, text: countryText },
+          languages: { value: languages, changed: languagesChanged, text: languageText },
         },
         localTimeZone(),
       );
-      if (!work.ok) {
-        setErr(work.error);
-        return;
-      }
+      setProblem(work.ok ? null : work);
+      if (!work.ok) return;
       await onSave({ profile: work.profile });
       // What was sent is saved now, so it is no longer an unsaved change.
+      setCountryText("");
+      setLanguageText("");
       setCountriesChanged(false);
       setLanguagesChanged(false);
       setSalaryChanged(false);
@@ -1444,7 +1460,7 @@ export function WorkPrefsCard({
   }
 
   return (
-    <Card className="mt-5 p-5">
+    <Card ref={cardRef} className="mt-5 p-5">
       <Eyebrow>Optional · what résumés rarely say</Eyebrow>
       <p className="mt-1 text-sm text-muted-foreground">
         These decide whether a role is even possible for you. Skip them and we&apos;ll treat jobs outside your
@@ -1454,12 +1470,18 @@ export function WorkPrefsCard({
         <WorkCountriesField
           value={countries}
           sources={countrySources}
-          onChange={(next) => { setCountries(next); setCountriesChanged(true); setSaved(false); }}
+          onChange={(next) => { setCountries(next); setCountriesChanged(true); edited(); }}
+          text={countryText}
+          onText={(next) => { setCountryText(next); edited("countries"); }}
+          problem={problem}
           editing
         />
         <WorkLanguagesField
           value={languages}
-          onChange={(next) => { setLanguages(next); setLanguagesChanged(true); setSaved(false); }}
+          onChange={(next) => { setLanguages(next); setLanguagesChanged(true); edited(); }}
+          text={languageText}
+          onText={(next) => { setLanguageText(next); edited("languages"); }}
+          problem={problem}
           editing
         />
       </div>
@@ -1468,7 +1490,7 @@ export function WorkPrefsCard({
           <input
             className={inputCls}
             value={visa}
-            onChange={(e) => { setVisa(e.target.value); setSaved(false); }}
+            onChange={(e) => { setVisa(e.target.value); edited(); }}
             placeholder="e.g. Indian citizen; need sponsorship abroad"
           />
         </EditRow>
@@ -1476,7 +1498,7 @@ export function WorkPrefsCard({
           <input
             className={inputCls}
             value={relocate}
-            onChange={(e) => { setRelocate(e.target.value); setSaved(false); }}
+            onChange={(e) => { setRelocate(e.target.value); edited(); }}
             placeholder="Cities or countries, separated by commas"
           />
         </EditRow>
@@ -1487,9 +1509,10 @@ export function WorkPrefsCard({
         </span>
         <SalaryFields
           draft={salary}
-          onChange={(next) => { setSalary(next); setSalaryChanged(true); setSaved(false); }}
+          onChange={(next) => { setSalary(next); setSalaryChanged(true); edited("from", "to", "currency"); }}
           currencyHint={currency}
           inputClassName={inputCls}
+          problem={problem}
         />
       </div>
       {err && <p role="alert" className="mt-2 text-xs text-destructive">{err}</p>}

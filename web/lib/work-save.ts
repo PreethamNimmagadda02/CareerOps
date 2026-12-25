@@ -1,12 +1,25 @@
 /**
  * What the two forms that ask for work preferences send when saved: the profile page's Work section
  * and the onboarding card. Pure, so tests can run a save without a browser. Each returns the
- * `profile` part of the PATCH body, or the message to show instead of saving.
+ * `profile` part of the PATCH body, or the first box down the form to fix and the message to show
+ * with it. A country or language typed but not added is added first, as "Add" would.
  */
-import type { Compensation, LocationPrefs, MatchingPrefs } from "../../src/lib/profile-store";
+import type {
+  Compensation,
+  LocationPrefs,
+  MatchingPrefs,
+  Profile,
+} from "../../src/lib/profile-store";
 import { deriveMatchingDefaults, withRelocationPlaces } from "./matching-defaults";
-import { compensationToSave, type SalaryDraft } from "./salary";
-import { workPrefsPatch, type FieldEdit, type WorkLanguage } from "./work-rights-options";
+import { compensationToSave, type SalaryBox, type SalaryDraft } from "./salary";
+import {
+  addCountry,
+  addLanguage,
+  workCountrySources,
+  workPrefsPatch,
+  type FieldEdit,
+  type WorkLanguage,
+} from "./work-rights-options";
 
 /** The stored profile as the forms hold it: every field may be missing. */
 export interface StoredWork {
@@ -17,12 +30,17 @@ export interface StoredWork {
   matching?: Partial<MatchingPrefs>;
 }
 
+/** A chip box: its list, and what is typed in it but not added. */
+interface ChipEdit<T> extends FieldEdit<T> {
+  text: string;
+}
+
 /** The fields both forms have. */
 interface WorkDraft {
   salary: FieldEdit<SalaryDraft>;
   visaStatus: string;
-  countries: FieldEdit<string[]>;
-  languages: FieldEdit<WorkLanguage[]>;
+  countries: ChipEdit<string[]>;
+  languages: ChipEdit<WorkLanguage[]>;
 }
 
 export interface ProfileWorkDraft extends WorkDraft {
@@ -39,6 +57,13 @@ export interface OnboardingWorkDraft extends WorkDraft {
   relocate: string;
 }
 
+/** What stops a save: the box to fix, and the message to show with it. */
+export interface WorkProblem {
+  ok: false;
+  box: SalaryBox | "countries" | "languages";
+  error: string;
+}
+
 export type WorkSave =
   | {
       ok: true;
@@ -49,7 +74,34 @@ export type WorkSave =
         matching?: Partial<MatchingPrefs>;
       };
     }
-  | { ok: false; error: string };
+  | WorkProblem;
+
+/**
+ * The lists to save (`workPrefsPatch`), each with the text left in its box added. `location` is
+ * the one being saved: a country its visa status gives isn't added to the list.
+ */
+function listsToSave(
+  stored: StoredWork,
+  location: Partial<LocationPrefs>,
+  draft: Pick<WorkDraft, "countries" | "languages">,
+): { ok: true; lists: ReturnType<typeof workPrefsPatch> } | WorkProblem {
+  const { visa } = workCountrySources({ ...stored, location } as unknown as Profile);
+  const countries = addCountry(draft.countries.value, draft.countries.text, visa);
+  if (countries.error !== null) return { ok: false, box: "countries", error: countries.error };
+  const languages = addLanguage(draft.languages.value, draft.languages.text);
+  if (languages.error !== null) return { ok: false, box: "languages", error: languages.error };
+  const edited = <T>({ value, changed }: FieldEdit<T>, next: T): FieldEdit<T> => ({
+    value: next,
+    changed: changed || next !== value,
+  });
+  return {
+    ok: true,
+    lists: workPrefsPatch(
+      edited(draft.countries, countries.codes),
+      edited(draft.languages, languages.languages),
+    ),
+  };
+}
 
 /** Split "Berlin, Amsterdam; London" into clean place names. */
 function splitPlaces(v: string): string[] {
@@ -68,22 +120,27 @@ export function profileWorkSave(stored: StoredWork, draft: ProfileWorkDraft): Wo
     location_flexibility: draft.flexibility,
   });
   if (!salary.ok) return salary;
-  const lists = workPrefsPatch(draft.countries, draft.languages);
+  // The city lives in Personal Info's "Location" field. The country is
+  // asked here, next to the visa status: together they decide whether
+  // a remote role limited to some countries rules the candidate out.
+  // Onsite availability is now folded into the flexibility text
+  // above, so clear the old separate field.
+  const location = {
+    ...stored.location,
+    timezone: draft.timezone,
+    country: draft.country,
+    visa_status: draft.visaStatus,
+    onsite_availability: "",
+  };
+  const typed = listsToSave(stored, location, draft);
+  if (!typed.ok) return typed;
+  const { lists } = typed;
   return {
     ok: true,
     profile: {
       compensation: salary.compensation,
-      // The city lives in Personal Info's "Location" field. The country is
-      // asked here, next to the visa status: together they decide whether
-      // a remote role limited to some countries rules the candidate out.
-      // Onsite availability is now folded into the flexibility text
-      // above, so clear the old separate field.
       location: {
-        ...stored.location,
-        timezone: draft.timezone,
-        country: draft.country,
-        visa_status: draft.visaStatus,
-        onsite_availability: "",
+        ...location,
         ...(lists.work_countries ? { work_countries: lists.work_countries } : {}),
       },
       ...(lists.languages
@@ -102,6 +159,10 @@ export function onboardingWorkSave(
   draft: OnboardingWorkDraft,
   timeZone: string,
 ): WorkSave {
+  const place = { ...stored.location, visa_status: draft.visaStatus.trim() };
+  const typed = listsToSave(stored, place, draft);
+  if (!typed.ok) return typed;
+  const { lists } = typed;
   const salary = compensationToSave(draft.salary, stored.compensation, {
     ...stored.compensation,
     target_range: stored.compensation?.target_range ?? "",
@@ -113,10 +174,8 @@ export function onboardingWorkSave(
   });
   if (!salary.ok) return salary;
   const { compensation } = salary;
-  const lists = workPrefsPatch(draft.countries, draft.languages);
   const location = {
-    ...stored.location,
-    visa_status: draft.visaStatus.trim(),
+    ...place,
     ...(String(stored.location?.timezone ?? "").trim() ? {} : { timezone: timeZone }),
     ...(lists.work_countries ? { work_countries: lists.work_countries } : {}),
   };

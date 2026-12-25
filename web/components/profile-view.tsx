@@ -35,8 +35,8 @@ import { useToast } from "@/components/ui/toast";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
 import { isComposing } from "@/lib/ime";
-import { buildMatchingPrefs } from "@/lib/matching-defaults";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
+import { matchingSave, placeError } from "@/lib/matching-save";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
 import { savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
@@ -226,14 +226,24 @@ const AUTOCOMPLETE_ENDPOINTS = {
  * is set, the component fetches suggestions from the matching public-data
  * API route as the user types (see `AUTOCOMPLETE_ENDPOINTS`).
  */
-function ChipsField({ label, values, editing, onChange, placeholder, hint, maxItems, autocomplete }: {
+function ChipsField({ label, values, editing, onChange, placeholder, hint, maxItems, autocomplete, typed }: {
   label: string; values: string[]; editing: boolean;
   onChange: (v: string[]) => void; placeholder?: string; maxItems?: number;
   /** Shown under the input while editing. */
   hint?: string;
   autocomplete?: keyof typeof AUTOCOMPLETE_ENDPOINTS;
+  /**
+   * For a form that saves what is still typed in the box: the text, which the form keeps, why
+   * text can't be added, and why the last save refused it. Without it, the text is dropped.
+   */
+  typed?: { text: string; onText: (text: string) => void; check: (text: string) => string | null; problem: string | null };
 }) {
-  const [draft, setDraft] = React.useState("");
+  const [ownDraft, setOwnDraft] = React.useState("");
+  // Why "Add" refused the text, until it changes.
+  const [refused, setRefused] = React.useState<string | null>(null);
+  const error = typed?.problem ?? refused;
+  const draft = typed ? typed.text : ownDraft;
+  const setDraft = (text: string) => { (typed ? typed.onText : setOwnDraft)(text); setRefused(null); };
   const [autoList, setAutoList] = React.useState<string[]>([]);
   const [autoIdx, setAutoIdx] = React.useState(-1); // keyboard nav index
   const [autocompleteOpen, setAutocompleteOpen] = React.useState(false);
@@ -241,6 +251,9 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
 
   const inputRef = React.useRef<HTMLInputElement>(null);
   const hintId = React.useId();
+  const errorId = React.useId();
+
+  React.useEffect(() => { if (!editing) setRefused(null); }, [editing]);
 
   // Fetch suggestions from the matching public API when draft has 2+ chars.
   React.useEffect(() => {
@@ -295,6 +308,8 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
     }
     const v = draft.trim();
     if (!v || values.includes(v) || isAtMax) { setDraft(""); return; }
+    const refusal = typed?.check(v);
+    if (refusal) { setRefused(refusal); return; }
     onChange([...values, v]);
     setDraft("");
     setAutoList([]);
@@ -359,13 +374,15 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
               aria-expanded={autocompleteOpen ? "true" : "false"}
               aria-autocomplete={autocomplete ? "list" : undefined}
               aria-controls={autocomplete ? `${label}-autocomplete-list` : undefined}
-              aria-describedby={hint ? hintId : undefined}
-              className="h-8 flex-1 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+              aria-describedby={[hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined}
+              aria-invalid={error ? true : undefined}
+              className="h-8 flex-1 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 aria-[invalid=true]:border-destructive"
             />
             <button type="submit" disabled={!draft.trim() || isAtMax} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-accent hover:text-foreground disabled:opacity-40 transition-colors">
               <Plus className="h-4 w-4" /> Add
             </button>
           </form>
+          {error && <p id={errorId} role="alert" className="mt-1.5 text-xs text-destructive">{error}</p>}
           {hint && <p id={hintId} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
 
           {autocompleteOpen && autoList.length > 0 && (
@@ -638,6 +655,13 @@ export function ProfileView() {
   const [editing, setEditing] = React.useState<Partial<Record<SectionKey, boolean>>>({});
   const [saving, setSaving] = React.useState<Partial<Record<SectionKey, boolean>>>({});
   const [errors, setErrors] = React.useState<Partial<Record<SectionKey, string | null>>>({});
+  // The box that stopped the last save, until it is edited or the section closes.
+  const [problem, setProblem] = React.useState<{ box: string; error: string } | null>(null);
+  const pageRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (problem) pageRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [problem]);
+  const editedBox = (...boxes: string[]) => setProblem(before => (before && boxes.includes(before.box) ? null : before));
 
   // ── draft states ───────────────────────────────────────────────────────────
   // personal
@@ -671,11 +695,16 @@ export function ProfileView() {
   // Only a list the user changed is saved.
   const [draftWorkCountriesChanged, setDraftWorkCountriesChanged] = React.useState(false);
   const [draftWorkLanguagesChanged, setDraftWorkLanguagesChanged] = React.useState(false);
+  // What is typed in the two chip boxes but not added; a save adds it.
+  const [draftCountryText, setDraftCountryText] = React.useState("");
+  const [draftLanguageText, setDraftLanguageText] = React.useState("");
   // matching (drives the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
   const [draftPrefLocations, setDraftPrefLocations] = React.useState<string[]>([]);
   const [draftEligibleLocations, setDraftEligibleLocations] = React.useState<string[]>([]);
+  const [draftPrefText, setDraftPrefText] = React.useState("");
+  const [draftEligibleText, setDraftEligibleText] = React.useState("");
   const [draftRemoteOk, setDraftRemoteOk] = React.useState(true);
   // cv
   const [draftExperience, setDraftExperience] = React.useState<Experience[]>([]);
@@ -746,11 +775,19 @@ export function ProfileView() {
     }
   }
 
+  /** Shows a refused save's error in its box, in place of the section's last one. */
+  function refuse(section: SectionKey, refusal: { box: string; error: string }) {
+    setErrors(e => ({ ...e, [section]: null }));
+    setProblem(refusal);
+  }
+
   function startEdit(section: SectionKey) {
+    setProblem(null);
     setErrors(e => ({ ...e, [section]: null }));
     setEditing(e => ({ ...e, [section]: true }));
   }
   function cancelEdit(section: SectionKey) {
+    setProblem(null);
     setErrors(e => ({ ...e, [section]: null }));
     setEditing(e => ({ ...e, [section]: false }));
   }
@@ -791,6 +828,7 @@ export function ProfileView() {
     setDraftWorkCountries(savedWorkCountries(profile as Profile | null));
     setDraftWorkLanguages((profile?.candidate?.languages ?? []).map(lg => ({ ...lg })));
     setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
+    setDraftCountryText(""); setDraftLanguageText("");
     startEdit("work");
   }
   function startMatching() {
@@ -804,6 +842,7 @@ export function ProfileView() {
     // Load eligible locations if present (new field).
     setDraftEligibleLocations(m.eligible_locations ?? []);
     setDraftPrefLocations(m.preferred_locations ?? []);
+    setDraftPrefText(""); setDraftEligibleText("");
     setDraftRemoteOk(m.remote_ok ?? true);
     startEdit("matching");
   }
@@ -886,7 +925,7 @@ export function ProfileView() {
     : p) as Profile);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
+    <div ref={pageRef} className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
       <Link
         href="/"
         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -1080,10 +1119,10 @@ export function ProfileView() {
               salary: { value: draftSalary, changed: draftSalaryChanged },
               note: draftCompRange, minimum: draftCompMin, flexibility: draftLocFlex,
               timezone: draftTimezone, country: draftCountry, visaStatus: draftVisaStatus,
-              countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged },
-              languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged },
+              countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged, text: draftCountryText },
+              languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged, text: draftLanguageText },
             });
-            if (!work.ok) { setErrors(e => ({ ...e, work: work.error })); return; }
+            if (!work.ok) { refuse("work", work); return; }
             void save("work", { profile: work.profile });
           }}
           onCancel={() => cancelEdit("work")}>
@@ -1091,7 +1130,7 @@ export function ProfileView() {
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">Compensation</p>
               {isEditing("work")
-                ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} />
+                ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
                 : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Minimum" value={isEditing("work") ? draftCompMin : (p.compensation?.minimum ?? "")} editing={isEditing("work")} onChange={setDraftCompMin} placeholder="Lowest pay you'd accept" />
@@ -1099,8 +1138,8 @@ export function ProfileView() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} />
-              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} />
+              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
+              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
@@ -1123,17 +1162,17 @@ export function ProfileView() {
           )}
           editing={isEditing("matching")} saving={isSaving("matching")} error={sectionError("matching")}
           onEdit={startMatching}
-          onSave={() => save("matching", {
-            profile: {
-              matching: buildMatchingPrefs({
-                titles: draftTitles,
-                avoid: draftAvoid,
-                locations: draftPrefLocations,
-                remoteOk: draftRemoteOk,
-                eligibleLocations: draftEligibleLocations,
-              }),
-            },
-          })}
+          onSave={() => {
+            const saved = matchingSave({
+              titles: draftTitles,
+              avoid: draftAvoid,
+              remoteOk: draftRemoteOk,
+              locations: { value: draftPrefLocations, text: draftPrefText },
+              eligible: { value: draftEligibleLocations, text: draftEligibleText },
+            });
+            if (!saved.ok) { refuse("matching", saved); return; }
+            void save("matching", { profile: { matching: saved.matching } });
+          }}
           onCancel={() => cancelEdit("matching")}>
           <div className="space-y-6">
             {!matchingComplete && !isEditing("matching") && (
@@ -1161,8 +1200,8 @@ export function ProfileView() {
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">Location</p>
               <div className="space-y-3">
-                <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} />
-                <ChipsField label="Eligible work locations (optional)" values={isEditing("matching") ? draftEligibleLocations : (p.matching?.eligible_locations ?? [])} editing={isEditing("matching")} onChange={setDraftEligibleLocations} placeholder="Start typing a country…" autocomplete="locations" />
+                <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
+                <ChipsField label="Eligible work locations (optional)" values={isEditing("matching") ? draftEligibleLocations : (p.matching?.eligible_locations ?? [])} editing={isEditing("matching")} onChange={setDraftEligibleLocations} placeholder="Start typing a country…" autocomplete="locations" typed={{ text: draftEligibleText, onText: v => { setDraftEligibleText(v); editedBox("eligible"); }, check: placeError, problem: problem?.box === "eligible" ? problem.error : null }} />
 
                 {/* Remote toggle — styled as a toggle chip */}
                 <div>

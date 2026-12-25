@@ -11,6 +11,7 @@ import {
   type StoredWork,
 } from "../web/lib/work-save.ts";
 import {
+  type FieldEdit,
   savedWorkCountries,
   withCodes,
   workCountrySources,
@@ -39,7 +40,7 @@ const salary = (edits: Partial<SalaryDraft> | null, stored: StoredWork = STORED)
   value: { ...salaryDraft(stored.compensation, "DE", "EUR"), ...edits },
   changed: edits !== null,
 });
-const untouched = { value: [], changed: false };
+const untouched = { value: [], changed: false, text: "" };
 
 /** What the profile page holds when its Work section opens, with `edits` on top. */
 const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
@@ -121,7 +122,77 @@ describe.each(Object.entries(FORMS))("what %s saves", (_form, send) => {
   it("says what to fix instead of saving", () => {
     expect(send({ from: "$120k" })).toEqual({
       ok: false,
+      box: "from",
       error: "Put the currency in the Currency box, not with the amount.",
+    });
+  });
+});
+
+describe("text left in a box", () => {
+  type Lists = Partial<Pick<OnboardingWorkDraft, "countries" | "languages" | "visaStatus">>;
+  const forms = {
+    "the profile page": (lists: Lists, amounts: Partial<SalaryDraft> | null = null) =>
+      profileWorkSave(STORED, page({ salary: salary(amounts), ...lists })),
+    "the onboarding card": (lists: Lists, amounts: Partial<SalaryDraft> | null = null) =>
+      onboardingWorkSave(STORED, card({ salary: salary(amounts), ...lists }), "Asia/Tokyo"),
+  };
+  const DE = { value: ["DE"], changed: false };
+  const ENGLISH = { value: [{ name: "English" }], changed: false };
+
+  describe.each(Object.entries(forms))("%s", (_form, send) => {
+    const sent = (lists: Lists) => {
+      const saved = send(lists);
+      if (!saved.ok) throw new Error(saved.error);
+      return saved.profile;
+    };
+
+    it("adds a country or a language that was typed but not added", () => {
+      const profile = sent({
+        countries: { ...DE, text: " canada " },
+        languages: { ...ENGLISH, text: "French, German" },
+      });
+      expect(profile.location.work_countries).toEqual(["DE", "CA"]);
+      expect(profile.candidate?.languages).toEqual([
+        { name: "English" },
+        { name: "French" },
+        { name: "German" },
+      ]);
+    });
+
+    it("sends no list for text that adds nothing", () => {
+      const nothing = {
+        countries: { ...DE, text: "Germany" },
+        languages: { ...ENGLISH, text: " " },
+      };
+      expect(sent(nothing).location).toEqual(STORED.location);
+      expect(sent(nothing)).not.toHaveProperty("candidate");
+      // Nor for a country the visa status in the form already gives.
+      const granted = sent({ visaStatus: "Indian citizen", countries: { ...DE, text: "India" } });
+      expect(granted.location.work_countries).toEqual(["DE"]);
+    });
+
+    it("saves nothing when the text names no country or language, and says which box", () => {
+      expect(send({ countries: { ...DE, changed: true, text: "Narnia" } })).toEqual({
+        ok: false,
+        box: "countries",
+        error: "We don't know that country. Pick one from the list.",
+      });
+      expect(send({ languages: { ...ENGLISH, text: "French, Klingon" } })).toEqual({
+        ok: false,
+        box: "languages",
+        error: "We don't know Klingon. Try its English name.",
+      });
+    });
+  });
+
+  it("names the first problem down the page", () => {
+    const lists = {
+      countries: { ...DE, text: "Narnia" },
+      languages: { ...ENGLISH, text: "Klingon" },
+    };
+    expect(forms["the profile page"](lists, { from: "lots" })).toMatchObject({ box: "from" });
+    expect(forms["the onboarding card"](lists, { from: "lots" })).toMatchObject({
+      box: "countries",
     });
   });
 });
@@ -137,8 +208,8 @@ describe("profileWorkSave", () => {
         timezone: "Europe/Paris",
         country: "France",
         visaStatus: "EU citizen",
-        countries: { value: ["DE", "FR"], changed: true },
-        languages: { value: [{ name: "German", level: "C1" }], changed: true },
+        countries: { value: ["DE", "FR"], changed: true, text: "" },
+        languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
       }),
     );
     expect(saved).toEqual({
@@ -182,8 +253,8 @@ describe("onboardingWorkSave", () => {
       card({
         relocate: "Paris; Lyon",
         visaStatus: " EU citizen ",
-        countries: { value: ["DE", "FR"], changed: true },
-        languages: { value: [{ name: "French" }], changed: true },
+        countries: { value: ["DE", "FR"], changed: true, text: "" },
+        languages: { value: [{ name: "French" }], changed: true, text: "" },
       }),
       "Asia/Tokyo",
     );
@@ -240,10 +311,10 @@ describe("the countries shown as chosen", () => {
   const saves = (
     location: object,
     visaStatus: string,
-    countries: OnboardingWorkDraft["countries"],
+    countries: FieldEdit<string[]> & { text?: string },
   ) => {
     const stored = { ...STORED, location: { ...STORED.location, work_countries: [], ...location } };
-    const draft = { visaStatus, countries };
+    const draft = { visaStatus, countries: { ...countries, text: countries.text ?? "" } };
     return [
       profileWorkSave(stored, page({ ...draft, country: stored.location.country })),
       onboardingWorkSave(stored, card(draft), "Asia/Tokyo"),
@@ -270,6 +341,14 @@ describe("the countries shown as chosen", () => {
           expect([...used].sort(), `${visa} / ${countries.value}`).toEqual([...onScreen].sort());
         }
       }
+    }
+  });
+
+  it("are the ones used after a save with a country still typed", () => {
+    const countries = { value: ["CA"], changed: false, text: "India" };
+    for (const saved of saves(german, "German citizen", countries)) {
+      const used = [...workRights(saved).countries].sort();
+      expect(used).toEqual([...shown(["CA", "IN"], german)].sort());
     }
   });
 
