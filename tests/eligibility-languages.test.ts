@@ -177,6 +177,7 @@ describe("refusesSponsorship", () => {
     "不能提供工作簽證者，恕不受理",
     "관광비자 지원 불가 (취업비자 소지자만 지원 가능)",
     "학생 비자 지원 불가, 취업비자 소지자는 환영합니다",
+    "해당 비자 지원 불가",
     // offers to people without a visa
     "Bewerber ohne Arbeitsvisum sponsern wir gerne",
     "Auch Kandidaten ohne Visum sponsern wir",
