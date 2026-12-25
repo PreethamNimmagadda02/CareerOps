@@ -210,8 +210,35 @@ function languageNameIndex(): ReadonlyMap<string, string> {
   return nameIndex;
 }
 
-/** A "(…)" part, in plain or full-width brackets, with the space before it. */
-const PARENTHETICAL = /\s*[(（][^)）]*[)）]/g;
+let longestName: number | undefined;
+
+/** The most words any language's name has: a longer run of words is never looked up. */
+function longestNameWords(): number {
+  if (longestName === undefined) {
+    longestName = 1;
+    for (const key of languageNameIndex().keys()) {
+      longestName = Math.max(longestName, key.split(" ").length);
+    }
+  }
+  return longestName;
+}
+
+/**
+ * A "(…)" part, in plain or full-width brackets, with the space before it. The look-behind starts
+ * a run of spaces once, so a long run is read in linear time.
+ */
+const PARENTHETICAL = /(?<!\s)\s*[(（][^)）]*[)）]/g;
+const CLOSING_BRACKETS = [")", "）"] as const;
+
+/**
+ * `name` without its "(…)" parts. Only the text up to the last closing bracket is searched: past
+ * it every opening bracket would be followed to the end for nothing.
+ */
+function withoutParentheticals(name: string): string {
+  const end = Math.max(...CLOSING_BRACKETS.map((bracket) => name.lastIndexOf(bracket))) + 1;
+  return name.slice(0, end).replace(PARENTHETICAL, "") + name.slice(end);
+}
+
 /** A dash with a space on each side: "Spanish – Latin America". "Serbo-Croatian" has none. */
 const SPACED_DASH = /\s[-–—]\s/;
 
@@ -245,7 +272,7 @@ export function languageCode(name: string): string | null {
   const trimmed = name.trim().toLowerCase();
   if (TWO_LETTERS.test(trimmed) && knownCodeSet().has(trimmed)) return trimmed;
 
-  const withoutBrackets = name.replace(PARENTHETICAL, "");
+  const withoutBrackets = withoutParentheticals(name);
   const beforeDash = withoutBrackets.split(SPACED_DASH)[0] ?? "";
   const readings = [...new Set([name, withoutBrackets, beforeDash].map(languageWords).map(joined))]
     .filter((key) => key !== "")
@@ -258,7 +285,7 @@ export function languageCode(name: string): string | null {
     if (whole !== undefined) return whole;
   }
   for (const words of readings.reverse()) {
-    for (let length = words.length - 1; length >= 1; length -= 1) {
+    for (let length = Math.min(words.length - 1, longestNameWords()); length >= 1; length -= 1) {
       for (let start = words.length - length; start >= 0; start -= 1) {
         const code = index.get(joined(words.slice(start, start + length)));
         if (code !== undefined) return code;

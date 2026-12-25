@@ -27,7 +27,7 @@ describe("a job is found by any name of its city", () => {
       ["München", "Munich, Germany"],
     ],
     [
-      ["Bangalore", "Bengaluru"],
+      ["Bangalore", "Bengaluru", "बेंगलुरु", "ಬೆಂಗಳೂರು"],
       ["Bengaluru, Karnataka, India", "Bangalore"],
     ],
     [
@@ -134,7 +134,7 @@ describe("otherCityNames", () => {
     expect(otherCityNames("München (Munich)")).toEqual({ names: ["Muenchen"] });
     expect(otherCityNames("København")).toEqual({ names: ["Copenhagen"] });
     expect(otherCityNames("Copenhagen")).toEqual({ names: [], whole: ["København"] });
-    for (const none of [null, "", "Remote", "Austin, TX", "Noida, India", "Cedar Park, TX"]) {
+    for (const none of [null, "", "Remote", "Austin, TX", "Leeds, UK", "Cedar Park, TX"]) {
       expect(otherCityNames(none), String(none)).toBeUndefined();
     }
   });

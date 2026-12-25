@@ -53,7 +53,13 @@ import {
   WORK_WORDS,
   WORLDWIDE_WORDS,
 } from "../world-words.js";
-import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY, type City } from "./cities.js";
+import {
+  CITIES,
+  CITY_CODES,
+  CITY_CODES_BESIDE_A_CITY,
+  HUB_NAMESAKES,
+  type City,
+} from "./cities.js";
 import {
   ALPHA3_CODES,
   COUNTRY_CODES,
@@ -1984,10 +1990,12 @@ function isCountryLike(mention: Mention): boolean {
  * or code whose countries (or, unresolved, whose candidates) are none of its candidates, is
  * dropped ("Paris, Texas", "Victoria, BC", "Athens, Georgia"). Read right to left, so a dropped name never contradicts the one before it
  * ("Lahore, Punjab, Pakistan"). A place with its own code is not contradicted by the country it
- * belongs to ("Hong Kong and China" names both).
+ * belongs to ("Hong Kong and China" names both). A town that only shares a hub's name is dropped
+ * too (`isNamesake`).
  */
-function dropContradicted(mentions: readonly Mention[]): void {
+function dropContradicted(tokens: readonly Token[], mentions: readonly Mention[]): void {
   let next: Mention | undefined;
+  let afterNext: Mention | undefined;
   for (let position = mentions.length - 1; position >= 0; position -= 1) {
     const mention = mentions[position];
     if (mention === undefined || mention.dropped) continue;
@@ -2001,9 +2009,41 @@ function dropContradicted(mentions: readonly Mention[]): void {
       nextCountries.length > 0 &&
       !nextCountries.some((each) => mention.candidates.includes(each)) &&
       !nextCountries.some((each) => belongsTo(mention, each));
-    if (contradicted) mention.dropped = true;
-    else next = mention;
+    if (contradicted || isNamesake(tokens, mention, next, afterNext)) {
+      mention.dropped = true;
+    } else {
+      afterNext = next;
+      next = mention;
+    }
   }
+}
+
+/**
+ * The mention is a town or district of `HUB_NAMESAKES`, written with its city and country: "San
+ * Francisco, Córdoba, Argentina". Only commas may join it to the city, and the country must
+ * follow: "San Francisco or Córdoba, Argentina" names two places.
+ */
+function isNamesake(
+  tokens: readonly Token[],
+  mention: Mention,
+  next: Mention | undefined,
+  afterNext: Mention | undefined,
+): boolean {
+  if (next === undefined || afterNext === undefined || !isCountryLike(afterNext)) return false;
+  if (next.first !== mention.last + 1 || !COMMA_GAP.test(tokens[next.first]?.gap ?? "")) {
+    return false;
+  }
+  const name = tokens
+    .slice(mention.first, mention.last + 1)
+    .map((token) => token.fold)
+    .join(" ");
+  return next.entries.some(
+    (entry) =>
+      entry.kind === "city" &&
+      afterNext.countries.includes(entry.city.country) &&
+      Object.hasOwn(HUB_NAMESAKES, entry.city.key) &&
+      (HUB_NAMESAKES[entry.city.key] ?? []).some((each) => nameKey(each) === name),
+  );
 }
 
 /** The mention is a place with its own code that belongs to `country` ("Hong Kong" to China). */
@@ -2396,7 +2436,7 @@ function readTokens(written: readonly Token[]): PartReading {
   const mentions = withOwnCodePlaces(tokens, qualified.mentions);
   readCodes(tokens, mentions);
   settleAmbiguousNames(mentions);
-  dropContradicted(mentions);
+  dropContradicted(tokens, mentions);
   let states: StateContext | undefined;
   const statesOf = (city: Mention, country: string): string[] =>
     writtenStates((states ??= stateContext(tokens, mentions)), city, country);
