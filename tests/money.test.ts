@@ -5,6 +5,8 @@ import {
   formatAmount,
   formatMoney,
   formatSalary,
+  isOnlySalary,
+  mentionsDayOrWeek,
   mentionsMoney,
   parseSalary,
   PAY_PERIOD_LABELS,
@@ -15,10 +17,13 @@ import {
   MONEY_SCALE_WORDS,
   PAY_BETWEEN_AND_WORDS,
   PAY_BETWEEN_WORDS,
+  PAY_DAY_WEEK_WORDS,
   PAY_PERIOD_RIGHT_AFTER_WORDS,
   PAY_PERIOD_WORDS,
+  PAY_RANGE_END_WORDS,
   PAY_RANGE_WORDS,
   PAY_UP_TO_WORDS,
+  RETIREMENT_PLAN_NAMES,
 } from "../src/lib/world-words.js";
 
 const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> = [
@@ -222,6 +227,57 @@ const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> =
   // Space groups before a comma: the comma is a decimal one, as in the three-decimal dinar.
   ["1 000,000 TND", undefined, { min: 1000, currency: "TND" }],
   ["2 000,000", undefined, { min: 2000 }],
+  // A code in brackets beside the amount names the currency; a word that starts like one doesn't.
+  ["$120,000 (CAD)", undefined, { min: 120000, currency: "CAD" }],
+  ["$120,000 (CAD)", "USD", { min: 120000, currency: "CAD" }],
+  ["$120k [CAD]", undefined, { min: 120000, currency: "CAD" }],
+  ["$ (CAD) 120,000", undefined, { min: 120000, currency: "CAD" }],
+  [
+    "$120k-$150k (CAD) a year",
+    "USD",
+    { min: 120000, max: 150000, currency: "CAD", period: "year" },
+  ],
+  ["$120,000 (USD)", "CAD", { min: 120000, currency: "USD" }],
+  ["$120k (CAD drafting)", undefined, { min: 120000, currency: "USD" }],
+  ["Developer (PHP) 120k", "USD", { min: 120000, currency: "USD" }],
+  // "+" between a number and its scale.
+  ["25+ LPA", undefined, { min: 2500000, period: "year" }],
+  ["25+ LPA", "INR", { min: 2500000, currency: "INR", period: "year" }],
+  ["20+ lakhs", undefined, { min: 2000000 }],
+  ["$120k+", undefined, { min: 120000, currency: "USD" }],
+  ["20+万", undefined, { min: 200000 }],
+  // 到 and から mean "to"; まで may close the range.
+  ["20到30万元", undefined, { min: 200000, max: 300000, currency: "CNY" }],
+  ["月薪2万到3万元", undefined, { min: 20000, max: 30000, currency: "CNY" }],
+  ["8000到1.2万元", undefined, { min: 8000, max: 12000, currency: "CNY" }],
+  ["400万から600万円", undefined, { min: 4000000, max: 6000000, currency: "JPY" }],
+  ["400万円から600万円まで", undefined, { min: 4000000, max: 6000000, currency: "JPY" }],
+  ["400万から600万まで", undefined, { min: 4000000, max: 6000000 }],
+  // から after a date is "from", not a range.
+  ["4月から30万円", undefined, { min: 300000, currency: "JPY" }],
+  ["4月から月給30万円", undefined, { min: 300000, currency: "JPY" }],
+  // A first amount that is the larger number as written keeps its own unit...
+  ["$900 - $1.2k per week", undefined, { min: 900, max: 1200, currency: "USD" }],
+  ["800-1.2万元/月", undefined, { min: 800, max: 12000, currency: "CNY" }],
+  ["900〜1億円", undefined, { min: 9000000, max: 100000000, currency: "JPY" }],
+  // ... unless the two are only the wrong way round.
+  ["40-30万", undefined, { min: 300000, max: 400000 }],
+  // Pounds that aren't sterling, and the name people use for the yuan.
+  ["EGP £45,000", undefined, { min: 45000, currency: "EGP" }],
+  ["EGP £45,000", "USD", { min: 45000, currency: "EGP" }],
+  ["LBP £5,000,000", undefined, { min: 5000000, currency: "LBP" }],
+  ["£45,000", "EGP", { min: 45000, currency: "EGP" }],
+  ["£45,000", "USD", { min: 45000, currency: "GBP" }],
+  ["RMB ¥20,000", undefined, { min: 20000, currency: "CNY" }],
+  ["SFR analyst, 120k", "USD", { min: 120000, currency: "USD" }],
+  // US retirement plans are named after numbers; with a currency it is an amount.
+  ["401k match, $120k", undefined, { min: 120000, currency: "USD" }],
+  ["$120k - 401(k), dental", undefined, { min: 120000, currency: "USD" }],
+  ["403(b), 120k", undefined, { min: 120000 }],
+  ["$401k", undefined, { min: 401000, currency: "USD" }],
+  ["USD 401k", undefined, { min: 401000, currency: "USD" }],
+  ["$380k-401k", undefined, { min: 380000, max: 401000, currency: "USD" }],
+  ["$380k to 401k", undefined, { min: 380000, max: 401000, currency: "USD" }],
 ];
 
 describe("money", () => {
@@ -282,6 +338,93 @@ describe("money", () => {
       expect(parseSalary(text, "CNY"), text).toBeNull();
       expect(mentionsMoney(text), text).toBe(false);
     }
+  });
+
+  it("reads no amount from a retirement plan's name, or a unit before a Japanese word", () => {
+    for (const text of [
+      "401k",
+      "401(k)",
+      "401 (K) match",
+      "403(b)",
+      "plus 10% bonus and 401k",
+      // "within 3 m" and "5b or more": only "k" is pay when such a word follows it.
+      "3m以内",
+      "5b以上",
+      // One end of each of these isn't read.
+      "8千から1.2万元",
+      "9から18時",
+    ]) {
+      expect(parseSalary(text, "USD"), text).toBeNull();
+      expect(mentionsMoney(text), text).toBe(false);
+    }
+  });
+
+  it("tells text that names a day or a week", () => {
+    for (const text of [
+      "£500/day",
+      "£500 / day",
+      "£500pd",
+      "500 a day",
+      "$2,000/week",
+      "$2,000 weekly",
+      "Day rate: 450",
+      "$120k, 4-day week",
+      "450 € pro Tag",
+      "TJM 500 €",
+      "R$ 800 por dia",
+      "日給1万円",
+      "1万円/日",
+      "日薪500元",
+      "주급 50만원",
+    ]) {
+      expect(mentionsDayOrWeek(text), text).toBe(true);
+    }
+    for (const text of [
+      "",
+      "$180k–$220k",
+      "$25/hour",
+      "₹45–55 LPA",
+      "Holiday pay, $120k",
+      "月給30万 5日勤務",
+      "500万円",
+    ]) {
+      expect(mentionsDayOrWeek(text), text).toBe(false);
+    }
+  });
+
+  it("tells text that is nothing but a salary", () => {
+    for (const text of [
+      "€70k",
+      "₹45–55 LPA",
+      "$180k–$220k",
+      "$180k+",
+      "Rs 30 lakh per annum",
+      "USD 120,000 - 150,000 a year",
+      "$120,000 (CAD)",
+      "between 100k and 120k",
+      "up to $200k",
+      "£40k pa",
+      "£500/day",
+      "400万から600万円まで",
+      "120000",
+    ]) {
+      expect(isOnlySalary(text), text).toBe(true);
+    }
+    for (const text of [
+      "",
+      "Competitive",
+      "a year",
+      "€70k + equity",
+      "₹45–55 LPA or €75k",
+      "AUD $150k + super",
+      "$120k and 401k",
+      "$180k, 5 weeks off",
+      // Past the reader's limit, nothing is known about the rest.
+      `$180k${" ".repeat(600)}plus equity`,
+    ]) {
+      expect(isOnlySalary(text), text.slice(0, 20)).toBe(false);
+    }
+    expect(isOnlySalary(undefined as never)).toBe(false);
   });
 
   it("reads no amount of zero from a grouped number after a letter", () => {
@@ -446,6 +589,9 @@ describe("money", () => {
       ...PAY_PERIOD_RIGHT_AFTER_WORDS,
       ...PAY_BETWEEN_WORDS,
       ...PAY_BETWEEN_AND_WORDS,
+      ...PAY_DAY_WEEK_WORDS,
+      ...PAY_RANGE_END_WORDS,
+      ...RETIREMENT_PLAN_NAMES,
     ];
     for (const entry of entries) expect(entry).toBe(foldText(entry));
     const periodWords = [

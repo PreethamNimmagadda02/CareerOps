@@ -34,10 +34,10 @@ import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import {
   deriveMatchingDefaults,
   relocationPlaces,
-  withRelocationPlaces,
 } from "@/lib/matching-defaults";
-import { compensationToSave, salaryDraft, type SalaryDraft } from "@/lib/salary";
-import { prefillLanguages, prefillWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
+import { salaryDraft, type SalaryDraft } from "@/lib/salary";
+import { prefillLanguages, prefillWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
+import { onboardingWorkSave } from "@/lib/work-save";
 import { localTimeZone } from "../../../src/lib/dates";
 import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
@@ -1340,14 +1340,6 @@ function RevealStep({
 
 // ── work preferences a résumé rarely states ─────────────────────────────────
 
-/** Split "Berlin, Amsterdam; London" into clean place names. */
-function splitPlaces(v: string): string[] {
-  return v
-    .split(/[,;\n]/)
-    .map((x) => x.trim())
-    .filter(Boolean);
-}
-
 /**
  * Answers that decide whether a role is even possible — where they can work
  * without a sponsor, the languages they work in, work authorization, where
@@ -1408,43 +1400,22 @@ function WorkPrefsCard({
     setSaving(true);
     setErr(null);
     try {
-      const edits = workPrefsPatch(
-        { value: countries, changed: countriesChanged },
-        { value: languages, changed: languagesChanged },
-      );
-      const money = compensationToSave(
-        { value: salary, changed: salaryChanged },
+      const work = onboardingWorkSave(
+        p,
         {
-          ...(p.compensation ?? {}),
-          // The old salary text stays, as the salary note.
-          target_range: p.compensation?.target_range ?? "",
-          // Only the relocation clause changes; any other text there stays.
-          location_flexibility: withRelocationPlaces(flex, splitPlaces(relocate)),
+          salary: { value: salary, changed: salaryChanged },
+          relocate,
+          visaStatus: visa,
+          countries: { value: countries, changed: countriesChanged },
+          languages: { value: languages, changed: languagesChanged },
         },
+        localTimeZone(),
       );
-      if (!money.ok) {
-        setErr(money.error);
+      if (!work.ok) {
+        setErr(work.error);
         return;
       }
-      const compensation = money.compensation;
-      const timezone = String(p.location?.timezone ?? "").trim();
-      const location = {
-        ...(p.location ?? {}),
-        visa_status: visa.trim(),
-        ...(timezone ? {} : { timezone: localTimeZone() }),
-        ...(edits.work_countries ? { work_countries: edits.work_countries } : {}),
-      };
-      // Relocation places are scan locations too. Re-derive the locations the
-      // way the résumé fields do, so a removed place stops being searched.
-      const preferred = deriveMatchingDefaults({ ...p, location, compensation }).preferred_locations;
-      await onSave({
-        profile: {
-          location,
-          compensation,
-          ...(edits.languages ? { candidate: { ...(p.candidate ?? {}), languages: edits.languages } } : {}),
-          ...(p.matching ? { matching: { ...p.matching, preferred_locations: preferred } } : {}),
-        },
-      });
+      await onSave({ profile: work.profile });
       // What was sent is saved now, so it is no longer an unsaved change.
       setCountriesChanged(false);
       setLanguagesChanged(false);

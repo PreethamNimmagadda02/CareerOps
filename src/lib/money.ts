@@ -17,10 +17,13 @@ import {
   MONEY_SCALE_WORDS,
   PAY_BETWEEN_AND_WORDS,
   PAY_BETWEEN_WORDS,
+  PAY_DAY_WEEK_WORDS,
   PAY_PERIOD_RIGHT_AFTER_WORDS,
   PAY_PERIOD_WORDS,
+  PAY_RANGE_END_WORDS,
   PAY_RANGE_WORDS,
   PAY_UP_TO_WORDS,
+  RETIREMENT_PLAN_NAMES,
 } from "./world-words.js";
 
 export type PayPeriod = "year" | "month" | "hour";
@@ -74,10 +77,10 @@ const GROUP_SPACE = /[ \u00a0\u202f\u2009]/;
 /** A ".", "," or apostrophe before exactly three digits: a grouping mark ("100,000"). */
 const GROUPING_MARK = /[.,'’](?=\d{3}(?!\d))/;
 /**
- * The word right after a number: "k", "lakh", "Mio.". It ends where the script changes, so the "K"
+ * The word right after a number, or after its "+" ("25+ LPA"): "k", "lakh", "Mio.". It ends where the script changes, so the "K"
  * of "15K以上" is one; the scales in other scripts are single letters, which Tables.cjkScale reads.
  */
-const SCALE_WORD = /^\s?(\p{Script=Latin}+)(\.)?(?![\p{Script=Latin}\p{N}])/u;
+const SCALE_WORD = /^\+?\s?(\p{Script=Latin}+)(\.)?(?![\p{Script=Latin}\p{N}])/u;
 /** Three capitals; a digit may follow, so "USD120k" and "SGD8k" read. */
 const ISO_CODE = /(?<![\p{L}\p{N}])[A-Z]{3}(?!\p{L})/gu;
 /** The three capitals that end a text, with nothing letter-like before them. */
@@ -125,6 +128,14 @@ interface Tables {
   /** A one-character Han or Hangul scale right after a number: "万" in "500万円". */
   cjkScale: RegExp;
   ranges: Set<string>;
+  /** A Han or kana range word that starts a text and leads to another number ("到30万"). */
+  cjkRangeNext: RegExp;
+  /** A Han or kana range word after nothing but the first number's own letters ("千元到"). */
+  cjkRangeGap: RegExp;
+  /** A word that closes a range, at the start of a text ("まで"). */
+  rangeEnd: RegExp;
+  /** The name of a retirement plan at the start of a text ("401(k)"). */
+  retirementPlan: RegExp;
   /** "and" words that join a range after a "between" word. */
   betweenAnd: Set<string>;
   /** A "between" word that ends the text it is tested on. */
@@ -178,6 +189,8 @@ function buildMarks(): Map<string, Mark> {
       mark = mark?.normalize("NFKC").trim();
       if (!mark || mark === code) continue;
       add(mark, code, display === "symbol");
+      // "E£" and "L£": in Egypt and Lebanon a bare "£" is that pound too.
+      if (/^\p{L}+£$/u.test(mark)) add("£", code, false);
     }
   }
 
@@ -233,6 +246,12 @@ function getTables(): Tables {
     scales.set(foldText(word), multiplier);
   }
   const cjkScales = [...scales.keys()].filter((word) => CJK_LETTER.test(word));
+  const cjkMarks = [...marks].filter(([, mark]) => mark.cjk).map(([key]) => key);
+  const numberLetters = [...CJK_NUMBER_LETTERS, ...cjkScales, ...cjkMarks].join("");
+  const ranges = PAY_RANGE_WORDS.map(foldText);
+  const cjkRange = ranges
+    .filter((word) => Array.from(word).every((character) => CJK_LETTER.test(character)))
+    .join("|");
 
   const periodOf = new Map<string, PayPeriod>();
   for (const period of PAY_PERIODS) {
@@ -248,8 +267,15 @@ function getTables(): Tables {
     marks,
     longestMark,
     scales,
-    cjkScale: new RegExp(`^\\s?([${cjkScales.map(escapeRegExp).join("")}])`, "u"),
-    ranges: new Set(PAY_RANGE_WORDS.map(foldText)),
+    cjkScale: new RegExp(`^\\+?\\s?([${cjkScales.join("")}])`, "u"),
+    ranges: new Set(ranges),
+    cjkRangeNext: new RegExp(`^(?:${cjkRange})[\\s\\p{Sc}]*(?:[A-Z]{3}\\s?)?\\p{N}`, "u"),
+    cjkRangeGap: new RegExp(`^[\\s${numberLetters}]*(?:${cjkRange})\\s?$`, "u"),
+    rangeEnd: new RegExp(`^(?:${PAY_RANGE_END_WORDS.map(escapeRegExp).join("|")})`, "u"),
+    retirementPlan: new RegExp(
+      `^(?:${RETIREMENT_PLAN_NAMES.map((name) => escapeRegExp(name).replace("\\(", "\\s?\\(")).join("|")})(?![\\p{L}\\p{N}])`,
+      "iu",
+    ),
     betweenAnd: new Set(PAY_BETWEEN_AND_WORDS.map(foldText)),
     betweenLast: new RegExp(`(?:${unicodeWordPattern(PAY_BETWEEN_WORDS).source})$`, "u"),
     periodRightAfter: new RegExp(`^[+\\s]*(${periodAlternation(periodWords)})`, "u"),
@@ -277,8 +303,9 @@ function lowerSameLength(text: string): string {
 /**
  * The number a written amount stands for ("1,20,000", "70.000", "2,5", "1'234.50"), or null.
  * One "." before exactly three digits is grouping ("70.000"), unless `scaled`: then it is a
- * decimal point, so "$1.250M" is 1.25 million, not 1,250 million. After space groups, one "." or
- * "," is always a decimal point: "1 000,000" is the way three-decimal money writes 1,000.
+ * decimal point, so "$1.250M" is 1.25 million, not 1,250 million. In a number that comes here with
+ * space groups, one "." or "," is a decimal point too: "1 000,000" is the way three-decimal money
+ * writes 1,000. ("1 250,500" never does: strayNumberEnd takes the "1 " for a stray number.)
  */
 function numberValue(written: string, scaled: boolean): number | null {
   const plain = written.replace(SEPARATORS, "");
@@ -310,7 +337,7 @@ function numberValue(written: string, scaled: boolean): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-interface Amount {
+export interface Amount {
   /** Where the digits start. */
   start: number;
   /** Where the amount ends, after its scale word when it has one. */
@@ -368,7 +395,8 @@ function insideWord(t: string, start: number, marks: Map<string, Mark>): boolean
   }
   const code = ISO_CODE_AT_END.exec(t.slice(Math.max(0, start - 4), start))?.[1];
   if (code !== undefined && isCurrencyCode(code)) return false;
-  const run = /\p{L}+$/u.exec(t.slice(0, start));
+  // Eight units hold the last four letters, all that is looked at below, in any script.
+  const run = /\p{L}+$/u.exec(t.slice(Math.max(0, start - 8), start));
   if (!run) return false;
   const letters = Array.from(run[0]).slice(-4);
   if (letters[letters.length - 1] === "R") return false;
@@ -426,8 +454,21 @@ const hasCjkScale = (amount: Amount | undefined): boolean =>
  * first one's scale or currency aside: "20-30万人民币", "8千-1.2万", "$5000-$8000美元".
  */
 function rangeBetween(t: string, first: NumberRead, second: NumberRead, tab: Tables): boolean {
-  const between = t.slice(first.end, second.start).replace(CJK_LETTERS_FIRST, "");
-  return tab.ranges.has(foldText(between.replace(/\p{Sc}/gu, "")));
+  const between = t.slice(first.end, second.start).replace(/\p{Sc}/gu, "");
+  // "4月から30万円" is "from April": 到 and から join numbers only, not a date and an amount.
+  if (tab.cjkRangeGap.test(between)) return true;
+  return tab.ranges.has(foldText(between.replace(CJK_LETTERS_FIRST, "")));
+}
+
+/**
+ * Whether a retirement plan's name starts here ("401(k)"). With a currency right before it, or as
+ * the end of a range ("$380k-401k", "380k to 401k"), it is an amount.
+ */
+function isRetirementPlan(t: string, start: number, tab: Tables): boolean {
+  if (!tab.retirementPlan.test(t.slice(start, start + 8))) return false;
+  if (/\p{N}k?(?:\p{Pd}|\s+to\s+)$/iu.test(t.slice(Math.max(0, start - 8), start))) return false;
+  const before = t.slice(0, start).trimEnd();
+  return !/\p{Sc}$/u.test(before) && !isCurrencyCode(ISO_CODE_AT_END.exec(before)?.[1]);
 }
 
 function readAmounts(t: string, tab: Tables): Amount[] {
@@ -447,6 +488,7 @@ function readAmounts(t: string, tab: Tables): Amount[] {
     if (/^\s?%/.test(after)) continue;
     if (t.charAt(start - 1) === "." && !followsDottedMark(t, start, tab)) continue;
     if (LETTER.test(t.charAt(start - 1)) && insideWord(t, start, marks)) continue;
+    if (isRetirementPlan(t, start, tab)) continue;
 
     let end = numberEnd;
     let multiplier = 1;
@@ -464,16 +506,19 @@ function readAmounts(t: string, tab: Tables): Amount[] {
 
     // A Han, kana or Hangul letter straight after the amount that is no scale or currency mark
     // makes it a count ("3年", "2名") or a number this doesn't read ("500千円"): no amount. After
-    // a scale like "K" it is just the next word ("15K以上").
+    // "K" it is just the next word ("15K以上"), and 到, から or まで may belong to a range.
+    const previous = numbers[numbers.length - 1];
+    const rest = t.slice(end);
+    const inRange =
+      tab.cjkRangeNext.test(rest) ||
+      (previous?.amount !== undefined &&
+        tab.rangeEnd.test(rest) &&
+        rangeBetween(t, previous, { start, end }, tab));
     const next = String.fromCodePoint(t.codePointAt(end) ?? 0x20);
-    const unread =
-      CJK_LETTER.test(next) &&
-      !marks.get(next)?.cjk &&
-      (scale === undefined || CJK_LETTER.test(scale));
+    const unread = CJK_LETTER.test(next) && !marks.get(next)?.cjk && scale !== "k" && !inRange;
 
     // "1億2千万円", "1万5000元": a number written in parts, which this doesn't add up. Neither
     // part is read. After a space, a count is no part of it: "月給30万 5日勤務" is 300,000.
-    const previous = numbers[numbers.length - 1];
     if (previous && hasCjkScale(previous.amount)) {
       const gap = t.slice(previous.end, start);
       if (gap === "" || (/^\s$/.test(gap) && (!unread || CJK_NUMBER_LETTERS.includes(next)))) {
@@ -513,8 +558,12 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
   const found: Occurrence[] = [];
 
   for (const match of t.matchAll(ISO_CODE)) {
-    if (isCurrencyCode(match[0])) {
-      found.push({ start: match.index, end: match.index + 3, codes: [match[0]], iso: true });
+    const end = match.index + 3;
+    // Before a symbol, a mark that means one currency works like its code: "RMB ¥20,000".
+    const mark = /^\s?\p{Sc}/u.test(t.slice(end, end + 2)) && tab.marks.get(match[0].toLowerCase());
+    const code = mark && mark.codes.length === 1 && !mark.spellings ? mark.codes[0] : match[0];
+    if (isCurrencyCode(code)) {
+      found.push({ start: match.index, end, codes: [code], iso: true });
     }
   }
 
@@ -580,6 +629,7 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
  * The marks and codes next to each amount: touching it, or one space away, before or after it. A
  * code beside a mark that is next to an amount, and that the mark can stand for, is next to that
  * amount too ("CAD $120,000", "120 000 $ CAD"), unless it is also a word ("WORLD CUP $500").
+ * Brackets right around a code don't separate it from the amount: "$120,000 (CAD)".
  */
 function marksNextTo(
   t: string,
@@ -589,11 +639,22 @@ function marksNextTo(
 ): Map<Amount, Occurrence[]> {
   const byStart = new Map(amounts.map((amount) => [amount.start, amount]));
   const byEnd = new Map(amounts.map((amount) => [amount.end, amount]));
-  const beside = ({ start, end }: Occurrence): Amount[] =>
-    [
+  const beside = (occurrence: Occurrence): Amount[] => {
+    let { start, end } = occurrence;
+    if (
+      occurrence.iso &&
+      !codeWords.has(occurrence.codes[0] ?? "") &&
+      /[([]/.test(t.charAt(start - 1)) &&
+      /[)\]]/.test(t.charAt(end))
+    ) {
+      start--;
+      end++;
+    }
+    return [
       byStart.get(end) ?? (t.charAt(end) === " " ? byStart.get(end + 1) : undefined),
       byEnd.get(start) ?? (t.charAt(start - 1) === " " ? byEnd.get(start - 1) : undefined),
     ].filter((amount) => amount !== undefined);
+  };
 
   const next = new Map<Amount, Occurrence[]>();
   const add = (amount: Amount, occurrence: Occurrence) => {
@@ -763,19 +824,20 @@ function readPeriod(
 }
 
 /**
- * The first amount of a range, with the scale written after the second one when it is meant for
- * both: "60-70k", "30 to 40 lakh". Japanese, Chinese and Korean group digits by ten thousand, so
- * there it goes for up to four digits ("3000~4000만원"); a first amount above the second one is
- * then counted in the scale below ("5000-1万", "8000〜1億").
+ * What one end of a range is worth beside the other: an end with no scale takes the one written
+ * after the other end ("60-70k", "30 to 40 lakh"). It goes for up to three digits, or four where
+ * numbers are grouped by ten thousand ("3000~4000만원"). An end that is ten times the other one as
+ * written, or more, isn't in that scale: "$900 - $1.2k" starts at $900, and in Japanese, Chinese or
+ * Korean it is in the scale below ("5000-1万", "8000〜1億"). A smaller difference is a range written
+ * the wrong way round ("40-30 lakh").
  */
-function rangeStart(first: Amount, second: Amount): number {
-  if (first.scale !== undefined || second.scale === undefined) return first.value;
-  let { multiplier } = second;
-  if (first.written >= 1000) {
-    if (!hasCjkScale(second) || first.written >= 10_000) return first.value;
-    if (first.written > second.written) multiplier /= 10_000;
-  }
-  return Number((first.written * multiplier).toPrecision(15));
+export function valueInRange(end: Amount, other: Amount): number {
+  if (end.scale !== undefined || other.scale === undefined) return end.value;
+  const cjk = hasCjkScale(other);
+  if (end.written >= (cjk ? 10_000 : 1000)) return end.value;
+  const apart = end.written >= 10 * other.written;
+  const multiplier = apart ? (cjk ? other.multiplier / 10_000 : 1) : other.multiplier;
+  return Number((end.written * multiplier).toPrecision(15));
 }
 
 /** Amounts, currency and period from salary text in any common style; null when it has no amount. */
@@ -799,7 +861,7 @@ export function parseSalary(text: string, defaultCurrency?: string | null): Sala
     sameCurrency(next.get(first), next.get(second))
   ) {
     read.push(second);
-    const low = rangeStart(first, second);
+    const low = valueInRange(first, second);
     min = Math.min(low, second.value);
     max = Math.max(low, second.value);
   } else if (precededBy(t, first, occurrences, tab.upToLast)) {
@@ -818,6 +880,93 @@ export function parseSalary(text: string, defaultCurrency?: string | null): Sala
   const period = readPeriod(t, reading, read, tab);
   if (period !== undefined) salary.period = period;
   return salary;
+}
+
+/**
+ * A pattern for folded words with one fence pair around all the Latin ones, since these fences are
+ * slow to compile, and none around Han, kana or Hangul ones, which stand against other words.
+ */
+function anyOf(words: readonly string[], flags: string): RegExp {
+  const longestFirst = [...new Set(words)].sort((a, b) => b.length - a.length);
+  const isCjk = (word: string) => Array.from(word).some((letter) => CJK_LETTER.test(letter));
+  const join = (group: string[]) => group.map(escapeRegExp).join("|");
+  const latin = join(longestFirst.filter((word) => !isCjk(word)));
+  const cjk = join(longestFirst.filter(isCjk));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${latin})(?![\\p{L}\\p{N}])|${cjk}`, flags);
+}
+
+let dayOrWeek: RegExp | undefined;
+
+/** Whether text names a day or a week ("£500/day", "4-day week"): pay the app has no period for. */
+export function mentionsDayOrWeek(text: string): boolean {
+  if (typeof text !== "string") return false;
+  dayOrWeek ??= anyOf(PAY_DAY_WEEK_WORDS, "u");
+  // Digits don't hold a word back: "£500pd".
+  return dayOrWeek.test(foldText(prepare(text)).replace(/\p{N}/gu, " "));
+}
+
+let salaryWords: RegExp | undefined;
+
+/** Whether text has letters or digits besides its amounts, currencies, and period and range words. */
+function saysMore(t: string, { amounts, occurrences }: Reading): boolean {
+  salaryWords ??= anyOf(
+    [
+      ...PAY_PERIODS.flatMap((period) => PAY_PERIOD_WORDS[period]),
+      ...PAY_DAY_WEEK_WORDS,
+      ...PAY_RANGE_WORDS,
+      ...PAY_RANGE_END_WORDS,
+      ...PAY_BETWEEN_WORDS,
+      ...PAY_BETWEEN_AND_WORDS,
+      ...PAY_UP_TO_WORDS,
+    ],
+    "gu",
+  );
+  let rest = t;
+  for (const { start, end } of [...amounts, ...occurrences]) {
+    rest = rest.slice(0, start) + " ".repeat(end - start) + rest.slice(end);
+  }
+  return /[\p{L}\p{N}]/u.test(foldText(rest).replace(salaryWords, " "));
+}
+
+/** Whether text states a salary and nothing else: "€70k a year" does, "€70k + equity" doesn't. */
+export function isOnlySalary(text: string): boolean {
+  if (typeof text !== "string" || text.normalize("NFKC").length > MAX_TEXT_LENGTH) return false;
+  const t = prepare(text);
+  const reading = readMoney(t);
+  return reading.amounts.length > 0 && !saysMore(t, reading);
+}
+
+/** Why text typed in an amount box can't be used. */
+export type AmountProblem = "amount" | "one" | "otherCurrency" | "otherPeriod";
+
+/**
+ * The amount typed in a box that sits beside a currency and a period, or what is wrong with it:
+ * no amount, more than one or anything else beside it, or a currency or period that isn't the one
+ * chosen. A mark the chosen currency can use ("$" for CAD) agrees with it.
+ */
+export function readTypedAmount(
+  text: string,
+  currency: string | null,
+  period: PayPeriod,
+): Amount | AmountProblem {
+  // In a box, unlike in prose, a code counts in any case and against its digits: "70000eur".
+  const t = prepare(text)
+    .replace(/(?<!\p{L})[a-z]{3}(?!\p{L})/giu, (word) => {
+      const code = word.toUpperCase();
+      return isCurrencyCode(code) ? ` ${code} ` : word;
+    })
+    .replace(/\s*\/\s*/g, "/")
+    .replace(/\s+/g, " ");
+  const reading = readMoney(t);
+  const [amount] = reading.amounts;
+  if (!amount) return "amount";
+  if (reading.amounts.length > 1 || saysMore(t, reading)) return "one";
+  if (reading.occurrences.some(({ codes }) => currency === null || !codes.includes(currency))) {
+    return "otherCurrency";
+  }
+  const stated = readPeriod(t, reading, [amount], getTables());
+  if (mentionsDayOrWeek(t) || (stated !== undefined && stated !== period)) return "otherPeriod";
+  return amount;
 }
 
 let formatters: Map<string, Intl.NumberFormat> | undefined;

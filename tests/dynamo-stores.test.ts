@@ -196,7 +196,7 @@ describe("profile-store", () => {
   it("patchProfile replaces the whole compensation, so a cleared salary is really gone", async () => {
     const stored = {
       ...sampleProfile.compensation,
-      target_range: "note",
+      target_range: "$100–$200",
       min_amount: 100,
       max_amount: 200,
       currency_code: "USD",
@@ -217,7 +217,7 @@ describe("profile-store", () => {
     expect(input.ExpressionAttributeNames).toEqual({ "#f0": "compensation" });
     expect(input.ExpressionAttributeValues[":v0"]).toEqual({
       ...sampleProfile.compensation,
-      target_range: "note",
+      currency: "USD",
     });
   });
 

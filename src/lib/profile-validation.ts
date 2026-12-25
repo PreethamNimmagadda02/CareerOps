@@ -137,7 +137,7 @@ function cleanLanguages(value: unknown[]): Array<{ name: string; level?: string 
 }
 
 /**
- * Compensation safe to store: amounts are finite numbers of zero or more, in order; the currency
+ * Compensation safe to store: amounts are numbers from zero to MAX_SAFE_INTEGER, in order; the currency
  * code is a real one, in capitals; the period is in PAY_PERIODS; the texts are trimmed and clipped.
  * A value that isn't valid drops its key, and an unknown key is untouched.
  */
@@ -146,7 +146,9 @@ function cleanCompensation(value: Record<string, unknown>): Record<string, unkno
 
   for (const key of ["min_amount", "max_amount"]) {
     const amount = out[key];
-    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) delete out[key];
+    // The salary reader takes nothing above MAX_SAFE_INTEGER, so the editor couldn't read it back.
+    const valid = typeof amount === "number" && amount >= 0 && amount <= Number.MAX_SAFE_INTEGER;
+    if (!valid) delete out[key];
   }
   const { min_amount: min, max_amount: max } = out;
   if (typeof min === "number" && typeof max === "number" && min > max) {
@@ -173,8 +175,8 @@ function cleanCompensation(value: Record<string, unknown>): Record<string, unkno
  * A copy of a profile patch with the work-rights and salary fields made safe.
  * location.work_countries → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
  * entries: strings accepted as names, blanks dropped, one per languageCode (or folded name), at
- * most 20. A non-array value for either drops the key. compensation → cleanCompensation. Every
- * other field is untouched.
+ * most 20. A non-array value for either drops the key. compensation → cleanCompensation, or dropped
+ * when it isn't an object. Every other field is untouched.
  */
 export function cleanProfilePatch(profile: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...profile };
@@ -194,6 +196,7 @@ export function cleanProfilePatch(profile: Record<string, unknown>): Record<stri
   }
 
   if (isRecord(profile.compensation)) out.compensation = cleanCompensation(profile.compensation);
+  else delete out.compensation;
 
   return out;
 }

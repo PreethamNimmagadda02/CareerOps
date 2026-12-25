@@ -128,6 +128,64 @@ describe("profileToYaml", () => {
     expect(yaml).toContain('  period: "year"');
   });
 
+  /** The lines of the compensation block, without its heading. */
+  const payLines = (compensation: unknown) =>
+    profileToYaml({ ...profile, compensation } as Profile)
+      .split("\ncompensation:\n")[1]
+      ?.split("\n\n")[0]
+      ?.split("\n");
+
+  it("tells the AI that stored amounts are the target and the old text is a note", () => {
+    const stored = {
+      target_range: "€70k + equity",
+      currency: "EUR",
+      minimum: "€60k",
+      location_flexibility: "Remote",
+      min_amount: 90000,
+      currency_code: "EUR",
+      period: "year",
+    };
+    expect(payLines(stored)).toEqual([
+      "  # The target salary is min_amount to max_amount. salary_note is only a note.",
+      "  min_amount: 90000",
+      '  currency_code: "EUR"',
+      '  period: "year"',
+      '  salary_note: "€70k + equity"',
+      '  currency: "EUR"',
+      '  minimum: "€60k"',
+      '  location_flexibility: "Remote"',
+    ]);
+    // No leftover text, no note.
+    expect(payLines({ ...stored, target_range: " " })?.join("\n")).not.toContain('salary_note: "');
+  });
+
+  it("writes the same lines as before when no amounts are stored", () => {
+    expect(
+      payLines({
+        target_range: "$180k–$220k",
+        currency: "USD",
+        minimum: "$160k",
+        location_flexibility: "Remote",
+      }),
+    ).toEqual([
+      '  target_range: "$180k–$220k"',
+      '  currency: "USD"',
+      '  minimum: "$160k"',
+      '  location_flexibility: "Remote"',
+    ]);
+  });
+
+  it("writes empty pay lines, not an error, when the stored compensation is null", () => {
+    for (const compensation of [null, undefined]) {
+      expect(payLines(compensation)).toEqual([
+        '  target_range: ""',
+        '  currency: ""',
+        '  minimum: ""',
+        '  location_flexibility: ""',
+      ]);
+    }
+  });
+
   it("writes a damaged currency or period nowhere, and injects no line", () => {
     const withCompensation = (extra: object) =>
       profileToYaml({

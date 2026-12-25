@@ -35,9 +35,10 @@ import { useToast } from "@/components/ui/toast";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
-import { compensationToSave, salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
+import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
-import { knownWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
+import { knownWorkCountries, type WorkLanguage } from "@/lib/work-rights-options";
+import { profileWorkSave } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
 import type { Profile } from "../../src/lib/profile-store";
 import { profileCountry, profileCurrency } from "../../src/lib/user-locale";
@@ -873,10 +874,6 @@ export function ProfileView() {
   const isEditing = (s: SectionKey) => editing[s] ?? false;
   const isSaving = (s: SectionKey) => saving[s] ?? false;
   const sectionError = (s: SectionKey) => errors[s] ?? null;
-  const workEdits = workPrefsPatch(
-    { value: draftWorkCountries, changed: draftWorkCountriesChanged },
-    { value: draftWorkLanguages, changed: draftWorkLanguagesChanged },
-  );
   // Only this section shows it, and the first country read builds the place tables.
   const savedSalary = activeSection === "section-work" ? salaryText(p.compensation, profileCountry(p)) : "";
 
@@ -1071,23 +1068,15 @@ export function ProfileView() {
           editing={isEditing("work")} saving={isSaving("work")} error={sectionError("work")}
           onEdit={startWork}
           onSave={() => {
-            const salary = compensationToSave(
-              { value: draftSalary, changed: draftSalaryChanged },
-              { ...(p.compensation ?? {}), target_range: draftCompRange, minimum: draftCompMin, location_flexibility: draftLocFlex },
-            );
-            if (!salary.ok) { setErrors(e => ({ ...e, work: salary.error })); return; }
-            void save("work", {
-              profile: {
-                compensation: salary.compensation,
-                // The city lives in Personal Info's "Location" field. The country is
-                // asked here, next to the visa status: together they decide whether
-                // a remote role limited to some countries rules the candidate out.
-                // Onsite availability is now folded into the flexibility text
-                // above, so clear the old separate field.
-                location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "", ...(workEdits.work_countries ? { work_countries: workEdits.work_countries } : {}) },
-                ...(workEdits.languages ? { candidate: { ...(p.candidate ?? {}), languages: workEdits.languages } } : {}),
-              },
+            const work = profileWorkSave(p, {
+              salary: { value: draftSalary, changed: draftSalaryChanged },
+              note: draftCompRange, minimum: draftCompMin, flexibility: draftLocFlex,
+              timezone: draftTimezone, country: draftCountry, visaStatus: draftVisaStatus,
+              countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged },
+              languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged },
             });
+            if (!work.ok) { setErrors(e => ({ ...e, work: work.error })); return; }
+            void save("work", { profile: work.profile });
           }}
           onCancel={() => cancelEdit("work")}>
           <div className="space-y-5">

@@ -731,6 +731,87 @@ export const PAY_PERIOD_WORDS: Readonly<Record<"year" | "month" | "hour", readon
 export const PAY_PERIOD_RIGHT_AFTER_WORDS: readonly string[] = ["pa", "p.a.", "pm", "p.m."];
 
 /**
+ * Words that name a day or a week, on their own or inside a longer phrase ("a day", "day rate").
+ * The app keeps no pay per day or week, so an amount beside one isn't read into the salary fields.
+ * Stored folded.
+ */
+export const PAY_DAY_WEEK_WORDS: readonly string[] = [
+  "day",
+  "days",
+  "daily",
+  "diem",
+  "pd",
+  "p.d.",
+  "week",
+  "weeks",
+  "weekly",
+  "wk",
+  "pw",
+  "p.w.",
+  "tag",
+  "tage",
+  "taglich",
+  "tagessatz",
+  "woche",
+  "wochen",
+  "wochentlich",
+  "jour",
+  "jours",
+  "journalier",
+  "tjm",
+  "semaine",
+  "semaines",
+  "hebdomadaire",
+  "dia",
+  "dias",
+  "diario",
+  "diaria",
+  "semana",
+  "semanas",
+  "semanal",
+  "giorno",
+  "giorni",
+  "giornaliero",
+  "settimana",
+  "settimane",
+  "settimanale",
+  "dag",
+  "dagen",
+  "dagtarief",
+  "weken",
+  "dzien",
+  "dni",
+  "dziennie",
+  "tydzien",
+  "tygodniowo",
+  "hari",
+  "harian",
+  "minggu",
+  "mingguan",
+  "日給",
+  "週給",
+  "日薪",
+  "周薪",
+  "週薪",
+  "/日",
+  "/天",
+  "/周",
+  "/週",
+  "每天",
+  "每日",
+  "每周",
+  "每週",
+  "일급",
+  "주급",
+];
+
+/**
+ * US retirement plans named after a number: no amount, unless a currency stands before it
+ * ("$401k"). Stored folded.
+ */
+export const RETIREMENT_PLAN_NAMES: readonly string[] = ["401k", "401(k)", "403b", "403(b)"];
+
+/**
  * Scale words right after a number, stored folded, each with what it multiplies the number by
  * ("30 lakh", "1.2 crore", "180k", "2,5 Mio."). "lpa" (lakhs per annum) also says the pay is yearly.
  * The Japanese, Chinese and Korean scales are one character, written straight after the number
@@ -798,7 +879,12 @@ export const PAY_RANGE_WORDS: readonly string[] = [
   "ate",
   "tot",
   "do",
+  "到",
+  "から",
 ];
+
+/** Words that may close a range after its second amount ("400万から600万円まで"). Stored folded. */
+export const PAY_RANGE_END_WORDS: readonly string[] = ["まで"];
 
 /**
  * Words before the first of two amounts that make an "and" word between them a range word:

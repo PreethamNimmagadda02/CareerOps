@@ -4,7 +4,18 @@
  * tables in src/lib/money.ts.
  */
 import { isCurrencyCode } from "../../src/lib/geo/locale-data";
-import { formatAmount, formatSalary, parseSalary, type PayPeriod } from "../../src/lib/money";
+import {
+  formatAmount,
+  formatSalary,
+  isOnlySalary,
+  mentionsDayOrWeek,
+  mentionsMoney,
+  parseSalary,
+  readTypedAmount,
+  valueInRange,
+  type AmountProblem,
+  type PayPeriod,
+} from "../../src/lib/money";
 import type { Compensation } from "../../src/lib/profile-store";
 import { profileSalary } from "../../src/lib/user-locale";
 import type { FieldEdit } from "./work-rights-options";
@@ -20,7 +31,10 @@ export interface SalaryDraft {
 export const SALARY_ERRORS = {
   amount: "Enter the amounts as numbers.",
   currency: "Enter a three-letter currency code.",
-} as const;
+  one: "Enter one amount in each box, like 120,000.",
+  otherCurrency: "Put the currency in the Currency box, not with the amount.",
+  otherPeriod: "Enter pay for a year, a month or an hour, and pick which under How often.",
+} as const satisfies Record<AmountProblem | "currency", string>;
 
 type CompensationLike = Partial<Compensation> | null | undefined;
 
@@ -28,10 +42,16 @@ type SalaryResult =
   | { ok: true; compensation: Partial<Compensation> }
   | { ok: false; error: string };
 
-/** What the free text says, for a profile from before the amounts were stored. */
+const payText = (comp: CompensationLike): string =>
+  typeof comp?.target_range === "string" ? comp.target_range.trim() : "";
+
+/**
+ * What the free text says, for a profile from before the amounts were stored; null for pay by the
+ * day or week, which the fields have no period for.
+ */
 function textSalary(comp: CompensationLike, currency: string | null) {
-  const text = comp?.target_range;
-  return typeof text === "string" && text.trim() !== "" ? parseSalary(text, currency) : null;
+  const text = payText(comp);
+  return text === "" || mentionsDayOrWeek(text) ? null : parseSalary(text, currency);
 }
 
 /** The editor's first values: the stored amounts, else the old text read once. */
@@ -53,53 +73,70 @@ export function salaryDraft(
 
 /** The compensation to save, keeping every other field, or the message to show. */
 export function compensationFromDraft(draft: SalaryDraft, comp: CompensationLike): SalaryResult {
-  const amounts: number[] = [];
-  const boxes = [draft.from.trim(), draft.to.trim()];
-  for (const box of boxes) {
-    if (box === "") continue;
-    const read = parseSalary(box);
-    const amount = read?.min ?? read?.max;
-    if (amount === undefined) return { ok: false, error: SALARY_ERRORS.amount };
-    amounts.push(amount);
-  }
   const code = draft.currency.trim().toUpperCase();
   if (code !== "" && !isCurrencyCode(code)) return { ok: false, error: SALARY_ERRORS.currency };
+
+  const read = (box: string) =>
+    box.trim() === "" ? null : readTypedAmount(box, code || null, draft.period);
+  const from = read(draft.from);
+  const to = read(draft.to);
+  if (typeof from === "string") return { ok: false, error: SALARY_ERRORS[from] };
+  if (typeof to === "string") return { ok: false, error: SALARY_ERRORS[to] };
 
   const compensation: Partial<Compensation> = { ...comp };
   delete compensation.min_amount;
   delete compensation.max_amount;
   delete compensation.currency_code;
   delete compensation.period;
-  if (amounts.length === 0) return { ok: true, compensation };
+  if (code !== "") compensation.currency = code;
+  if (!from && !to) return { ok: true, compensation };
 
-  // Two amounts are a range in either order; one belongs to the box it was typed in.
-  if (boxes[0] !== "") compensation.min_amount = Math.min(...amounts);
-  if (boxes[1] !== "") compensation.max_amount = Math.max(...amounts);
+  if (from && to) {
+    // "120" and "150k" are the range "120-150k", and two amounts are a range in either order.
+    const ends = [valueInRange(from, to), valueInRange(to, from)];
+    if (Math.max(...ends) > Number.MAX_SAFE_INTEGER) {
+      return { ok: false, error: SALARY_ERRORS.amount };
+    }
+    compensation.min_amount = Math.min(...ends);
+    compensation.max_amount = Math.max(...ends);
+  } else if (from) compensation.min_amount = from.value;
+  else if (to) compensation.max_amount = to.value;
   compensation.period = draft.period;
-  if (code !== "") {
-    compensation.currency_code = code;
-    compensation.currency = code;
-  }
+  if (code !== "") compensation.currency_code = code;
   return { ok: true, compensation };
 }
 
 /**
- * What a save writes for the salary. `comp` is the stored compensation with the form's other
- * edits. Fields the user didn't touch change nothing: the amounts in them are the stored ones, or a
- * guess read from the old text, and a guess is never saved. The one exception is a guess whose text
- * the same save replaces with text that states no salary: the fields then hold the only copy.
+ * What a save writes for the salary: `next` is the `stored` compensation with the form's other
+ * edits, its note among them.
+ *
+ * Fields the user didn't touch change nothing: the amounts in them are the stored ones, or a guess
+ * read from the old text, and a guess is never saved. The one exception is a guess whose text the
+ * same save replaces with text that states no pay: the fields then hold the only copy.
+ *
+ * Fields the user did change replace the old text they were read from, unless the same save edits
+ * it: clearing them clears it, and new amounts clear it when it says nothing but a salary.
  */
 export function compensationToSave(
   { value: draft, changed }: FieldEdit<SalaryDraft>,
-  comp: CompensationLike,
+  stored: CompensationLike,
+  next: CompensationLike = stored,
 ): SalaryResult {
-  const onlyCopy =
-    (draft.from !== "" || draft.to !== "") &&
-    profileSalary({ compensation: comp }) === null &&
-    textSalary(comp, null) === null;
-  return changed || onlyCopy
-    ? compensationFromDraft(draft, comp)
-    : { ok: true, compensation: { ...comp } };
+  const noteEdited = payText(next) !== payText(stored);
+  const empty = draft.from.trim() === "" && draft.to.trim() === "";
+  const amountsStored = profileSalary({ compensation: stored }) !== null;
+  if (!changed) {
+    const onlyCopy = noteEdited && !empty && !amountsStored && !mentionsMoney(payText(next));
+    return onlyCopy ? compensationFromDraft(draft, next) : { ok: true, compensation: { ...next } };
+  }
+
+  const saved = compensationFromDraft(draft, next);
+  if (!saved.ok || noteEdited) return saved;
+  const replaced = empty
+    ? amountsStored || textSalary(stored, null) !== null
+    : isOnlySalary(payText(stored));
+  if (replaced) saved.compensation.target_range = "";
+  return saved;
 }
 
 /** The stored target in the country's money style, or "" when no amount is stored. */

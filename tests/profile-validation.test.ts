@@ -419,13 +419,29 @@ describe("cleanProfilePatch", () => {
     ).toEqual({});
   });
 
-  it("leaves unknown pay fields, and compensation that isn't an object, alone", () => {
+  it("leaves unknown pay fields alone", () => {
     expect(cleanedPay({ equity: { percent: 1 }, period: "week" })).toEqual({
       equity: { percent: 1 },
     });
-    expect(cleanedPay(null)).toBeNull();
-    expect(cleanedPay("x")).toBe("x");
-    expect("compensation" in cleanProfilePatch({ location: {} })).toBe(false);
+  });
+
+  it("drops compensation that isn't an object", () => {
+    for (const compensation of [null, [], ["x"], "x", 5, undefined]) {
+      const cleaned = cleanProfilePatch({ compensation, location: {} });
+      expect(cleaned).toEqual({ location: {} });
+      expect("compensation" in cleaned, String(compensation)).toBe(false);
+    }
+  });
+
+  it("drops an amount too large for the salary reader to read back", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    expect(cleanedPay({ min_amount: 1, max_amount: max })).toEqual({
+      min_amount: 1,
+      max_amount: max,
+    });
+    for (const amount of [max + 1, 1e308]) {
+      expect(cleanedPay({ min_amount: 1, max_amount: amount })).toEqual({ min_amount: 1 });
+    }
   });
 
   it("doesn't mutate the compensation it is given", () => {

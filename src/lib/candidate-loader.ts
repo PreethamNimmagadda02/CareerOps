@@ -176,17 +176,29 @@ export function profileToYaml(profile: Profile): string {
   lines.push("");
 
   lines.push("compensation:");
-  const comp = profile.compensation;
-  lines.push(`  target_range: "${comp.target_range}"`);
+  // A damaged profile can hold no compensation at all.
+  const comp = (profile.compensation as Profile["compensation"] | null | undefined) ?? {
+    target_range: "",
+    currency: "",
+    minimum: "",
+    location_flexibility: "",
+  };
+  // The structured salary as the app reads it, so a damaged or injected value never reaches the AI.
+  const salary = profileSalary(profile);
+  if (salary) {
+    // The old text may still state another salary, so it is labelled as the note it now is.
+    lines.push("  # The target salary is min_amount to max_amount. salary_note is only a note.");
+    if (salary.min !== undefined) lines.push(`  min_amount: ${salary.min}`);
+    if (salary.max !== undefined) lines.push(`  max_amount: ${salary.max}`);
+    if (salary.currency) lines.push(`  currency_code: "${salary.currency}"`);
+    if (salary.period) lines.push(`  period: "${salary.period}"`);
+    if (comp.target_range?.trim()) lines.push(`  salary_note: "${comp.target_range}"`);
+  } else {
+    lines.push(`  target_range: "${comp.target_range}"`);
+  }
   lines.push(`  currency: "${comp.currency}"`);
   lines.push(`  minimum: "${comp.minimum}"`);
   lines.push(`  location_flexibility: "${comp.location_flexibility}"`);
-  // The structured salary as the app reads it, so a damaged or injected value never reaches the AI.
-  const salary = profileSalary(profile);
-  if (salary?.min !== undefined) lines.push(`  min_amount: ${salary.min}`);
-  if (salary?.max !== undefined) lines.push(`  max_amount: ${salary.max}`);
-  if (salary?.currency) lines.push(`  currency_code: "${salary.currency}"`);
-  if (salary?.period) lines.push(`  period: "${salary.period}"`);
   lines.push("");
 
   lines.push("location:");
