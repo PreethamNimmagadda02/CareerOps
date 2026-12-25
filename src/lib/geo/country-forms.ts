@@ -374,7 +374,7 @@ const ROMANCE_ADJECTIVES: readonly string[] = [
 const NOT_NAMES: readonly string[] = ["gb", "it", "hr", "ai", "qa"];
 
 /** Country names in other languages that are English adjectives: "Swiss watch industry". */
-const ENGLISH_ADJECTIVES: readonly string[] = ["swiss", "argentine"];
+const ENGLISH_ADJECTIVES: readonly string[] = ["swiss", "argentine", "somali", "filipina"];
 
 /** Slavic compounds, which name peoples: "česko-německý tým", "polsko-niemiecka firma". */
 const SLAVIC_COMPOUND = /(?<![\p{L}\p{M}])[\p{L}\p{M}]{1,20}[sc]ko\p{Pd}(?=\p{L})/giu;

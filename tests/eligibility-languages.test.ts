@@ -538,6 +538,8 @@ describe("a remote limit quoted in another language", () => {
     ["Switzerland", "Swiss watch industry"],
     ["Switzerland", "Credit Suisse account team"],
     ["Argentina", "Argentine tax law"],
+    ["Somalia", "Somali interpreter"],
+    ["Philippines", "Filipina caregiver community"],
     ["United Kingdom", "Laptop, 16 GB RAM"],
     ["China", "Fine china sales"],
   ])("still drops an English quote that isn't about %s: %s", (country, quote) => {
