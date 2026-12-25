@@ -976,11 +976,30 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
   return { countries, pinned, anywhere };
 }
 
-/** The posting asks for the right to work in a country where the user has it. */
+/** Whether a region is the EU or the EEA: the whole EU, and nothing outside its free movement. */
+function isEuOrEea(members: readonly string[]): boolean {
+  const eu = regionMembers("European Union") ?? [];
+  const eea = regionMembers("EEA") ?? [];
+  return (
+    eu.every((country) => members.includes(country)) &&
+    members.every((country) => eea.includes(country))
+  );
+}
+
+/**
+ * The posting asks for the right to work somewhere the user has it: in a country or a territory it
+ * names, or in the EU or EEA for someone who can work in all of it. One country of a wider region
+ * isn't the region: a British citizen has no right to work in "Europe".
+ */
 function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): boolean {
-  const held = new Set(rights.countries);
-  return readLimit(facts?.workAuthorization.value ?? []).read.some((places) =>
-    fitsEntry(places, rights, held),
+  const holds = (country: string): boolean =>
+    rights.countries.includes(country) || rights.countries.includes(sovereignOf(country) ?? "");
+  const { entries, read } = readLimit(facts?.workAuthorization.value ?? []);
+  return (
+    read.some(({ pinned, unpinned }) => [...pinned, ...unpinned].some(holds)) ||
+    entries
+      .flatMap((entry) => mentionedRegions(entry))
+      .some((members) => isEuOrEea(members) && members.every(holds))
   );
 }
 
@@ -993,7 +1012,7 @@ function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): 
  * count, so "Remote - LATAM" is not France). A remote limit's time zone written with a country ("US
  * time zones") adds that country, unpinned: the work can be done from there, though the job isn't
  * placed there. A user who can work nowhere needs one for every job (Ruling 3). A job pinned
- * nowhere that asks for the right to work in a country the user has it in needs none, wherever they
+ * nowhere that asks for a right to work the user has (`asksForRightsHeld`) needs none, wherever they
  * live: "Remote", "authorized to work in the United States" is a US job to a US citizen in Mexico.
  * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
  * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays

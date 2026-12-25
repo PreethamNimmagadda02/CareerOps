@@ -83,4 +83,39 @@ describe("a job with no place that asks for the right to work in the US", () => 
       "no_need",
     );
   });
+
+  // Whole-branch review, B3: a right in one country of a region isn't a right in the region.
+  it.each([
+    ["Europe", person("British citizen", "United Kingdom")],
+    ["Europe", person("German citizen", "Germany")],
+    ["EMEA", person("British citizen", "United Kingdom")],
+    ["EMEA", person("Indian citizen", "India", ["AE"])],
+    ["APAC", person("Indian citizen", "India")],
+    ["Americas", person("US Citizen", "United States")],
+    ["North America", person("Canadian citizen", "Canada")],
+    ["European Union", person("British citizen", "United Kingdom")],
+    ["European Union", person("Indian citizen", "Germany", ["DE"])],
+    ["EEA", person("Indian citizen", "Germany", ["DE"])],
+    ["US time zones", person("US Citizen", "United States")],
+  ])("doesn't take a right to work in %s as held through one country", (region, user) => {
+    const facts = read("NOT_REMOTE — none", `${region} — none`);
+    for (const location of ["", "Hybrid", "Multiple Locations"]) {
+      expect(jobNeed(facts, user, location).need).toBe("unknown");
+      expect(judgeEligibility(facts, user, location).status).toBe("check");
+    }
+  });
+
+  it.each([
+    ["EU", person("French citizen", "France")],
+    ["EEA", person("Norwegian citizen", "Norway")],
+    ["EU/EEA", person("Swiss citizen", "Switzerland")],
+    ["European Union", person("Irish citizen", "Ireland")],
+    ["EU, United Kingdom", person("British citizen", "United Kingdom")],
+    ["France", person("German citizen", "Germany")],
+    ["Greenland", person("Danish citizen", "Denmark")],
+  ])("takes a right to work in %s as held with free movement or by name", (right, user) => {
+    const facts = read("NOT_REMOTE — none", `${right} — none`);
+    expect(jobNeed(facts, user, "Hybrid").need).toBe("no_need");
+    expect(judgeEligibility(facts, user, "Hybrid").status).toBe("ok");
+  });
 });
