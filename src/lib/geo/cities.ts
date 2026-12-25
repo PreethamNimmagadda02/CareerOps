@@ -134,7 +134,7 @@ export const CITIES: readonly City[] = [
   { key: "da nang|VN", country: "VN", names: ["Da Nang", "Danang"] },
   { key: "hai phong|VN", country: "VN", names: ["Hai Phong", "Haiphong"] },
   // Thailand
-  { key: "bangkok|TH", country: "TH", names: ["Bangkok", "กรุงเทพมหานคร", "กรุงเทพฯ"] },
+  { key: "bangkok|TH", country: "TH", names: ["Bangkok", "กรุงเทพมหานคร", "กรุงเทพฯ", "กรุงเทพ"] },
   { key: "chiang mai|TH", country: "TH", names: ["Chiang Mai", "เชียงใหม่"] },
   // Malaysia
   { key: "kuala lumpur|MY", country: "MY", names: ["Kuala Lumpur"] },

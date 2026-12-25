@@ -84,6 +84,10 @@ export const COUNTRY_NAME_ALIASES: Readonly<Record<string, string>> = {
   "Falkland Islands (Malvinas)": "FK",
   "Saint Helena, Ascension and Tristan da Cunha": "SH",
   // Europe
+  Deutschlandweit: "DE",
+  Bundesweit: "DE",
+  Österreichweit: "AT",
+  Schweizweit: "CH",
   Holland: "NL",
   "The Netherlands": "NL",
   "Netherlands (Kingdom of the)": "NL",

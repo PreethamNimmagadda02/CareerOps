@@ -574,7 +574,9 @@ function legacyLimitOk(
         (codes?.test(token) ?? false) ||
         sharesTown({ ...job, folded }, towns),
     );
-    return listed || names(folded, countries);
+    if (listed || names(folded, countries)) return true;
+    // A code the tables left open, as both a country's and a state's: "Remote, IN".
+    return !limitRead && isBareCode(token) && namesCountryExactly(token, countries);
   });
 }
 
