@@ -20,21 +20,32 @@ export interface WorkPermit {
   kind: "visa" | "residence";
   /** Counts only next to "visa", "status" or "holder", or after "on" ("TN visa", not "Nashville, TN"). */
   needsVisaWord?: boolean;
+  /**
+   * A bare "No" after the name ("H-1B: No") says the user needs no sponsorship. Set only for the visa
+   * types that answer has always been read for; a "No" after any other name ("Work permit: No",
+   * "Employment Pass: No") says only that the permit isn't held.
+   */
+  answeredNo?: boolean;
 }
 
 export const WORK_PERMITS: readonly WorkPermit[] = [
   // United States
-  { names: ["H-1B"], country: "US", kind: "visa" },
+  { names: ["H-1B"], country: "US", kind: "visa", answeredNo: true },
   { names: ["H-1B1"], country: "US", kind: "visa" },
   { names: ["H-2A", "H-2B"], country: "US", kind: "visa" },
-  { names: ["L-1", "L-1A", "L-1B"], country: "US", kind: "visa" },
+  { names: ["L-1", "L-1A", "L-1B"], country: "US", kind: "visa", answeredNo: true },
   { names: ["O-1", "O-1A", "O-1B"], country: "US", kind: "visa" },
   { names: ["E-1", "E-2"], country: "US", kind: "visa" },
   { names: ["E-3"], country: "US", kind: "visa" },
-  { names: ["F-1"], country: "US", kind: "visa" },
-  { names: ["J-1"], country: "US", kind: "visa" },
-  { names: ["OPT", "Optional Practical Training"], country: "US", kind: "visa" },
-  { names: ["CPT", "Curricular Practical Training"], country: "US", kind: "visa" },
+  { names: ["F-1"], country: "US", kind: "visa", answeredNo: true },
+  { names: ["J-1"], country: "US", kind: "visa", answeredNo: true },
+  { names: ["OPT", "Optional Practical Training"], country: "US", kind: "visa", answeredNo: true },
+  {
+    names: ["CPT", "Curricular Practical Training"],
+    country: "US",
+    kind: "visa",
+    answeredNo: true,
+  },
   { names: ["TN"], country: "US", kind: "visa", needsVisaWord: true },
   { names: ["Green card", "Lawful Permanent Resident"], country: "US", kind: "residence" },
   // Open: the holder may work for any employer.
@@ -112,6 +123,8 @@ export const WORK_RIGHTS_WORDS: {
     "indefinite leave to remain",
     "ilr",
   ],
+  // "Authorized" on its own, as a visa-status answer, is a right to work too. "Not authorized" and
+  // "unauthorized" are read before these words, and a "No" after them is an answer that isn't held.
   authorized: [
     "authorized to work",
     "authorised to work",
@@ -119,6 +132,10 @@ export const WORK_RIGHTS_WORDS: {
     "right to work",
     "work authorization",
     "work authorisation",
+    "work authorized",
+    "work authorised",
+    "authorized",
+    "authorised",
   ],
   needsSponsor: [
     "sponsorship",
@@ -143,3 +160,10 @@ export const WORK_RIGHTS_WORDS: {
     "expired",
   ],
 };
+
+/**
+ * Countries where birth makes a citizen, so "US-born" or "American-born" in a citizenship answer reads
+ * as that citizenship wherever the user lives. Any other "<demonym>-born" counts only for the user's
+ * own country: being born somewhere is no claim to its citizenship.
+ */
+export const BIRTHRIGHT_CITIZENSHIP: readonly string[] = ["US"];

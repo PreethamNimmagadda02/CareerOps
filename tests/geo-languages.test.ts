@@ -5,8 +5,11 @@ import {
   LANGUAGE_ALIASES,
   LANGUAGE_LEVEL_WORDS,
   languageCode,
+  languageItems,
+  languageKey,
   languageName,
   languageOptions,
+  orList,
 } from "../src/lib/geo/languages.js";
 
 describe("languageCode", () => {
@@ -218,5 +221,51 @@ describe("loading the module", () => {
     const names = vi.spyOn(Intl, "DisplayNames");
     await import("../src/lib/geo/languages.js");
     expect(names).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe("languageKey (final review Minor 1)", () => {
+  it("gives two names of one language the same key: its code", () => {
+    expect(languageKey("German")).toBe("de");
+    expect(languageKey("Deutsch")).toBe("de");
+    expect(languageKey("  german (C1) ")).toBe("de");
+  });
+
+  it("keys a name no language has by its folded name", () => {
+    expect(languageKey("Klingon")).toBe("name:klingon");
+    expect(languageKey(" KLINGON! ")).toBe("name:klingon");
+    expect(languageKey("Klingon")).not.toBe(languageKey("Elvish"));
+  });
+});
+
+describe("languageItems (moved from the judge; final review '&' and '+')", () => {
+  it.each<[string, string[]]>([
+    ["English, Spanish", ["English", "Spanish"]],
+    ["English; Spanish / French", ["English", "Spanish", "French"]],
+    ["English and German or French", ["English", "German", "French"]],
+    ["English & Spanish", ["English", "Spanish"]],
+    ["English + Spanish", ["English", "Spanish"]],
+    ["English+Spanish", ["English", "Spanish"]],
+    ["German (B2 or above), English", ["German (B2 or above)", "English"]],
+    ["German (B2+ & fluent)", ["German (B2+ & fluent)"]],
+    ["Japanese [JLPT N2 & above] + English", ["Japanese [JLPT N2 & above]", "English"]],
+    ["German B2+", ["German B2+"]],
+    ["German B2+, English", ["German B2+", "English"]],
+    ["none", []],
+    ["N/A", []],
+    ["", []],
+  ])("splits %j outside brackets", (value, items) => {
+    expect(languageItems(value)).toEqual(items);
+  });
+});
+
+describe("orList", () => {
+  it.each<[string[], string]>([
+    [[], ""],
+    [["US"], "US"],
+    [["US", "Canada"], "US or Canada"],
+    [["US", "Canada", "Mexico"], "US, Canada or Mexico"],
+  ])("joins %j", (items, text) => {
+    expect(orList(items)).toBe(text);
   });
 });

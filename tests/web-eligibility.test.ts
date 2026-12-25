@@ -5,7 +5,7 @@ vi.mock("../src/lib/db.js", () => ({ db: {} }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
 vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
 
-import type { EligibilityFacts } from "../src/lib/eligibility.js";
+import { unknownEligibilityContext, type EligibilityFacts } from "../src/lib/eligibility.js";
 import { getProfile } from "../src/lib/profile-store.js";
 import { sponsorHistoryLine, type SponsorHistory } from "../src/lib/sponsorship.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
@@ -42,9 +42,9 @@ const SPONSOR: SponsorHistory = {
   continuingApprovals: 300,
 };
 
-const NEEDS = { need: "needs", country: "India" } as const;
-const NO_NEED = { need: "no_need", country: "India" } as const;
-const UNKNOWN = { need: "unknown", country: "" } as const;
+const NEEDS = { rights: { countries: [], known: true }, languages: [], home: ["IN"] };
+const NO_NEED = { rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] };
+const UNKNOWN = unknownEligibilityContext();
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -56,27 +56,27 @@ afterEach(() => {
 
 describe("toEligibilityView", () => {
   it("judges stored facts against the current profile", () => {
-    expect(toEligibilityView(CANNOT_SPONSOR, NEEDS, null)).toEqual({
+    expect(toEligibilityView(CANNOT_SPONSOR, NEEDS, null, null)).toEqual({
       status: "blocked",
       reasons: [{ level: "blocked", text: "Can't sponsor visas", quote: QUOTE }],
       sponsorHistory: null,
     });
 
-    const sameJobForSomeoneElse = toEligibilityView(CANNOT_SPONSOR, NO_NEED, null);
+    const sameJobForSomeoneElse = toEligibilityView(CANNOT_SPONSOR, NO_NEED, null, null);
     expect(sameJobForSomeoneElse?.status).toBe("ok");
     expect(sameJobForSomeoneElse?.reasons).toEqual([]);
   });
 
   it("adds the USCIS line only for users who need sponsorship", () => {
-    expect(toEligibilityView(facts(), NEEDS, SPONSOR)?.sponsorHistory).toBe(
+    expect(toEligibilityView(facts(), NEEDS, null, SPONSOR)?.sponsorHistory).toBe(
       sponsorHistoryLine(SPONSOR),
     );
-    expect(toEligibilityView(facts(), NO_NEED, SPONSOR)?.sponsorHistory).toBeNull();
-    expect(toEligibilityView(facts(), UNKNOWN, SPONSOR)?.sponsorHistory).toBeNull();
+    expect(toEligibilityView(facts(), NO_NEED, null, SPONSOR)?.sponsorHistory).toBeNull();
+    expect(toEligibilityView(facts(), UNKNOWN, null, SPONSOR)?.sponsorHistory).toBeNull();
   });
 
   it("shows the USCIS line before the job has eligibility facts", () => {
-    expect(toEligibilityView(null, NEEDS, SPONSOR)).toEqual({
+    expect(toEligibilityView(null, NEEDS, null, SPONSOR)).toEqual({
       status: null,
       reasons: [],
       sponsorHistory: sponsorHistoryLine(SPONSOR),
@@ -84,16 +84,16 @@ describe("toEligibilityView", () => {
   });
 
   it("returns null when there's nothing to say", () => {
-    expect(toEligibilityView(null, NEEDS, null)).toBeNull();
-    expect(toEligibilityView({ junk: 1 }, NEEDS, null)).toBeNull();
+    expect(toEligibilityView(null, NEEDS, null, null)).toBeNull();
+    expect(toEligibilityView({ junk: 1 }, NEEDS, null, null)).toBeNull();
     // Facts that don't read back are treated as no facts, so the USCIS line still shows.
-    expect(toEligibilityView({ junk: 1 }, NEEDS, SPONSOR)).toEqual({
+    expect(toEligibilityView({ junk: 1 }, NEEDS, null, SPONSOR)).toEqual({
       status: null,
       reasons: [],
       sponsorHistory: sponsorHistoryLine(SPONSOR),
     });
     // A user who doesn't need sponsorship gets no USCIS line, so nothing to show.
-    expect(toEligibilityView(null, NO_NEED, SPONSOR)).toBeNull();
+    expect(toEligibilityView(null, NO_NEED, null, SPONSOR)).toBeNull();
   });
 
   it("drops the internal reason kind from what the dashboard receives", () => {
@@ -101,8 +101,17 @@ describe("toEligibilityView", () => {
       facts({ clearance: { value: true, quote: "TS/SCI" } }),
       NEEDS,
       null,
+      null,
     );
     expect(view?.reasons.every((reason) => !("kind" in reason))).toBe(true);
+  });
+
+  it("shows the sponsor line only for a job where the user needs a sponsor", () => {
+    const onsite = facts({ remoteScope: { value: "not_remote", quote: null } });
+    expect(toEligibilityView(onsite, NO_NEED, "Bengaluru", SPONSOR)?.sponsorHistory).toBeNull();
+    expect(toEligibilityView(onsite, NO_NEED, "Austin, TX", SPONSOR)?.sponsorHistory).toBe(
+      sponsorHistoryLine(SPONSOR),
+    );
   });
 });
 
@@ -112,7 +121,7 @@ describe("loadEligibilityContext", () => {
 
     await expect(
       loadEligibilityContext("u", () => Promise.reject(new Error("dynamo down"))),
-    ).resolves.toEqual({ need: "unknown", country: "" });
+    ).resolves.toEqual(unknownEligibilityContext());
 
     expect(log).toHaveBeenCalledTimes(1);
     expect(String(log.mock.calls[0]?.join(" "))).toContain("dynamo down");
@@ -124,8 +133,9 @@ describe("loadEligibilityContext", () => {
     });
 
     await expect(loadEligibilityContext("u", read)).resolves.toEqual({
-      need: "needs",
-      country: "India",
+      rights: { countries: [], known: true },
+      languages: [],
+      home: ["IN"],
     });
     expect(read).toHaveBeenCalledWith("u");
   });
@@ -136,8 +146,9 @@ describe("loadEligibilityContext", () => {
     } as never);
 
     await expect(loadEligibilityContext("u")).resolves.toEqual({
-      need: "no_need",
-      country: "United States",
+      rights: { countries: ["US"], known: true },
+      languages: [],
+      home: ["US"],
     });
     expect(getProfile).toHaveBeenCalledWith("u");
   });
@@ -153,7 +164,11 @@ describe("rejudgeAfterProfileSave", () => {
 
     await rejudgeAfterProfileSave("u", profile);
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith("u", { need: "needs", country: "India" });
+    expect(rejudgeEligibility).toHaveBeenCalledWith("u", {
+      rights: { countries: [], known: true },
+      languages: [],
+      home: ["IN"],
+    });
   });
 
   it("skips the re-judge when the profile couldn't be read back, and says so", async () => {

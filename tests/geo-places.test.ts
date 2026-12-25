@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY } from "../src/lib/geo/cities.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
-import { clearPlaceCache, locationWithCountry, placeInfo } from "../src/lib/geo/places.js";
+import {
+  clearPlaceCache,
+  locationWithCountry,
+  placeInfo,
+  unpinnedCountries,
+} from "../src/lib/geo/places.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
 import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import {
@@ -216,7 +221,7 @@ describe("placeInfo", () => {
     ["Porto Alegre", ["BR"], ["porto alegre|BR"]],
     ["Porto", ["PT"], ["porto|PT"]],
     ["Kingston upon Thames", ["GB"], ["kingston upon thames|GB"]],
-    ["Kingston", ["JM"], ["kingston|JM"]],
+    ["Kingston, Jamaica", ["JM"], ["kingston|JM"]],
     ["Santiago de Compostela", ["ES"], ["santiago de compostela|ES"]],
     ["Santiago de Querétaro", ["MX"], ["queretaro|MX"]],
     ["Santiago de los Caballeros", ["DO"], ["santiago de los caballeros|DO"]],
@@ -427,7 +432,8 @@ describe("placeInfo", () => {
     // After a state name, a code reads against the state's country, as after a city.
     ["Indiana, IN", ["US"]],
     ["California, CA", ["US"]],
-    ["Ontario, CA", ["CA"]],
+    // Fix round 2, N3: Ontario, California, or the province.
+    ["Ontario, CA", ["CA", "US"]],
     ["Bavaria, DE", ["DE"]],
     ["Georgia, GA", ["US"]],
     ["Punjab, PK", ["PK"]],
@@ -454,13 +460,39 @@ describe("placeInfo", () => {
 
   it.each<Row>([
     ["Lahore, Punjab, Pakistan", ["PK"], ["lahore|PK"]],
-    ["Victoria, BC", ["CA"], []],
+    ["Victoria, BC", ["CA"], ["victoria|CA"]],
     ["Birmingham, Alabama", ["US"], []],
     ["Perth, Scotland", ["GB"], []],
     ["Hyderabad, Sindh, Pakistan", ["PK"], []],
     ["London, Canada", ["CA"], []],
   ])("drops a city or state the next place contradicts: %j", (text, countries, cities) => {
     expect(placeInfo(text)).toEqual(place(countries, cities));
+  });
+
+  it.each<CountriesRow>([
+    // Twin towns: on its own the name gives no country; beside its state or country, that one.
+    ["Kingston", []],
+    ["Kingston, ON", ["CA"]],
+    ["Kingston, Jamaica", ["JM"]],
+    ["Victoria", []],
+    ["Victoria, BC", ["CA"]],
+  ])("a name two countries' towns share gives neither on its own: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it.each<CountriesRow>([
+    // A name shared with a smaller place keeps only the hub on its own; beside a state or country
+    // that contradicts it, the hub is dropped.
+    ["Perth", ["AU"]],
+    ["Perth, WA", ["AU"]],
+    ["Perth, Scotland", ["GB"]],
+    ["Hyderabad", ["IN"]],
+    ["Hyderabad, Telangana", ["IN"]],
+    ["Hyderabad, India", ["IN"]],
+    ["Hyderabad, Sindh", ["PK"]],
+    ["Karachi, Sindh", ["PK"]],
+  ])("a hub name reads as the hub unless its state says otherwise: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
   });
 
   it.each<Row>([
@@ -1412,5 +1444,189 @@ describe("locationWithCountry on a role open to anywhere (Ruling final minors, M
   ])("leaves %j unchanged on a %j board", (location, code) => {
     expect(locationWithCountry(location, code)).toBe(location);
     expect(placeInfo(locationWithCountry(location, code)).remoteCountries).toBe("anywhere");
+  });
+});
+
+describe("Part 2 Task 3: places.ts follow-ups from Part 1", () => {
+  // NB-3: "XX, K" in brackets, where XX is also a country's own code and no city or state comes
+  // before it, reads both, erring open.
+  it.each<CountriesRow>([
+    ["Remote (IN, US)", ["IN", "US"]],
+    ["(DE, US)", ["DE", "US"]],
+    ["Remote (CA, US)", ["CA", "US"]],
+    // A code that is no country's own, or a city or state before the pair, keeps K alone.
+    ["Remote (TX, US)", ["US"]],
+    ["Atlanta (GA, US)", ["US"]],
+    ["Austin, TX, US", ["US"]],
+    ["Remote, CA, US", ["US"]],
+    ["CA, US", ["US"]],
+  ])("NB-3: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it("NB-3: a bracketed pair limits a remote role to both", () => {
+    expect(placeInfo("Remote (IN, US)")).toEqual(remotePlace(["IN", "US"], ["IN", "US"]));
+  });
+
+  // Hong Kong and Macau have their own codes: written with China, the place's own code wins.
+  it.each<CountriesRow>([
+    ["Hong Kong, China", ["HK"]],
+    ["Macau, China", ["MO"]],
+    ["Macao, China", ["MO"]],
+    ["Hong Kong (China)", ["HK"]],
+    ["Macau - China", ["MO"]],
+    // Fix round 1, Important 1: only the place-first order is an address ("China, Hong Kong" is two places).
+    ["China, Hong Kong", ["CN", "HK"]],
+    ["Hong Kong, CN", ["HK"]],
+    ["HK, China", ["HK"]],
+    ["香港, 中国", ["HK"]],
+    ["Kowloon, Hong Kong", ["HK"]],
+    // Listed with China, both are places.
+    ["Hong Kong and China", ["HK", "CN"]],
+    ["Hong Kong or Shenzhen, China", ["HK", "CN"]],
+    ["Shanghai, China", ["CN"]],
+  ])("HK/MO: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  it("Bharat is India", () => {
+    expect(placeInfo("Bharat").countries).toEqual(["IN"]);
+    expect(placeInfo("Remote - Bharat")).toEqual(remotePlace(["IN"], ["IN"]));
+  });
+
+  // NB-5: a country listed with a run of codes that are all both a country's and a US state's
+  // ("GA, AL") is a place the job may be, never one it is pinned to.
+  it.each<readonly [string, readonly string[]]>([
+    ["Remote in GA, AL, or Canada", ["CA"]],
+    ["GA, AL, or Canada", ["CA"]],
+    ["GA/PA or Canada", ["CA"]],
+  ])("NB-5: %j names %j, but none outright", (text, countries) => {
+    const info = placeInfo(text);
+    expect(info.countries).toEqual(countries);
+    expect(info.namedCountries).toEqual([]);
+  });
+
+  it("NB-5: the remote limit still holds the country", () => {
+    expect(placeInfo("Remote in GA, AL, or Canada").remoteCountries).toEqual(["CA"]);
+  });
+
+  it("NB-5: a run with a code that is no country's still names its countries", () => {
+    const info = placeInfo("Remote in GA, TX, or Canada");
+    expect(info.countries).toEqual(["US", "CA"]);
+    expect(info.namedCountries).toEqual(["US", "CA"]);
+  });
+});
+
+describe("locationWithCountry beside a place with its own code (Part 2 Task 3)", () => {
+  it("leaves a place written with the board's country as it is", () => {
+    expect(locationWithCountry("Hong Kong, China", "CN")).toBe("Hong Kong, China");
+    expect(locationWithCountry("Macau", "CN")).toBe("Macau");
+    expect(locationWithCountry("Hong Kong", "HK")).toBe("Hong Kong");
+    expect(locationWithCountry("Shanghai", "CN")).toBe("Shanghai");
+    expect(locationWithCountry("Hong Kong", "CN")).toBe("Hong Kong");
+    expect(locationWithCountry("Shanghai", "HK")).toBe("Shanghai, Hong Kong SAR China");
+  });
+});
+
+describe("Part 2 Task 3 fix round 1: places.ts", () => {
+  // Important 1: the place with its own code wins only when it comes first.
+  it.each<CountriesRow>([
+    ["Shanghai, China, Hong Kong", ["CN", "HK"]],
+    ["Beijing, China, Hong Kong", ["CN", "HK"]],
+    ["Shenzhen, China, Hong Kong", ["CN", "HK"]],
+    ["Guangzhou, China, Hong Kong SAR", ["CN", "HK"]],
+    ["Beijing, China, Macau", ["CN", "MO"]],
+    ["Shanghai, China - Hong Kong", ["CN", "HK"]],
+    ["Hong Kong, China", ["HK"]],
+    ["Macau, China", ["MO"]],
+  ])("Important 1: %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
+  });
+
+  // Important 2: a code that overrules the city or state before it is a guess. Its countries stay
+  // where they were, but it names none outright.
+  it.each<readonly [string, readonly string[]]>([
+    ["Milano (MI)", ["US"]],
+    ["20121 Milano MI", ["US"]],
+    ["Bologna (BO)", ["BO"]],
+    ["Genova (GE)", ["GE"]],
+    ["Geneva, GE", ["GE"]],
+    ["Basel, BS", ["BS"]],
+    ["Johannesburg, GP", ["GP"]],
+    ["Beijing, BJ", ["BJ"]],
+    ["Kuala Lumpur, KL", ["IN"]],
+    ["Bogota, DC", ["US"]],
+    ["Barcelona, CT", ["US"]],
+    ["Paris, TX", ["US"]],
+    ["Dublin OH", ["US"]],
+    // A bracketed code after a place the reader doesn't know is a guess too.
+    ["Cagliari (CA)", ["US"]],
+    ["Brescia (BS)", ["BS"]],
+    // A state followed by its country's code that is also a US state code: "Ontario, CA" may be
+    // Ontario, California (fix round 2, N3: so it reads the US too).
+    ["Ontario, CA", ["CA", "US"]],
+    ["Ontario, CA 91761", ["CA", "US"]],
+  ])("Important 2: %j keeps %j but names nothing outright", (text, countries) => {
+    const info = placeInfo(text);
+    expect(info.countries).toEqual(countries);
+    expect(info.namedCountries).toEqual([]);
+  });
+
+  it.each<readonly [string, readonly string[]]>([
+    ["Austin, TX", ["US"]],
+    ["Cambridge, MA", ["US"]],
+    ["Bangalore, IN", ["IN"]],
+    ["Toronto, CA", ["CA"]],
+    ["Toronto, Ontario, CA", ["CA"]],
+    ["Ontario, CA, US", ["US"]],
+    ["Plano, TX", ["US"]],
+    ["Indiana, IN", ["US"]],
+    ["Berlin IT", ["DE"]],
+    ["Paris, TX | Berlin", ["DE"]],
+  ])("Important 2: %j still names %j", (text, named) => {
+    expect(placeInfo(text).namedCountries).toEqual(named);
+  });
+
+  it("Important 2: an excluded guess still excludes no country", () => {
+    expect(placeInfo("Remote - Worldwide except Paris, TX").remoteCountries).toBe("anywhere");
+  });
+
+  // Minor 5: a place named only beside unsure codes still names its country for the board.
+  it.each<readonly [string, string]>([
+    ["GA, AL, United States", "US"],
+    ["Remote in GA, AL, or Canada", "CA"],
+    ["Paris, TX", "US"],
+    ["Ontario, CA", "CA"],
+  ])("Minor 5: leaves %j unchanged on a %j board", (location, code) => {
+    expect(locationWithCountry(location, code)).toBe(location);
+  });
+});
+
+describe("Part 2 Task 3 fix round 2: places.ts", () => {
+  // N3: a state written with its country's code that is also a US state code, where a US town of
+  // that name is in that state, keeps the US reading too, unpinned.
+  it.each(["Ontario, CA", "Ontario, CA 91761", "Ontario (CA)", "Remote - Ontario, CA"])(
+    "N3: %j reads Canada and the US, naming neither outright",
+    (text) => {
+      const info = placeInfo(text);
+      expect(info.countries).toEqual(["CA", "US"]);
+      expect(info.namedCountries).toEqual([]);
+      expect(unpinnedCountries(info)).toEqual(["CA", "US"]);
+    },
+  );
+
+  it.each<CountriesRow>([
+    ["Toronto, Ontario, CA", ["CA"]],
+    ["Ontario, CA, Canada", ["CA"]],
+    ["Ontario, CA, USA", ["US"]],
+    ["Karnataka, IN", ["IN"]],
+    ["Maharashtra, IN", ["IN"]],
+    ["British Columbia, CA", ["CA"]],
+    ["Quebec, CA", ["CA"]],
+    ["Hesse, DE", ["DE"]],
+    ["Paris, TX", ["US"]],
+    ["Milano (MI)", ["US"]],
+  ])("N3: %j still reads only %j", (text, countries) => {
+    expect(placeInfo(text).countries).toEqual(countries);
   });
 });

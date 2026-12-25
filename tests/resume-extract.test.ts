@@ -6,8 +6,11 @@ import {
   normalizeCv,
   normalizeExtraction,
   normalizeProfile,
+  SCHEMA_HINT,
 } from "../web/lib/resume-extract.ts";
 import type { ExtractedProfile } from "../web/lib/resume-extract.ts";
+import { eligibilityContext, judgeEligibility } from "../src/lib/eligibility.ts";
+import type { Profile } from "../src/lib/profile-store.ts";
 
 describe("fillEmpty — scalars", () => {
   it("keeps a non-empty target value over the source", () => {
@@ -400,5 +403,175 @@ describe("normalizeCv — consistency & coercion", () => {
       { language: "English", proficiency: "" },
       { language: "French", proficiency: "Fluent" },
     ]);
+  });
+});
+
+describe("work countries and languages from a résumé", () => {
+  it("turns stated citizenship and residence into work countries", () => {
+    const p = normalizeProfile({
+      location: { citizenship: ["Indian"], permanent_residence: ["Canada"] },
+    });
+    expect(p.location.work_countries).toEqual(["CA", "IN"]);
+  });
+
+  it.each<[string, "citizenship" | "permanent_residence", string[]]>([
+    ["Indian citizen", "citizenship", ["IN"]],
+    ["Canadian PR", "permanent_residence", ["CA"]],
+    ["Green card", "permanent_residence", ["US"]],
+    ["US citizen", "citizenship", ["US"]],
+    ["Indian", "citizenship", ["IN"]],
+    ["Canada", "permanent_residence", ["CA"]],
+    ["Martian", "citizenship", []],
+    ["Martian citizen", "citizenship", []],
+  ])("reads %j under %s as %j", (entry, field, expected) => {
+    const p = normalizeProfile({ location: { [field]: [entry] } });
+    expect(p.location.work_countries).toEqual(expected);
+  });
+
+  it('reads "EU passport" as the countries a citizen of the EU can work in', () => {
+    const { work_countries } = normalizeProfile({
+      location: { citizenship: ["EU passport"] },
+    }).location;
+    expect(work_countries).toEqual(expect.arrayContaining(["DE", "FR", "IE", "NL"]));
+    expect(work_countries).not.toContain("GB");
+    expect(work_countries).toEqual([...work_countries].sort());
+  });
+
+  it("reads the prompt's own example phrases together, once each", () => {
+    const { work_countries } = normalizeProfile({
+      location: {
+        citizenship: ["Indian citizen", "India"],
+        permanent_residence: ["Canadian PR", "Green card"],
+      },
+    }).location;
+    expect(work_countries).toEqual(["CA", "IN", "US"]);
+  });
+
+  it("leaves work countries empty when the résumé says nothing or something unreadable", () => {
+    expect(normalizeProfile({}).location.work_countries).toEqual([]);
+    expect(
+      normalizeProfile({ location: { citizenship: ["Martian"] } }).location.work_countries,
+    ).toEqual([]);
+  });
+
+  it("copies the résumé's languages into the profile", () => {
+    const { profile } = normalizeExtraction({
+      cv: { languages: [{ language: "Hindi", proficiency: "Native" }, "English"] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Hindi", level: "Native" },
+      { name: "English", level: "" },
+    ]);
+  });
+
+  it("has no languages when the résumé lists none", () => {
+    expect(normalizeExtraction({}).profile.candidate.languages).toEqual([]);
+    expect(normalizeProfile({}).candidate.languages).toEqual([]);
+  });
+
+  it("keeps work countries the user already saved", () => {
+    const merged = fillEmpty(
+      { location: { work_countries: ["GB"] } },
+      { location: { work_countries: ["IN"] } },
+    );
+    expect(merged.location.work_countries).toEqual(["GB"]);
+  });
+
+  it("fills work countries the user hasn't set", () => {
+    const merged = fillEmpty(
+      { location: { work_countries: [] as string[] } },
+      { location: { work_countries: ["IN"] } },
+    );
+    expect(merged.location.work_countries).toEqual(["IN"]);
+  });
+
+  it("asks the model for citizenship and residence", () => {
+    expect(SCHEMA_HINT).toContain('"citizenship": []');
+    expect(SCHEMA_HINT).toContain('"permanent_residence": []');
+  });
+});
+
+describe("final review I3: the language the résumé is written in", () => {
+  it("asks the model which language the résumé itself is written in", () => {
+    expect(SCHEMA_HINT).toContain('"resume_language": ""');
+    expect(() => JSON.parse(SCHEMA_HINT)).not.toThrow();
+  });
+
+  it("adds it to the profile's languages when the résumé's list lacks it", () => {
+    const { profile, cv } = normalizeExtraction({
+      resume_language: "English",
+      cv: { languages: [{ language: "Spanish", proficiency: "Conversational" }] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Spanish", level: "Conversational" },
+      { name: "English", level: "" },
+    ]);
+    // The CV's own list stays what the résumé says.
+    expect(cv.languages).toEqual([{ language: "Spanish", proficiency: "Conversational" }]);
+  });
+
+  it("names a language given by its code in English", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "de",
+      cv: { languages: ["English"] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "English", level: "" },
+      { name: "German", level: "" },
+    ]);
+  });
+
+  it.each([
+    ["English", [{ language: "English", proficiency: "Native" }]],
+    ["english", ["ENGLISH (fluent)"]],
+    ["EN", ["English"]],
+    ["English", ["Hindi, English"]],
+    ["English", ["Hindi & English"]],
+  ])("adds nothing when %j is already listed in %j", (written, languages) => {
+    const { profile } = normalizeExtraction({ resume_language: written, cv: { languages } });
+    expect(profile.candidate.languages).toHaveLength(languages.length);
+  });
+
+  it.each(["", "Martian", "  ", 42, null])("adds nothing for %j", (written) => {
+    const { profile } = normalizeExtraction({
+      resume_language: written,
+      cv: { languages: ["Spanish"] },
+    });
+    expect(profile.candidate.languages).toEqual([{ name: "Spanish", level: "" }]);
+  });
+
+  it("adds it when the résumé lists no languages at all", () => {
+    const { profile, cv } = normalizeExtraction({ resume_language: "English" });
+    expect(profile.candidate.languages).toEqual([{ name: "English", level: "" }]);
+    expect(cv.languages).toEqual([]);
+    expect(
+      normalizeExtraction({ resume_language: "German", cv: { languages: [] } }).profile.candidate
+        .languages,
+    ).toEqual([{ name: "German", level: "" }]);
+  });
+
+  it("a US citizen whose English résumé lists only Spanish passes an English-only job", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "English",
+      cv: { languages: [{ language: "Spanish", proficiency: "Conversational" }] },
+    });
+    const saved = {
+      location: { country: "United States", visa_status: "US citizen" },
+      candidate: { languages: profile.candidate.languages },
+    } as unknown as Profile;
+    const quote = "Excellent written and spoken English";
+    const verdict = judgeEligibility(
+      {
+        sponsorship: { value: "no", quote: "We can't sponsor visas" },
+        workAuthorization: { value: [], quote: null },
+        minYears: { value: null, quote: null },
+        clearance: { value: false, quote: null },
+        remoteScope: { value: "not_remote", quote: null },
+        languages: { value: ["English"], quote },
+      },
+      eligibilityContext(saved),
+      "Austin, TX",
+    );
+    expect(verdict).toEqual({ status: "ok", reasons: [] });
   });
 });

@@ -49,13 +49,20 @@ import {
   WORLDWIDE_WORDS,
 } from "../world-words.js";
 import { CITIES, CITY_CODES, CITY_CODES_BESIDE_A_CITY, type City } from "./cities.js";
-import { ALPHA3_CODES, COUNTRY_CODES, countryName, countryNameIndex } from "./countries.js";
+import {
+  ALPHA3_CODES,
+  COUNTRY_CODES,
+  countryName,
+  countryNameIndex,
+  WRITTEN_WITH_COUNTRY,
+} from "./countries.js";
 import { foldText, foldTextKeepingCase, nameKey, unicodeWordPattern } from "./fold.js";
 import { REGIONS, type Region } from "./regions.js";
 import {
   SHARED_SUBDIVISION_NAMES,
   SUBDIVISIONS,
   subdivisionCountriesForCode,
+  US_TOWNS_NAMED_AFTER_STATES,
 } from "./subdivisions.js";
 
 /** Frozen, and shared between callers: read it, don't change it. */
@@ -146,6 +153,14 @@ interface Mention {
   /** A name with several candidate countries that nothing has settled. */
   ambiguous: boolean;
   dropped: boolean;
+  /**
+   * A place the job may be, never one it is pinned to: a country listed with a run of codes that
+   * could each be a country or a US state ("GA, AL, or Canada"; Part 1 NB-5); a code that overrules
+   * the city or state before it ("Milano (MI)", "Paris, TX"), or that follows an unknown place in
+   * brackets ("Cagliari (CA)"); a state and its country's code that is also a US state code
+   * ("Ontario, CA", which reads the US too where a US town of that name is in that state).
+   */
+  unpinned: boolean;
 }
 
 /** Phrases as words, by their first word. */
@@ -172,6 +187,11 @@ interface Reading {
   readonly countries: readonly string[];
   /** Countries implied by a region, A–Z. */
   readonly regionCountries: readonly string[];
+  /**
+   * Countries an unpinned mention names (`Mention.unpinned`): counted with a region's, never as
+   * named outright.
+   */
+  readonly unpinnedCountries: readonly string[];
   readonly cities: readonly string[];
   /** The mention names a country itself, as "Brazil" or "BR" does and "São Paulo" or "Texas" doesn't. */
   readonly namesCountry: boolean;
@@ -208,6 +228,8 @@ const LIST_GAP = /^[\s,/&+]*$/u;
 const LIST_MARK = /[,/&+]/u;
 /** Two items joined by a comma alone: "XX, K", as in an address. */
 const COMMA_GAP = /^\s*,\s*$/u;
+/** What an address puts between a place and its country: spaces, commas, colons, dashes and brackets. */
+const ADDRESS_GAP = /^[\s,:\-–—()[\]（）［］【】]*$/u;
 const SPACES = /^\s+$/u;
 /**
  * The most joining words and articles between a code and the country name it is listed with
@@ -602,6 +624,9 @@ function tokenize(part: string): Token[] {
   return tokens.map((token, at) => ({ ...token, timeZone: timeZone[at] === true }));
 }
 
+/** An upper-case first letter ("Como", "COMO"). */
+const STARTS_WITH_CAPITAL = /^\p{Lu}/u;
+
 function isCapitals(raw: string): boolean {
   return raw === raw.toUpperCase() && raw !== raw.toLowerCase();
 }
@@ -692,6 +717,7 @@ function nameMention(
     countries: candidates.length === 1 ? candidates : [],
     ambiguous: candidates.length > 1,
     dropped: false,
+    unpinned: false,
   };
 }
 
@@ -714,6 +740,7 @@ function codeMention(
     countries: [],
     ambiguous: false,
     dropped: false,
+    unpinned: false,
   };
 }
 
@@ -754,11 +781,14 @@ function longestName(
     const run = tokens.slice(start, start + length);
     const entries = names.get(run.map((token) => token.fold).join(" "));
     if (entries === undefined) continue;
-    // Region acronyms that are words ("SEA", "DACH") count only in capitals.
+    // Region acronyms that are words ("SEA", "DACH") count only in capitals, and city names that
+    // are words ("Como") only with a capital.
     const capitals = run.every((token) => isCapitals(token.raw));
-    const usable = entries.filter(
-      (entry) => entry.kind !== "region" || !entry.capitalsOnly || capitals,
-    );
+    const capitalised = STARTS_WITH_CAPITAL.test(run[0]?.raw ?? "");
+    const usable = entries.filter((entry) => {
+      if (entry.kind === "region") return !entry.capitalsOnly || capitals;
+      return entry.kind !== "city" || !entry.city.capitalOnly || capitalised;
+    });
     if (usable.length > 0) return { end: start + length, entries: usable };
   }
   return null;
@@ -1006,6 +1036,50 @@ function withCityCodesBesideCities(tokens: readonly Token[], mentions: Mention[]
   });
 }
 
+/** WRITTEN_WITH_COUNTRY's place a mention names alone, by name or code ("Hong Kong", "HK"), else undefined. */
+function ownCodePlace(mention: Mention): string | undefined {
+  const [place, ...others] = mention.code === null ? mention.candidates : ownCountry(mention.code);
+  if (place === undefined || others.length > 0) return undefined;
+  return Object.hasOwn(WRITTEN_WITH_COUNTRY, place) ? place : undefined;
+}
+
+/** The mention is that country and nothing else, by name or by its own code ("China", "CN"). */
+function onlyCountry(mention: Mention, country: string): boolean {
+  if (mention.code !== null) return ownCountry(mention.code).includes(country);
+  return (
+    mention.entries.length > 0 &&
+    mention.entries.every((entry) => entry.kind === "country" && entry.country === country)
+  );
+}
+
+/**
+ * Two mentions written as a place and its country: next to each other, with nothing but spaces,
+ * commas, colons, dashes or brackets between ("Hong Kong, China", "Macau - China", "Hong Kong
+ * (China)"). Joining words and list marks make a list instead ("Hong Kong and China").
+ */
+function writtenAsAddress(tokens: readonly Token[], left: Mention, right: Mention): boolean {
+  return right.first === left.last + 1 && ADDRESS_GAP.test(tokens[right.first]?.gap ?? "");
+}
+
+/**
+ * A place with its own code written as an address with the country it belongs to, the place
+ * first ("Hong Kong, China", "Hong Kong, CN", "Macau - China"): the country's mention reads as the
+ * place, so the place's own code wins and no rule sets the two against each other. The country
+ * first is two places ("China, Hong Kong", "Shanghai, China, Hong Kong").
+ */
+function withOwnCodePlaces(tokens: readonly Token[], mentions: readonly Mention[]): Mention[] {
+  return mentions.map((mention, at) => {
+    const before = mentions[at - 1];
+    const place = before === undefined ? undefined : ownCodePlace(before);
+    if (before === undefined || place === undefined) return mention;
+    if (!onlyCountry(mention, WRITTEN_WITH_COUNTRY[place] ?? "")) return mention;
+    if (!writtenAsAddress(tokens, before, mention)) return mention;
+    return nameMention(mention.first, mention.last, mention.offset, [
+      { kind: "country", country: place },
+    ]);
+  });
+}
+
 /**
  * The name mention a list joins to token `at` on one side (`step` 1 is after it, -1 before it):
  * past at most MAX_LIST_LINKS joining words or articles, over gaps of spaces and list marks
@@ -1153,6 +1227,8 @@ interface CodeContext {
   readonly tokens: readonly Token[];
   /** The nearest mention before the code that is still standing. */
   readonly before: Mention | undefined;
+  /** `before` and the code are the only places: none stands before `before` or comes after the code. */
+  readonly onlyPair: boolean;
   /** An earlier segment holds a token that is neither filler nor part of a standing mention. */
   readonly unknownPlaceBefore: () => boolean;
   /** Drops the mention right before the code (R2). */
@@ -1169,6 +1245,18 @@ function readAfterUnknownPlace(
   if (country && withSubdivision.length === 0) return [code];
   if (!country && withSubdivision.length === 1) return [...withSubdivision];
   return [];
+}
+
+/** True when a US town with the state's name lies in the US state `code` names ("Ontario, CA"). */
+function isUsTownNamedAfter(tokens: readonly Token[], state: Mention, code: string): boolean {
+  const name = tokens
+    .slice(state.first, state.last + 1)
+    .map((token) => token.fold)
+    .join(" ");
+  return (
+    Object.hasOwn(US_TOWNS_NAMED_AFTER_STATES, name) &&
+    (US_TOWNS_NAMED_AFTER_STATES[name] ?? []).includes(code)
+  );
 }
 
 /** R1 for alpha-3 codes, the "K-XX" exception, then R2–R4. Returns the code's countries. */
@@ -1213,6 +1301,17 @@ function readCode(mention: Mention, context: CodeContext): string[] {
     }
     if (country && before.candidates.includes(code)) {
       narrow(before, [code]);
+      // A state followed by its country's code that is also a US state code may be a US town
+      // named after the state ("Ontario, CA" is Ontario, California, or the province): unpinned.
+      if (isPureSubdivision(before) && withSubdivision.includes(FIRST_COUNTRY_FOR_CODE)) {
+        before.unpinned = true;
+        mention.unpinned = true;
+        // Where that US town is known and no other place settles which it is, both are read:
+        // "Toronto, Ontario, CA" and "Ontario, CA, Canada" are the province.
+        if (context.onlyPair && isUsTownNamedAfter(tokens, before, code)) {
+          return [code, FIRST_COUNTRY_FOR_CODE];
+        }
+      }
       return [code];
     }
     // The code contradicts the place: drop it and read the code after an unknown place, which
@@ -1224,6 +1323,9 @@ function readCode(mention: Mention, context: CodeContext): string[] {
       return [];
     }
     context.dropBefore();
+    // The code overrules the place, so its reading is a guess ("Milano (MI)" is no US town, though
+    // "Paris, TX" is): its countries stay, but it pins none.
+    mention.unpinned = true;
     return afterUnknown;
   }
 
@@ -1246,7 +1348,12 @@ function readCode(mention: Mention, context: CodeContext): string[] {
     }
   }
 
-  if (context.unknownPlaceBefore()) return readAfterUnknownPlace(code, country, withSubdivision);
+  if (context.unknownPlaceBefore()) {
+    // A code in brackets after a place the reader doesn't know is a guess too: "Cagliari (CA)" is
+    // the province of Cagliari, not California.
+    if (OPENING_BRACKET.test(tokens[mention.first]?.gap ?? "")) mention.unpinned = true;
+    return readAfterUnknownPlace(code, country, withSubdivision);
+  }
 
   // R4: nothing place-like before it, or it follows a country, region or subdivision.
   if (country) return [code];
@@ -1279,7 +1386,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
   // The first code with nothing place-like before it, when it is also a US state code.
   let lone: Mention | undefined;
 
-  for (const mention of mentions) {
+  for (const [index, mention] of mentions.entries()) {
     if (mention.code === null) {
       standing.push(mention);
       continue;
@@ -1292,6 +1399,7 @@ function readCodes(tokens: readonly Token[], mentions: readonly Mention[]): void
       : readCode(mention, {
           tokens,
           before,
+          onlyPair: standing.length === 1 && index === mentions.length - 1,
           unknownPlaceBefore: () => firstUnknownSegment < segment,
           dropBefore: () => {
             if (before !== undefined) drop(before);
@@ -1404,10 +1512,14 @@ function listedWithCountryName(
  *   code but K is one of K's subdivision codes: K alone, as in an address ("Remote, CA, US" is
  *   the US). "K, XX" reads K alone too, unless XX is also a country's own code: then both are
  *   read, erring open ("US, TX" is the US; "US, LA" is the US and Laos). The US is tried first.
+ *   A pair "XX, K" that opens a bracket, with no city or state before it in the part, reads both
+ *   too when XX is a country's own code ("Remote (IN, US)" is India and the US; Part 1 NB-3).
  * - Every member a subdivision code of FIRST_COUNTRY_FOR_CODE, or a city code of a city there:
  *   that country when one member is no country code ("IN, IL, OH", "TX, CA", "LA, SF"); none of
  *   them when every member is also a country code ("GA/PA" is Georgia and Pennsylvania or Gabon
- *   and Panama), so the limit is unknown, which never blocks.
+ *   and Panama), so the limit is unknown, which never blocks. A country listed with such a run
+ *   ("GA, AL, or Canada") is then a place the job may be, but never one it is pinned to
+ *   (`Mention.unpinned`; Part 1 NB-5).
  * - Otherwise, a run that names a country that isn't a time zone ("ES, PT", "DE, NL") reads every
  *   code a rule left unread as its own country, a time zone's letters included ("PT").
  * Linear in the number of mentions.
@@ -1415,6 +1527,17 @@ function listedWithCountryName(
 function readCodeRuns(tokens: readonly Token[], mentions: readonly Mention[]): Set<Mention> {
   const settled = new Set<Mention>();
   const members = mentions.map((mention) => runMember(tokens, mention));
+  // Whether a city or state stands before a mention, read once over the part as the runs settle:
+  // a mention behind `start` is settled for good.
+  let scanned = 0;
+  let cityOrStateSeen = false;
+  const cityOrStateBefore = (at: number): boolean => {
+    for (; scanned < at; scanned += 1) {
+      const mention = mentions[scanned];
+      if (mention !== undefined && isCityOrState(mention)) cityOrStateSeen = true;
+    }
+    return cityOrStateSeen;
+  };
   let start = 0;
   while (start < mentions.length) {
     if (members[start] === null) {
@@ -1436,17 +1559,62 @@ function readCodeRuns(tokens: readonly Token[], mentions: readonly Mention[]): S
         listedWithCountryName(tokens, mentions[start - 1], first) ||
         listedWithCountryName(tokens, mentions[end + 1], last);
       const run = members.slice(start, end + 1).filter((member) => member !== null);
-      settleRun(run, commas && !inList, settled);
+      const commaPair = commas && !inList;
+      const bracketPair =
+        commaPair &&
+        end === start + 1 &&
+        OPENING_BRACKET.test(tokens[first.first]?.gap ?? "") &&
+        !cityOrStateBefore(start);
+      if (settleRun(run, commaPair, bracketPair, settled)) {
+        unpinListedNames(tokens, mentions, start, end);
+      }
     }
     start = end + 1;
   }
   return settled;
 }
 
-/** Reads one run of two or more members (see `readCodeRuns`). */
-function settleRun(run: readonly RunMember[], commaPair: boolean, settled: Set<Mention>): void {
+/** A standing city or state, by name or by a code that read as no country's own. */
+function isCityOrState(mention: Mention): boolean {
+  if (mention.dropped) return false;
+  return mention.code === null ? readsAgainstCode(mention) : !namesCountry(mention);
+}
+
+/**
+ * Marks the country names listed with the run of mentions `start`–`end`, on either side and
+ * along the list, as unpinned (Part 1 NB-5). Each name is walked to once from each side.
+ */
+function unpinListedNames(
+  tokens: readonly Token[],
+  mentions: readonly Mention[],
+  start: number,
+  end: number,
+): void {
+  for (const step of [-1, 1] as const) {
+    let edge = step < 0 ? start : end;
+    for (let next = edge + step; ; next += step) {
+      const name = mentions[next];
+      const member = mentions[edge];
+      if (name === undefined || member === undefined) break;
+      if (!listedWithCountryName(tokens, name, member)) break;
+      name.unpinned = true;
+      edge = next;
+    }
+  }
+}
+
+/**
+ * Reads one run of two or more members (see `readCodeRuns`). Returns true when every member is
+ * both a country's code and a US state's, so the run reads as none of them.
+ */
+function settleRun(
+  run: readonly RunMember[],
+  commaPair: boolean,
+  bracketPair: boolean,
+  settled: Set<Mention>,
+): boolean {
   const codes = run.filter((member) => member.kind === "code");
-  if (codes.length === 0) return;
+  if (codes.length === 0) return false;
   const settle = (member: RunMember, countries: string[]): void => {
     member.mention.countries = countries;
     member.mention.dropped = countries.length === 0;
@@ -1454,8 +1622,11 @@ function settleRun(run: readonly RunMember[], commaPair: boolean, settled: Set<M
   };
   const country = commaPair ? runCountry(run) : null;
   if (country !== null) {
-    for (const member of codes) settle(member, [country]);
-    return;
+    for (const member of codes) {
+      const own = bracketPair ? ownCountry(member.mention.code ?? "") : [];
+      settle(member, own.length > 0 ? own : [country]);
+    }
+    return false;
   }
   const inFirstCountry = run.every((member) =>
     member.kind === "code"
@@ -1467,7 +1638,7 @@ function settleRun(run: readonly RunMember[], commaPair: boolean, settled: Set<M
       (member) => member.kind === "city" || ownCountry(member.mention.code ?? "").length === 0,
     );
     for (const member of codes) settle(member, certain ? [FIRST_COUNTRY_FOR_CODE] : []);
-    return;
+    return !certain;
   }
   const namesACountry = run.some(
     (member) =>
@@ -1476,12 +1647,13 @@ function settleRun(run: readonly RunMember[], commaPair: boolean, settled: Set<M
         ownCountry(member.mention.code ?? "").length > 0 &&
         !isTimeZone(member.mention.code ?? "")),
   );
-  if (!namesACountry) return;
+  if (!namesACountry) return false;
   for (const member of codes) {
     const own = ownCountry(member.mention.code ?? "");
     if (member.mention.countries.length === 0 && own.length > 0) settle(member, own);
     else settled.add(member.mention);
   }
+  return false;
 }
 
 /**
@@ -1669,7 +1841,8 @@ function isCountryLike(mention: Mention): boolean {
  * R6: a city, or a name that is only a subdivision, directly followed by a country, subdivision
  * or code whose countries (or, unresolved, whose candidates) are none of its candidates, is
  * dropped ("Paris, Texas", "Victoria, BC", "Athens, Georgia"). Read right to left, so a dropped name never contradicts the one before it
- * ("Lahore, Punjab, Pakistan").
+ * ("Lahore, Punjab, Pakistan"). A place with its own code is not contradicted by the country it
+ * belongs to ("Hong Kong and China" names both).
  */
 function dropContradicted(mentions: readonly Mention[]): void {
   let next: Mention | undefined;
@@ -1684,10 +1857,18 @@ function dropContradicted(mentions: readonly Mention[]): void {
       next !== undefined &&
       isCountryLike(next) &&
       nextCountries.length > 0 &&
-      !nextCountries.some((each) => mention.candidates.includes(each));
+      !nextCountries.some((each) => mention.candidates.includes(each)) &&
+      !nextCountries.some((each) => belongsTo(mention, each));
     if (contradicted) mention.dropped = true;
     else next = mention;
   }
+}
+
+/** The mention is a place with its own code that belongs to `country` ("Hong Kong" to China). */
+function belongsTo(mention: Mention, country: string): boolean {
+  return mention.candidates.some(
+    (each) => Object.hasOwn(WRITTEN_WITH_COUNTRY, each) && WRITTEN_WITH_COUNTRY[each] === country,
+  );
 }
 
 function cityKeys(mention: Mention): string[] {
@@ -1867,7 +2048,7 @@ function readTokens(written: readonly Token[]): PartReading {
     return { readings: [], unrecognised: false, unrecognisedBesideQualifiers: false };
   }
   const names = keepWholeSegmentSubdivisions(written, findNames(written));
-  const { tokens, mentions, qualifiers } = withoutQualifiers(
+  const qualified = withoutQualifiers(
     written,
     withCityCodesBesideCities(
       written,
@@ -1879,20 +2060,27 @@ function readTokens(written: readonly Token[]): PartReading {
       ),
     ),
   );
+  const { tokens, qualifiers } = qualified;
+  const mentions = withOwnCodePlaces(tokens, qualified.mentions);
   readCodes(tokens, mentions);
   settleAmbiguousNames(mentions);
   dropContradicted(mentions);
   return {
-    readings: mentions
-      .filter((mention) => !mention.dropped)
-      .map((mention) => ({
-        countries: mention.countries,
-        regionCountries: mention.regionMembers,
-        cities: cityKeys(mention),
-        namesCountry: namesCountry(mention),
-      })),
+    readings: mentions.filter((mention) => !mention.dropped).map(readingOf),
     unrecognised: hasUnrecognisedToken(tokens, mentions, []),
     unrecognisedBesideQualifiers: hasUnrecognisedToken(tokens, mentions, qualifiers),
+  };
+}
+
+/** What one standing mention adds to the answer. An unpinned country counts like a region's. */
+function readingOf(mention: Mention): Reading {
+  const { countries, regionMembers, unpinned } = mention;
+  return {
+    countries: unpinned ? [] : countries,
+    regionCountries: regionMembers,
+    unpinnedCountries: unpinned ? countries : [],
+    cities: cityKeys(mention),
+    namesCountry: namesCountry(mention),
   };
 }
 
@@ -1905,6 +2093,8 @@ function readTokens(written: readonly Token[]): PartReading {
  *   own ("except California") excludes no country.
  * - Before any rule: a country or region right before hours, a time zone or a preference word
  *   ("US hours", "EU time zones") is a note, not a place, and is taken out.
+ * - Before any rule: a place with its own code written as an address with the country it belongs
+ *   to ("Hong Kong, China", "Macau - China") is that place: the country's mention reads as it.
  * - R1: a country name, alias or alpha-3 code gives its country; a region gives its members.
  * - R2–R4, for codes left to right: after a city or a state name, the code reads against that
  *   place's countries, and a place it contradicts is dropped (R2); right after a country name,
@@ -1930,7 +2120,7 @@ function readPart(part: string): PartReading {
   const excluded = readTokens(renumbered(written.filter((_token, at) => exclusion.region[at])));
   const removed = new Set(
     excluded.readings.flatMap((reading) => [
-      ...(reading.namesCountry ? reading.countries : []),
+      ...(reading.namesCountry ? [...reading.countries, ...reading.unpinnedCountries] : []),
       ...reading.regionCountries,
     ]),
   );
@@ -1940,6 +2130,7 @@ function readPart(part: string): PartReading {
       ...reading,
       countries: reading.countries.filter((country) => !removed.has(country)),
       regionCountries: reading.regionCountries.filter((country) => !removed.has(country)),
+      unpinnedCountries: reading.unpinnedCountries.filter((country) => !removed.has(country)),
     })),
   };
 }
@@ -2018,20 +2209,24 @@ const NOTHING = frozenInfo([], [], [], false, null);
 /** Answers by the raw text read. Emptied when full, as `matching.ts` empties its `regexCache`. */
 const remembered = new Map<string, PlaceInfo>();
 
+/** The countries each answer read from an unpinned mention; built on first use. */
+let unpinnedByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
+
 function readText(text: string): PlaceInfo {
   const countries = new Set<string>();
   const namedCountries = new Set<string>();
   const cities = new Set<string>();
   const limit = new Set<string>();
+  const unpinned = new Set<string>();
   let remote = false;
   let anywhere = false;
   for (const part of splitParts(text)) {
     const { readings, unrecognised, unrecognisedBesideQualifiers } = readPart(part);
     const named = new Set<string>();
     for (const reading of readings) {
-      for (const country of [...reading.regionCountries, ...reading.countries]) {
-        named.add(country);
-      }
+      const { regionCountries, unpinnedCountries, countries: own } = reading;
+      for (const country of [...regionCountries, ...unpinnedCountries, ...own]) named.add(country);
+      for (const country of unpinnedCountries) unpinned.add(country);
       for (const country of reading.countries) namedCountries.add(country);
       for (const city of reading.cities) cities.add(city);
     }
@@ -2046,7 +2241,19 @@ function readText(text: string): PlaceInfo {
     else if (!unrecognisedBesideQualifiers && hasWorldwideWord(folded)) anywhere = true;
   }
   const remoteCountries = !remote ? null : anywhere ? "anywhere" : [...limit];
-  return frozenInfo([...countries], [...namedCountries], [...cities], remote, remoteCountries);
+  const info = frozenInfo(
+    [...countries],
+    [...namedCountries],
+    [...cities],
+    remote,
+    remoteCountries,
+  );
+  const notNamed = [...unpinned].filter((country) => !namedCountries.has(country));
+  if (notNamed.length > 0) {
+    unpinnedByInfo ??= new WeakMap();
+    unpinnedByInfo.set(info, Object.freeze(notNamed));
+  }
+  return info;
 }
 
 /**
@@ -2064,6 +2271,16 @@ export function placeInfo(text: string): PlaceInfo {
     remembered.set(text, info);
   }
   return info;
+}
+
+/**
+ * The countries `info` read from a place it doesn't pin ("Paris, TX", where the code overrules the
+ * city; "Ontario, CA"), in `info.countries` but not `info.namedCountries`. `[]` for an answer
+ * `placeInfo` didn't give. Matching counts them beside the named ones, as it did before they were
+ * unpinned: a Canadian still matches "London, ON | Berlin".
+ */
+export function unpinnedCountries(info: PlaceInfo): readonly string[] {
+  return unpinnedByInfo?.get(info) ?? [];
 }
 
 /** Forget remembered answers (tests only; the index stays built). */
@@ -2088,7 +2305,8 @@ function saysOpenToAnywhere(part: string): boolean {
 
 /**
  * `location` plus ", <English country name>" unless it already names that country (by country,
- * code, city or subdivision; a region doesn't count). A remote location that says it is open to
+ * code, city or subdivision; a region doesn't count) or a place with its own code that belongs to
+ * it ("Hong Kong" on a Chinese board, which ", China" would not change). A remote location that says it is open to
  * anywhere comes back unchanged: the board's country would narrow it to that one country
  * ("Remote (Worldwide)" on a US board is still open to everyone). A bare remote word ("Remote")
  * still takes the board's country.
@@ -2102,7 +2320,13 @@ export function locationWithCountry(location: string | null | undefined, code: s
   if (trimmed === "") return name;
   const parts = splitParts(trimmed);
   const named = parts.some((part) =>
-    readPart(part).readings.some((reading) => reading.countries.includes(upper)),
+    readPart(part).readings.some((reading) =>
+      [...reading.countries, ...reading.unpinnedCountries].some(
+        (country) =>
+          country === upper ||
+          (Object.hasOwn(WRITTEN_WITH_COUNTRY, country) && WRITTEN_WITH_COUNTRY[country] === upper),
+      ),
+    ),
   );
   if (named) return text;
   const open = parts.some(saysOpenToAnywhere) && placeInfo(trimmed).remoteCountries === "anywhere";

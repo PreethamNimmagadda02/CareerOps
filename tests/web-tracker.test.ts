@@ -23,7 +23,7 @@ vi.mock("../src/lib/sponsorship.js", async (importOriginal) => ({
 import { lookup } from "node:dns/promises";
 import { Prisma } from "@prisma/client";
 import { db } from "../src/lib/db.js";
-import type { EligibilityFacts } from "../src/lib/eligibility.js";
+import { unknownEligibilityContext, type EligibilityFacts } from "../src/lib/eligibility.js";
 import {
   sponsorHistoryFor,
   sponsorHistoryLine,
@@ -842,7 +842,7 @@ describe("readApplications: dates and the taken-down notice", () => {
       initialApprovals: 140,
       continuingApprovals: 300,
     };
-    const NEEDS = { need: "needs", country: "India" } as const;
+    const NEEDS = { rights: { countries: [], known: true }, languages: [], home: ["US"] };
 
     afterEach(() => {
       vi.restoreAllMocks();
@@ -858,9 +858,9 @@ describe("readApplications: dates and the taken-down notice", () => {
       const { applications } = await readApplications(USER, { eligibility: NEEDS });
 
       expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
-      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"]);
-      expect(applications[0]?.eligibility).toEqual(toEligibilityView(FACTS, NEEDS, STRIPE));
-      expect(applications[1]?.eligibility).toEqual(toEligibilityView(null, NEEDS, null));
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"], "US");
+      expect(applications[0]?.eligibility).toEqual(toEligibilityView(FACTS, NEEDS, null, STRIPE));
+      expect(applications[1]?.eligibility).toEqual(toEligibilityView(null, NEEDS, null, null));
       expect(applications[0]?.eligibility).toMatchObject({
         status: "blocked",
         sponsorHistory: sponsorHistoryLine(STRIPE),
@@ -872,10 +872,10 @@ describe("readApplications: dates and the taken-down notice", () => {
       pageIs([row("a1", null, { company: "Stripe", eligibility: FACTS })]);
 
       const noNeed = await readApplications(USER, {
-        eligibility: { need: "no_need", country: "India" },
+        eligibility: { rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] },
       });
       const unknown = await readApplications(USER, {
-        eligibility: { need: "unknown", country: "" },
+        eligibility: unknownEligibilityContext(),
       });
       const unspecified = await readApplications(USER);
 
@@ -884,6 +884,162 @@ describe("readApplications: dates and the taken-down notice", () => {
       expect(noNeed.applications[0]?.eligibility).toMatchObject({ status: "ok" });
       expect(unknown.applications[0]?.eligibility).toMatchObject({ status: "check" });
       expect(unspecified.applications[0]?.eligibility).toMatchObject({ status: "check" });
+    });
+
+    it("looks up USCIS only for the jobs the candidate needs a sponsor for", async () => {
+      const onsite = { ...FACTS, remoteScope: { value: "not_remote", quote: null } };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: onsite, location: "Austin, TX" }),
+        row("a2", null, { company: "Infosys", eligibility: onsite, location: "Bengaluru" }),
+      ]);
+      vi.mocked(sponsorHistoryFor).mockResolvedValue(new Map([["Stripe", STRIPE]]));
+      const indian = { rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] };
+
+      const { applications } = await readApplications(USER, { eligibility: indian });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe"], "US");
+      expect(applications[0]?.eligibility).toMatchObject({
+        status: "blocked",
+        sponsorHistory: sponsorHistoryLine(STRIPE),
+      });
+      expect(applications[1]?.eligibility).toMatchObject({ status: "ok", sponsorHistory: null });
+    });
+
+    it("looks up sponsor data once per job country", async () => {
+      // An H-1B holder at home in the US: no right to work anywhere of their own.
+      const onsite = { ...FACTS, remoteScope: { value: "not_remote", quote: null } };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: onsite, location: "Austin, TX" }),
+        row("a2", null, { company: "Acme", eligibility: onsite, location: "London" }),
+        row("a3", null, { company: "Globex", eligibility: onsite }),
+      ]);
+      const history = (
+        country: string,
+        source: string,
+        employerName: string,
+        fiscalYear: number,
+      ): SponsorHistory => ({
+        country,
+        source,
+        employerName,
+        fiscalYear,
+        initialApprovals: 12,
+        continuingApprovals: 30,
+      });
+      const lists = new Map([
+        [
+          "US",
+          new Map([
+            ["Stripe", { ...STRIPE, country: "US", source: "uscis-h1b" }],
+            ["Globex", history("US", "uscis-h1b", "GLOBEX CORP", 2024)],
+            ["Acme", history("US", "uscis-h1b", "ACME INC", 2023)],
+          ]),
+        ],
+        [
+          "GB",
+          new Map([
+            ["Acme", history("GB", "uk-register", "Acme Ltd", 2026)],
+            ["Stripe", history("GB", "uk-register", "Stripe Payments UK Ltd", 2026)],
+          ]),
+        ],
+      ]);
+      // Each country answers with its whole list, so a job only gets its own country's line
+      // when the answers are kept apart by country.
+      vi.mocked(sponsorHistoryFor).mockImplementation(
+        async (_companies, country) => lists.get(country) ?? new Map(),
+      );
+
+      const { applications } = await readApplications(USER, { eligibility: NEEDS });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(2);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Globex"], "US");
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Acme"], "GB");
+      const line = (country: string, company: string) =>
+        sponsorHistoryLine(lists.get(country)?.get(company) as SponsorHistory);
+      expect(applications.map((a) => a.eligibility?.sponsorHistory)).toEqual([
+        line("US", "Stripe"),
+        line("GB", "Acme"),
+        line("US", "Globex"),
+      ]);
+      expect(applications[1]?.eligibility?.sponsorHistory).toBe(
+        "On the United Kingdom register of licensed visa sponsors (2026)",
+      );
+      // The US job that won't sponsor blocks with the quote, and shows the H-1B line.
+      expect(applications[0]?.eligibility).toMatchObject({
+        status: "blocked",
+        reasons: [{ level: "blocked", text: "Can't sponsor visas", quote: QUOTE }],
+        sponsorHistory:
+          "This company got 140 new H-1B approvals in FY2025 (USCIS, whole company — not this role)",
+      });
+    });
+
+    it("reads a US territory's jobs from the US list", async () => {
+      // An H-1B holder at home in the US. Puerto Rico has its own country code, but H-1B
+      // approvals cover it, and they are stored under US.
+      const onsite = { ...FACTS, remoteScope: { value: "not_remote", quote: null } };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: onsite, location: "Austin, TX" }),
+        row("a2", null, {
+          company: "Acme",
+          eligibility: onsite,
+          location: "San Juan, Puerto Rico",
+        }),
+      ]);
+      const ACME: SponsorHistory = {
+        country: "US",
+        source: "uscis-h1b",
+        employerName: "ACME INC",
+        fiscalYear: 2024,
+        initialApprovals: 3,
+        continuingApprovals: 9,
+      };
+      const us = new Map([
+        ["Stripe", { ...STRIPE, country: "US", source: "uscis-h1b" }],
+        ["Acme", ACME],
+      ]);
+      vi.mocked(sponsorHistoryFor).mockImplementation(async (_companies, country) =>
+        country === "US" ? us : new Map(),
+      );
+
+      const { applications } = await readApplications(USER, { eligibility: NEEDS });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"], "US");
+      expect(applications.map((a) => a.eligibility?.sponsorHistory)).toEqual([
+        sponsorHistoryLine(STRIPE),
+        "This company got 3 new H-1B approvals in FY2024 (USCIS, whole company — not this role)",
+      ]);
+    });
+
+    it("reads the US list for a job whose country can't be placed, as before", async () => {
+      // An H-1B holder whose profile names no country, so where they live is unknown.
+      const h1bNoHome = { rights: { countries: [], known: true }, languages: [], home: [] };
+      pageIs([
+        row("a1", null, { company: "Stripe", eligibility: FACTS }),
+        row("a2", null, { company: "Acme", eligibility: FACTS, location: "Multiple Locations" }),
+      ]);
+      const ACME: SponsorHistory = { ...STRIPE, employerName: "ACME INC", initialApprovals: 0 };
+      const us = new Map([
+        ["Stripe", STRIPE],
+        ["Acme", ACME],
+      ]);
+      vi.mocked(sponsorHistoryFor).mockImplementation(async (_companies, country) =>
+        country === "US" ? us : new Map(),
+      );
+
+      const { applications } = await readApplications(USER, { eligibility: h1bNoHome });
+
+      expect(sponsorHistoryFor).toHaveBeenCalledTimes(1);
+      expect(sponsorHistoryFor).toHaveBeenCalledWith(["Stripe", "Acme"], "US");
+      expect(applications.map((a) => a.eligibility)).toEqual([
+        expect.objectContaining({ status: "blocked", sponsorHistory: sponsorHistoryLine(STRIPE) }),
+        expect.objectContaining({
+          status: "blocked",
+          sponsorHistory:
+            "This company got no new H-1B approvals in FY2025 (USCIS, whole company — not this role)",
+        }),
+      ]);
     });
 
     it("still lists jobs when the USCIS lookup fails", async () => {

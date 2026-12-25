@@ -672,3 +672,65 @@ describe("Latin words glued to Han, kana, Hangul or Thai (Ruling final I4)", () 
     expect(locationMatch("Remote勤務可", us).eligible).toBe(true);
   });
 });
+
+describe("Part 2 Task 3 fix round 1: a place the reading leaves unpinned still matches", () => {
+  const prefs = (preferred: string[], eligible: string[] = []): MatchingPrefs =>
+    normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: preferred,
+      eligible_locations: eligible,
+      remote_ok: true,
+    });
+
+  for (const [location, preferred] of [
+    ["Dublin, CA; London, UK", "United States"],
+    ["Paris, TX | Berlin", "United States"],
+    ["London, ON | Berlin", "Canada"],
+    ["Ontario, CA | London, UK", "Canada"],
+  ] as const) {
+    it(`a user preferring ${preferred} still prefers "${location}"`, () => {
+      expect(locationMatch(location, prefs([preferred]))).toEqual({
+        eligible: true,
+        preferred: true,
+        remote: false,
+      });
+    });
+  }
+
+  it("an unpinned place a user lists still implies its country for a remote limit", () => {
+    expect(locationMatch("Remote - Canada", prefs(["Berlin"], ["London, ON"])).eligible).toBe(true);
+    expect(locationMatch("Remote (US)", prefs(["Berlin"], ["Paris, TX"])).eligible).toBe(true);
+  });
+
+  it("a region still counts only when the job names no place", () => {
+    expect(locationMatch("Singapore (APAC)", prefs(["India"])).preferred).toBe(false);
+  });
+});
+
+describe("Part 2 Task 3 fix round 2: Ontario, CA may be California", () => {
+  const prefs = (preferred: string[]): MatchingPrefs =>
+    normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: preferred,
+      eligible_locations: [],
+      remote_ok: true,
+    });
+
+  it.each(["Ontario, CA", "Ontario, CA 91761"])(
+    "a user preferring the US or Canada prefers %j",
+    (location) => {
+      expect(locationMatch(location, prefs(["United States"])).preferred).toBe(true);
+      expect(locationMatch(location, prefs(["Canada"])).preferred).toBe(true);
+      expect(locationMatch(location, prefs(["Germany"])).preferred).toBe(false);
+    },
+  );
+
+  it.each(["Toronto, Ontario, CA", "Karnataka, IN", "Bavaria, DE"])(
+    "a user preferring the US doesn't prefer %j",
+    (location) => {
+      expect(locationMatch(location, prefs(["United States"])).preferred).toBe(false);
+    },
+  );
+});

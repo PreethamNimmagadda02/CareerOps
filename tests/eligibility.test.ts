@@ -1,21 +1,40 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  countryKey,
   describeEligibilityFacts,
   eligibilityContext,
-  judgeEligibility,
+  judgeEligibility as judgeForJob,
   parseEligibility,
   quoteFound,
   readEligibilityFacts,
   replaceEligibilitySection,
   reportWithCheckedEligibility,
   sponsorshipNeed,
-  type EligibilityContext,
+  unknownEligibilityContext,
   type EligibilityFacts,
+  type EligibilityJudgement,
   type SponsorshipNeed,
 } from "../src/lib/eligibility.js";
 import type { Profile } from "../src/lib/profile-store.js";
+import { homeCountries } from "../src/lib/work-rights.js";
+
+/**
+ * The context these tests were written against before work rights per country: one
+ * sponsorship need and the user's country as typed. "needs" can work nowhere without a
+ * sponsor, "no_need" can work where they live, "unknown" says nothing. The job sits
+ * where the user lives unless its remote limit lists places.
+ */
+type EligibilityContext = { need: SponsorshipNeed; country: string };
+
+function judgeEligibility(facts: EligibilityFacts, old: EligibilityContext): EligibilityJudgement {
+  const home = homeCountries(old.country);
+  const rights =
+    old.need === "unknown"
+      ? { countries: [], known: false }
+      : { countries: old.need === "no_need" ? home : [], known: true };
+  const location = Array.isArray(facts.remoteScope.value) ? null : old.country || null;
+  return judgeForJob(facts, { rights, languages: [], home }, location);
+}
 
 const JD = [
   "We’re hiring a Backend Engineer in Austin, TX.",
@@ -81,6 +100,15 @@ describe("parseEligibility", () => {
 
   it("returns null when every line in the section is a template echo", () => {
     expect(parseEligibility(withSection(TEMPLATE_LINES), JD)).toBeNull();
+  });
+
+  // TEMPLATE_LINES keeps the old LANGUAGES line: reports written before can still hold it.
+  it("a copied new template line isn't read as a fact", () => {
+    const NEW_LANGUAGES_TEMPLATE =
+      'LANGUAGES: <every required language, including English, or NONE> — "<quote or none>"';
+    expect(
+      parseEligibility(withSection([...TEMPLATE_LINES.slice(0, 5), NEW_LANGUAGES_TEMPLATE]), JD),
+    ).toBeNull();
   });
 
   it("returns null for an ELIGIBILITY section with no fact lines", () => {
@@ -401,17 +429,48 @@ describe("parseEligibility", () => {
     });
 
     it("LANGUAGES", () => {
-      expect(facts(["LANGUAGES: English, Spanish"]).languages.value).toEqual(["Spanish"]);
+      expect(facts(["LANGUAGES: English, Spanish"]).languages.value).toEqual([
+        "English",
+        "Spanish",
+      ]);
       expect(facts(["LANGUAGES: German and French"]).languages.value).toEqual(["German", "French"]);
       expect(facts(["LANGUAGES: German, and French"]).languages.value).toEqual([
         "German",
         "French",
       ]);
-      expect(facts(["LANGUAGES: English"]).languages.value).toEqual([]);
-      // FR3-M7: any English-only value is never a required language.
-      expect(facts(["LANGUAGES: Fluent English"]).languages.value).toEqual([]);
-      expect(facts(["LANGUAGES: Business English, German"]).languages.value).toEqual(["German"]);
+      expect(facts(["LANGUAGES: English"]).languages.value).toEqual(["English"]);
+      // English is a required language like any other, kept as written.
+      expect(facts(["LANGUAGES: Fluent English"]).languages.value).toEqual(["Fluent English"]);
+      expect(facts(["LANGUAGES: Business English, German"]).languages.value).toEqual([
+        "Business English",
+        "German",
+      ]);
       expect(facts(["LANGUAGES: NONE"]).languages.value).toEqual([]);
+    });
+
+    it("LANGUAGES keeps a note in brackets whole", () => {
+      expect(facts(["LANGUAGES: English (C1 or higher)"]).languages.value).toEqual([
+        "English (C1 or higher)",
+      ]);
+      expect(facts(["LANGUAGES: German (B2 or above), English"]).languages.value).toEqual([
+        "German (B2 or above)",
+        "English",
+      ]);
+      expect(facts(["LANGUAGES: Spanish (Latin America or Spain)"]).languages.value).toEqual([
+        "Spanish (Latin America or Spain)",
+      ]);
+      expect(facts(["LANGUAGES: Japanese [JLPT N2 or above] and English"]).languages.value).toEqual(
+        ["Japanese [JLPT N2 or above]", "English"],
+      );
+      expect(facts(["LANGUAGES: English（C1 or higher）, 中文"]).languages.value).toEqual([
+        "English（C1 or higher）",
+        "中文",
+      ]);
+      // A bracket that never closes protects nothing.
+      expect(facts(["LANGUAGES: German (B2, French"]).languages.value).toEqual([
+        "German (B2",
+        "French",
+      ]);
     });
 
     it("REMOTE_SCOPE", () => {
@@ -798,39 +857,6 @@ describe("sponsorshipNeed", () => {
   });
 });
 
-describe("countryKey", () => {
-  it.each([
-    ["US", "us"],
-    ["U.S.", "us"],
-    ["U.S", "us"],
-    ["USA", "us"],
-    ["United States", "us"],
-    ["the United States of America", "us"],
-    ["America", "us"],
-    ["US only", "us"],
-    ["USA-based", "us"],
-    ["United States (remote)", "us"],
-    ["US residents", "us"],
-    ["UK", "uk"],
-    ["United Kingdom", "uk"],
-    ["Great Britain", "uk"],
-    ["UAE", "ae"],
-    ["United Arab Emirates", "ae"],
-    ["  India ", "india"],
-    ["Remote", ""],
-    ["Remote (US)", "us"],
-    ["US (East Coast)", "us east coast"],
-    ["United States, California", "us california"],
-    ["US/Canada", "us canada"],
-    ["Latin America", "latin america"],
-    ["North America", "north america"],
-    ["Côte d'Ivoire", "cote divoire"],
-    ["México", "mexico"],
-  ])("keys %j as %j", (name, key) => {
-    expect(countryKey(name)).toBe(key);
-  });
-});
-
 /** Each fact at its quiet default, with a posting that sponsors visas. */
 const QUIET: EligibilityFacts = {
   sponsorship: { value: "yes", quote: "we sponsor visas" },
@@ -952,15 +978,20 @@ describe("judgeEligibility", () => {
       ["a list of countries in the profile", ["Canada"], "US/Canada", "ok"],
       ["a bracketed qualifier", ["US (East Coast)"], "United States", "ok"],
       ["a bracketed qualifier, another country", ["US (East Coast)"], "India", "blocked"],
-      // "United States, California" isn't one recognised country name, so it never blocks.
-      ["a state in the profile, another country", ["Canada"], "United States, California", "check"],
+      // "United States, California" reads as the US, so a limit to another country blocks.
+      [
+        "a state in the profile, another country",
+        ["Canada"],
+        "United States, California",
+        "blocked",
+      ],
     ])("matches by name parts: %s", (_label, entries, country, status) => {
       const out = judgeEligibility(remote(entries, R), { need: "needs", country });
       expect(out.status).toBe(status);
     });
 
     it("a region that holds an alias word is not that alias", () => {
-      for (const entry of ["Latin America", "North America"]) {
+      for (const entry of ["Latin America"]) {
         const out = judgeEligibility(remote([entry], R), { need: "needs", country: "USA" });
         expect(out.status, entry).toBe("check");
       }
@@ -968,6 +999,13 @@ describe("judgeEligibility", () => {
 
     it.each([
       ["South America", "Brazil"],
+      ["North America", "USA"],
+    ])("a region holding the user's country fits (%s, user in %s)", (region, country) => {
+      const out = judgeEligibility(remote([region], R), { need: "needs", country });
+      expect(out).toEqual({ status: "ok", reasons: [] });
+    });
+
+    it.each([
       ["Central America", "United States"],
       ["DACH", "India"],
       ["MENA", "India"],
@@ -1005,17 +1043,18 @@ describe("judgeEligibility", () => {
       expect(out.reasons[0]).toMatchObject({ kind: "remote", level: "check" });
     });
 
-    it("a country next to another word still matches, but isn't a recognised country so never blocks", () => {
+    it("a country next to another word still matches, and reads as that country", () => {
       const ok = judgeEligibility(remote(["Canada"], R), {
         need: "needs",
         country: "Other, Canada",
       });
       expect(ok).toEqual({ status: "ok", reasons: [] });
+      // "Other, Canada" reads as Canada, so a verified US-only limit blocks.
       const check = judgeEligibility(remote(["US"], R), {
         need: "needs",
         country: "Other, Canada",
       });
-      expect(check.status).toBe("check");
+      expect(check.status).toBe("blocked");
     });
 
     it.each(["Germany", "Japan", "Bosnia and Herzegovina", "Myanmar", "Côte d'Ivoire", "the UK"])(
@@ -1030,7 +1069,7 @@ describe("judgeEligibility", () => {
       const out = judgeEligibility(remote(["EMEA"], R), { need: "needs", country: "India" });
       expect(out.status).toBe("check");
       expect(out.reasons[0]).toMatchObject({ kind: "remote", text: "Remote, EMEA only" });
-      for (const region of ["Worldwide", "Global", "North America", "Europe", "Latin America"]) {
+      for (const region of ["North America", "Europe", "Latin America"]) {
         const result = judgeEligibility(remote([region], R), { need: "needs", country: "India" });
         expect(result.status, region).toBe("check");
       }
@@ -1041,9 +1080,24 @@ describe("judgeEligibility", () => {
       expect(out.status).toBe("check");
     });
 
-    it("an entry that is only filler counts like a region and never blocks", () => {
-      for (const entry of ["Remote", "(remote)", ""]) {
+    it("a limit made only of remote or worldwide words reads as anywhere: no remote reason", () => {
+      for (const entry of [
+        "Worldwide",
+        "Global",
+        "International",
+        "Anywhere",
+        "Remote",
+        "(remote)",
+        "",
+      ]) {
         const out = judgeEligibility(remote([entry], R), { need: "needs", country: "India" });
+        expect(out, JSON.stringify(entry)).toEqual({ status: "ok", reasons: [] });
+      }
+    });
+
+    it("a remote word beside a country counts like a region and never blocks", () => {
+      for (const entry of ["Remote", "(remote)", ""]) {
+        const out = judgeEligibility(remote([entry, "US"], R), { need: "needs", country: "India" });
         expect(out.status, JSON.stringify(entry)).toBe("check");
       }
     });
@@ -1074,8 +1128,9 @@ describe("judgeEligibility", () => {
       const noCountry = judgeEligibility(two, { need: "needs", country: "" });
       expect(noCountry.status).toBe("check");
 
+      // A known right to work only in India blocks a verified US-or-Canada-only limit.
       const noNeed = judgeEligibility(two, { need: "no_need", country: "India" });
-      expect(noNeed.status).toBe("check");
+      expect(noNeed.status).toBe("blocked");
 
       const unverified = judgeEligibility(remote(["US"], null), {
         need: "needs",
@@ -1101,19 +1156,18 @@ describe("judgeEligibility", () => {
 
     describe("regions and countries from the shared tables", () => {
       it("a remote limit to a region the shared list knows is a check, never blocked", () => {
-        for (const entry of [
-          "SEA",
-          "European Union",
-          "Asia Pacific",
-          "Australia and New Zealand",
-          "International",
-          "Anywhere",
-        ]) {
+        for (const entry of ["SEA", "European Union", "Australia and New Zealand"]) {
           expect(
             judgeEligibility(remote([entry], R), { need: "needs", country: "India" }).status,
             entry,
           ).toBe("check");
         }
+      });
+
+      it("a region holding the user's country fits (Asia Pacific, user in India)", () => {
+        expect(
+          judgeEligibility(remote(["Asia Pacific"], R), { need: "needs", country: "India" }),
+        ).toEqual({ status: "ok", reasons: [] });
       });
 
       it("an exceptionally reserved territory isn't a recognised country", () => {
@@ -1265,9 +1319,7 @@ describe("judgeEligibility", () => {
       "Not applicable",
       "Earth",
       "Anywhere in the world",
-      "California",
       "Bay Area",
-      "San Francisco, CA",
     ])("never blocks a user whose country is %j", (country) => {
       expect(judged("US", country)).toEqual({
         status: "check",
@@ -1281,6 +1333,13 @@ describe("judgeEligibility", () => {
         ],
       });
     });
+
+    it.each(["California", "San Francisco, CA"])(
+      "a state or a city in the profile reads as its country: %j",
+      (country) => {
+        expect(judged("US", country)).toEqual({ status: "ok", reasons: [] });
+      },
+    );
 
     it("matches Scotland, Wales, Northern Ireland and England against the UK", () => {
       for (const country of ["Scotland", "Wales", "Northern Ireland", "England"]) {
@@ -1478,45 +1537,58 @@ describe("eligibilityContext", () => {
   const profile = (
     location: Partial<Profile["location"]>,
     matching?: Partial<NonNullable<Profile["matching"]>>,
+    candidate?: Partial<Profile["candidate"]>,
   ) =>
     ({
       location: { country: "", city: "", timezone: "", visa_status: "", ...location },
       ...(matching ? { matching } : {}),
+      ...(candidate ? { candidate } : {}),
     }) as Profile;
 
-  it("builds the context from the profile", () => {
+  it("knows nothing without a profile, or from an empty one", () => {
+    expect(eligibilityContext(null)).toEqual(unknownEligibilityContext());
+    expect(eligibilityContext({} as Profile)).toEqual(unknownEligibilityContext());
+    expect(eligibilityContext({ location: {} } as Profile)).toEqual(unknownEligibilityContext());
+    expect(eligibilityContext(profile({}))).toEqual(unknownEligibilityContext());
+  });
+
+  it("reads where the user can work and where they live", () => {
     expect(
-      eligibilityContext(profile({ visa_status: "F-1 OPT", country: "United States" })),
-    ).toEqual({ need: "needs", country: "United States" });
+      eligibilityContext(
+        profile({ visa_status: "Indian citizen; need sponsorship abroad", country: "India" }),
+      ),
+    ).toEqual({ rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] });
   });
 
   it("falls back to the matching visa status when the location one is empty", () => {
     expect(
       eligibilityContext(
-        profile({ visa_status: "", country: "India" }, { visa_status: "Will require sponsorship" }),
+        profile(
+          { visa_status: "", country: "India" },
+          { visa_status: "Indian citizen; need sponsorship abroad" },
+        ),
       ),
-    ).toEqual({ need: "needs", country: "India" });
+    ).toEqual({ rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] });
+  });
+
+  it("lets saved work countries win over the visa status", () => {
     expect(
-      eligibilityContext(profile({ visa_status: "  " }, { visa_status: "US citizen" })).need,
-    ).toBe("no_need");
+      eligibilityContext(
+        profile({ visa_status: "Indian citizen", country: "India", work_countries: ["DE", "IN"] }),
+      ),
+    ).toEqual({ rights: { countries: ["DE", "IN"], known: true }, languages: [], home: ["IN"] });
   });
 
-  it("prefers the location visa status when both are set", () => {
-    expect(
-      eligibilityContext(profile({ visa_status: "US citizen" }, { visa_status: "F-1 OPT" })).need,
-    ).toBe("no_need");
-  });
-
-  it("gives an unknown need for a missing profile or blank statuses", () => {
-    expect(eligibilityContext(null)).toEqual({ need: "unknown", country: "" });
-    expect(eligibilityContext(profile({}))).toEqual({ need: "unknown", country: "" });
-  });
-
-  it("copes with a profile that is missing parts of itself", () => {
-    expect(eligibilityContext({} as Profile)).toEqual({ need: "unknown", country: "" });
-    expect(eligibilityContext({ location: {} } as Profile)).toEqual({
-      need: "unknown",
-      country: "",
-    });
+  it("reads the candidate's languages as codes, dropping the ones it can't read", () => {
+    const languages = [{ name: "Deutsch" }, { name: "English", level: "C2" }, { name: "Klingon" }];
+    expect(eligibilityContext(profile({}, undefined, { languages })).languages).toEqual([
+      "de",
+      "en",
+    ]);
+    const repeated = [...languages, { name: "German", level: "B1" }];
+    expect(eligibilityContext(profile({}, undefined, { languages: repeated })).languages).toEqual([
+      "de",
+      "en",
+    ]);
   });
 });

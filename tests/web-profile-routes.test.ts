@@ -25,10 +25,16 @@ import { setAlertsEnabled } from "../src/lib/alerts.js";
 import { cancelBackgroundJobs } from "../src/lib/jobs.js";
 import { getCV, patchCV } from "../src/lib/cv-store.js";
 import { getProfile, patchProfile } from "../src/lib/profile-store.js";
+import {
+  eligibilityContext,
+  judgeEligibility,
+  type EligibilityFacts,
+} from "../src/lib/eligibility.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
+import { fillEmpty as realFillEmpty, normalizeExtraction } from "../web/lib/resume-extract.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
 
@@ -71,7 +77,11 @@ describe("PATCH /api/profile", () => {
     expect(patchProfile).toHaveBeenCalledTimes(1);
     // A read that could hit a replica without the write would judge the old profile.
     expect(getProfile).toHaveBeenCalledWith(USER, { consistent: true });
-    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, { need: "needs", country: "India" });
+    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
+      rights: { countries: [], known: true },
+      languages: [],
+      home: ["IN"],
+    });
     expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(rejudgeEligibility).mock.invocationCallOrder[0] as number,
     );
@@ -110,6 +120,25 @@ describe("PATCH /api/profile", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).profile).toEqual(NEEDS_SPONSORSHIP);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PATCH /api/profile work countries and languages", () => {
+  it("cleans work countries and languages before saving", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+
+    const res = await save({
+      profile: {
+        location: { country: "India", work_countries: ["in", "XX"] },
+        candidate: { languages: ["Deutsch", { name: "German" }, 5] },
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledWith(USER, {
+      location: { country: "India", work_countries: ["IN"] },
+      candidate: { languages: [{ name: "Deutsch" }] },
+    });
   });
 });
 
@@ -255,6 +284,218 @@ describe("POST /api/profile/resume/extract", () => {
     })) as never);
   });
 
+  it("cleans the résumé's languages before saving them", async () => {
+    vi.mocked(structureResume).mockResolvedValue({
+      profile: {
+        candidate: {
+          languages: [
+            { name: "German", level: "" },
+            { name: "Deutsch", level: "" },
+            { name: "English", level: "" },
+          ],
+        },
+      },
+      cv: {},
+    } as never);
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({
+        candidate: { languages: [{ name: "German" }, { name: "English" }] },
+      }),
+    );
+  });
+
+  describe("work countries the résumé adds", () => {
+    /**
+     * What the model would read from a résumé that states this citizenship, as the route gets it,
+     * merged with the real fill-empty, so a list the résumé fills is the one the route sees.
+     */
+    const resumeSays = (citizenship: string[], location: Record<string, string> = {}) => {
+      vi.mocked(fillEmpty).mockImplementation(realFillEmpty as never);
+      vi.mocked(structureResume).mockResolvedValue(
+        normalizeExtraction({ profile: { location: { ...location, citizenship } } }),
+      );
+    };
+    const savedCountries = () =>
+      (
+        vi.mocked(patchProfile).mock.calls[0]?.[1] as {
+          location?: { work_countries?: string[] };
+        }
+      ).location?.work_countries;
+
+    it.each([
+      ["Green card holder"],
+      ["US permanent resident"],
+      ["Authorized to work in the US (EAD)"],
+      ["US citizen"],
+    ])("keeps the US for %j when the résumé names another country", async (visa_status) => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status },
+      } as never);
+
+      const res = await extractResume();
+
+      expect(res.status).toBe(200);
+      expect(savedCountries()).toEqual(["IN", "US"]);
+    });
+
+    it("adds only the résumé's countries for a work visa, which reaches none", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "H-1B" },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["IN"]);
+    });
+
+    it("saves no countries for someone with no visa status when the résumé names none of theirs", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({ location: { country: "Brazil" } } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toBeUndefined();
+    });
+
+    it("saves the résumé's countries as they are when one is where they live", async () => {
+      resumeSays(["Brazilian", "Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({ location: { country: "Brazil" } } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["BR", "IN"]);
+    });
+
+    describe("a US user who never stated a visa", () => {
+      const BLANK_STATUS = { country: "United States", visa_status: "" };
+      /** Onsite in Austin; the posting can't sponsor. */
+      const CANT_SPONSOR: EligibilityFacts = {
+        sponsorship: { value: "no", quote: "We cannot sponsor visas" },
+        workAuthorization: { value: [], quote: null },
+        minYears: { value: null, quote: null },
+        clearance: { value: false, quote: null },
+        remoteScope: { value: "not_remote", quote: null },
+        languages: { value: [], quote: null },
+      };
+      /** How that posting reads for the profile as it is after the save. */
+      const statusAfterSave = () => {
+        const saved = vi.mocked(patchProfile).mock.calls[0]?.[1] as { location?: object };
+        const profile = { location: { ...BLANK_STATUS, ...saved.location } };
+        return judgeEligibility(CANT_SPONSOR, eligibilityContext(profile as never), "Austin, TX")
+          .status;
+      };
+
+      it("saves no countries when the résumé names none of the places they live, so the job still reads check", async () => {
+        resumeSays(["Indian"]);
+        vi.mocked(getProfile).mockResolvedValue({ location: BLANK_STATUS } as never);
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+        expect(statusAfterSave()).toBe("check");
+      });
+
+      it("saves no countries for a status the reader can't use, either", async () => {
+        resumeSays(["Indian citizen"]);
+        vi.mocked(getProfile).mockResolvedValue({
+          location: { ...BLANK_STATUS, visa_status: "Other" },
+        } as never);
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+      });
+
+      it.each([["American"], ["US citizen"]])(
+        "saves the résumé's countries, and nothing more, when it says %j",
+        async (citizenship) => {
+          resumeSays([citizenship]);
+          vi.mocked(getProfile).mockResolvedValue({ location: BLANK_STATUS } as never);
+
+          await extractResume();
+
+          expect(savedCountries()).toEqual(["US"]);
+        },
+      );
+    });
+
+    describe("with no profile yet, where they live is what the résumé says", () => {
+      beforeEach(() => {
+        vi.mocked(getProfile)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValue(US_CITIZEN as never);
+      });
+
+      it.each([["India"], ["Bengaluru, India"]])(
+        "saves the résumé's countries when its location is %j",
+        async (country) => {
+          resumeSays(["Indian"], { country });
+
+          await extractResume();
+
+          expect(savedCountries()).toEqual(["IN"]);
+        },
+      );
+
+      it("saves no countries when its location is another country and it states no visa", async () => {
+        resumeSays(["Indian"], { country: "United States" });
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+      });
+
+      it("saves no countries when it says nothing about where they live", async () => {
+        resumeSays(["Indian"]);
+
+        await extractResume();
+
+        expect(savedCountries()).toBeUndefined();
+      });
+    });
+
+    it("lets the country they saved win over the résumé's, and so saves no countries", async () => {
+      resumeSays(["Indian"], { country: "India" });
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "" },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toBeUndefined();
+    });
+
+    it("never touches a list the user already saved", async () => {
+      resumeSays(["Indian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "US citizen", work_countries: ["GB"] },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual(["GB"]);
+    });
+
+    it("saves an empty list, not the profile's own countries, when the résumé names none", async () => {
+      resumeSays(["Martian"]);
+      vi.mocked(getProfile).mockResolvedValue({
+        location: { country: "United States", visa_status: "US citizen" },
+      } as never);
+
+      await extractResume();
+
+      expect(savedCountries()).toEqual([]);
+    });
+  });
+
   it("re-judges stored statuses against the profile the résumé produced", async () => {
     // First read: what was there before. Second: what the résumé filled in.
     vi.mocked(getProfile)
@@ -269,7 +510,11 @@ describe("POST /api/profile/resume/extract", () => {
     // Only the read after the write must be consistent; the one before it needn't be.
     expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER, { consistent: true }]]);
     expect(rejudgeEligibility).toHaveBeenCalledTimes(1);
-    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, { need: "needs", country: "India" });
+    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
+      rights: { countries: [], known: true },
+      languages: [],
+      home: ["IN"],
+    });
   });
 
   it("doesn't re-judge when the profile can't be read back, and still answers", async () => {

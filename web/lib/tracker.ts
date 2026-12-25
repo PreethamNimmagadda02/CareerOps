@@ -1,7 +1,13 @@
 import { db } from "../../src/lib/db";
 import { checkJobUrl } from "../../src/lib/job-url";
-import type { EligibilityContext } from "../../src/lib/eligibility";
-import { sponsorHistoryFor, type SponsorHistory } from "../../src/lib/sponsorship";
+import {
+  jobNeed,
+  readEligibilityFacts,
+  unknownEligibilityContext,
+  type EligibilityContext,
+} from "../../src/lib/eligibility";
+import { sovereignOf } from "../../src/lib/geo/free-movement";
+import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
 import { toEligibilityView } from "./eligibility-view";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
@@ -20,8 +26,9 @@ export interface ReadApplicationsOptions {
   /** Opaque cursor — the `id` of the last row from the previous page. */
   cursor?: string | null;
   /**
-   * The candidate's sponsorship need and country, for judging each job's stored
-   * eligibility facts. Defaults to an unknown need, which shows no USCIS line.
+   * Where the candidate can work and where they live, for judging each job's
+   * stored eligibility facts where the job is. Defaults to a context that knows
+   * nothing, which blocks nothing and shows no sponsor line.
    */
   eligibility?: EligibilityContext;
 }
@@ -120,20 +127,45 @@ export async function readApplications(
       : [];
   const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
 
-  // One USCIS lookup for the whole page, and only for a candidate who needs
-  // sponsorship. A failure is logged and the jobs list without the USCIS line.
-  const eligibility = opts.eligibility ?? { need: "unknown", country: "" };
-  let sponsors = new Map<string, SponsorHistory>();
-  if (eligibility.need === "needs") {
-    try {
-      sponsors = await sponsorHistoryFor(pageRows.map((app) => app.company ?? ""));
-    } catch (err) {
-      console.error(
-        `[tracker] USCIS lookup failed for user ${userId}:`,
-        err instanceof Error ? err.message : "unknown error",
-      );
-    }
+  // One sponsor lookup per country the page's jobs are in, and only for the jobs
+  // the candidate needs a sponsor for, so each job gets its own country's line. A
+  // territory reads its sovereign's data (Puerto Rico and Guam are on the US H-1B
+  // list), and a job whose country can't be placed reads the US data, as every job
+  // did before there was more than one list. A failed lookup is logged and that
+  // country's jobs list without the line.
+  const eligibility = opts.eligibility ?? unknownEligibilityContext();
+  const sponsorCountry = new Map<string, string>();
+  const companiesByCountry = new Map<string, string[]>();
+  for (const app of pageRows) {
+    const { need, country: jobCountry } = jobNeed(
+      readEligibilityFacts(app.eligibility),
+      eligibility,
+      app.location ?? null,
+    );
+    if (need !== "needs") continue;
+    const country =
+      jobCountry === null ? USCIS_H1B.country : (sovereignOf(jobCountry) ?? jobCountry);
+    sponsorCountry.set(app.id, country);
+    const companies = companiesByCountry.get(country) ?? [];
+    companies.push(app.company ?? "");
+    companiesByCountry.set(country, companies);
   }
+  const sponsors = new Map(
+    await Promise.all(
+      [...companiesByCountry].map(async ([country, companies]) => {
+        let found = new Map<string, SponsorHistory>();
+        try {
+          found = await sponsorHistoryFor(companies, country);
+        } catch (err) {
+          console.error(
+            `[tracker] sponsor lookup failed for user ${userId} (${country}):`,
+            err instanceof Error ? err.message : "unknown error",
+          );
+        }
+        return [country, found] as const;
+      }),
+    ),
+  );
 
   const apps: Application[] = [];
 
@@ -150,6 +182,11 @@ export async function readApplications(
       posting && !posting.active ? (posting.closedAt ?? posting.lastSeenAt) : null;
     // Trust describes an open listing only; a closed or unknown one shows none.
     const openPosting = posting?.active ? posting : undefined;
+    // The sponsor data for the job's country, when the candidate needs a sponsor there.
+    const listCountry = sponsorCountry.get(app.id);
+    const sponsor = listCountry
+      ? (sponsors.get(listCountry)?.get(app.company ?? "") ?? null)
+      : null;
 
     apps.push({
       num: app.id,
@@ -181,11 +218,7 @@ export async function readApplications(
       trustReasons: openPosting ? readTrustReasons(openPosting.trustReasons) : [],
       postingPostedAt: openPosting?.postedAt?.toISOString() ?? null,
       postingFirstSeenAt: openPosting?.firstSeenAt.toISOString() ?? null,
-      eligibility: toEligibilityView(
-        app.eligibility,
-        eligibility,
-        sponsors.get(app.company ?? "") ?? null,
-      ),
+      eligibility: toEligibilityView(app.eligibility, eligibility, app.location ?? null, sponsor),
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,

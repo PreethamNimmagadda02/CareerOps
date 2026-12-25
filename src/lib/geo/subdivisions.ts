@@ -244,6 +244,12 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
     [["SH"], ["Schleswig-Holstein"]],
     [["TH"], ["Thuringia", "Thüringen"]],
   ]),
+  // Pakistan: 2 provinces, by name only. Sindh, so "Hyderabad, Sindh" is in Pakistan; Punjab is
+  // also a state of India, so on its own it gives no country.
+  ...inCountry("PK", [
+    [[], ["Punjab"]],
+    [[], ["Sindh"]],
+  ]),
   // United Kingdom: the 4 nations.
   ...inCountry("GB", [
     [["ENG"], ["England"]],
@@ -258,13 +264,20 @@ export const SUBDIVISIONS: readonly Subdivision[] = [
  * it. Names only, no codes: they exist so that such a name on its own gives no single country.
  */
 export const SHARED_SUBDIVISION_NAMES: readonly Subdivision[] = [
-  // Punjab is a state of India and a province of Pakistan.
-  { country: "PK", codes: [], names: ["Punjab"] },
   // Amazonas is a state of Brazil and of Venezuela, and a department of Colombia and of Peru.
   { country: "CO", codes: [], names: ["Amazonas"] },
   { country: "PE", codes: [], names: ["Amazonas"] },
   { country: "VE", codes: [], names: ["Amazonas"] },
 ];
+
+/**
+ * US towns named after another country's state or province, by the state's name (as `nameKey`
+ * writes it) and the codes of the US states they are in. "Ontario, CA" is the province, or
+ * Ontario, California, so it reads both.
+ */
+export const US_TOWNS_NAMED_AFTER_STATES: Readonly<Record<string, readonly string[]>> = {
+  ontario: ["CA"],
+};
 
 const CODE_TOKEN = /^[A-Z]{2,4}$/;
 

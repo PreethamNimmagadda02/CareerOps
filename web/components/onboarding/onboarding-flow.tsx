@@ -28,12 +28,14 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
+import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import {
   deriveMatchingDefaults,
   relocationPlaces,
   withRelocationPlaces,
 } from "@/lib/matching-defaults";
+import { prefillLanguages, prefillWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
 import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
 import type { OnboardingState } from "@/lib/types";
 import {
@@ -1343,11 +1345,12 @@ function splitPlaces(v: string): string[] {
 }
 
 /**
- * Three answers that decide whether a role is even possible — work
- * authorization, where they'd move, and pay — and that résumés almost never
- * state. Without them the fit check treats every role outside the home city
- * as a hard blocker. Relocation places also join the scan's locations so
- * those roles get found in the first place.
+ * Answers that decide whether a role is even possible — where they can work
+ * without a sponsor, the languages they work in, work authorization, where
+ * they'd move, and pay — and that résumés rarely state in full. Without them
+ * the fit check treats every role outside the home city as a hard blocker.
+ * Relocation places also join the scan's locations so those roles get found
+ * in the first place.
  */
 function WorkPrefsCard({
   extracted,
@@ -1357,11 +1360,26 @@ function WorkPrefsCard({
   onSave: (patch: { profile?: Record<string, unknown> }) => Promise<void>;
 }) {
   const p = ((extracted as { profile?: any }).profile ?? {}) as any;
+  const savedProfile = (extracted as { profile?: any }).profile ?? null;
+  const savedCv = (extracted as { cv?: any }).cv ?? null;
   const flex: string = p?.compensation?.location_flexibility ?? "";
   const savedVisa: string = p?.location?.visa_status ?? "";
   const savedRelocate = relocationPlaces(flex).join(", ");
   const savedSalary: string = p?.compensation?.target_range ?? "";
+  // As strings, so the effects below follow what's saved only when it changes.
+  const savedCountries = React.useMemo(() => prefillWorkCountries(savedProfile).join(","), [savedProfile]);
+  const savedLanguages = React.useMemo(() => {
+    const cvLanguages = (Array.isArray(savedCv?.languages) ? savedCv.languages : []).map((l: any) =>
+      typeof l === "string" ? { language: l } : { language: l?.language, proficiency: l?.proficiency },
+    );
+    return JSON.stringify(prefillLanguages(savedProfile, cvLanguages));
+  }, [savedProfile, savedCv]);
 
+  const [countries, setCountries] = React.useState<string[]>(() => (savedCountries ? savedCountries.split(",") : []));
+  const [languages, setLanguages] = React.useState<WorkLanguage[]>(() => JSON.parse(savedLanguages));
+  // A pre-filled list is a guess until the user changes it; only a changed list is saved.
+  const [countriesChanged, setCountriesChanged] = React.useState(false);
+  const [languagesChanged, setLanguagesChanged] = React.useState(false);
   const [visa, setVisa] = React.useState<string>(savedVisa);
   const [relocate, setRelocate] = React.useState<string>(savedRelocate);
   const [salary, setSalary] = React.useState<string>(savedSalary);
@@ -1371,6 +1389,8 @@ function WorkPrefsCard({
 
   // The résumé fields above save some of the same answers (visa), so follow
   // what's saved; otherwise saving here would put back an older value.
+  React.useEffect(() => { setCountries(savedCountries ? savedCountries.split(",") : []); setCountriesChanged(false); }, [savedCountries]);
+  React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
   React.useEffect(() => setSalary(savedSalary), [savedSalary]);
@@ -1379,7 +1399,15 @@ function WorkPrefsCard({
     setSaving(true);
     setErr(null);
     try {
-      const location = { ...(p.location ?? {}), visa_status: visa.trim() };
+      const edits = workPrefsPatch(
+        { value: countries, changed: countriesChanged },
+        { value: languages, changed: languagesChanged },
+      );
+      const location = {
+        ...(p.location ?? {}),
+        visa_status: visa.trim(),
+        ...(edits.work_countries ? { work_countries: edits.work_countries } : {}),
+      };
       const compensation = {
         ...(p.compensation ?? {}),
         target_range: salary.trim(),
@@ -1393,9 +1421,13 @@ function WorkPrefsCard({
         profile: {
           location,
           compensation,
+          ...(edits.languages ? { candidate: { ...(p.candidate ?? {}), languages: edits.languages } } : {}),
           ...(p.matching ? { matching: { ...p.matching, preferred_locations: preferred } } : {}),
         },
       });
+      // What was sent is saved now, so it is no longer an unsaved change.
+      setCountriesChanged(false);
+      setLanguagesChanged(false);
       setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Couldn't save");
@@ -1411,6 +1443,18 @@ function WorkPrefsCard({
         These decide whether a role is even possible for you. Skip them and we&apos;ll treat jobs outside your
         city as out of reach.
       </p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <WorkCountriesField
+          value={countries}
+          onChange={(next) => { setCountries(next); setCountriesChanged(true); setSaved(false); }}
+          editing
+        />
+        <WorkLanguagesField
+          value={languages}
+          onChange={(next) => { setLanguages(next); setLanguagesChanged(true); setSaved(false); }}
+          editing
+        />
+      </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <EditRow label="Work authorization / visa">
           <input

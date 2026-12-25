@@ -7,8 +7,10 @@
 
 import {
   eligibilityContext,
+  jobNeed,
   judgeEligibility,
   readEligibilityFacts,
+  unknownEligibilityContext,
   type EligibilityContext,
 } from "../../src/lib/eligibility";
 import { getProfile, type Profile } from "../../src/lib/profile-store";
@@ -16,22 +18,24 @@ import { sponsorHistoryLine, type SponsorHistory } from "../../src/lib/sponsorsh
 import type { EligibilityView } from "./types";
 
 /**
- * What to show for one job. The stored facts are judged against `ctx` on every
- * read, so a changed visa status or country shows without re-scoring. The USCIS
- * line is added only for a candidate who needs sponsorship. Null when there are
- * no valid facts and no line to show.
+ * What to show for one job. The stored facts are judged against `ctx` where the
+ * job is (`jobLocation`) on every read, so a changed profile shows without
+ * re-scoring. The sponsor line is added only when the candidate needs a sponsor
+ * for this job. Null when there are no valid facts and no line to show.
  */
 export function toEligibilityView(
   stored: unknown,
   ctx: EligibilityContext,
+  jobLocation: string | null,
   sponsor: SponsorHistory | null,
 ): EligibilityView | null {
-  const sponsorHistory = sponsor && ctx.need === "needs" ? sponsorHistoryLine(sponsor) : null;
   const facts = readEligibilityFacts(stored);
+  const needsSponsor = jobNeed(facts, ctx, jobLocation).need === "needs";
+  const sponsorHistory = sponsor && needsSponsor ? sponsorHistoryLine(sponsor) : null;
   if (!facts) {
     return sponsorHistory === null ? null : { status: null, reasons: [], sponsorHistory };
   }
-  const { status, reasons } = judgeEligibility(facts, ctx);
+  const { status, reasons } = judgeEligibility(facts, ctx, jobLocation);
   return {
     status,
     reasons: reasons.map(({ level, text, quote }) => ({ level, text, quote })),
@@ -40,9 +44,9 @@ export function toEligibilityView(
 }
 
 /**
- * The candidate's sponsorship need and country, read from their profile. When the
- * profile can't be read the job list still loads, judged as an unknown need with
- * no USCIS line; the failure is logged.
+ * Where the candidate can work and where they live, read from their profile. When
+ * the profile can't be read the job list still loads, judged with a context that
+ * knows nothing, so nothing blocks and no sponsor line shows; the failure is logged.
  */
 export async function loadEligibilityContext(
   userId: string,
@@ -55,6 +59,6 @@ export async function loadEligibilityContext(
       `[eligibility] could not read the profile for user ${userId}:`,
       err instanceof Error ? err.message : "unknown error",
     );
-    return { need: "unknown", country: "" };
+    return unknownEligibilityContext();
   }
 }

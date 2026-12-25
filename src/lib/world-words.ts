@@ -527,6 +527,115 @@ export const EXCLUSION_BUT_AFTER_WORDS: readonly string[] = [
   "all",
 ];
 
+/**
+ * The words that tell the eligibility judge a job location, remote limit or work authorization
+ * takes a place out ("Remote, besides the US", "India excluded"). Text holding one with a place on
+ * its side pins no country, so no reading of the exclusion can ever block. `before` words take out
+ * the place after them, as `EXCLUSION_WORDS` (which count too) do; `after` words the place before
+ * them. Japanese, Chinese and Korean words are in both, since they usually follow the place
+ * ("日本を除く", "中国以外"). For Chinese 除…外 ("除中国外"), 除 before the place is enough; 外
+ * alone is left out, as it is part of many place names (上海外滩, 外神田). Matched as whole words
+ * in folded text where every dash is "-", so "non" also reads "non-US" and "Non–US". Each entry
+ * is stored folded.
+ */
+export const EXCLUSION_CUE_WORDS: Readonly<Record<"before" | "after", readonly string[]>> = {
+  before: [
+    // English
+    "except",
+    "excepting",
+    "excluding",
+    "excl",
+    "but",
+    "other than",
+    "outside of",
+    "outside",
+    "besides",
+    "barring",
+    "aside from",
+    "apart from",
+    "without",
+    "w/o",
+    "w/out",
+    "not",
+    "no",
+    "non",
+    "ex-",
+    "ex.",
+    "ex",
+    "save",
+    "minus",
+    // German
+    "ausser",
+    "ausgenommen",
+    "nicht",
+    // French
+    "sauf",
+    "hors",
+    // Spanish, Portuguese and Italian ("salvo" is also a place, Salvo NC, but only a place
+    // after it counts)
+    "excepto",
+    "exceto",
+    "salvo",
+    "menos",
+    "fora do",
+    "fora da",
+    "tranne",
+    "eccetto",
+    // Dutch
+    "behalve",
+    "uitgezonderd",
+    // Polish
+    "oprocz",
+    // Russian
+    "кроме",
+    // Japanese, Chinese, Korean
+    "除く",
+    "除外",
+    "以外",
+    "除了",
+    "除",
+    "제외",
+  ],
+  after: [
+    "excluded",
+    "not available",
+    "not eligible",
+    "not open",
+    "n/a",
+    "ineligible",
+    "not allowed",
+    "not permitted",
+    "not supported",
+    "exempted",
+    // "excl" too, for a value whose closing dot was trimmed as it parsed ("Canada excl.")
+    "excl.",
+    "excl",
+    "除く",
+    "除外",
+    "以外",
+    "제외",
+  ],
+};
+
+/**
+ * Words a list of required languages puts beside a language to say which variant of it, not which
+ * language: "Spanish, Latin American", "Chinese, Traditional". The eligibility judge skips such a
+ * part, as it skips a region ("Latin America", which `geo/regions.ts` knows), a country or its
+ * people ("Brazil", "Brazilian") and level words alone ("C1"), so none of them reads as a language
+ * the user lacks: "Latin American" is never Latin. Each entry is stored as its `nameKey`.
+ */
+export const LANGUAGE_VARIANT_WORDS: readonly string[] = [
+  "latin american",
+  "latinoamericano",
+  "north american",
+  "south american",
+  "central american",
+  "european",
+  "simplified",
+  "traditional",
+  "cyrillic",
+];
+
 // ——— Job page words (Part 4) ———
 
 /**
@@ -2059,4 +2168,31 @@ export const OPEN_ENDED_TITLE_PHRASES: readonly string[] = [
 export const OPEN_ENDED_JD_PHRASES: readonly string[] = [
   "(offre|annonce) (vise|visant) a constituer un vivier",
   "vaga (e )?(exclusivamente |somente |apenas )?(para|de) cadastro (de )?reserva",
+];
+
+/**
+ * Company legal forms in scripts other than Latin, which `employerKey` drops from the start or
+ * end of a name so "株式会社メルカリ", "メルカリ株式会社" and "メルカリ" share a key. Japanese,
+ * Korean and Chinese forms are often written glued to the name; the Cyrillic ones stand as a
+ * word of their own ("ООО «Яндекс»"). Latin forms ("Ltd", "GmbH") are a separate list in
+ * sponsorship.ts.
+ */
+export const NON_LATIN_LEGAL_FORMS: readonly string[] = [
+  // Japanese: kabushiki, yugen and godo kaisha
+  "株式会社",
+  "有限会社",
+  "合同会社",
+  // Korean: jusik and yuhan hoesa
+  "주식회사",
+  "유한회사",
+  // Chinese: limited, joint-stock limited, and limited-liability company
+  "有限公司",
+  "股份有限公司",
+  "有限责任公司",
+  // Russian: OOO, AO, PAO, ZAO, OAO
+  "ооо",
+  "ао",
+  "пао",
+  "зао",
+  "оао",
 ];

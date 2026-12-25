@@ -153,6 +153,30 @@ describe("WORK_PERMITS", () => {
     }
   });
 
+  it("marks only the visa types a bare No answer has always been read for", () => {
+    const marked = WORK_PERMITS.filter((entry) => entry.answeredNo).flatMap((entry) => entry.names);
+    expect(marked.sort()).toEqual(
+      [
+        "H-1B",
+        "L-1",
+        "L-1A",
+        "L-1B",
+        "F-1",
+        "J-1",
+        "OPT",
+        "Optional Practical Training",
+        "CPT",
+        "Curricular Practical Training",
+      ].sort(),
+    );
+    for (const entry of WORK_PERMITS.filter((each) => each.answeredNo)) {
+      expect(entry.kind, entry.names.join()).toBe("visa");
+    }
+    for (const name of ["work permit", "Employment Pass", "Blue Card", "Skilled Worker"]) {
+      expect(permit(name).answeredNo, name).toBeFalsy();
+    }
+  });
+
   it("calls a residence permit a right to work in a named country", () => {
     for (const entry of WORK_PERMITS.filter((each) => each.kind === "residence")) {
       expect(entry.country, entry.names.join()).not.toBeNull();

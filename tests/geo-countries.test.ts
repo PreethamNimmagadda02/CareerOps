@@ -368,3 +368,10 @@ describe("demonymCountry", () => {
     expect(MUST_HAVE_DEMONYM.filter((code) => !withForm.includes(code))).toEqual([]);
   });
 });
+
+describe("aliases added in Part 2 Task 3", () => {
+  it("reads Bharat as India", () => {
+    expect(countryFromName("Bharat")).toBe("IN");
+    expect(countryFromName("Bhārat")).toBe("IN");
+  });
+});

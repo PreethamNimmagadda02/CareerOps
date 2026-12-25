@@ -309,7 +309,9 @@ export async function evaluatePending(
             // cached and fetched text capped by fetchJD), so a quote that
             // isn't in it was not in the posting the model was given.
             const facts = parseEligibility(evaluation, jdText);
-            const judgement = facts ? judgeEligibility(facts, eligibilityCtx) : null;
+            const judgement = facts
+              ? judgeEligibility(facts, eligibilityCtx, job.location ?? null)
+              : null;
             // The posting's facts, never the verdict: that would show the user's sponsorship need.
             log.info(`${tag} 🛂 Eligibility: ${describeEligibilityFacts(facts)}`);
 

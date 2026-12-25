@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
+import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation";
+import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../src/lib/work-rights";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
@@ -58,7 +60,32 @@ export async function POST() {
       safe(() => getCV(userId)),
     ]);
 
-    const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile);
+    const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile) as Record<string, unknown>;
+    // A résumé never narrows what the profile already grants, and never grants more than it says.
+    // When it supplies countries and none are saved yet, read the profile about to be saved (what
+    // they saved wins, and the résumé fills the blanks, its own list of countries aside):
+    //  - the visa status is known (a green card holder in the US who is also an Indian citizen):
+    //    save the résumé's countries with the ones the status reaches, so the US is kept;
+    //  - it isn't known: save the résumé's countries only when one is where they live, as they are.
+    //    Otherwise save none, so their rights stay unknown, and a posting that can't sponsor reads
+    //    "check", not "ok", until they say what they hold.
+    // A list they saved is never touched.
+    const fromResume = cleanCountryCodes(extracted.profile?.location?.work_countries);
+    const alreadySaved = cleanCountryCodes(currentProfile?.location?.work_countries);
+    let profileToSave = mergedProfile;
+    if (fromResume.length > 0 && alreadySaved.length === 0) {
+      const location = { ...(mergedProfile.location as Record<string, unknown> | undefined) };
+      delete location.work_countries;
+      const rights = workRights({ ...mergedProfile, location } as unknown as Parameters<typeof workRights>[0]);
+      const home = homeCountries(typeof location.country === "string" ? location.country : "");
+      const countries = rights.known
+        ? [...new Set([...fromResume, ...rights.countries])].sort()
+        : fromResume.some((code) => home.includes(code))
+          ? fromResume
+          : null;
+      if (countries) location.work_countries = countries;
+      profileToSave = { ...mergedProfile, location };
+    }
     const mergedCv = fillEmpty(currentCv ?? {}, extracted.cv);
 
     // The AI call above can outlast a delete of this account, and the update commands below
@@ -68,7 +95,10 @@ export async function POST() {
     }
 
     await Promise.all([
-      patchProfile(userId, mergedProfile as Parameters<typeof patchProfile>[1]),
+      patchProfile(
+        userId,
+        cleanProfilePatch(profileToSave) as Parameters<typeof patchProfile>[1],
+      ),
       patchCV(userId, mergedCv as Parameters<typeof patchCV>[1]),
     ]);
 

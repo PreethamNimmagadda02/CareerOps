@@ -23,6 +23,8 @@ export interface CandidateIdentity {
   portfolio_url: string;
   github: string;
   twitter?: string;
+  /** Languages the user speaks, each with an optional level ("Fluent", "B2"). */
+  languages?: { name: string; level?: string }[];
 }
 
 export interface RoleArchetype {
@@ -75,6 +77,8 @@ export interface LocationPrefs {
   timezone: string;
   visa_status: string;
   onsite_availability?: string;
+  /** ISO codes of the countries where the user can work without sponsorship; when set, it wins over `visa_status`. */
+  work_countries?: string[];
 }
 
 /**

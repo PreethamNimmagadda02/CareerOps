@@ -140,6 +140,10 @@ describe("citiesNamed", () => {
     expect(keysNamed("San José")).toEqual(["san jose|CR", "san jose|US"]);
     expect(keysNamed("Newcastle")).toEqual(["newcastle upon tyne|GB", "newcastle|AU"]);
     expect(keysNamed("Alexandria")).toEqual(["alexandria|EG", "alexandria|US"]);
+    expect(keysNamed("Kingston")).toEqual(["kingston|CA", "kingston|JM"]);
+    expect(keysNamed("Verona")).toEqual(["verona|IT", "verona|US"]);
+    expect(keysNamed("Parma")).toEqual(["parma|IT", "parma|US"]);
+    expect(keysNamed("Lodi")).toEqual(["lodi|IT", "lodi|US"]);
   });
 
   it("shares no other name across countries", () => {
@@ -153,7 +157,16 @@ describe("citiesNamed", () => {
       .filter(([, countries]) => countries.size > 1)
       .map(([name]) => name)
       .sort();
-    expect(shared).toEqual(["alexandria", "cambridge", "newcastle", "san jose"]);
+    expect(shared).toEqual([
+      "alexandria",
+      "cambridge",
+      "kingston",
+      "lodi",
+      "newcastle",
+      "parma",
+      "san jose",
+      "verona",
+    ]);
   });
 
   // Kept on purpose: everyday English words, but real hiring hubs and rarely anything else in a location field.
@@ -222,12 +235,15 @@ describe("CITIES", () => {
         return wrong.length === 0 ? [] : [`${city.key}: ${name} → ${wrong.join(", ")}`];
       }),
     );
-    expect(clashes).toEqual([]);
+    // Victoria, BC shares its name with the Australian state on purpose: on its own it gives no
+    // country.
+    expect(clashes).toEqual(["victoria|CA: Victoria → AU"]);
   });
 
   it("covers the world", () => {
     expect(CITIES.length).toBeGreaterThanOrEqual(450);
-    expect(CITIES.length).toBeLessThanOrEqual(650);
+    // Italy's provincial capitals (final review) take the table past 650.
+    expect(CITIES.length).toBeLessThanOrEqual(720);
     expect(new Set(CITIES.map((city) => city.country)).size).toBeGreaterThanOrEqual(60);
     expect(countIn("Europe")).toBeGreaterThanOrEqual(120);
     expect(countIn("Asia")).toBeGreaterThanOrEqual(110);

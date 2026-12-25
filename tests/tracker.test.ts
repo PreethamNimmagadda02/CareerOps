@@ -168,8 +168,9 @@ describe("rejudgeEligibility", () => {
     vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as any);
 
     const changed = await rejudgeEligibility("user-1", {
-      need: "no_need",
-      country: "United States",
+      rights: { countries: ["US"], known: true },
+      languages: [],
+      home: ["US"],
     });
 
     expect(changed).toBe(1);
@@ -179,6 +180,48 @@ describe("rejudgeEligibility", () => {
     expect(db.application.updateMany).toHaveBeenCalledOnce();
     expect(db.application.updateMany).toHaveBeenCalledWith({
       where: { userId: "user-1", id: { in: ["a"] } },
+      data: { eligibilityStatus: "ok" },
+    });
+  });
+
+  it("judges each row where its job is", async () => {
+    const onsiteCannotSponsor = factsWith({
+      sponsorship: { value: "no", quote: "We cannot sponsor visas" },
+      remoteScope: { value: "not_remote", quote: null },
+    });
+    vi.mocked(db.application.findMany).mockResolvedValue([
+      {
+        id: "blr",
+        eligibility: onsiteCannotSponsor,
+        eligibilityStatus: "check",
+        location: "Bengaluru",
+      },
+      {
+        id: "aus",
+        eligibility: onsiteCannotSponsor,
+        eligibilityStatus: "check",
+        location: "Austin, TX",
+      },
+    ] as any);
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as any);
+
+    const changed = await rejudgeEligibility("user-1", {
+      rights: { countries: ["IN"], known: true },
+      languages: [],
+      home: ["IN"],
+    });
+
+    expect(changed).toBe(2);
+    expect(db.application.findMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", eligibilityStatus: { not: null } },
+      select: { id: true, eligibility: true, eligibilityStatus: true, location: true },
+    });
+    expect(db.application.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", id: { in: ["aus"] } },
+      data: { eligibilityStatus: "blocked" },
+    });
+    expect(db.application.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", id: { in: ["blr"] } },
       data: { eligibilityStatus: "ok" },
     });
   });
