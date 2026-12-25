@@ -1404,6 +1404,45 @@ describe("final review: a saved list adds to the visa status, per job", () => {
   });
 });
 
+describe("final review: Verona, Parma and Lodi are US towns that hire too", () => {
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const citizenOf = (country: string, visa_status: string): EligibilityContext =>
+    eligibilityContext({ location: { country, visa_status } } as unknown as Profile);
+  const ITALIAN = citizenOf("Italy", "Italian citizen");
+  const AMERICAN = citizenOf("United States", "US citizen");
+
+  it.each(["Verona", "Parma", "Lodi"])(
+    "a bare %j pins nothing, so it blocks neither a US nor an Italian citizen",
+    (location) => {
+      expect(jobPlaces(cantSponsor, location).pinned).toEqual([]);
+      expect(judgeEligibility(cantSponsor, AMERICAN, location).status).not.toBe("blocked");
+      expect(judgeEligibility(cantSponsor, ITALIAN, location).status).not.toBe("blocked");
+    },
+  );
+
+  it.each(["Verona, VR", "Parma, PR", "Lodi, LO", "Verona (VR)", "Parma (PR)", "Lodi (LO)"])(
+    "never blocks an Italian citizen in Italy at %j",
+    (location) => {
+      expect(judgeEligibility(cantSponsor, ITALIAN, location).status).not.toBe("blocked");
+    },
+  );
+
+  it.each(["Verona, Italy", "Parma, Italia", "Lodi (Italy)"])(
+    "%j, with its country, is still Italy",
+    (location) => {
+      expect(jobPlaces(cantSponsor, location).pinned).toEqual(["IT"]);
+    },
+  );
+
+  it.each(["Verona, WI", "Parma, OH", "Lodi, CA"])("%j still reads as the US", (location) => {
+    expect(jobPlaces(cantSponsor, location).countries).toEqual(["US"]);
+    expect(judgeEligibility(cantSponsor, AMERICAN, location)).toEqual({
+      status: "ok",
+      reasons: [],
+    });
+  });
+});
+
 describe("final review: an added Italian name that is a word, or a place, elsewhere", () => {
   const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
   const MX = ctx({ countries: ["MX"], known: true }, ["MX"]);

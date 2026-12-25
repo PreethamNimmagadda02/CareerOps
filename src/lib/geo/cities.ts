@@ -368,6 +368,9 @@ export const CITIES: readonly City[] = [
   // Italy's other provincial capitals, so "Palermo, PA" is a city its province code overrules
   // (a guess that pins nothing), never a US town. Left out: the English names "Venice" and
   // "Syracuse", which US cities share, and Latina, a word in region names ("America Latina").
+  // Verona, Parma and Lodi have a US entry too: Verona, WI, Parma, OH and Lodi, CA hire for real,
+  // so on its own the name gives no country and blocks no one. Como has none: beside a US entry
+  // "Como, CO" would be Colorado and block Italians.
   { key: "alessandria|IT", country: "IT", names: ["Alessandria"] },
   { key: "asti|IT", country: "IT", names: ["Asti"] },
   { key: "biella|IT", country: "IT", names: ["Biella"] },
@@ -760,6 +763,9 @@ export const CITIES: readonly City[] = [
   { key: "oklahoma city|US", country: "US", names: ["Oklahoma City"] },
   { key: "lehi|US", country: "US", names: ["Lehi"] },
   { key: "provo|US", country: "US", names: ["Provo"] },
+  { key: "verona|US", country: "US", names: ["Verona"] },
+  { key: "parma|US", country: "US", names: ["Parma"] },
+  { key: "lodi|US", country: "US", names: ["Lodi"] },
   // Canada
   { key: "toronto|CA", country: "CA", names: ["Toronto"] },
   { key: "montreal|CA", country: "CA", names: ["Montreal"] },

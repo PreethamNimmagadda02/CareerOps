@@ -141,6 +141,9 @@ describe("citiesNamed", () => {
     expect(keysNamed("Newcastle")).toEqual(["newcastle upon tyne|GB", "newcastle|AU"]);
     expect(keysNamed("Alexandria")).toEqual(["alexandria|EG", "alexandria|US"]);
     expect(keysNamed("Kingston")).toEqual(["kingston|CA", "kingston|JM"]);
+    expect(keysNamed("Verona")).toEqual(["verona|IT", "verona|US"]);
+    expect(keysNamed("Parma")).toEqual(["parma|IT", "parma|US"]);
+    expect(keysNamed("Lodi")).toEqual(["lodi|IT", "lodi|US"]);
   });
 
   it("shares no other name across countries", () => {
@@ -154,7 +157,16 @@ describe("citiesNamed", () => {
       .filter(([, countries]) => countries.size > 1)
       .map(([name]) => name)
       .sort();
-    expect(shared).toEqual(["alexandria", "cambridge", "kingston", "newcastle", "san jose"]);
+    expect(shared).toEqual([
+      "alexandria",
+      "cambridge",
+      "kingston",
+      "lodi",
+      "newcastle",
+      "parma",
+      "san jose",
+      "verona",
+    ]);
   });
 
   // Kept on purpose: everyday English words, but real hiring hubs and rarely anything else in a location field.
