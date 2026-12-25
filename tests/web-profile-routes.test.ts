@@ -88,6 +88,19 @@ describe("PATCH /api/profile", () => {
     );
   });
 
+  it("re-judges with the CV's languages when the profile lists none", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(getCV).mockResolvedValue({ languages: [{ language: "Telugu" }] } as never);
+
+    await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
+
+    expect(rejudgeEligibility).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ languages: ["te", "en"] }),
+    );
+    expect(getCV).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves statuses alone when the save didn't touch the profile", async () => {
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
     vi.mocked(db.user.update).mockResolvedValue({} as never);
@@ -621,6 +634,18 @@ describe("POST /api/profile/resume/extract", () => {
       languages: [],
       home: ["IN"],
     });
+  });
+
+  it("re-judges with the languages of the résumé just read, when the profile lists none", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(getCV).mockResolvedValue({ languages: [{ language: "Telugu" }] } as never);
+
+    await extractResume();
+
+    expect(rejudgeEligibility).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ languages: ["te", "en"] }),
+    );
   });
 
   it("doesn't re-judge when the profile can't be read back, and still answers", async () => {

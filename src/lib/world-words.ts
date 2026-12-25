@@ -215,6 +215,12 @@ export const REMOTE_WORDS: readonly string[] = [
 ];
 
 /**
+ * Words of the phrases above that are also a place's name: "Mobile, AL". By themselves they are no
+ * filler; the whole phrase ("mobile Arbeit") still is.
+ */
+export const REMOTE_WORDS_THAT_ARE_PLACES: readonly string[] = ["mobile"];
+
+/**
  * Words for "from home" and "at a distance" that are also in the names of other things ("Educación
  * a Distancia", 在宅医療 is home care). They say a job is remote only when nothing but
  * `WORK_WORDS` and filler stands before them, or around them in a run with no spaces: "Modalidad a

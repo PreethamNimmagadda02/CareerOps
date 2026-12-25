@@ -33,6 +33,8 @@ export interface Application {
   jobUrl: string | null;
   /** Where the role is based, as the job board lists it. */
   location: string | null;
+  /** Other names of the job's cities, for the search box; absent when `location` has them all. */
+  cityNames?: CityNames;
   /** The candidate's private notes on this application. */
   notes: string | null;
   /** True when the candidate added this job by hand. */
@@ -79,6 +81,17 @@ export interface Application {
   dimensions?: ScoreDimensionView[];
   /** Hard-blocker gaps surfaced by the CV-match section. */
   gaps?: string[];
+}
+
+/** The other names of a job's cities: "Munich" and "Muenchen" for a job listed in München. */
+export interface CityNames {
+  /** The search finds the job by any beginning of one of these. */
+  names: string[];
+  /**
+   * And by these only when typed in full: codes ("SF"), and names that begin with another city's
+   * ("København", which Kobe begins).
+   */
+  whole?: string[];
 }
 
 /** One thing in a posting that may keep the candidate from getting the job. */

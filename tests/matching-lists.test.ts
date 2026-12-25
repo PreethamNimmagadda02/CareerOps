@@ -138,6 +138,62 @@ describe("a country listed with one of its places", () => {
     for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
   });
 
+  it.each([
+    [
+      ["austin", "texas", "usa"],
+      ["United States", "USA", "U.S.", "United States (Hybrid)"],
+    ],
+    [["austin", "tx", "us"], ["United States"]],
+    [
+      ["london", "uk"],
+      ["United Kingdom", "Great Britain"],
+    ],
+    [
+      ["berlin", "deutschland"],
+      ["Germany", "Deutschland", "Allemagne"],
+    ],
+    [
+      ["台北", "台灣"],
+      ["Taiwan", "台灣", "台湾"],
+    ],
+    [["東京", "日本"], ["Japan"]],
+    [["madrid", "españa"], ["Spain"]],
+    [
+      ["são paulo", "brasil"],
+      ["Brazil", "On-site, Brazil"],
+    ],
+  ])("%j takes a job listed as the country alone, in any spelling", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+
+  it.each([
+    // Another country, or more than the country's name.
+    [
+      ["austin", "texas", "usa"],
+      ["Canada", "Seattle, United States", "Round Rock, United States"],
+    ],
+    [
+      ["berlin", "deutschland"],
+      ["Austria", "Munich, Germany", "Ulm, Germany"],
+    ],
+    // "CA" and "IN" may be states.
+    [["toronto", "canada"], ["CA"]],
+    [["pune", "bharat"], ["IN"]],
+    // Only the city is listed.
+    [["austin"], ["United States"]],
+  ])("%j doesn't take %j for the country alone", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).eligible, job).toBe(false);
+  });
+
+  it("doesn't take a remote job for someone who wants none", () => {
+    const prefs = normalizeMatchingPrefs({
+      preferred_locations: ["austin", "texas", "usa"],
+      remote_ok: false,
+    });
+    expect(locationMatch("Remote - United States", prefs).eligible).toBe(false);
+    expect(locationMatch("United States", prefs).eligible).toBe(true);
+  });
+
   it("reads Georgia beside the United States as the state", () => {
     const user = ["Georgia", "United States"];
     expect(match(user, "Atlanta, Georgia").preferred).toBe(true);
@@ -250,5 +306,26 @@ describe("a listed town no table knows", () => {
 
   it("counts among the places a user may work in", () => {
     expect(match(["berlin"], "Remote - Ulm", ["Ulm, Germany"]).eligible).toBe(true);
+  });
+});
+
+describe("a code typed after its city", () => {
+  // The profile form stores what was typed in lower case.
+  it.each([
+    ["dublin, oh", ["Dublin, OH", "Dublin, Ohio"], ["Dublin, Ireland", "Dublin"]],
+    ["dublin, oh 43017", ["Dublin, OH"], ["Dublin, Ireland"]],
+    ["paris, tx, usa", ["Paris, TX", "Remote - US"], ["Paris, France", "Remote - France"]],
+    ["london, on", ["London, ON", "London, Ontario, Canada"], ["London", "London, UK"]],
+    ["richmond, bc", ["Richmond, BC", "Richmond, British Columbia"], ["Richmond, VA"]],
+    ["perth, wa", ["Perth", "Perth, Western Australia"], ["Seattle, WA"]],
+    ["berlin, de", ["Berlin", "Remote - Germany"], ["Dover, DE", "Remote - US"]],
+    ["bangalore, in", ["Bengaluru, Karnataka", "Remote - India"], ["Gary, IN", "Remote - US"]],
+    ["tel aviv, il", ["Tel Aviv", "Remote - Israel"], ["Chicago, IL"]],
+    // The tables don't know the town, and the code may be a country's or a state's.
+    ["ulm, de", ["Ulm", "Ulm, Germany"], ["Dover, DE", "Hamburg"]],
+    ["nashik, in", ["Nashik", "Nashik, Maharashtra"], ["Gary, IN", "Pune"]],
+  ])("reads the code of %s", (typed, mine, others) => {
+    for (const job of mine) expect(match([typed], job).eligible, job).toBe(true);
+    for (const job of others) expect(match([typed], job).eligible, job).toBe(false);
   });
 });

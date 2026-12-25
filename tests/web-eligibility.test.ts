@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Importing the view module must not reach Postgres, DynamoDB or the object store.
 vi.mock("../src/lib/db.js", () => ({ db: {} }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
+vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn() }));
 vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
 
+import { getCV } from "../src/lib/cv-store.js";
 import { unknownEligibilityContext, type EligibilityFacts } from "../src/lib/eligibility.js";
+import { languageCode } from "../src/lib/geo/languages.js";
 import { getProfile } from "../src/lib/profile-store.js";
 import { sponsorHistoryLine, type SponsorHistory } from "../src/lib/sponsorship.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
@@ -18,6 +21,7 @@ import {
 } from "../web/lib/eligibility-sort.ts";
 import { loadEligibilityContext, toEligibilityView } from "../web/lib/eligibility-view.ts";
 import type { EligibilityView } from "../web/lib/types.ts";
+import { prefillLanguages } from "../web/lib/work-rights-options.ts";
 
 const QUOTE = "We are unable to sponsor work visas";
 
@@ -152,6 +156,67 @@ describe("loadEligibilityContext", () => {
     });
     expect(getProfile).toHaveBeenCalledWith("u");
   });
+
+  describe("languages the profile doesn't list", () => {
+    const CV = { languages: [{ language: "Português", proficiency: "Nativo" }] };
+    const profile = (languages?: object[]) => ({
+      location: { country: "Brazil" },
+      candidate: { ...(languages ? { languages } : {}) },
+    });
+
+    it("reads the CV for them, once", async () => {
+      vi.mocked(getProfile).mockResolvedValue(profile() as never);
+      vi.mocked(getCV).mockResolvedValue(CV as never);
+
+      const { languages } = await loadEligibilityContext("u");
+
+      expect(languages).toEqual(["pt", "en"]);
+      expect(vi.mocked(getCV).mock.calls).toEqual([["u"]]);
+    });
+
+    it("reads the same ones the profile page offers to save", async () => {
+      vi.mocked(getProfile).mockResolvedValue(profile() as never);
+      for (const listed of [
+        ["Português (Nativo)", "Inglês"],
+        ["English, Spanish / Français", "German (B2 or above)"],
+        ["Hindi & Telugu", "None", "हिन्दी", "Mandarin Chinese; Cantonese"],
+      ]) {
+        const languages = listed.map((language) => ({ language, proficiency: "" }));
+        vi.mocked(getCV).mockResolvedValue({ languages } as never);
+
+        const offered = prefillLanguages(null, languages).map(({ name }) => languageCode(name));
+
+        const read = (await loadEligibilityContext("u")).languages;
+        expect(new Set(read)).toEqual(new Set([...offered, "en"]));
+      }
+    });
+
+    it("leaves the CV alone when the profile lists some, or can't be read", async () => {
+      vi.mocked(getProfile).mockResolvedValue(profile([{ name: "German" }]) as never);
+      expect((await loadEligibilityContext("u")).languages).toEqual(["de"]);
+
+      vi.mocked(getProfile).mockResolvedValue(null);
+      expect(await loadEligibilityContext("u")).toEqual(unknownEligibilityContext());
+
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(getProfile).mockRejectedValue(new Error("dynamo down"));
+      expect(await loadEligibilityContext("u")).toEqual(unknownEligibilityContext());
+
+      expect(getCV).not.toHaveBeenCalled();
+    });
+
+    it("keeps the rest of the profile when the CV can't be read", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(getProfile).mockResolvedValue(profile() as never);
+      vi.mocked(getCV).mockRejectedValue(new Error("dynamo down"));
+
+      const context = await loadEligibilityContext("u");
+
+      expect(context).toMatchObject({ languages: [], home: ["BR"] });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.join(" ")).toContain("dynamo down");
+    });
+  });
 });
 
 describe("rejudgeAfterProfileSave", () => {
@@ -162,7 +227,7 @@ describe("rejudgeAfterProfileSave", () => {
   it("re-judges stored statuses against the saved profile", async () => {
     vi.mocked(rejudgeEligibility).mockResolvedValue(3);
 
-    await rejudgeAfterProfileSave("u", profile);
+    await rejudgeAfterProfileSave("u", profile, null);
 
     expect(rejudgeEligibility).toHaveBeenCalledWith("u", {
       rights: { countries: [], known: true },
@@ -171,10 +236,21 @@ describe("rejudgeAfterProfileSave", () => {
     });
   });
 
+  it("judges with the CV's languages when the profile lists none", async () => {
+    const cv = { languages: [{ language: "Hindi, Telugu", proficiency: "Native" }] };
+
+    await rejudgeAfterProfileSave("u", profile, cv);
+
+    expect(rejudgeEligibility).toHaveBeenCalledWith(
+      "u",
+      expect.objectContaining({ languages: ["hi", "te", "en"] }),
+    );
+  });
+
   it("skips the re-judge when the profile couldn't be read back, and says so", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await rejudgeAfterProfileSave("u", null);
+    await rejudgeAfterProfileSave("u", null, null);
 
     // Judging a missing profile as "unknown" would turn every blocked job into a "check" (E-D8).
     expect(rejudgeEligibility).not.toHaveBeenCalled();
@@ -185,7 +261,7 @@ describe("rejudgeAfterProfileSave", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
 
-    await expect(rejudgeAfterProfileSave("user-9", profile)).resolves.toBeUndefined();
+    await expect(rejudgeAfterProfileSave("user-9", profile, null)).resolves.toBeUndefined();
 
     expect(log).toHaveBeenCalledTimes(1);
     const line = String(log.mock.calls[0]?.join(" "));

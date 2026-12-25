@@ -6,7 +6,7 @@ import {
   relocationPlaces,
   withRelocationPlaces,
 } from "../web/lib/matching-defaults.ts";
-import { engineeringMatch, locationMatch } from "../src/lib/matching.js";
+import { engineeringMatch, locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
 
 describe("buildMatchingPrefs", () => {
   it("splits titles into role_domains/role_nouns and keeps include_titles verbatim", () => {
@@ -297,6 +297,33 @@ describe("places filled from a résumé", () => {
     expect(fill("Ontario, CA")).toEqual(["ontario", "ca"]);
   });
 
+  // Each code is a country's and a US state's, and no table knows the town.
+  it.each([
+    ["Ulm, DE", ["ulm", "de"], "Ulm, Germany"],
+    ["Nashik, IN", ["nashik", "in"], "Nashik, Maharashtra"],
+    ["Cartagena, CO", ["cartagena", "co"], "Cartagena, Colombia"],
+    ["Ashdod, IL", ["ashdod", "il"], "Ashdod, Israel"],
+    ["Fes, MA", ["fes", "ma"], "Fes, Morocco"],
+    ["Malang, ID", ["malang", "id"], "Malang, Indonesia"],
+    ["Gary, IN", ["gary", "in"], "Gary, IN"],
+  ])("leaves the code of %s open when no country is given", (location, stored, job) => {
+    expect(fill(location)).toEqual(stored);
+    const prefs = normalizeMatchingPrefs({ preferred_locations: stored, remote_ok: true });
+    expect(locationMatch(job, prefs).eligible).toBe(true);
+    expect(locationMatch("Remote - US", prefs).eligible).toBe(false);
+    expect(locationMatch("Wilmington, Delaware", prefs).eligible).toBe(false);
+  });
+
+  it("still reads such a code when the text or the profile decides it", () => {
+    expect(fill("Ulm, DE", "Germany")).toEqual(["ulm, germany", "germany"]);
+    expect(fill("Nashik, IN, India")).toEqual(["nashik, india", "india"]);
+    expect(fill("Gary, IN", "United States")).toEqual(["gary", "indiana", "united states"]);
+    expect(fill("Berlin, DE")).toEqual(["berlin", "germany"]);
+    expect(fill("Boston, MA")).toEqual(["boston", "massachusetts"]);
+    // No country has these codes.
+    expect(fill("Round Rock, TX")).toEqual(["round rock", "texas"]);
+  });
+
   it("drops a code that means nothing there", () => {
     expect(fill("Zürich, ZH", "Switzerland")).toEqual(["zürich", "switzerland"]);
     expect(fill("Milano, MI", "Italy")).toEqual(["milano", "italy"]);
@@ -343,6 +370,12 @@ describe("relocating within one's own country", () => {
     ["Berlin", "Germany", "Deutschland", "München"],
     ["Ulm, Germany", undefined, "Germany", "Berlin"],
     ["Austin, TX", "United States", "United States, Berlin", "Berlin"],
+    // The code leaves the country open, so it can't narrow the one the clause names.
+    ["Gary, IN", undefined, "United States", "New York, NY"],
+    ["Gary, IN", undefined, "United States", "Gary, IN"],
+    ["Ulm, DE", undefined, "United States", "New York, NY"],
+    ["Ulm, DE", undefined, "United States", "Ulm"],
+    ["Ulm, DE", undefined, "Germany", "Berlin"],
   ])("opens the whole country: %s (%s) to %s takes %s", (location, country, places, job) => {
     expect(locationMatch(job, fill(location, country, places)).preferred).toBe(true);
   });

@@ -247,7 +247,7 @@ describe("rejudgeAfterEvaluate", () => {
   it("re-judges once against the profile read again", async () => {
     const read = vi.fn().mockResolvedValue(needsSponsorship);
 
-    await rejudgeAfterEvaluate("user-1", read);
+    await rejudgeAfterEvaluate("user-1", null, read);
 
     expect(read).toHaveBeenCalledOnce();
     expect(read).toHaveBeenCalledWith("user-1");
@@ -258,10 +258,29 @@ describe("rejudgeAfterEvaluate", () => {
     });
   });
 
+  it("judges with the languages of the CV the run read, when the profile lists none", async () => {
+    vi.mocked(db.application.findMany).mockResolvedValue([
+      {
+        id: "a",
+        eligibility: factsWith({ languages: { value: ["Hindi"], quote: "Hindi required" } }),
+        eligibilityStatus: "check",
+      },
+    ] as any);
+    const cv = { languages: [{ language: "Hindi", proficiency: "Native" }] };
+    const citizen = { location: { visa_status: "Indian citizen", country: "India" } };
+
+    await rejudgeAfterEvaluate("user-1", cv, vi.fn().mockResolvedValue(citizen));
+
+    expect(db.application.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", id: { in: ["a"] } },
+      data: { eligibilityStatus: "ok" },
+    });
+  });
+
   it("reads the profile with a consistent read by default", async () => {
     vi.mocked(getProfile).mockResolvedValue(needsSponsorship);
 
-    await rejudgeAfterEvaluate("user-1");
+    await rejudgeAfterEvaluate("user-1", null);
 
     expect(getProfile).toHaveBeenCalledWith("user-1", { consistent: true });
     expect(db.application.updateMany).toHaveBeenCalledOnce();
@@ -270,7 +289,7 @@ describe("rejudgeAfterEvaluate", () => {
   it("skips the re-judge, and says so, when the profile can't be found", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await rejudgeAfterEvaluate("user-1", vi.fn().mockResolvedValue(null));
+    await rejudgeAfterEvaluate("user-1", null, vi.fn().mockResolvedValue(null));
 
     // Judged as an unknown need, every stored "blocked" would become "check".
     expect(db.application.findMany).not.toHaveBeenCalled();
@@ -285,7 +304,7 @@ describe("rejudgeAfterEvaluate", () => {
     vi.mocked(db.application.findMany).mockRejectedValue(new Error("db down"));
 
     await expect(
-      rejudgeAfterEvaluate("user-9", vi.fn().mockResolvedValue(needsSponsorship)),
+      rejudgeAfterEvaluate("user-9", null, vi.fn().mockResolvedValue(needsSponsorship)),
     ).resolves.toBeUndefined();
 
     expect(log).toHaveBeenCalledOnce();
@@ -300,7 +319,7 @@ describe("rejudgeAfterEvaluate", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      rejudgeAfterEvaluate("user-9", vi.fn().mockRejectedValue(new Error("dynamo down"))),
+      rejudgeAfterEvaluate("user-9", null, vi.fn().mockRejectedValue(new Error("dynamo down"))),
     ).resolves.toBeUndefined();
 
     expect(db.application.findMany).not.toHaveBeenCalled();

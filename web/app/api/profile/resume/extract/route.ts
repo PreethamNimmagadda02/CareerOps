@@ -111,7 +111,7 @@ export async function POST() {
 
     // The résumé may have set the visa status or country: bring each job's stored
     // status in line. This never fails the request.
-    await rejudgeAfterProfileSave(userId, profile);
+    await rejudgeAfterProfileSave(userId, profile, cv);
 
     return NextResponse.json({ profile, cv, ok: true });
   } catch (err) {

@@ -103,6 +103,8 @@ const REPORT = [
   "",
 ].join("\n");
 
+const CV = { summary: "Backend engineer" };
+
 function row(num: string, company: string, role: string, extra: object = {}) {
   return {
     num,
@@ -149,7 +151,7 @@ beforeEach(() => {
   m.getProfile.mockResolvedValue({
     location: { visa_status: "H-1B, needs sponsorship", country: "India" },
   });
-  m.getCV.mockResolvedValue({ summary: "Backend engineer" });
+  m.getCV.mockResolvedValue(CV);
   m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });
   m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
   m.getApplications.mockResolvedValue(ROWS);
@@ -198,7 +200,7 @@ it("scores pending rows up to --limit and skips complete ones", async () => {
   // Every job was judged against the profile read at the start, so the run
   // re-judges once at the end, after the last save.
   expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1);
-  expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1");
+  expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
   expect(m.rejudgeAfterEvaluate.mock.invocationCallOrder[0]).toBeGreaterThan(
     Math.max(...m.updateTracker.mock.invocationCallOrder),
   );
@@ -439,7 +441,7 @@ describe("branches the main fixture doesn't reach", () => {
       expect.anything(),
       expect.anything(),
     );
-    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1");
+    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
   });
 
   it("doesn't count stored eligibility, or re-judge, when no row was updated", async () => {

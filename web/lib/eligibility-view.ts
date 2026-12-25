@@ -9,10 +9,13 @@ import {
   eligibilityContext,
   jobNeed,
   judgeEligibility,
+  needsCvLanguages,
   readEligibilityFacts,
   unknownEligibilityContext,
+  type CvLanguages,
   type EligibilityContext,
 } from "../../src/lib/eligibility";
+import { getCV } from "../../src/lib/cv-store";
 import { getProfile, type Profile } from "../../src/lib/profile-store";
 import { sponsorHistoryLine, type SponsorHistory } from "../../src/lib/sponsorship";
 import type { EligibilityView } from "./types";
@@ -43,9 +46,23 @@ export function toEligibilityView(
   };
 }
 
+/** The CV, for the languages in it; null when it can't be read, which is logged. */
+async function readCvLanguages(userId: string): Promise<CvLanguages | null> {
+  try {
+    return await getCV(userId);
+  } catch (err) {
+    console.error(
+      `[eligibility] could not read the CV for user ${userId}:`,
+      err instanceof Error ? err.message : "unknown error",
+    );
+    return null;
+  }
+}
+
 /**
- * Where the candidate can work and where they live, read from their profile. When
- * the profile can't be read the job list still loads, judged with a context that
+ * Where the candidate can work, where they live and what they speak, read from their
+ * profile, and from their CV only when the profile lists no languages. When the
+ * profile can't be read the job list still loads, judged with a context that
  * knows nothing, so nothing blocks and no sponsor line shows; the failure is logged.
  */
 export async function loadEligibilityContext(
@@ -53,7 +70,9 @@ export async function loadEligibilityContext(
   read: (userId: string) => Promise<Profile | null> = getProfile,
 ): Promise<EligibilityContext> {
   try {
-    return eligibilityContext(await read(userId));
+    const profile = await read(userId);
+    const cv = profile && needsCvLanguages(profile) ? await readCvLanguages(userId) : null;
+    return eligibilityContext(profile, cv);
   } catch (err) {
     console.error(
       `[eligibility] could not read the profile for user ${userId}:`,

@@ -130,7 +130,7 @@ export async function evaluatePending(
     log.error("\n   Complete your profile in the dashboard, then re-run evaluate.");
     return { status: "not_ready", missing: readiness.missing };
   }
-  const eligibilityCtx = eligibilityContext(profileRec);
+  const eligibilityCtx = eligibilityContext(profileRec, cvRec);
   const candidateCountry = profileCountry(profileRec);
   const candidateCurrency = profileCurrency(profileRec);
 
@@ -390,7 +390,7 @@ export async function evaluatePending(
 
   // Each job was judged against the profile read at the start. If the profile
   // was saved meanwhile, bring every stored status in line with it now.
-  if (eligibilityStored > 0) await rejudgeAfterEvaluate(userId);
+  if (eligibilityStored > 0) await rejudgeAfterEvaluate(userId, cvRec);
 
   // Every attempt failed (e.g. the model was retired and each call got a
   // 410): fail the run, so the job shows as failed instead of "checked".

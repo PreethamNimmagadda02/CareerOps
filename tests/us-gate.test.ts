@@ -7,8 +7,12 @@ import {
   US_GATE_RESUME_ROWS,
   US_GATE_RESUMES,
   US_GATE_ROWS,
+  US_GATE_TYPED,
+  US_GATE_TYPED_COMMON,
+  US_GATE_TYPED_ROWS,
   type UsGateProfile,
   type UsGateResume,
+  type UsGateTyped,
 } from "./helpers/us-gate-fixture.js";
 
 // progress.md:131: the legacy reader's "worldwide" counts only when the place reader found no
@@ -116,5 +120,51 @@ describe("the US-user gate for lists filled from a résumé", () => {
     const elsewhere = ["New York, NY", "Seattle, WA", "Boston, MA", "San Francisco", "Chicago, IL"];
     const austin = resumePrefs(US_GATE_RESUMES.resumeAustin.saved);
     for (const location of elsewhere) expect(locationMatch(location, austin).eligible).toBe(false);
+  });
+});
+
+describe("the US-user gate for a place typed as city and state", () => {
+  function typedPrefs(typed: UsGateTyped) {
+    return normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: [US_GATE_TYPED[typed]],
+      remote_ok: true,
+    });
+  }
+
+  it.each(Object.keys(US_GATE_TYPED) as UsGateTyped[])(
+    "keeps every location that was eligible for %s before the country tables",
+    (typed) => {
+      const prefs = typedPrefs(typed);
+      const before = [
+        ...US_GATE_TYPED_COMMON,
+        ...US_GATE_TYPED_ROWS.filter(([, eligible]) => eligible.includes(typed)).map(
+          ([location]) => location,
+        ),
+      ];
+      expect(before.length).toBeGreaterThan(US_GATE_TYPED_COMMON.length);
+      expect(before.filter((location) => !locationMatch(location, prefs).eligible)).toEqual([]);
+    },
+  );
+
+  // None of these was eligible at 9c304dd.
+  it.each<[UsGateTyped, string[]]>([
+    ["typedDublin", ["Dublin, Ireland", "Dublin", "Cork, Ireland", "Remote - Ireland"]],
+    ["typedParis", ["Paris, France", "Paris", "Remote - France", "Paris, Île-de-France"]],
+    [
+      "typedMelbourne",
+      ["Melbourne, Australia", "Melbourne", "Melbourne, VIC", "Remote - Australia"],
+    ],
+    ["typedBirmingham", ["Birmingham, UK", "Birmingham, England", "Remote - UK"]],
+    ["typedStPetersburg", ["Saint Petersburg, Russia", "Санкт-Петербург"]],
+    ["typedAthens", ["Athens, Greece", "Athens", "Libreville, Gabon"]],
+    ["typedCambridge", ["Cambridge, UK", "Cambridge, England"]],
+    ["typedVancouver", ["Vancouver, BC", "Vancouver, Canada", "Remote - Canada"]],
+    ["typedRichmond", ["Richmond, BC", "Richmond, UK"]],
+    ["typedPortland", ["Portland, ME"]],
+  ])("takes no job in the namesake abroad for %s", (typed, jobs) => {
+    const prefs = typedPrefs(typed);
+    expect(jobs.filter((job) => locationMatch(job, prefs).eligible)).toEqual([]);
   });
 });

@@ -85,6 +85,8 @@ const REPORT = [
   "",
 ].join("\n");
 
+const CV = { summary: "Backend engineer" };
+
 const CANT_READ = "the site asked for a sign-in or a robot check";
 const WALL_URL = "https://jobs.test/wall";
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
@@ -145,7 +147,7 @@ beforeEach(() => {
   m.getProfile.mockResolvedValue({
     location: { visa_status: "H-1B, needs sponsorship", country: "India" },
   });
-  m.getCV.mockResolvedValue({ summary: "Backend engineer" });
+  m.getCV.mockResolvedValue(CV);
   m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });
   m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
   m.getApplications.mockResolvedValue(ROWS);
@@ -349,10 +351,37 @@ describe("what it returns instead of exiting", () => {
     });
     // Ruling FR3-I6: the stored statuses are brought in line with the profile once, at the end.
     expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1);
-    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1");
+    expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
     expect(m.rejudgeAfterEvaluate.mock.invocationCallOrder[0]).toBeGreaterThan(
       Math.max(...m.updateTracker.mock.invocationCallOrder),
     );
+  });
+
+  it("judges languages by the CV when the profile lists none, reading it once", async () => {
+    const jdText = JD.replace(" without sponsorship", "").replace("5+ years", "years");
+    m.getProfile.mockResolvedValue({
+      location: { visa_status: "US citizen", country: "United States" },
+    });
+    m.getApplications.mockResolvedValue([
+      row("pasted", { jdText: `${jdText} Fluent Spanish and English are required.` }),
+    ]);
+    m.callLLM.mockResolvedValue(
+      REPORT.replace(/^SPONSORSHIP.*$/m, "SPONSORSHIP: YES — none").replace(
+        /^MIN_YEARS.*$/m,
+        'LANGUAGES: Spanish, English — "Fluent Spanish and English are required"',
+      ),
+    );
+    const statusWith = async (languages: object[]) => {
+      m.updateTracker.mockClear();
+      m.getCV.mockClear();
+      m.getCV.mockResolvedValue({ ...CV, languages });
+      await evaluatePending("u1", { limit: 5, concurrency: 1 });
+      expect(m.getCV).toHaveBeenCalledTimes(1);
+      return m.updateTracker.mock.calls[0]?.at(-1) as { status: string };
+    };
+
+    expect((await statusWith([])).status).toBe("check");
+    expect((await statusWith([{ language: "Español", proficiency: "Nativo" }])).status).toBe("ok");
   });
 
   it("counts a failed AI call as an error and still returns done when another job was scored", async () => {

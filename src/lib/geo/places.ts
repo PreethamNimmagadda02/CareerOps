@@ -43,6 +43,7 @@ import {
   PLACE_QUALIFIER_WORDS,
   PLACE_SIDE_WORDS,
   REMOTE_WORDS,
+  REMOTE_WORDS_THAT_ARE_PLACES,
   STREET_DIRECTION_WORDS,
   STREET_PREFIX_WORDS,
   STREET_WORDS,
@@ -377,11 +378,13 @@ function placeFillerWords(): ReadonlySet<string> {
 /** Folded words of the remote and worldwide phrases ("wfh", "work", "from", "home"). */
 function remoteAndWorldwideWords(): ReadonlySet<string> {
   // A phrase's short words aren't any by themselves: "pa" is from "pa distans", but "Remote PA" is
-  // in Pennsylvania.
+  // in Pennsylvania. Nor is "mobile": "Mobile, AL" is a city.
   remoteWords ??= new Set(
     [...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => {
       const words = entry.match(TOKEN) ?? [];
-      return words.length === 1 ? words : words.filter((word) => word.length > 3);
+      return words.length === 1
+        ? words
+        : words.filter((word) => word.length > 3 && !REMOTE_WORDS_THAT_ARE_PLACES.includes(word));
     }),
   );
   return remoteWords;
