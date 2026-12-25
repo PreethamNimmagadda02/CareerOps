@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { placeInfo } from "../src/lib/geo/places.js";
+import { locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
 import { companiesSafeToRetire, scanCompany } from "../src/lib/scanner.js";
 import { SOURCES, boardFor } from "../src/lib/sources/index.js";
 import { isSafeBoardKey } from "../src/lib/sources/shared.js";
@@ -195,6 +197,89 @@ describe("reading a SmartRecruiters board", () => {
       "",
     ]);
     expect(r.jobs.map((j) => j.postedAt)).toEqual([null, null, null]);
+  });
+
+  it("leaves out a region code that reads as another country, and empty parts", async () => {
+    const at = (city: string, region: string | undefined, country: string, full: string) => ({
+      id: city,
+      name: "Engineer",
+      location: { city, region, country, remote: false, fullLocation: full },
+    });
+    const content = [
+      at("Amsterdam", "NH", "nl", "Amsterdam, NH, Netherlands"),
+      at("Eindhoven", "NB", "nl", "Eindhoven, NB, Netherlands"),
+      at("Barcelona", "CT", "es", "Barcelona, CT, Spain"),
+      at("Roorkee", "UK", "in", "Roorkee, UK, India"),
+      at("Geneva", "GE", "ch", "Geneva, GE, Switzerland"),
+      at("Las Palmas de Gran Canaria", "CN", "es", "Las Palmas de Gran Canaria, CN, Spain"),
+      // A code of the board's own country is written out, so "Tamil Nadu" still finds the job.
+      at("Tiruppur", "TN", "in", "Tiruppur, TN, India"),
+      at("Singapore", undefined, "sg", "Singapore, , Singapore"),
+      at("Milano", "MI - Milan", "it", "Milano, MI - Milan, Italy"),
+      at("Assago", "Lombardia(MI)", "it", "Assago, Lombardia(MI), Italy"),
+      at("Madrid", undefined, "es", "Madrid, , Spain"),
+      // A region that says where the city is stays.
+      at("San Jose", "CA", "us", "San Jose, CA, United States"),
+      at("Toronto", "ON", "ca", "Toronto, ON, Canada"),
+      at("Columbus", "Georgia", "us", "Columbus, Georgia, United States"),
+      at("Suzhou", "Jiangsu", "cn", "Suzhou, Jiangsu, China"),
+    ];
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: {
+        body: { offset: 0, limit: 100, totalFound: content.length, content },
+      },
+    });
+    const r = await scanCompany(srCompany);
+    expect(r.jobs.map((j) => j.location)).toEqual([
+      "Amsterdam, Netherlands",
+      "Eindhoven, Netherlands",
+      "Barcelona, Spain",
+      "Roorkee, India",
+      "Geneva, Switzerland",
+      "Las Palmas de Gran Canaria, Spain",
+      "Tiruppur, Tamil Nadu, India",
+      "Singapore, Singapore",
+      "Milano, Italy",
+      "Assago, Italy",
+      "Madrid, Spain",
+      "San Jose, CA, United States",
+      "Toronto, ON, Canada",
+      "Columbus, Georgia, United States",
+      "Suzhou, Jiangsu, China",
+    ]);
+    expect(r.jobs.map((j) => placeInfo(j.location).countries)).toEqual(
+      content.map((c) => [c.location.country.toUpperCase()]),
+    );
+  });
+
+  it("leaves such a code out of a remote job, and of one with no full location", async () => {
+    const city = { city: "Tilburg", region: "NB", country: "nl" };
+    const full = { ...city, remote: true, fullLocation: "Tilburg, NB, Netherlands" };
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: {
+        body: {
+          offset: 0,
+          limit: 100,
+          totalFound: 2,
+          content: [
+            { id: "1", name: "A", location: city },
+            { id: "2", name: "B", location: full },
+          ],
+        },
+      },
+    });
+    const r = await scanCompany(srCompany);
+    expect(r.jobs.map((j) => placeInfo(j.location).countries)).toEqual([["NL"], ["NL"]]);
+    expect(r.jobs[1]?.location).toBe("Tilburg, Netherlands (Remote)");
+    const canadaOnly = normalizeMatchingPrefs({
+      include_titles: ["engineer"],
+      preferred_locations: ["canada"],
+      remote_ok: false,
+    });
+    expect(r.jobs.map((j) => locationMatch(j.location, canadaOnly).eligible)).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it("pages through a board 100 at a time", async () => {
@@ -508,6 +593,59 @@ describe("reading a Workable board", () => {
         postedAt: new Date("2026-12-01T00:00:00.000Z"),
       },
     ]);
+  });
+
+  it("keeps every city of a job the board lists once per city", async () => {
+    const row = (city: string, country: string, countryCode: string, published_on: string) => ({
+      title: "Data Analyst",
+      shortcode: "FF89E2BB80",
+      telecommuting: false,
+      published_on,
+      country,
+      city,
+      state: "",
+      locations: [{ country, countryCode, city, region: "", hidden: false }],
+    });
+    routeFetch({
+      [wkApi]: {
+        body: {
+          jobs: [
+            row("Johannesburg", "South Africa", "ZA", "2026-10-13"),
+            { title: "Other", shortcode: "O1", city: "Kifisia", country: "Greece" },
+            row("Nairobi", "Kenya", "KE", "2026-10-13"),
+            row("Nairobi", "Kenya", "KE", "2026-10-13"),
+            row("London", "United Kingdom", "GB", "2026-10-01"),
+          ],
+        },
+      },
+    });
+    const r = await scanCompany(wkCompany);
+    expect(r.jobs.map((j) => j.title)).toEqual(["Data Analyst", "Other"]);
+    expect(r.jobs[0]?.location.split("; ")).toHaveLength(3);
+    for (const city of ["Johannesburg", "Nairobi", "London"]) {
+      expect(r.jobs[0]?.location).toContain(city);
+      const prefs = normalizeMatchingPrefs({
+        include_titles: ["analyst"],
+        preferred_locations: [city],
+        remote_ok: false,
+      });
+      expect(locationMatch(r.jobs[0]?.location, prefs).preferred, city).toBe(true);
+    }
+    // The earliest date the board gives: a later one would make an old job look new.
+    expect(r.jobs[0]?.postedAt).toEqual(new Date("2026-10-01T00:00:00.000Z"));
+    expect("complete" in r).toBe(false);
+  });
+
+  it("says remote only for the cities a repeated job is remote in", async () => {
+    const row = (city: string, telecommuting: boolean) => ({
+      title: "Engineer",
+      shortcode: "R1",
+      telecommuting,
+      locations: [{ city, countryCode: "DE" }],
+    });
+    routeFetch({ [wkApi]: { body: { jobs: [row("Berlin", false), row("Hamburg", true)] } } });
+    const r = await scanCompany(wkCompany);
+    expect(r.jobs.map((j) => j.location)).toEqual(["Berlin; Hamburg (Remote)"]);
   });
 
   it("reads a board on its own subdomain through the same API", async () => {

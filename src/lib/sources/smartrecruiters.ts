@@ -1,8 +1,11 @@
 import type { Job } from "../../types.js";
+import { placeInfo } from "../geo/places.js";
+import { SUBDIVISIONS } from "../geo/subdivisions.js";
 import { fetchJson } from "./http.js";
 import {
   arr,
   boardLocation,
+  countryCodeOf,
   isSafeBoardKey,
   joinDistinct,
   parsePublishDate,
@@ -71,6 +74,48 @@ export const smartrecruiters: JobSource = {
   },
 };
 
+/** A region written as a code or with one: "NH", "NSW", "MI - Milan", "Lombardia(MI)". */
+const REGION_CODE = /(?<![\p{L}\p{N}])[A-Z]{1,3}(?![\p{L}\p{N}])/u;
+
+/** True when the text names `country` and no other. */
+function readsAsOnly(text: string, country: string): boolean {
+  const { countries } = placeInfo(text);
+  return countries.length === 1 && countries[0] === country;
+}
+
+/**
+ * Where a posting is, as text. The board writes a region as its own country codes it, and some of
+ * those codes are places elsewhere: "Amsterdam, NH, Netherlands" is not in New Hampshire, nor
+ * "Roorkee, UK, India" in the UK. The board's country field settles it: a code that brings in
+ * another country is written as the region's name when it is one of that country's ("Tiruppur, TN,
+ * India" → "Tiruppur, Tamil Nadu, India"), else left out. A region that causes no doubt stays as it
+ * is. Empty parts of the board's full location ("Madrid, , Spain") are dropped.
+ */
+function placeText(location: Record<string, unknown>): string {
+  const full = str(location.fullLocation)
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const write = (region: string): string =>
+    full.length > 0
+      ? full.flatMap((part) => (part === code ? (region ? [region] : []) : [part])).join(", ")
+      : joinDistinct([location.city, region]);
+
+  const code = str(location.region);
+  const country = countryCodeOf(location.country);
+  const written = write(code);
+  if (country === null || !REGION_CODE.test(code)) return written;
+  // With no full location the country isn't in the text yet, so read it as boardLocation would.
+  const settled = (text: string): boolean =>
+    readsAsOnly(boardLocation([{ text, country }], false), country);
+  if (settled(written)) return written;
+  const own = SUBDIVISIONS.find(
+    (record) => record.country === country && record.codes.includes(code),
+  );
+  const candidates = [...(own?.names[0] ? [write(own.names[0])] : []), write("")];
+  return candidates.find(settled) ?? written;
+}
+
 /** One posting as a Job. One with no title is kept (the title is ""); one with no id has no link, and postingReader skips it. */
 function toJob(item: unknown, id: string, company: string, source: string): Job {
   const posting = rec(item);
@@ -84,12 +129,7 @@ function toJob(item: unknown, id: string, company: string, source: string): Job 
         ? ""
         : `https://jobs.smartrecruiters.com/${id}/${encodeURIComponent(postingId)}`,
     location: boardLocation(
-      [
-        {
-          text: str(location.fullLocation) || joinDistinct([location.city, location.region]),
-          country: location.country,
-        },
-      ],
+      [{ text: placeText(location), country: location.country }],
       location.remote === true,
     ),
     source,

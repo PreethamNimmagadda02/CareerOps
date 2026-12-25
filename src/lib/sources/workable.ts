@@ -59,7 +59,8 @@ export const workable: JobSource = {
   apiUrl: (account) => `https://apply.workable.com/api/v1/widget/accounts/${account}`,
   /**
    * One call, no paging. A job that can't be read is skipped (see postingReader) and the read is
-   * then not complete. A body with no `jobs` list is an error, never an empty board.
+   * then not complete. A body with no `jobs` list is an error, never an empty board. A job open in
+   * several cities is listed once per city, under one link: see mergeCities.
    */
   async fetchJobs(account, company) {
     const source = workable.apiUrl(account);
@@ -67,9 +68,37 @@ export const workable: JobSource = {
     if (!Array.isArray(body.jobs)) throw new Error("unexpected Workable response");
     const read = postingReader();
     for (const item of body.jobs) read.add(() => toJob(item, account, company.name, source));
-    return read.done();
+    const { jobs, complete } = read.done();
+    return { jobs: mergeCities(jobs), complete };
   },
 };
+
+/**
+ * One job per link, with every place its rows name. A posting is stored by its link, so rows left
+ * apart would overwrite each other and only the last city would be kept. Each place keeps its own
+ * remote flag, and the earliest publish date stands, so an old job never looks new.
+ */
+function mergeCities(jobs: readonly Job[]): Job[] {
+  const byUrl = new Map<string, Job>();
+  for (const job of jobs) {
+    const first = byUrl.get(job.url);
+    if (first === undefined) {
+      byUrl.set(job.url, job);
+      continue;
+    }
+    const dates = [first.postedAt, job.postedAt].filter((date) => date instanceof Date);
+    byUrl.set(job.url, {
+      ...first,
+      title: first.title || job.title,
+      location: joinDistinct(
+        [first.location, job.location].flatMap((text) => (text ?? "").split("; ")),
+        "; ",
+      ),
+      postedAt: dates.sort((a, b) => a.getTime() - b.getTime())[0] ?? null,
+    });
+  }
+  return [...byUrl.values()];
+}
 
 /** One job as a Job. One with no title is kept (the title is ""); one with no link is skipped by postingReader. */
 function toJob(item: unknown, account: string, company: string, source: string): Job {
