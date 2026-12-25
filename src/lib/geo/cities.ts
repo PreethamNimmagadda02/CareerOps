@@ -985,6 +985,34 @@ export const CITY_CODES_BESIDE_A_CITY: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Codes of US states that people write after a city elsewhere for its own province or district
+ * ("Milano, MI", "Bogotá, DC"), → the cities' keys. Only countries whose subdivisions the tables
+ * have no codes for: Santa Catarina's "SC" is known without it.
+ */
+export const CODES_OF_CITIES_ABROAD: Readonly<Record<string, readonly string[]>> = {
+  AL: ["alessandria|IT"],
+  AR: ["arezzo|IT"],
+  CA: ["cagliari|IT"],
+  CO: ["como|IT"],
+  CT: ["catania|IT"],
+  DC: ["bogota|CO", "caracas|VE"],
+  ME: ["messina|IT"],
+  MI: ["milan|IT"],
+  MN: ["mantua|IT"],
+  MO: ["modena|IT"],
+  MS: ["massa|IT"],
+  MT: ["matera|IT"],
+  NH: ["amsterdam|NL", "haarlem|NL"],
+  OR: ["oristano|IT"],
+  PA: ["palermo|IT"],
+  RI: ["rieti|IT"],
+  TN: ["trento|IT"],
+  UT: ["utrecht|NL"],
+  VA: ["varese|IT"],
+  VT: ["viterbo|IT"],
+};
+
+/**
  * Towns and districts that share a hub's name, by the city they are written with: in "San
  * Francisco, Córdoba, Argentina" the first is a town in the province of Córdoba, and in "Waterloo,
  * London, UK" a district. Only pairs the author is sure of, and that nobody would write for two

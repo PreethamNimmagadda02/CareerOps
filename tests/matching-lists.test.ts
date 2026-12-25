@@ -279,6 +279,66 @@ describe("a saved two-letter code", () => {
   });
 });
 
+describe("a US state's code saved beside a city that isn't in that state", () => {
+  const remoteInTheUs = ["Remote - US", "Remote, United States", "US Remote"];
+
+  // What a résumé's "Dublin, OH" fills when the résumé gives no country.
+  it.each([
+    [
+      ["dublin", "oh"],
+      ["Dublin, OH", "Dublin, Ohio"],
+    ],
+    [["dublin", "ca"], ["Dublin, CA"]],
+    [["birmingham", "al"], ["Birmingham, AL"]],
+    [["athens", "ga"], ["Athens, GA"]],
+    [["warsaw", "in"], ["Warsaw, IN"]],
+    [["paris", "tx"], ["Paris, TX"]],
+    [["vancouver", "wa"], ["Vancouver, WA"]],
+    [["milan", "tn"], ["Milan, TN"]],
+  ])("%j may work in the US", (preferred, home) => {
+    for (const job of [...remoteInTheUs, ...home]) {
+      expect(match(preferred, job).eligible, job).toBe(true);
+    }
+    // Only a remote limit reads it so: no other US job on site.
+    for (const job of ["New York, NY", "United States", "Hybrid - US", "Boston, Massachusetts"]) {
+      expect(match(preferred, job).eligible, job).toBe(false);
+    }
+  });
+
+  it.each([
+    [["ulm", "de"]],
+    [["nashik", "in"]],
+    [["munich", "de"]],
+    [["toronto", "on"]],
+    [["london", "on"]],
+    [["london", "uk"]],
+    [["paris", "fr"]],
+    [["perth", "wa"]],
+    [["florianópolis", "sc"]],
+    // There is a Cambridge in Massachusetts too, so the code says which one, not where to work.
+    [["cambridge", "ma"]],
+    // The code of the city's own province or district.
+    [["milano", "mi"]],
+    [["palermo", "pa"]],
+    [["bogotá", "dc"]],
+  ])("%j says nothing about the US", (preferred) => {
+    for (const job of remoteInTheUs) expect(match(preferred, job).eligible, job).toBe(false);
+  });
+
+  it.each([[["dublin", "oh", "ireland"]], [["dublin", "oh", "europe"]]])(
+    "%j lists where to work, so the code adds nothing",
+    (preferred) => {
+      for (const job of remoteInTheUs) expect(match(preferred, job).eligible, job).toBe(false);
+      expect(match(preferred, "Remote - Ireland").eligible).toBe(true);
+    },
+  );
+
+  it("counts for the places a user may work in too", () => {
+    expect(match(["berlin"], "Remote - US", ["dublin", "oh"]).eligible).toBe(true);
+    expect(match(["berlin"], "Dublin, OH", ["dublin", "oh"]).eligible).toBe(false);
+  });
+});
+
 describe("a listed state", () => {
   it.each([
     [["texas"], ["Dallas, TX", "Cedar Park, TX", "Round Rock TX", "Remote - TX", "Plano, Texas"]],

@@ -1,6 +1,6 @@
 import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
 import { countryFromName, countryName } from "./geo/countries.js";
-import { CITY_CODES } from "./geo/cities.js";
+import { CITY_CODES, CODES_OF_CITIES_ABROAD } from "./geo/cities.js";
 import { foldText, foldTextKeepingCase, unicodeWordPattern } from "./geo/fold.js";
 import { isBareCode, openCode, unknownTown, withCodesInCapitals } from "./geo/place-entries.js";
 import {
@@ -118,9 +118,10 @@ interface ListedPlaces {
   readonly countries: ReadonlySet<string>;
   /**
    * The countries the list only implies: those of its other entries ("San Francisco" and "Texas"
-   * imply the US), and a country listed with a place in it ("Austin", "United States"). They count
-   * only for a remote role's limit, where the question is whether the user can work in that
-   * country, never for `preferred`.
+   * imply the US), a country listed with a place in it ("Austin", "United States"), and the US for
+   * a state's code beside a city of another country (`codesUsState`). They count only for a remote
+   * role's limit, where the question is whether the user can work in that country, never for
+   * `preferred`.
    */
   readonly implied: ReadonlySet<string>;
   /** The countries listed with a place in them, so not taken whole ("Austin", "United States"). */
@@ -264,10 +265,41 @@ function codedIn(entry: string, listed: readonly string[]): string[] {
  * tables don't know, written before its country ("Nashik, India").
  */
 function placedIn(entry: string, info: PlaceInfo, listed: readonly string[]): string[] {
-  const cities = info.cities.map((city) => city.slice(city.lastIndexOf("|") + 1));
+  const cities = info.cities.map(countryOfCity);
   const states = namedSubdivisions(info).map(countryOfState);
   const town = unknownTown(entry, info) === null ? [] : info.namedCountries;
   return [...cities, ...states, ...codedIn(entry, listed), ...town];
+}
+
+/** The country of a city key: "IE" for "dublin|IE". */
+function countryOfCity(city: string): string {
+  return city.slice(city.lastIndexOf("|") + 1);
+}
+
+/** True when the code may be written after the city: its country's, its state's or its province's. */
+function codeFitsCity(code: string, city: string): boolean {
+  const country = countryOfCity(city);
+  return (
+    code === country ||
+    subdivisionIdForCode(country, code) !== undefined ||
+    CODES_OF_CITIES_ABROAD[code]?.includes(city) === true
+  );
+}
+
+/**
+ * True when a bare code in the list is a US state's and fits none of the listed cities: "oh"
+ * beside "dublin", as a résumé's "Dublin, OH" fills them when it names no country. The tables know
+ * only the Dublin in Ireland, but the user is in Ohio.
+ */
+function codesUsState(list: readonly string[], cities: readonly string[]): boolean {
+  if (cities.length === 0) return false;
+  return list.filter(isBareCode).some((entry) => {
+    const code = entry.trim().toUpperCase();
+    return (
+      subdivisionIdForCode("US", code) !== undefined &&
+      !cities.some((city) => codeFitsCity(code, city))
+    );
+  });
 }
 
 /**
@@ -316,6 +348,9 @@ function placesOf(list: string[]): ListedPlaces {
     towns.push(...townsOf(entry, info));
     for (const place of placedIn(entry, info, listed)) placed.add(place);
     for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
+  }
+  if (listed.length === 0 && inRegions.size === 0 && codesUsState(list, [...cities.keys()])) {
+    implied.add("US");
   }
   const countries = new Set(inRegions);
   const narrowed = new Set([...whole].filter((country) => placed.has(country)));

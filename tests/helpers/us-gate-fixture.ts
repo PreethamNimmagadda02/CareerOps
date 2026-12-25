@@ -924,3 +924,65 @@ export const US_GATE_TYPED_ROWS: ReadonlyArray<
   ["Hybrid - Vancouver, WA", ["typedVancouver"]],
   ["Vancouver, WA, United States", ["typedVancouver"]],
 ];
+
+/**
+ * US résumés that name no country, with the lists the profile form saves for them. Each city shares
+ * its name with one abroad, the only one the tables know, so the state's code is all that says US.
+ */
+export const US_GATE_UNSTATED = {
+  unstatedBirmingham: { location: "Birmingham, AL", saved: ["birmingham", "al"] },
+  unstatedDublin: { location: "Dublin, OH", saved: ["dublin", "oh"] },
+  unstatedVancouver: { location: "Vancouver, WA", saved: ["vancouver", "wa"] },
+} as const;
+
+export type UsGateUnstated = keyof typeof US_GATE_UNSTATED;
+
+/**
+ * The locations only some of `US_GATE_UNSTATED` were eligible for at 9c304dd (remote_ok true),
+ * computed with that commit's code; every one of them was eligible for all of
+ * `US_GATE_TYPED_COMMON`. Left out: remote roles limited to a place abroad, and "Montréal", where
+ * that code read the end of the word as Alabama's "al".
+ */
+export const US_GATE_UNSTATED_ROWS: ReadonlyArray<
+  readonly [location: string, eligibleBefore: readonly UsGateUnstated[]]
+> = [
+  ["Dublin", ["unstatedDublin"]],
+  ["Dublin; London, UK", ["unstatedDublin"]],
+  ["Hybrid, Dublin", ["unstatedDublin"]],
+  ["Remote - IN, IL, OH", ["unstatedDublin"]],
+  ["Remote (AL, GA, FL)", ["unstatedBirmingham"]],
+  [
+    "Remote-Friendly (Travel-Required) | San Francisco, CA | Seattle, WA | New York City, NY",
+    ["unstatedVancouver"],
+  ],
+  ["Seattle, WA, US; Remote, US", ["unstatedVancouver"]],
+  ["Seattle, WA", ["unstatedVancouver"]],
+  ["Bellevue, WA", ["unstatedVancouver"]],
+  ["Kirkland, WA", ["unstatedVancouver"]],
+  ["Vancouver, WA", ["unstatedVancouver"]],
+  ["Remote - WA", ["unstatedVancouver"]],
+  ["Dublin, OH", ["unstatedDublin"]],
+  ["Birmingham, AL", ["unstatedBirmingham"]],
+  ["Dublin, OH, USA", ["unstatedDublin"]],
+  ["Dublin, OH (Hybrid)", ["unstatedDublin"]],
+  ["Hybrid - Dublin, OH", ["unstatedDublin"]],
+  ["Dublin, OH, United States", ["unstatedDublin"]],
+  ["Birmingham, AL, USA", ["unstatedBirmingham"]],
+  ["Birmingham, AL (Hybrid)", ["unstatedBirmingham"]],
+  ["Hybrid - Birmingham, AL", ["unstatedBirmingham"]],
+  ["Birmingham, AL, United States", ["unstatedBirmingham"]],
+  ["Mobile, AL", ["unstatedBirmingham"]],
+  ["Mobile, AL, USA", ["unstatedBirmingham"]],
+  ["Mobile, AL (Hybrid)", ["unstatedBirmingham"]],
+  ["Hybrid - Mobile, AL", ["unstatedBirmingham"]],
+  ["Mobile, AL, United States", ["unstatedBirmingham"]],
+  ["Vancouver, WA, USA", ["unstatedVancouver"]],
+  ["Vancouver, WA (Hybrid)", ["unstatedVancouver"]],
+  ["Hybrid - Vancouver, WA", ["unstatedVancouver"]],
+  ["Vancouver, WA, United States", ["unstatedVancouver"]],
+  ["Columbus, OH", ["unstatedDublin"]],
+  ["Dublin, CA", ["unstatedDublin"]],
+  ["Birmingham", ["unstatedBirmingham"]],
+  ["Vancouver, BC", ["unstatedVancouver"]],
+  ["Remote - AL", ["unstatedBirmingham"]],
+];
