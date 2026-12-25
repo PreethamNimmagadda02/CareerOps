@@ -499,6 +499,27 @@ describe("a city typed with its own local code", () => {
     expect(match([entry], remote).eligible).toBe(true);
   });
 
+  it.each([
+    ["milano, mi, italia", "Milan, Italy", "Remote - Italy"],
+    ["roma, rm, italia", "Rome, Italy", "Remote - Italy"],
+    ["torino (to), italy", "Turin, Italy", "Remote - Italy"],
+    ["genève, ge, suisse", "Geneva, Switzerland", "Remote - Switzerland"],
+    ["bogotá, dc, colombia", "Bogota, Colombia", "Remote - Colombia"],
+    ["eindhoven, nb, netherlands", "Eindhoven, Netherlands", "Remote - Netherlands"],
+  ])("%s, with its country too, is that city only", (entry, job, remote) => {
+    expect(match([entry], job).preferred).toBe(true);
+    expect(match([entry], remote).eligible).toBe(true);
+    expect(match([entry], "Remote - US").eligible).toBe(false);
+  });
+
+  it("believes the country when it isn't the city's", () => {
+    expect(cityByOwnCode("milan, mi, united states")).toBeNull();
+    expect(cityByOwnCode("roma, rm, australia")).toBeNull();
+    expect(match(["milan, mi, usa"], "Remote - US").eligible).toBe(true);
+    expect(match(["milan, mi, usa"], "Milan, Italy").eligible).toBe(false);
+    expect(match(["paris, tx, usa"], "Paris, France").eligible).toBe(false);
+  });
+
   it("doesn't take the rest of the country, nor the place the code means elsewhere", () => {
     expect(match(["roma, rm"], "Milan, Italy").eligible).toBe(false);
     expect(match(["torino, to"], "Rome, Italy").eligible).toBe(false);
@@ -552,6 +573,7 @@ describe("a city typed with its own local code", () => {
     ["commas", ", "],
     ["open brackets", "("],
     ["codes", " mi"],
+    ["countries", ", italy"],
   ])("finds the code after a long run of %s in linear time", (_, run) => {
     const read = (size: number) => cityByOwnCode(`milano${run.repeat(size)}x, mi`);
     expect(growth(read, 4_000)).toBeLessThan(LINEAR);

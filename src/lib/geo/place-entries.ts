@@ -133,8 +133,7 @@ export interface CityByCode {
  * that is no state's or country's ("roma, rm") leaves any known city as it is without it. Null for
  * every other entry: "dublin, oh", "london, on", "santiago, es".
  */
-export function cityByOwnCode(entry: string): CityByCode | null {
-  const text = entry.trim();
+function cityBesideCode(text: string): CityByCode | null {
   const last = LAST_CODE.exec(text);
   if (last?.[1] === undefined || !isBareCode(last[1])) return null;
   const code = last[1].toUpperCase();
@@ -157,6 +156,24 @@ export function cityByOwnCode(entry: string): CityByCode | null {
     !COUNTRY_CODES.includes(code) &&
     !Object.hasOwn(CITY_CODES, code);
   return meansNothing && named.length > 0 ? { entry: town, country: null, mayBeUs: false } : null;
+}
+
+/**
+ * `cityBesideCode` for a whole entry, which may end with the city's country: "milano, mi, italia"
+ * is Milan and never the town in Michigan. Null when the country isn't the city's.
+ */
+export function cityByOwnCode(entry: string): CityByCode | null {
+  const text = entry.trim();
+  const comma = text.lastIndexOf(",");
+  const country = comma < 0 ? null : countryFromName(text.slice(comma + 1));
+  if (country === null) return cityBesideCode(text);
+  const city = cityBesideCode(text.slice(0, comma).trim());
+  if (city === null) return null;
+  if (city.country !== null) return city.country === country ? { ...city, mayBeUs: false } : null;
+  const isThere = citiesNamed(city.entry).some((each) => each.key.endsWith(`|${country}`));
+  return isThere
+    ? { entry: `${city.entry}, ${countryName(country)}`, country, mayBeUs: false }
+    : null;
 }
 
 /** What to store for a state so that it reads as that state and nothing else. */
