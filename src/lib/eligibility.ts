@@ -27,6 +27,7 @@ import {
 import {
   countrySentenceForms,
   longerCountryNames,
+  mayNamePlace,
   namesPlace,
   type PlaceText,
   placeText,
@@ -295,15 +296,18 @@ function readLanguages(value: string): string[] {
 /**
  * The remote limit, checked against its quote. A limit to some countries whose found quote isn't
  * about where the work happens isn't stated, so the role isn't remote. When that quote is in
- * another language, it may state the limit in words the app doesn't know: the limit stays, marked
- * `unread` and without its quote, so it can ask the user to check but never blocks. An exclusion
- * kept whole is checked by the places it lists, as a split list would be.
+ * another language, or may name a listed place in one ("Vain Suomi"), it may state the limit in
+ * words the app doesn't know: the limit stays, marked `unread` and without its quote, so it can ask
+ * the user to check but never blocks. An exclusion kept whole is checked by the places it lists, as
+ * a split list would be.
  */
 function checkedRemoteScope({ value, quote }: Fact<RemoteScope>): RemoteScopeFact {
   if (!Array.isArray(value) || quote === null) return { value, quote };
   const places = value.flatMap((entry) => readList(entry, LIST_SEPARATOR));
   if (isRemoteEvidence(quote, places)) return { value, quote };
-  if (isInAnotherLanguage(quote)) return { value, quote: null, unread: true };
+  if (isInAnotherLanguage(quote) || mayNameListedPlace(quote, places)) {
+    return { value, quote: null, unread: true };
+  }
   return { value: "not_remote", quote: null };
 }
 
@@ -1201,7 +1205,7 @@ function entryNames(
  * lists each place it lists itself: "Australia" is in "Australia and New Zealand", and "Middle
  * East and Africa" is in "Europe, Middle East and Africa".
  */
-function namesEntry(text: PlaceText, entry: string): boolean {
+function namesEntry(text: PlaceText, entry: string, isNamed = namesPlace): boolean {
   const places = readLimitEntry(entry);
   const codes = distinct([...places.pinned, ...places.unpinned]);
   const { english, all: names } = entryNames(entry, codes);
@@ -1215,7 +1219,7 @@ function namesEntry(text: PlaceText, entry: string): boolean {
         names.some((name) => ` ${key} `.includes(` ${name} `) && !listedIn(name, items)),
     )
     .map(({ key }) => key);
-  return namesPlace(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
+  return isNamed(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
 }
 
 /**
@@ -1227,6 +1231,16 @@ function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
   const text = placeText(joinBrokenWords(quote), hasEnglishWords(quote));
   return places.some((place) => namesEntry(text, place));
+}
+
+/**
+ * True when the quote has no English word and holds a listed place's name with its capital, in
+ * words that don't show whether it means the place: "Lieu de travail: Suisse", "SOLO ARGENTINA".
+ */
+function mayNameListedPlace(quote: string, places: string[]): boolean {
+  if (hasEnglishWords(quote)) return false;
+  const text = placeText(joinBrokenWords(quote), false);
+  return places.some((place) => namesEntry(text, place, mayNamePlace));
 }
 
 /**

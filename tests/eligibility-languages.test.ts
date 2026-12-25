@@ -490,6 +490,43 @@ describe("a remote limit quoted in another language", () => {
     expect(judgeEligibility(facts, INDIAN, "Remote").status).toBe("check");
   });
 
+  // H1 review, Important 2: short limits that name the country without a word that makes it a place.
+  it.each([
+    ["Finland", "Vain Suomi"],
+    ["Finland", "Sijainti: Suomi"],
+    ["Croatia", "Lokacija: Hrvatska"],
+    ["Croatia", "Samo za Hrvatsku"],
+    ["Switzerland", "Lieu de travail: Suisse"],
+    ["Poland", "Rezydencja podatkowa: Polska"],
+    ["Estonia", "Asukoht: Eesti"],
+    ["Slovakia", "Rezidenti Slovenska"],
+    ["Italy", "Einsatzort Italien"],
+    ["Argentina", "SOLO ARGENTINA"],
+    ["India", "SOLO INDIA"],
+  ])("asks when a quote may name the country: %s, %s", (country, quote) => {
+    const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(facts.remoteScope).toEqual({ value: [country], quote: null, unread: true });
+    const mexican = eligibilityContext({
+      location: { visa_status: "Mexican citizen", country: "Mexico" },
+    } as Profile);
+    expect(judgeEligibility(facts, mexican, "Remote").status).toBe("check");
+  });
+
+  it.each([
+    ["Ireland", "Northern Ireland clients"],
+    ["Guinea", "Papua New Guinea project"],
+    ["Sudan", "South Sudan mission"],
+    ["Samoa", "American Samoa office"],
+    ["Switzerland", "Swiss watch industry"],
+    ["Switzerland", "Credit Suisse account team"],
+    ["Argentina", "Argentine tax law"],
+    ["United Kingdom", "Laptop, 16 GB RAM"],
+    ["China", "Fine china sales"],
+  ])("still drops an English quote that isn't about %s: %s", (country, quote) => {
+    const { remoteScope } = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(remoteScope).toEqual({ value: "not_remote", quote: null });
+  });
+
   it("keeps the mark in storage", () => {
     const facts = factsFrom(UNREAD, { remote: `Germany — "${UNREAD}"` });
     expect(readEligibilityFacts(JSON.parse(JSON.stringify(facts)))).toEqual(facts);
