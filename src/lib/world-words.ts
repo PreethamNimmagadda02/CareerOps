@@ -776,6 +776,12 @@ export const MONEY_SCALE_WORDS: Readonly<Record<string, number>> = {
 };
 
 /**
+ * Han and Hangul letters for ten, a hundred and a thousand. A digit before one is part of a number
+ * written in words ("1억 2천만원"), which isn't read.
+ */
+export const CJK_NUMBER_LETTERS: readonly string[] = ["十", "百", "千", "십", "백", "천"];
+
+/**
  * Words between two amounts that make them a range ("30 to 40 lakh", "60-70k", "400〜600万円").
  * Stored folded.
  */

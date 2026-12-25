@@ -163,6 +163,65 @@ const READ_CASES: ReadonlyArray<readonly [string, string | undefined, Salary]> =
   ["1.500 mil", undefined, { min: 1500000 }],
   // ISO codes count only in capitals.
   ["usd 120,000", undefined, { min: 120000 }],
+  // A code written before the mark says which of the mark's currencies is meant.
+  ["CAD $120,000", undefined, { min: 120000, currency: "CAD" }],
+  ["CAD $120,000", "USD", { min: 120000, currency: "CAD" }],
+  ["CAD $120,000", "INR", { min: 120000, currency: "CAD" }],
+  ["AUD $150k + super", undefined, { min: 150000, currency: "AUD" }],
+  ["AUD $150k + super", "GBP", { min: 150000, currency: "AUD" }],
+  ["AUD$150k", undefined, { min: 150000, currency: "AUD" }],
+  ["NZD $100,000", undefined, { min: 100000, currency: "NZD" }],
+  ["SGD $8,000 per month", undefined, { min: 8000, currency: "SGD", period: "month" }],
+  ["SGD $8,000", "INR", { min: 8000, currency: "SGD" }],
+  ["MXN $40,000 mensual", undefined, { min: 40000, currency: "MXN", period: "month" }],
+  ["HKD $50k", undefined, { min: 50000, currency: "HKD" }],
+  ["CAD: $120,000", undefined, { min: 120000, currency: "CAD" }],
+  ["Salary (CAD): $120,000", undefined, { min: 120000, currency: "CAD" }],
+  ["CAD $120k - $150k", undefined, { min: 120000, max: 150000, currency: "CAD" }],
+  ["CNY ¥20,000", undefined, { min: 20000, currency: "CNY" }],
+  ["120 000 $ CAD", undefined, { min: 120000, currency: "CAD" }],
+  // One the mark can't stand for, or one that is a word in a sentence, still says nothing.
+  ["EUR $120k", undefined, { min: 120000, currency: "USD" }],
+  ["Java, CAD, $80k", undefined, { min: 80000, currency: "USD" }],
+  ["WORLD CUP $500", undefined, { min: 500, currency: "USD" }],
+  // US pay, as job ads write it.
+  ["$22/hr", undefined, { min: 22, currency: "USD", period: "hour" }],
+  [
+    "$18.50 - $22.75 an hour",
+    undefined,
+    { min: 18.5, max: 22.75, currency: "USD", period: "hour" },
+  ],
+  ["$120,000/yr", undefined, { min: 120000, currency: "USD", period: "year" }],
+  [
+    "$120,000 - $150,000 annually",
+    undefined,
+    { min: 120000, max: 150000, currency: "USD", period: "year" },
+  ],
+  ["USD $120,000 per year", undefined, { min: 120000, currency: "USD", period: "year" }],
+  ["$120,000 CAD/year", undefined, { min: 120000, currency: "CAD", period: "year" }],
+  // Japanese, Chinese and Korean count in ten thousands, so a scale after the second amount is
+  // meant for a first amount of up to four digits too.
+  ["연봉 3000~4000만원", undefined, { min: 30000000, max: 40000000, currency: "KRW" }],
+  ["연봉 2400-3000만원", undefined, { min: 24000000, max: 30000000, currency: "KRW" }],
+  ["年収1000〜1500万円", undefined, { min: 10000000, max: 15000000, currency: "JPY" }],
+  // A first amount above the second one is counted in the scale below: 5,000, and 80 million.
+  ["5000-1万元", undefined, { min: 5000, max: 10000, currency: "CNY" }],
+  ["8000〜1億円", undefined, { min: 80000000, max: 100000000, currency: "JPY" }],
+  // Years of experience written as a range are no amount, at either end.
+  ["経験1~3年、年収600万円", undefined, { min: 6000000, currency: "JPY" }],
+  // A "K" keeps its scale when a Han or Hangul letter follows it.
+  ["月薪15K以上", undefined, { min: 15000 }],
+  ["月薪15k起", undefined, { min: 15000 }],
+  ["15k起", undefined, { min: 15000 }],
+  ["20K以上", undefined, { min: 20000 }],
+  ["$120k程度", undefined, { min: 120000, currency: "USD" }],
+  ["月薪15K-20K", undefined, { min: 15000, max: 20000 }],
+  // A count after a scaled amount and a space isn't more of the number.
+  ["月給30万 5日勤務", undefined, { min: 300000 }],
+  ["연봉 5000만 3년 경력", undefined, { min: 50000000 }],
+  // Space groups before a comma: the comma is a decimal one, as in the three-decimal dinar.
+  ["1 000,000 TND", undefined, { min: 1000, currency: "TND" }],
+  ["2 000,000", undefined, { min: 2000 }],
 ];
 
 describe("money", () => {
@@ -206,6 +265,27 @@ describe("money", () => {
     for (const text of ["500千円", "1億2千万円", "1万5000元", "1억 2천만원", "5천만원"]) {
       expect(parseSalary(text, "JPY"), text).toBeNull();
     }
+  });
+
+  it("reads neither end of a range when it can't read one of them", () => {
+    for (const text of [
+      // The currency names aren't read, so 30万人民币 and 8000美元 aren't either.
+      "20-30万人民币",
+      "年收入1200-1500万日元",
+      "5000-8000美元",
+      "$5000-$8000美元",
+      "月薪8千-1.2万",
+      "8千元-1.2万元",
+      "1億2千万〜2億円",
+      "5000만~1억 2천만원",
+    ]) {
+      expect(parseSalary(text, "CNY"), text).toBeNull();
+      expect(mentionsMoney(text), text).toBe(false);
+    }
+  });
+
+  it("reads no amount of zero from a grouped number after a letter", () => {
+    expect(parseSalary("E1 000 000")).toBeNull();
   });
 
   it("stays fast on a huge paste", () => {
