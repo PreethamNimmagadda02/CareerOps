@@ -296,6 +296,7 @@ describe("compensationFromDraft, reading a box", () => {
     ["25 / hour", "USD", "hour", 25],
     ["$120k", "CAD", "year", 120000],
     ["CDN$120k", "CAD", "year", 120000],
+    ["Cdn $120k", "CAD", "year", 120000],
     ["AU $120k", "AUD", "year", 120000],
     ["CAD 120k", "CAD", "year", 120000],
     ["120k cad", "CAD", "year", 120000],

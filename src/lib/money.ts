@@ -116,7 +116,10 @@ interface Mark {
    * letters around it don't matter, since those languages write it against the number and words.
    */
   cjk: boolean;
-  /** Letters, a space and a symbol ("AU $"): in "Bureau $5" or French "au $5" it is no mark. */
+  /**
+   * Letters, a space and a symbol ("AU $", "Cdn $"): in "Bureau $5" or French "au $5" it is no mark,
+   * so the letters are a word of their own and have their capital.
+   */
   twoWords: boolean;
   /**
    * How Intl writes a letters-only mark ("Ft", "kr", "KM"). Such a mark matches only that way or
@@ -609,8 +612,13 @@ function readOccurrences(t: string, amounts: readonly Amount[], tab: Tables): Oc
           continue;
         }
       } else if (mark.twoWords) {
-        const written = t.slice(index, end);
-        if (LETTER.test(t.charAt(index - 1)) || written !== written.toUpperCase()) continue;
+        const letters = t.slice(index, end - 2);
+        if (LETTER.test(t.charAt(index - 1)) || !/^\p{Lu}/u.test(letters)) continue;
+        // French "au" is also "to": "JUSQU'AU $120K", "$100K AU $120K".
+        if (tab.ranges.has(letters.toLowerCase())) {
+          if (letters !== letters.toUpperCase() || /['’]/.test(t.charAt(index - 1))) continue;
+          if (directlyAfterAmount(index) && directlyBeforeAmount(end)) continue;
+        }
       }
       return {
         start: index,

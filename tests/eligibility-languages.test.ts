@@ -54,6 +54,49 @@ describe("a quote in a script without spaces", () => {
     expect(quoteFound(quote, "日本 別の文 签证 비자 งาน")).toBe(false);
   });
 
+  it.each([
+    ["Japanese", "ビザのサポートはありません", "ビザのサポートは\nありません"],
+    [
+      "Japanese, after a comma",
+      "現在、ビザのサポートはありません",
+      "現在、\r\n  ビザのサポートはありません",
+    ],
+    ["Chinese", "本职位不提供工作签证担保", "本职位不提供工作\n签证担保"],
+    ["Chinese beside Latin letters", "需要具备H1B签证担保资格", "需要具备 H1B\n签证担保资格"],
+    ["Korean", "비자 스폰서십은 제공하지 않습니다", "비자 스폰서십은 제공하\n지 않습니다"],
+    ["Thai", "บริษัทไม่สนับสนุนวีซ่าทำงาน", "บริษัทไม่สนับสนุน\nวีซ่าทำงาน"],
+  ])("is found across a line break in %s", (_, joined, broken) => {
+    expect(quoteFound(joined, `はじめに。${broken}。以上`)).toBe(true);
+    expect(quoteFound(broken, `はじめに。${joined}。以上`)).toBe(true);
+  });
+
+  it("is read across a line break too", () => {
+    expect(refusesSponsorship("ビザのサポ\nートはありません")).toBe(true);
+    const quote = "日本国\n内在住の方に限る勤務";
+    const facts = factsFrom(quote, { remote: `Japan — "${quote.replace("\n", " ")}"` });
+    expect(facts.remoteScope.quote).not.toBeNull();
+  });
+
+  it("still needs its spaces in other scripts", () => {
+    expect(quoteFound("no visa sponsorship", "no visasponsorship")).toBe(false);
+  });
+
+  it.each([
+    ["ประเทศไทย"],
+    ["สิงคโปร์"],
+    ["ประเทศสิงคโปร์"],
+    ["ニュージーランド"],
+    ["アラブ首長国連邦"],
+    ["阿拉伯联合酋长国"],
+  ])("isn't a country's name alone: %s", (name) => {
+    expect(quoteFound(name, `勤務地 ${name}。`)).toBe(false);
+  });
+
+  it("counts a short Thai sentence, whose vowel and tone marks aren't letters", () => {
+    expect(quoteFound("ไม่สนับสนุนวีซ่า", "บริษัท ไม่สนับสนุนวีซ่า")).toBe(true);
+    expect(quoteFound("วีซ่าทำงาน", "ต้องมี วีซ่าทำงาน")).toBe(false);
+  });
+
   it("needs 8 letters of that script, or 8 characters over 2 words", () => {
     expect(quoteFound("日本国内在住", "日本国内在住の方")).toBe(false);
     expect(quoteFound("日本。。。。。。語", "日本。。。。。。語")).toBe(false);

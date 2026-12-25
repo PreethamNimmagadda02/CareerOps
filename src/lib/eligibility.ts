@@ -51,6 +51,7 @@ import {
   foundIn,
   hasEnglishWords,
   isInAnotherLanguage,
+  joinBrokenWords,
   normaliseForQuote,
   refusesSponsorship,
 } from "./quote-evidence.js";
@@ -1224,7 +1225,7 @@ function namesEntry(text: PlaceText, entry: string): boolean {
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
-  const text = placeText(quote, hasEnglishWords(quote));
+  const text = placeText(joinBrokenWords(quote), hasEnglishWords(quote));
   return places.some((place) => namesEntry(text, place));
 }
 

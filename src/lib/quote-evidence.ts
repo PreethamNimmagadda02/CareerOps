@@ -3,6 +3,7 @@
  * to sponsor visas, and whether it is in a language other than English. `eligibility.ts` uses it
  * before it believes a fact.
  */
+import { countryFromName } from "./geo/countries.js";
 import { escapeRegExp, foldText, unicodeWordPattern } from "./geo/fold.js";
 import {
   ENGLISH_SENTENCE_WORDS,
@@ -26,37 +27,66 @@ export function fold(text: string): string {
 }
 
 /** `fold`, then one space around every dash and one space between words. */
-export function normaliseForQuote(text: string): string {
+function withPlainSpaces(text: string): string {
   return fold(text)
     .replace(/\s*-+\s*/g, " - ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+/** Han, kana, Hangul and Thai: scripts whose words are short or written without spaces. */
+const DENSE_SCRIPTS =
+  "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}]";
+/** A space beside such a letter, where a posting may break the line and a quote not. */
+const DENSE_SPACE = new RegExp(
+  ` (?=(?=[\\p{L}\\p{M}])${DENSE_SCRIPTS})|(?<=(?=[\\p{L}\\p{M}])${DENSE_SCRIPTS}) `,
+  "gu",
+);
+
+/** A posting as quotes are looked for in it: `withPlainSpaces`, without `DENSE_SPACE`s. */
+export function normaliseForQuote(text: string): string {
+  return withPlainSpaces(text).replace(DENSE_SPACE, "");
+}
+
+const BROKEN_WORD =
+  /(?<=(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])\s+(?=(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu;
+
+/** The text without the line breaks and spaces between two Han or kana letters, which mean nothing. */
+export function joinBrokenWords(text: string): string {
+  return text.replace(BROKEN_WORD, "");
+}
+
 /** Punctuation around a quote, which a model often adds or drops. */
 const EDGE_PUNCTUATION = /^["'.,;:!? 。、「」『』・-]+|["'.,;:!? 。、「」『』・-]+$/gu;
 
-/** Letters of the scripts whose words are short or written without spaces: Han, kana, Hangul, Thai. */
-const DENSE_SCRIPT_LETTER =
-  /(?=[\p{L}\p{M}])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}]/gu;
+/** Letters of those scripts, without Thai's vowel and tone marks. */
+const DENSE_LETTER = new RegExp(`(?=\\p{L})${DENSE_SCRIPTS}`, "gu");
+const THAI_LETTER = /(?=\p{L})\p{scx=Thai}/u;
 
 /** The fewest letters, or characters over at least two words, that make a quote worth finding. */
 const MIN_QUOTE_LENGTH = 8;
+/** Thai spells a word with more letters: ประเทศไทย, "Thailand", has 9. */
+const MIN_THAI_LETTERS = 10;
+/** "Country", which Thai writes before a country's name. */
+const THAI_COUNTRY = /^ประเทศ/u;
 
 /**
  * Whether the text is long enough to prove something: 8 characters over 2 words, or 8 letters of a
- * script that needs no spaces, where 日本国内在住の方のみ is a whole condition.
+ * script that needs no spaces (10 in Thai), where 日本国内在住の方のみ is a whole condition and a
+ * country's name alone isn't.
  */
 function isLongEnough(text: string): boolean {
   if (text.length < MIN_QUOTE_LENGTH) return false;
   if (text.includes(" ")) return true;
-  return (text.match(DENSE_SCRIPT_LETTER) ?? []).length >= MIN_QUOTE_LENGTH;
+  const letters = (text.match(DENSE_LETTER) ?? []).length;
+  if (letters < (THAI_LETTER.test(text) ? MIN_THAI_LETTERS : MIN_QUOTE_LENGTH)) return false;
+  return countryFromName(text.replace(THAI_COUNTRY, "")) === null;
 }
 
 /** `quoteFound`, against a source already folded with `normaliseForQuote`. */
 export function foundIn(quote: string, normalisedSource: string): boolean {
-  const q = normaliseForQuote(quote).replace(EDGE_PUNCTUATION, "");
-  return isLongEnough(q) && normalisedSource.includes(q);
+  const q = withPlainSpaces(quote).replace(EDGE_PUNCTUATION, "");
+  return isLongEnough(q) && normalisedSource.includes(q.replace(DENSE_SPACE, ""));
 }
 
 /**
@@ -244,7 +274,7 @@ function longestFirst(words: readonly string[]): string[] {
 }
 
 function refusesInAnotherLanguage(quote: string): boolean {
-  const text = foldText(quote);
+  const text = foldText(joinBrokenWords(quote));
   exceptionPattern ??= unicodeWordPattern(EXCEPTION_WORDS);
   if (exceptionPattern.test(text)) return false;
   refusalPatterns ??= SPONSORSHIP_REFUSAL_WORDS.map(refusalPattern);
