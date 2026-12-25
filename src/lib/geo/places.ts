@@ -199,6 +199,8 @@ interface Reading {
   readonly cities: readonly string[];
   /** For each of `cities`, the subdivisions it is written with (`citySubdivisions`). */
   readonly citySubdivisions: ReadonlyArray<readonly string[]>;
+  /** The ids of the subdivisions the mention names by itself (`namedSubdivisions`). */
+  readonly subdivisions: readonly string[];
   /** The mention names a country itself, as "Brazil" or "BR" does and "São Paulo" or "Texas" doesn't. */
   readonly namesCountry: boolean;
 }
@@ -2278,6 +2280,24 @@ function readTokens(written: readonly Token[]): PartReading {
   };
 }
 
+/**
+ * The ids of the subdivisions a mention is: a name that is no city or country ("Texas"; "New York"
+ * may be the city), or a code read as a country's subdivision, not as a country ("TX").
+ */
+function subdivisionsOf(mention: Mention): string[] {
+  const { code, countries } = mention;
+  if (code === null) {
+    if (isCity(mention)) return [];
+    return mention.entries.flatMap((entry) =>
+      entry.kind === "subdivision" && countries.includes(entry.country) ? [entry.id] : [],
+    );
+  }
+  const own = ownCountry(code);
+  return countries.flatMap((country) =>
+    own.includes(country) ? [] : (subdivisionIdForCode(country, code) ?? []),
+  );
+}
+
 /** What one standing mention adds to the answer. An unpinned country counts like a region's. */
 function readingOf(
   mention: Mention,
@@ -2291,6 +2311,7 @@ function readingOf(
     unpinnedCountries: unpinned ? countries : [],
     cities,
     citySubdivisions: cities.map((key) => statesOf(mention, cityWithKey(key)?.country ?? "")),
+    subdivisions: subdivisionsOf(mention),
     namesCountry: namesCountry(mention),
   };
 }
@@ -2423,6 +2444,9 @@ const remembered = new Map<string, PlaceInfo>();
 /** The countries each answer read from an unpinned mention; built on first use. */
 let unpinnedByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
 
+/** The subdivisions each answer names by themselves; built on first use. */
+let namedSubdivisionsByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
+
 /** The subdivisions each answer's cities are written with, by city key; built on first use. */
 let subdivisionsByInfo: WeakMap<PlaceInfo, ReadonlyMap<string, readonly string[]>> | undefined;
 
@@ -2432,6 +2456,7 @@ function readText(text: string): PlaceInfo {
   const cities = new Map<string, readonly string[]>();
   const limit = new Set<string>();
   const unpinned = new Set<string>();
+  const subdivisions = new Set<string>();
   let remote = false;
   let anywhere = false;
   for (const part of splitParts(text)) {
@@ -2442,6 +2467,7 @@ function readText(text: string): PlaceInfo {
       for (const country of [...regionCountries, ...unpinnedCountries, ...own]) named.add(country);
       for (const country of unpinnedCountries) unpinned.add(country);
       for (const country of reading.countries) namedCountries.add(country);
+      for (const id of reading.subdivisions) subdivisions.add(id);
       for (const [at, city] of reading.cities.entries()) {
         const written = reading.citySubdivisions[at] ?? [];
         cities.set(city, eitherSubdivisions(cities.get(city), written));
@@ -2468,6 +2494,10 @@ function readText(text: string): PlaceInfo {
   if ([...cities.values()].some((written) => written.length > 0)) {
     subdivisionsByInfo ??= new WeakMap();
     subdivisionsByInfo.set(info, cities);
+  }
+  if (subdivisions.size > 0) {
+    namedSubdivisionsByInfo ??= new WeakMap();
+    namedSubdivisionsByInfo.set(info, Object.freeze([...subdivisions]));
   }
   const notNamed = [...unpinned].filter((country) => !namedCountries.has(country));
   if (notNamed.length > 0) {
@@ -2502,6 +2532,15 @@ export function placeInfo(text: string): PlaceInfo {
  */
 export function unpinnedCountries(info: PlaceInfo): readonly string[] {
   return unpinnedByInfo?.get(info) ?? [];
+}
+
+/**
+ * The ids of the subdivisions ("US-TX") `info` names by name or code, whatever stands beside them:
+ * `["US-TX"]` for "Texas", "Remote - TX" and "Cedar Park, TX". A name that is also a city's gives none
+ * ("New York"), and `citySubdivisions` may still know it as the state of another city.
+ */
+export function namedSubdivisions(info: PlaceInfo): readonly string[] {
+  return namedSubdivisionsByInfo?.get(info) ?? [];
 }
 
 /**

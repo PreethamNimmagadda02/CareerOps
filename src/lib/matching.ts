@@ -1,14 +1,16 @@
 import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
-import { countryFromName } from "./geo/countries.js";
+import { countryFromName, countryName } from "./geo/countries.js";
 import { foldText, unicodeWordPattern } from "./geo/fold.js";
 import {
   citySubdivisions,
   eitherSubdivisions,
+  namedSubdivisions,
   type PlaceInfo,
   placeInfo,
   unpinnedCountries,
 } from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
+import { subdivisionIdForCode } from "./geo/subdivisions.js";
 import type { MatchingPrefs } from "./profile-store.js";
 
 /**
@@ -105,48 +107,90 @@ const NO_LOCATIONS: string[] = [];
 interface ListedPlaces {
   /** Keys as placeInfo writes them ("bengaluru|IN"), each with its `citySubdivisions`. */
   readonly cities: ReadonlyMap<string, readonly string[]>;
-  /** ISO alpha-2 codes. */
+  /** ISO alpha-2 codes of the countries the list takes whole. */
   readonly countries: ReadonlySet<string>;
   /**
-   * The countries of the entries that are neither a country nor a region: "San Francisco" and
-   * "Texas" imply the US. They count only for a remote role's limit, where the question is
-   * whether the user can work in that country, never for `preferred`.
+   * The countries the list only implies: those of its other entries ("San Francisco" and "Texas"
+   * imply the US), and a country listed with a place in it ("Austin", "United States"). They count
+   * only for a remote role's limit, where the question is whether the user can work in that
+   * country, never for `preferred`.
    */
   readonly implied: ReadonlySet<string>;
 }
 
 const placesByList = new WeakMap<string[], { snapshot: string[]; places: ListedPlaces }>();
 
+/** A bare two-letter word in Latin letters, as a résumé's state code is saved ("tx"). */
+const TWO_LETTERS = /^[a-z]{2}$/i;
+
+/**
+ * The other listed countries that have a state of a country's name: the US for "Georgia" beside
+ * "United States".
+ */
+function stateAmong(entry: string, country: string, listed: readonly string[]): string[] {
+  return listed.filter((other) => {
+    if (other === country) return false;
+    const info = placeInfo(`${entry}, ${countryName(other)}`);
+    return !info.namedCountries.includes(country) && namedSubdivisions(info).length > 0;
+  });
+}
+
+/**
+ * The countries the entry names a place in: a city or a state, a state's code among the countries
+ * `listed` ("tx" beside "United States"), or a town the tables don't know, written before its
+ * country ("Nashik, India").
+ */
+function placedIn(entry: string, info: PlaceInfo, listed: readonly string[]): string[] {
+  const cities = info.cities.map((city) => city.slice(city.lastIndexOf("|") + 1));
+  const states = namedSubdivisions(info).map((id) => id.slice(0, id.indexOf("-")));
+  const code = entry.trim();
+  const coded = TWO_LETTERS.test(code)
+    ? listed.filter((country) => subdivisionIdForCode(country, code.toUpperCase()) !== undefined)
+    : [];
+  const town = entry.includes(",") ? info.namedCountries : [];
+  return [...cities, ...states, ...coded, ...town];
+}
+
 /**
  * What a candidate's list of places means: a country name stands for the country, a region name
- * for every country in it, anything else for the cities it names. A city doesn't stand for its
- * country, though the country it implies is kept apart for remote limits. Cached per list, as
- * the keyword regexes are.
+ * for every country in it, anything else for the cities it names. A country listed with a place in
+ * it doesn't stand for the rest of it: a résumé's city always comes with its country, and "Austin"
+ * and "United States" isn't a wish for New York. It still matches as plain words. A city doesn't
+ * stand for its country either, though the country it implies is kept apart for remote limits.
+ * Cached per list, as the keyword regexes are.
  */
 function placesOf(list: string[]): ListedPlaces {
   const seen = placesByList.get(list);
   if (seen && sameList(seen.snapshot, list)) return seen.places;
 
   const cities = new Map<string, readonly string[]>();
-  const countries = new Set<string>();
+  const listed = [...new Set(list.map(countryFromName))].filter((country) => country !== null);
+  const whole = new Set<string>();
+  const inRegions = new Set<string>();
+  const placed = new Set<string>();
   const implied = new Set<string>();
   for (const entry of list) {
     const country = countryFromName(entry);
     if (country !== null) {
-      countries.add(country);
+      const states = stateAmong(entry, country, listed);
+      if (states.length === 0) whole.add(country);
+      for (const state of states) placed.add(state);
       continue;
     }
     const members = regionMembers(entry);
     if (members !== null) {
-      for (const member of members) countries.add(member);
+      for (const member of members) inRegions.add(member);
       continue;
     }
     const info = placeInfo(entry);
     for (const city of info.cities) {
       cities.set(city, eitherSubdivisions(cities.get(city), citySubdivisions(info, city)));
     }
+    for (const place of placedIn(entry, info, listed)) placed.add(place);
     for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
   }
+  const countries = new Set(inRegions);
+  for (const country of whole) (placed.has(country) ? implied : countries).add(country);
   const places = { cities, countries, implied };
   placesByList.set(list, { snapshot: list.slice(), places });
   return places;
@@ -408,8 +452,8 @@ function namesCountryIn(token: string, countries: WorkCountries): boolean {
  *
  * A job location is read by `placeInfo` (any language, any script) and
  * compared with what the user's lists stand for: a preferred country takes
- * every city in it, a preferred region takes its countries, a preferred city
- * takes that city under any of its names, but not another city of that name in
+ * every city in it unless one of its places is listed too, a preferred region
+ * takes its countries, a preferred city takes that city under any of its names, but not another city of that name in
  * a different state. Entries the tables don't know still match as plain words,
  * as before.
  *
