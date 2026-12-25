@@ -17,6 +17,7 @@ import { SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import type { WorkRights } from "../src/lib/work-rights.js";
 import { EXCLUSION_CUE_WORDS, LANGUAGE_VARIANT_WORDS } from "../src/lib/world-words.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 
 const ctx = (rights: WorkRights, home: string[], languages: string[] = []): EligibilityContext => ({
   rights,
@@ -883,6 +884,21 @@ describe("judgeEligibility, an exclusion in any dash or language never pins (fix
       sponsorship: sponsors ? SPONSORS : CANT_SPONSOR,
       remoteScope: { value: [...value], quote: REMOTE_QUOTE },
     });
+  /** The repeated unit is read in linear time as a location, for a judgement and as a remote limit. */
+  const expectLinear = (unit: string): void => {
+    const cant = quiet({ sponsorship: CANT_SPONSOR });
+    const reads: Array<readonly [string, (text: string) => unknown]> = [
+      ["jobPlaces", (text) => jobPlaces(null, text)],
+      ["judgeEligibility", (text) => judgeEligibility(cant, IN, text)],
+      ["judgeEligibility, limit", (text) => judgeEligibility(stored([text], false), IN, null)],
+    ];
+    for (const [name, read] of reads) {
+      const slowdown = growth((size) => {
+        read(unit.repeat(Math.ceil(size / unit.length)).slice(0, size));
+      }, 1_250);
+      expect(slowdown, name).toBeLessThan(LINEAR);
+    }
+  };
   /** The text as the job's location, as a stored limit and as a parsed one, for both sponsorship answers. */
   const neverBlocks = (text: string, users: readonly EligibilityContext[]) => {
     for (const who of users) {
@@ -1028,20 +1044,9 @@ describe("judgeEligibility, an exclusion in any dash or language never pins (fix
     ["an exclusion word", "besides the "],
     ["one letter", "a"],
     ["a list", "Austin, TX; "],
-  ])("reads a hostile 20,000-character location in under 500 ms: %s", (_name, unit) => {
-    const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
-    const cant = quiet({ sponsorship: CANT_SPONSOR });
+  ])("reads a hostile location in linear time: %s", (_name, unit) => {
     jobPlaces(null, "Remote (Non–India), Austin, TX");
-    let started = performance.now();
-    jobPlaces(null, text);
-    expect(performance.now() - started, "jobPlaces").toBeLessThan(500);
-    started = performance.now();
-    judgeEligibility(cant, IN, text);
-    expect(performance.now() - started, "judgeEligibility").toBeLessThan(500);
-    // The same text as a remote limit.
-    started = performance.now();
-    judgeEligibility(stored([text], false), IN, null);
-    expect(performance.now() - started, "judgeEligibility, limit").toBeLessThan(500);
+    expectLinear(unit);
   });
 
   // Task 4 re-review: more ways to write an exclusion, each of which still pinned a country.
@@ -1127,23 +1132,10 @@ describe("judgeEligibility, an exclusion in any dash or language never pins (fix
     ["an exclusion after the place", "India not allowed "],
     ["除…外", "除中国外"],
     ["w/out", "w/out "],
-  ])(
-    "reads a hostile 20,000-character text of a re-review word in under 500 ms: %s",
-    (_name, unit) => {
-      const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
-      const cant = quiet({ sponsorship: CANT_SPONSOR });
-      jobPlaces(null, "Remote (save India), Austin, TX");
-      let started = performance.now();
-      jobPlaces(null, text);
-      expect(performance.now() - started, "jobPlaces").toBeLessThan(500);
-      started = performance.now();
-      judgeEligibility(cant, IN, text);
-      expect(performance.now() - started, "judgeEligibility").toBeLessThan(500);
-      started = performance.now();
-      judgeEligibility(stored([text], false), IN, null);
-      expect(performance.now() - started, "judgeEligibility, limit").toBeLessThan(500);
-    },
-  );
+  ])("reads a hostile text of a re-review word in linear time: %s", (_name, unit) => {
+    jobPlaces(null, "Remote (save India), Austin, TX");
+    expectLinear(unit);
+  });
 });
 
 describe("judgeEligibility, required languages", () => {

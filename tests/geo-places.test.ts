@@ -27,6 +27,7 @@ import {
   TIME_ZONE_CODES,
   TIME_ZONE_WORDS,
 } from "../src/lib/world-words.js";
+import { growth, LINEAR } from "./helpers/growth.js";
 
 type Row = readonly [text: string, countries: readonly string[], cities: readonly string[]];
 type CountriesRow = readonly [text: string, countries: readonly string[]];
@@ -204,10 +205,8 @@ describe("placeInfo", () => {
     }
     const lorem = "lorem ipsum ".repeat(417).slice(0, 5000);
     expect(lorem).toHaveLength(5000);
-    placeInfo("Berlin"); // The index is built on the first call; time a call after that.
-    const started = performance.now();
     expect(() => placeInfo(lorem)).not.toThrow();
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(growth((size) => placeInfo("lorem ipsum ".repeat(size)), 100)).toBeLessThan(LINEAR);
   });
 
   it("returns an empty answer for a missing value", () => {
@@ -579,18 +578,17 @@ describe("locationWithCountry", () => {
 describe("locationWithCountry on long input", () => {
   it("trims the end in linear time", () => {
     locationWithCountry("Berlin", "DE");
-    const long = `Austin,${" ".repeat(100_000)}TX`;
-    const start = performance.now();
-    const result = locationWithCountry(long, "US");
-    expect(performance.now() - start).toBeLessThan(50);
+    const spaced = (size: number) => `Austin,${" ".repeat(size)}TX`;
+    const slowdown = growth((size) => locationWithCountry(spaced(size), "US"), 12_500);
+    expect(slowdown).toBeLessThan(LINEAR);
     // As for "Austin, TX": the location already names the country, so it comes back unchanged.
-    expect(result).toBe(long);
+    expect(locationWithCountry(spaced(100_000), "US")).toBe(spaced(100_000));
     expect(locationWithCountry("Austin, TX", "US")).toBe("Austin, TX");
 
-    const trailing = `Springfield${", ;".repeat(50_000)}`;
-    const startTrailing = performance.now();
-    expect(locationWithCountry(trailing, "US")).toBe("Springfield, United States");
-    expect(performance.now() - startTrailing).toBeLessThan(50);
+    const trailing = (size: number) => `Springfield${", ;".repeat(size)}`;
+    expect(locationWithCountry(trailing(50_000), "US")).toBe("Springfield, United States");
+    const trimming = growth((size) => locationWithCountry(trailing(size), "US"), 6_250);
+    expect(trimming).toBeLessThan(LINEAR);
   });
 });
 
@@ -972,85 +970,87 @@ describe("remote", () => {
 
   it("reads long hostile input in linear time", () => {
     placeInfo("Berlin");
-    const hostile = [
-      "remote ".repeat(15_000),
-      `Remote${"x".repeat(100_000)}`,
-      `${"a".repeat(100_000)} remote`,
-      `Remote ${"Eastern Time, ".repeat(8_000)}`,
-      `Remote ${"UTC+1 ".repeat(16_000)}`,
-      `Remote${", Berlin".repeat(12_000)}`,
-      `Remote (${"(".repeat(50_000)}`,
-      `${"time ".repeat(20_000)}zone remote`,
-      `remote time${" ".repeat(50_000)},zone`,
-      `${"remot".repeat(20_000)}e`,
-      "远程".repeat(30_000),
-      "no remote ".repeat(10_000),
-      `no${" ".repeat(100_000)}remote`,
-      `${"non-".repeat(25_000)}remote`,
-      `Remote ${"US hours, ".repeat(10_000)}`,
-      `Remote ${"US ".repeat(30_000)}hours`,
-      `Remote ${"Eastern Time ".repeat(8_000)}`,
-      `Remote ${"US, ".repeat(25_000)}hours`,
-      `Worldwide remote ${"UK or ".repeat(16_000)}time zones`,
-      `Remote ${"Germany hours ".repeat(8_000)}`,
+    const hostile: Array<(size: number) => string> = [
+      (size) => "remote ".repeat(15 * size),
+      (size) => `Remote${"x".repeat(100 * size)}`,
+      (size) => `${"a".repeat(100 * size)} remote`,
+      (size) => `Remote ${"Eastern Time, ".repeat(8 * size)}`,
+      (size) => `Remote ${"UTC+1 ".repeat(16 * size)}`,
+      (size) => `Remote${", Berlin".repeat(12 * size)}`,
+      (size) => `Remote (${"(".repeat(50 * size)}`,
+      (size) => `${"time ".repeat(20 * size)}zone remote`,
+      (size) => `remote time${" ".repeat(50 * size)},zone`,
+      (size) => `${"remot".repeat(20 * size)}e`,
+      (size) => "远程".repeat(30 * size),
+      (size) => "no remote ".repeat(10 * size),
+      (size) => `no${" ".repeat(100 * size)}remote`,
+      (size) => `${"non-".repeat(25 * size)}remote`,
+      (size) => `Remote ${"US hours, ".repeat(10 * size)}`,
+      (size) => `Remote ${"US ".repeat(30 * size)}hours`,
+      (size) => `Remote ${"Eastern Time ".repeat(8 * size)}`,
+      (size) => `Remote ${"US, ".repeat(25 * size)}hours`,
+      (size) => `Worldwide remote ${"UK or ".repeat(16 * size)}time zones`,
+      (size) => `Remote ${"Germany hours ".repeat(8 * size)}`,
       // Time-zone codes that are also country codes, in one long run.
-      `Remote ${"PT ".repeat(33_000)}`,
-      `Remote ${"MT ".repeat(33_000)}`,
-      `Remote ${"ET ".repeat(33_000)}`,
-      `Remote ${"PT PT ".repeat(16_000)}`,
-      `Remote ${"US hours ".repeat(12_000)}`,
-      `Remote ${"NO - Remote ".repeat(8_000)}`,
-      `${"NO REMOTE ".repeat(10_000)}`,
-      `${"SIN remote ".repeat(9_000)}`,
-      `Remote US${", the".repeat(20_000)} UK hours`,
-      `Remote ${"or ".repeat(30_000)}hours`,
-      `remote ${"-".repeat(50_000)} non${"-".repeat(50_000)}remote`,
+      (size) => `Remote ${"PT ".repeat(33 * size)}`,
+      (size) => `Remote ${"MT ".repeat(33 * size)}`,
+      (size) => `Remote ${"ET ".repeat(33 * size)}`,
+      (size) => `Remote ${"PT PT ".repeat(16 * size)}`,
+      (size) => `Remote ${"US hours ".repeat(12 * size)}`,
+      (size) => `Remote ${"NO - Remote ".repeat(8 * size)}`,
+      (size) => `${"NO REMOTE ".repeat(10 * size)}`,
+      (size) => `${"SIN remote ".repeat(9 * size)}`,
+      (size) => `Remote US${", the".repeat(20 * size)} UK hours`,
+      (size) => `Remote ${"or ".repeat(30 * size)}hours`,
+      (size) => `remote ${"-".repeat(50 * size)} non${"-".repeat(50 * size)}remote`,
       // Exclusion words, side words and articles beside codes.
-      "except Russia ".repeat(8_000),
-      `Remote - Worldwide ${"except Russia ".repeat(8_000)}`,
-      `Remote ${"(except Russia) ".repeat(8_000)}`,
-      `Remote ${"all but ".repeat(20_000)}`,
-      `Remote ${"outside Sales ".repeat(10_000)}`,
-      `${"excluding sanctioned countries (Cuba) | ".repeat(6_000)}`,
-      `Remote ${"except the ".repeat(10_000)}Russia`,
-      `Remote ${"except Sales remote ".repeat(8_000)}`,
-      `Remote - Worldwide ${"excluding applicants from Russia, ".repeat(6_000)}`,
-      `Remote ${"US East ".repeat(16_000)}`,
-      `REMOTE ${"IN THE US OR ".repeat(8_000)}`,
+      (size) => "except Russia ".repeat(8 * size),
+      (size) => `Remote - Worldwide ${"except Russia ".repeat(8 * size)}`,
+      (size) => `Remote ${"(except Russia) ".repeat(8 * size)}`,
+      (size) => `Remote ${"all but ".repeat(20 * size)}`,
+      (size) => `Remote ${"outside Sales ".repeat(10 * size)}`,
+      (size) => `${"excluding sanctioned countries (Cuba) | ".repeat(6 * size)}`,
+      (size) => `Remote ${"except the ".repeat(10 * size)}Russia`,
+      (size) => `Remote ${"except Sales remote ".repeat(8 * size)}`,
+      (size) => `Remote - Worldwide ${"excluding applicants from Russia, ".repeat(6 * size)}`,
+      (size) => `Remote ${"US East ".repeat(16 * size)}`,
+      (size) => `REMOTE ${"IN THE US OR ".repeat(8 * size)}`,
     ];
     // Every slow input is listed, not just the first.
     const slow = hostile.flatMap((text) => {
-      const start = performance.now();
-      placeInfo(text);
-      const took = performance.now() - start;
-      return took < 750 ? [] : [`${text.slice(0, 30)}… (${Math.round(took)} ms)`];
+      const times = growth((size) => placeInfo(text(size)), 30);
+      return times < LINEAR ? [] : [`${text(9).slice(0, 30)}… (${times.toFixed(1)} times)`];
     });
     expect(slow).toEqual([]);
   });
 
   // Their own test, so neither test nears the 5 s limit on a slow machine.
-  it("reads long code runs, city codes, list siblings and exclusion lead words in linear time", () => {
+  it("reads long code runs, city codes, cities with states, list siblings and exclusion lead words in linear time", () => {
     placeInfo("Berlin");
-    const hostile = [
-      `Remote - ${"GA/PA/".repeat(16_000)}`,
-      `Remote - ${"IN, IL, OH, ".repeat(8_000)}`,
-      `${"US, CA, ".repeat(12_000)}`,
-      `${"CA, US, ".repeat(12_000)}Remote`,
-      `${"ES, PT, ".repeat(12_000)}`,
-      `${"SF, NYC, SEA, CHI, ".repeat(5_000)}Remote`,
-      `Remote ${"SEA ".repeat(25_000)}`,
-      `${"US and Canada ".repeat(7_000)}Offices`,
-      `Remote ${"in the US or the UK ".repeat(5_000)}`,
-      `Join ${"the US ".repeat(14_000)}team`,
-      `Remote - Worldwide ${"except for remote ".repeat(6_000)}Russia`,
-      `Remote - Worldwide except ${"the ".repeat(25_000)}remote Russia`,
-      `Remote ${"US / CA & ".repeat(10_000)}`,
+    const hostile: Array<(size: number) => string> = [
+      (size) => `Remote - ${"GA/PA/".repeat(16 * size)}`,
+      (size) => `Remote - ${"IN, IL, OH, ".repeat(8 * size)}`,
+      (size) => `${"US, CA, ".repeat(12 * size)}`,
+      (size) => `${"CA, US, ".repeat(12 * size)}Remote`,
+      (size) => `${"ES, PT, ".repeat(12 * size)}`,
+      (size) => `${"SF, NYC, SEA, CHI, ".repeat(5 * size)}Remote`,
+      (size) => `Remote ${"SEA ".repeat(25 * size)}`,
+      (size) => `${"US and Canada ".repeat(7 * size)}Offices`,
+      (size) => `Remote ${"in the US or the UK ".repeat(5 * size)}`,
+      (size) => `Join ${"the US ".repeat(14 * size)}team`,
+      (size) => `Remote - Worldwide ${"except for remote ".repeat(6 * size)}Russia`,
+      (size) => `Remote - Worldwide except ${"the ".repeat(25 * size)}remote Russia`,
+      (size) => `Remote ${"US / CA & ".repeat(10 * size)}`,
+      // Cities written with a state.
+      (size) => `Austin NSW${" 1".repeat(50 * size)}`,
+      (size) => `Kansas City, ${"MO/KS/".repeat(16 * size)}`,
+      (size) => `Portland ${"Office ".repeat(14 * size)}, OR`,
+      (size) => "Portland, OR; ".repeat(7 * size),
+      (size) => "Portland OR ".repeat(8 * size),
     ];
     const slow = hostile.flatMap((text) => {
-      const start = performance.now();
-      placeInfo(text);
-      const took = performance.now() - start;
-      return took < 750 ? [] : [`${text.slice(0, 30)}… (${Math.round(took)} ms)`];
+      const times = growth((size) => placeInfo(text(size)), 30);
+      return times < LINEAR ? [] : [`${text(9).slice(0, 30)}… (${times.toFixed(1)} times)`];
     });
     expect(slow).toEqual([]);
   });
