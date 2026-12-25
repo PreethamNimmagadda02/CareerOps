@@ -14,8 +14,12 @@
 import { getCV, type CV } from "./cv-store.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { TABLE_CV, TABLE_PROFILE } from "./dynamo.js";
+import { countryName } from "./geo/countries.js";
 import { log } from "./logger.js";
+import { cleanLanguages } from "./profile-validation.js";
+import { oneLine } from "./text.js";
 import { profileSalary } from "./user-locale.js";
+import { cleanCountryCodes, workRights } from "./work-rights.js";
 
 export interface CandidateContext {
   cv: string;
@@ -131,6 +135,41 @@ export function cvToMarkdown(cv: CV, candidateName?: string): string {
 
 // ─── Profile → YAML ───────────────────────────────────────────────────────────
 
+/** A name, its level in brackets, on one line and with no quote that would end the value early. */
+function languageItem({ name, level }: { name: string; level?: string }): string {
+  return oneLine(level ? `${name} (${level})` : name, 120).replaceAll('"', "'");
+}
+
+/** The candidate's languages, or no lines when the profile lists none. */
+function languageLines(profile: Profile): string[] {
+  const languages = cleanLanguages(profile.candidate.languages);
+  if (languages.length === 0) return [];
+  return [
+    "  # Every language the candidate can work in. Where the CV differs, this list is right.",
+    "  languages:",
+    ...languages.map((language) => `    - "${languageItem(language)}"`),
+  ];
+}
+
+/**
+ * Where the candidate can work without a sponsor, as the eligibility check reads it
+ * (`workRights`), or no lines when that isn't known or reaches no country (a work visa: the visa
+ * status says so). A saved list is the whole answer; one read from the visa status is a guess, and
+ * the comment says which.
+ */
+function workRightsLines(profile: Profile): string[] {
+  const rights = workRights(profile);
+  if (!rights.known || rights.countries.length === 0) return [];
+  const saved = cleanCountryCodes(profile.location.work_countries).length > 0;
+  return [
+    saved
+      ? "  # Every country where the candidate can already work without a visa sponsor. Anywhere else, they need one."
+      : "  # A guess from the visa status, so countries may be missing. If they disagree, trust the visa status.",
+    "  can_work_without_sponsor:",
+    ...rights.countries.map((code) => `    - "${countryName(code)}"`),
+  ];
+}
+
 /**
  * Serialize a Profile record to YAML (mirrors config/profile.yml format).
  * Exported so `scripts/get-profile.ts` can print it to stdout for AI agents.
@@ -148,6 +187,7 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  portfolio_url: "${c.portfolio_url}"`);
   lines.push(`  github: "${c.github}"`);
   if (c.twitter) lines.push(`  twitter: "${c.twitter}"`);
+  lines.push(...languageLines(profile));
   lines.push("");
 
   lines.push("target_roles:");
@@ -192,7 +232,9 @@ export function profileToYaml(profile: Profile): string {
     if (salary.max !== undefined) lines.push(`  max_amount: ${salary.max}`);
     if (salary.currency) lines.push(`  currency_code: "${salary.currency}"`);
     if (salary.period) lines.push(`  period: "${salary.period}"`);
-    if (comp.target_range?.trim()) lines.push(`  salary_note: "${comp.target_range}"`);
+    // A damaged profile can hold a note that isn't text: then there is no note.
+    const note: unknown = comp.target_range;
+    if (typeof note === "string" && note.trim()) lines.push(`  salary_note: "${note}"`);
   } else {
     lines.push(`  target_range: "${comp.target_range}"`);
   }
@@ -208,6 +250,7 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  timezone: "${loc.timezone}"`);
   lines.push(`  visa_status: "${loc.visa_status}"`);
   if (loc.onsite_availability) lines.push(`  onsite_availability: "${loc.onsite_availability}"`);
+  lines.push(...workRightsLines(profile));
 
   const m = profile.matching;
   if (m) {

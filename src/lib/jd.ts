@@ -12,6 +12,10 @@ export const MAX_JD_CHARS = 8000;
 const BLOCKED_SENTINEL = "(JD fetch failed: the page tried to reach a private network address)";
 /** Sentinel for a link whose host doesn't resolve, worded as the browser words it. */
 const NOT_FOUND_SENTINEL = "(JD fetch failed: net::ERR_NAME_NOT_RESOLVED)";
+/** Sentinel for a page that opened with no text on it. */
+const EMPTY_SENTINEL = "(Could not extract text)";
+/** How every other sentinel starts; the reason and ")" follow. */
+const FAILED_PREFIX = "(JD fetch failed: ";
 
 type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
 
@@ -102,7 +106,7 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
         .slice(0, maxChars);
     }, MAX_JD_CHARS);
     if ((await Promise.all(origins)).includes(false)) return BLOCKED_SENTINEL;
-    return text || "(Could not extract text)";
+    return text || EMPTY_SENTINEL;
   } catch (err) {
     return `(JD fetch failed: ${(err as Error).message})`;
   } finally {
@@ -110,9 +114,12 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
   }
 }
 
-/** Whether a `fetchJD` result represents a real extraction (not a sentinel). */
+/**
+ * Whether a `fetchJD` result represents a real extraction, not one of its sentinels. A page's
+ * own text may start with a bracket too: "(株)サンプル", "(Senior) Engineer".
+ */
 export function isJdOk(jdText: string): boolean {
-  return !jdText.startsWith("(");
+  return jdText !== EMPTY_SENTINEL && !jdText.startsWith(FAILED_PREFIX);
 }
 
 /**
@@ -122,7 +129,7 @@ export function isJdOk(jdText: string): boolean {
  * handling) is actually worth making.
  */
 export function describeJdFailure(jdText: string): string {
-  if (jdText === "(Could not extract text)") return "empty extraction";
+  if (jdText === EMPTY_SENTINEL) return "empty extraction";
   if (jdText === BLOCKED_SENTINEL) return "private address";
   const match = jdText.match(/^\(JD fetch failed: (.+)\)$/);
   if (!match) return "unknown";

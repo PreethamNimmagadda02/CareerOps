@@ -398,14 +398,15 @@ describe("cleanProfilePatch", () => {
   it("trims and clips the pay texts, and drops one that isn't text", () => {
     expect(
       cleanedPay({
-        target_range: `  ${"a".repeat(2000)}`,
-        minimum: "b".repeat(2000),
+        target_range: `  ${"a".repeat(3000)}`,
+        minimum: "b".repeat(3000),
         currency: "c".repeat(2000),
         location_flexibility: "d".repeat(2000),
       }),
     ).toEqual({
-      target_range: "a".repeat(500),
-      minimum: "b".repeat(500),
+      // Long enough that a pay note of a few paragraphs, saved before amounts, is never cut.
+      target_range: "a".repeat(2000),
+      minimum: "b".repeat(2000),
       currency: "c".repeat(60),
       location_flexibility: "d".repeat(1000),
     });

@@ -159,6 +159,26 @@ describe("profileToYaml", () => {
     expect(payLines({ ...stored, target_range: " " })?.join("\n")).not.toContain('salary_note: "');
   });
 
+  it("leaves out the note when the stored text beside the amounts isn't text", () => {
+    for (const target_range of [90000, null, undefined, ["€70k"], { text: "€70k" }, true]) {
+      expect(
+        payLines({
+          target_range,
+          currency: "EUR",
+          minimum: "€60k",
+          location_flexibility: "Remote",
+          min_amount: 90000,
+        }),
+      ).toEqual([
+        "  # The target salary is min_amount to max_amount. salary_note is only a note.",
+        "  min_amount: 90000",
+        '  currency: "EUR"',
+        '  minimum: "€60k"',
+        '  location_flexibility: "Remote"',
+      ]);
+    }
+  });
+
   it("writes the same lines as before when no amounts are stored", () => {
     expect(
       payLines({
@@ -232,6 +252,98 @@ describe("profileToYaml", () => {
     expect(yaml).not.toContain("max_amount");
     expect(yaml).not.toContain("currency_code");
     expect(yaml).not.toContain("period:");
+  });
+});
+
+describe("profileToYaml languages and work rights", () => {
+  /** The profile with these languages, saved work countries and visa status. */
+  const withRights = (o: {
+    languages?: unknown;
+    work?: unknown;
+    visa?: string;
+    country?: string;
+  }) =>
+    ({
+      ...profile,
+      candidate: { ...profile.candidate, languages: o.languages },
+      location: {
+        ...profile.location,
+        country: o.country ?? "",
+        visa_status: o.visa ?? "",
+        work_countries: o.work,
+      },
+    }) as Profile;
+  /** The lines from `key:` to the end of its list, with the comment line before it. */
+  const block = (yaml: string, key: string): string[] => {
+    const lines = yaml.split("\n");
+    const at = lines.indexOf(`  ${key}:`);
+    if (at === -1) return [];
+    const end = lines.findIndex((line, i) => i > at && !line.startsWith("    - "));
+    return lines.slice(at - 1, end === -1 ? undefined : end);
+  };
+
+  it("lists the languages with their levels, as the whole list", () => {
+    const yaml = profileToYaml(
+      withRights({ languages: [{ name: "English" }, { name: "German", level: "C1" }] }),
+    );
+    expect(block(yaml, "languages")).toEqual([
+      "  # Every language the candidate can work in. Where the CV differs, this list is right.",
+      "  languages:",
+      '    - "English"',
+      '    - "German (C1)"',
+    ]);
+    // It sits with the candidate's other details.
+    expect(yaml.indexOf("  languages:")).toBeLessThan(yaml.indexOf("target_roles:"));
+  });
+
+  it("says a list the user filled in is complete, with English country names", () => {
+    const yaml = profileToYaml(withRights({ work: ["gb", "NG"] }));
+    expect(block(yaml, "can_work_without_sponsor")).toEqual([
+      "  # Every country where the candidate can already work without a visa sponsor. Anywhere else, they need one.",
+      "  can_work_without_sponsor:",
+      '    - "United Kingdom"',
+      '    - "Nigeria"',
+    ]);
+    expect(yaml.indexOf("can_work_without_sponsor")).toBeGreaterThan(yaml.indexOf("\nlocation:"));
+  });
+
+  it("says a list read from the visa status is a guess", () => {
+    const yaml = profileToYaml(withRights({ visa: "Indian citizen", country: "India" }));
+    expect(block(yaml, "can_work_without_sponsor")).toEqual([
+      "  # A guess from the visa status, so countries may be missing. If they disagree, trust the visa status.",
+      "  can_work_without_sponsor:",
+      '    - "India"',
+    ]);
+  });
+
+  it("adds nothing when neither is known", () => {
+    const before = profileToYaml(withRights({}));
+    for (const nothing of [
+      { languages: [], work: [] },
+      { languages: null, work: null },
+      { languages: "German", work: "DE" },
+      { languages: [{ name: " " }, 7, null], work: ["ZZ", 7, null] },
+    ]) {
+      expect(profileToYaml(withRights(nothing))).toBe(before);
+    }
+    expect(before).not.toContain("languages");
+    expect(before).not.toContain("can_work_without_sponsor");
+    expect(before).not.toContain("#");
+
+    // A work visa is known and reaches no country: the visa status already says it.
+    expect(profileToYaml(withRights({ visa: "H-1B, needs sponsorship" }))).not.toContain(
+      "can_work_without_sponsor",
+    );
+  });
+
+  it("keeps a damaged language on its own line", () => {
+    const yaml = profileToYaml(
+      withRights({ languages: [{ name: 'German"\nvisa_status: "citizen', level: 'C1"\n- x' }] }),
+    );
+    expect(block(yaml, "languages").slice(2)).toEqual([
+      `    - "German' visa_status: 'citizen (C1' - x)"`,
+    ]);
+    expect(yaml.split("\n").filter((line) => line.startsWith("visa_status"))).toEqual([]);
   });
 });
 

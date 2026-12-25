@@ -170,6 +170,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("what the model is told about the job", () => {
+  it("names the job's stored location, and says nothing without one", async () => {
+    m.getApplications.mockResolvedValue([
+      row("placed", { location: "Lagos,\n Nigeria" }),
+      row("unplaced", { location: null }),
+    ]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    const prompts = m.callLLM.mock.calls.map((c) => (c[0] as { prompt: string }).prompt);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("— Engineer\nLocation as listed: Lagos, Nigeria\n");
+    expect(prompts[1]).not.toContain("Location as listed");
+  });
+});
+
 describe("which rows it scores", () => {
   // createdAt ascending, as getApplications returns them; all unscored and cached.
   const AGED = [row("old"), row("mid"), row("newest")];

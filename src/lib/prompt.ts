@@ -1,5 +1,6 @@
 import { COUNTRY_CODES, countryName } from "./geo/countries.js";
 import { isCurrencyCode } from "./geo/locale-data.js";
+import { oneLine } from "./text.js";
 
 /**
  * The prompt's "country and currency" block: the lines whose value is known, or "" when neither
@@ -17,6 +18,9 @@ function candidateLocaleBlock(
   return lines.length > 0 ? `\n\n## CANDIDATE COUNTRY AND CURRENCY\n${lines.join("\n")}` : "";
 }
 
+/** The most of a job's stored location the prompt gets: a long list of offices still fits. */
+const MAX_LOCATION_CHARS = 300;
+
 /** Build the structured A–F evaluation prompt for a single job. */
 export function buildPrompt(opts: {
   cv: string;
@@ -24,6 +28,8 @@ export function buildPrompt(opts: {
   jdText: string;
   company: string;
   role: string;
+  /** Where the job board lists the job. The page's text often leaves it out. */
+  jobLocation?: string | null;
   /** ISO code of the candidate's country. */
   candidateCountry?: string | null;
   /** ISO 4217 code of the candidate's currency. */
@@ -31,6 +37,8 @@ export function buildPrompt(opts: {
 }): string {
   const { cv, profileYml, jdText, company, role } = opts;
   const localeBlock = candidateLocaleBlock(opts.candidateCountry, opts.candidateCurrency);
+  const location = oneLine(opts.jobLocation ?? "", MAX_LOCATION_CHARS);
+  const locationLine = location ? `Location as listed: ${location}\n` : "";
   return `You are an expert career advisor evaluating a job opportunity for a candidate.
 
 ## CANDIDATE CV
@@ -40,7 +48,7 @@ ${cv}
 ${profileYml}${localeBlock}
 
 ## JOB: ${company} — ${role}
-${jdText}
+${locationLine}${jdText}
 
 ---
 

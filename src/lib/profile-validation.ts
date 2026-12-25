@@ -99,10 +99,13 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
 const MAX_LANGUAGES = 20;
 const MAX_LANGUAGE_NAME = 60;
 const MAX_LANGUAGE_LEVEL = 40;
-/** The free-text pay fields, each with its longest stored length in characters. */
+/**
+ * The free-text pay fields, each with its longest stored length in characters. A longer text is
+ * cut without a word to the user, so the limits sit well above what people write there.
+ */
 const COMPENSATION_TEXTS = {
-  target_range: 500,
-  minimum: 500,
+  target_range: 2000,
+  minimum: 2000,
   currency: 60,
   location_flexibility: 1000,
 } as const;
@@ -114,15 +117,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const clip = (text: string, max: number): string => [...text.trim()].slice(0, max).join("").trim();
 
 /**
- * Language entries safe to store: a string is a name, an object needs a string `name`; blanks
- * and anything else are dropped, as is a second entry for a language already listed (the same
- * `languageKey`: the same `languageCode`, or for a name with none, the same folded name). The first
- * one wins.
+ * Language entries safe to store, or to show the AI: a string is a name, an object needs a string
+ * `name`; blanks and anything else are dropped, as is a second entry for a language already listed
+ * (the same `languageKey`: the same `languageCode`, or for a name with none, the same folded name).
+ * The first one wins. Anything but a list is no languages.
  */
-function cleanLanguages(value: unknown[]): Array<{ name: string; level?: string }> {
+export function cleanLanguages(value: unknown): Array<{ name: string; level?: string }> {
+  if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   const out: Array<{ name: string; level?: string }> = [];
-  for (const item of value) {
+  for (const item of value as unknown[]) {
     const entry = typeof item === "string" ? { name: item } : isRecord(item) ? item : null;
     if (!entry || typeof entry.name !== "string") continue;
     const name = clip(entry.name, MAX_LANGUAGE_NAME);

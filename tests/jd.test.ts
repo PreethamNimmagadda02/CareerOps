@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
 
 import { lookup } from "node:dns/promises";
-import { checkJdReadable, fetchJD } from "../src/lib/jd.js";
+import { checkJdReadable, fetchJD, isJdOk } from "../src/lib/jd.js";
 
 describe("fetchJD's check of the job link", () => {
   const newPage = vi.fn();
@@ -67,6 +67,21 @@ describe("checkJdReadable", () => {
       ok: false,
       reason: "the site asked for a sign-in or a robot check",
     });
+  });
+
+  it("reads a page that only starts with a bracket", () => {
+    expect(checkJdReadable(`(株)サンプル\n${REAL_JD}`)).toEqual({ ok: true });
+    expect(checkJdReadable(`(Senior) Backend Engineer (m/w/d)\n${REAL_JD}`)).toEqual({ ok: true });
+    expect(isJdOk("(株)サンプル")).toBe(true);
+    // Every message fetchJD itself writes is still a failure, one over several lines included.
+    for (const failed of [
+      "(Could not extract text)",
+      "(JD fetch failed: invalid URL)",
+      "(JD fetch failed: page.goto: net::ERR_ABORTED at https://jobs.test/1\nCall log:\n  - navigating)",
+    ]) {
+      expect(isJdOk(failed)).toBe(false);
+      expect(checkJdReadable(failed).ok).toBe(false);
+    }
   });
 
   it("refuses fetch failures, empty pages and near-empty pages, saying why", () => {

@@ -292,6 +292,7 @@ export async function evaluatePending(
                 jdText,
                 company: job.company,
                 role: job.role,
+                jobLocation: job.location,
                 candidateCountry,
                 candidateCurrency,
               });
@@ -310,9 +311,10 @@ export async function evaluatePending(
               log.info(`${tag} 🎯 Verdict: ${insights.recommendation.replace(/_/g, " ")}`);
             }
 
-            // `jdText` is exactly what the model saw (pasted text capped above,
-            // cached and fetched text capped by fetchJD), so a quote that
-            // isn't in it was not in the posting the model was given.
+            // `jdText` is exactly the posting the model saw (pasted text capped
+            // above, cached and fetched text capped by fetchJD), so a quote that
+            // isn't in it was not in the posting. The prompt's "Location as
+            // listed" line isn't posting text: it is judged from `job.location`.
             const facts = parseEligibility(evaluation, jdText);
             const judgement = facts
               ? judgeEligibility(facts, eligibilityCtx, job.location ?? null)
