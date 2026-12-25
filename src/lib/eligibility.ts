@@ -1222,15 +1222,21 @@ function namesEntry(text: PlaceText, entry: string, isNamed = namesPlace): boole
   return isNamed(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
 }
 
+/** "GB" as a country's code, in `PlaceText.cased`. After a number it is a unit: "16 GB of RAM". */
+const GB_CODE = /(?<![\p{L}\p{M}\p{N}]|\d )GB(?![\p{L}\p{M}\p{N}])/u;
+
 /**
  * True when a remote limit's quote is about where the work happens: it uses
  * remote, location or residence wording, or names one of the listed places.
- * The pronoun "us" never names the US; only "US" or "U.S." do.
+ * The pronoun "us" never names the US; only "US" or "U.S." do. "GB" counts only
+ * for a limit written "GB".
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
   const text = placeText(joinBrokenWords(quote), hasEnglishWords(quote));
-  return places.some((place) => namesEntry(text, place));
+  return places.some(
+    (place) => (place === "GB" && GB_CODE.test(text.cased)) || namesEntry(text, place),
+  );
 }
 
 /**

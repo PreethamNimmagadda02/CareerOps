@@ -405,6 +405,9 @@ describe("a remote limit quoted in another language", () => {
     ["United Kingdom", "Process 500 GB per day of logs"],
     ["UK", "Datasets of 100GB and more"],
     ["GB", "Laptop, 16 GB RAM"],
+    ["GB", "Laptop with 16-GB memory"],
+    ["GB", "Datasets of 100GB and more"],
+    ["United Kingdom", "GB applicants only"],
     ["Switzerland", "Projets chez Credit Suisse"],
     ["Guernsey", "Company jerseys and guernseys"],
     // a word that is a country's name in capitals
@@ -457,6 +460,8 @@ describe("a remote limit quoted in another language", () => {
     ["Thailand", "ทำงานทางไกลได้ทั่วไทยเท่านั้น"],
     ["United States", "Trabajo a distancia solo en USA"],
     ["India", "open to india applicants"],
+    ["GB", "GB applicants only"],
+    ["GB", "Applicants from G.B. only"],
     ["Argentina", "OPEN TO ARGENTINA APPLICANTS"],
   ])("is proved by the country's name or its place form: %s, %s", (country, quote) => {
     const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
