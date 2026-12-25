@@ -1404,6 +1404,36 @@ describe("final review: a saved list adds to the visa status, per job", () => {
   });
 });
 
+describe("final review: an added Italian name that is a word, or a place, elsewhere", () => {
+  const cantSponsor = quiet({ sponsorship: CANT_SPONSOR });
+  const MX = ctx({ countries: ["MX"], known: true }, ["MX"]);
+  const AR = ctx({ countries: ["AR"], known: true }, ["AR"]);
+
+  it.each([
+    "Remoto como contratista",
+    "Trabajo como freelance",
+    "Remoto (como PJ)",
+    "Contratação em massa",
+    "Remoto, prato principal",
+  ])("%j, where the name is an ordinary word, names no place, so it never blocks", (location) => {
+    expect(jobPlaces(cantSponsor, location).countries).toEqual([]);
+    expect(judgeEligibility(cantSponsor, MX, location).status).toBe("check");
+  });
+
+  it.each(["Como", "COMO", "Como, Lombardia", "Lake Como", "Massa", "Prato"])(
+    "%j, capitalised, is still the Italian city",
+    (location) => {
+      expect(jobPlaces(cantSponsor, location).countries).toEqual(["IT"]);
+    },
+  );
+
+  it("never blocks an Argentine citizen at Buenos Aires's Palermo", () => {
+    for (const location of ["Palermo, CABA", "Palermo, Buenos Aires", "CABA"]) {
+      expect(judgeEligibility(cantSponsor, AR, location).status, location).toBe("ok");
+    }
+  });
+});
+
 describe("final review: '&' and '+' split a required-languages list outside brackets", () => {
   const QUOTE = "Fluent English & Spanish required";
   const speaksEnglish = ctx(IN.rights, IN.home, ["en"]);

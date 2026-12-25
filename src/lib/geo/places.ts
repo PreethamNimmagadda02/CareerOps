@@ -624,6 +624,9 @@ function tokenize(part: string): Token[] {
   return tokens.map((token, at) => ({ ...token, timeZone: timeZone[at] === true }));
 }
 
+/** An upper-case first letter ("Como", "COMO"). */
+const STARTS_WITH_CAPITAL = /^\p{Lu}/u;
+
 function isCapitals(raw: string): boolean {
   return raw === raw.toUpperCase() && raw !== raw.toLowerCase();
 }
@@ -778,11 +781,14 @@ function longestName(
     const run = tokens.slice(start, start + length);
     const entries = names.get(run.map((token) => token.fold).join(" "));
     if (entries === undefined) continue;
-    // Region acronyms that are words ("SEA", "DACH") count only in capitals.
+    // Region acronyms that are words ("SEA", "DACH") count only in capitals, and city names that
+    // are words ("Como") only with a capital.
     const capitals = run.every((token) => isCapitals(token.raw));
-    const usable = entries.filter(
-      (entry) => entry.kind !== "region" || !entry.capitalsOnly || capitals,
-    );
+    const capitalised = STARTS_WITH_CAPITAL.test(run[0]?.raw ?? "");
+    const usable = entries.filter((entry) => {
+      if (entry.kind === "region") return !entry.capitalsOnly || capitals;
+      return entry.kind !== "city" || !entry.city.capitalOnly || capitalised;
+    });
     if (usable.length > 0) return { end: start + length, entries: usable };
   }
   return null;

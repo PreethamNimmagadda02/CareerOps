@@ -579,15 +579,14 @@ export function normalizeExtraction(raw: unknown): ExtractionResult {
 /**
  * The résumé's languages plus the one it is written in, when that is a known language the list
  * lacks (compared by `languageKey`, an entry like "Hindi, English" read as two). Writing a résumé
- * in a language shows the user works in it. An empty list stays empty: the fit check then assumes
- * English, and adding only the résumé's language would drop that.
+ * in a language shows the user works in it.
  */
 function withResumeLanguage(
   languages: Array<{ name: string; level: string }>,
   written: unknown,
 ): Array<{ name: string; level: string }> {
   const code = typeof written === "string" ? languageCode(written) : null;
-  if (code === null || languages.length === 0) return languages;
+  if (code === null) return languages;
   const listed = languages.flatMap((l) => languageItems(l.name).map(languageKey));
   return listed.includes(code) ? languages : [...languages, { name: languageName(code), level: "" }];
 }

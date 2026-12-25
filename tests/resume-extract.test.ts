@@ -540,10 +540,14 @@ describe("final review I3: the language the résumé is written in", () => {
     expect(profile.candidate.languages).toEqual([{ name: "Spanish", level: "" }]);
   });
 
-  it("adds nothing when the résumé lists no languages, so the fit check still assumes English", () => {
-    expect(normalizeExtraction({ resume_language: "German" }).profile.candidate.languages).toEqual(
-      [],
-    );
+  it("adds it when the résumé lists no languages at all", () => {
+    const { profile, cv } = normalizeExtraction({ resume_language: "English" });
+    expect(profile.candidate.languages).toEqual([{ name: "English", level: "" }]);
+    expect(cv.languages).toEqual([]);
+    expect(
+      normalizeExtraction({ resume_language: "German", cv: { languages: [] } }).profile.candidate
+        .languages,
+    ).toEqual([{ name: "German", level: "" }]);
   });
 
   it("a US citizen whose English résumé lists only Spanish passes an English-only job", () => {

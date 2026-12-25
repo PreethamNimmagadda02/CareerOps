@@ -18,6 +18,11 @@ export interface City {
   country: string;
   /** English name first (Latin script), then local name(s) in their own script, then old or alternate spellings. */
   names: readonly string[];
+  /**
+   * The name is an ordinary word in some language ("como" is "as" in Spanish and Portuguese), so
+   * inside location text it counts only with a capital: "Como", never "Remoto como contratista".
+   */
+  capitalOnly?: true;
 }
 
 export const CITIES: readonly City[] = [
@@ -373,7 +378,7 @@ export const CITIES: readonly City[] = [
   { key: "aosta|IT", country: "IT", names: ["Aosta"] },
   { key: "bergamo|IT", country: "IT", names: ["Bergamo"] },
   { key: "brescia|IT", country: "IT", names: ["Brescia"] },
-  { key: "como|IT", country: "IT", names: ["Como"] },
+  { key: "como|IT", country: "IT", names: ["Como"], capitalOnly: true },
   { key: "cremona|IT", country: "IT", names: ["Cremona"] },
   { key: "lecco|IT", country: "IT", names: ["Lecco"] },
   { key: "lodi|IT", country: "IT", names: ["Lodi"] },
@@ -409,9 +414,9 @@ export const CITIES: readonly City[] = [
   { key: "grosseto|IT", country: "IT", names: ["Grosseto"] },
   { key: "livorno|IT", country: "IT", names: ["Livorno"] },
   { key: "lucca|IT", country: "IT", names: ["Lucca"] },
-  { key: "massa|IT", country: "IT", names: ["Massa"] },
+  { key: "massa|IT", country: "IT", names: ["Massa"], capitalOnly: true },
   { key: "pistoia|IT", country: "IT", names: ["Pistoia"] },
-  { key: "prato|IT", country: "IT", names: ["Prato"] },
+  { key: "prato|IT", country: "IT", names: ["Prato"], capitalOnly: true },
   { key: "siena|IT", country: "IT", names: ["Siena"] },
   { key: "perugia|IT", country: "IT", names: ["Perugia"] },
   { key: "terni|IT", country: "IT", names: ["Terni"] },
@@ -843,7 +848,7 @@ export const CITIES: readonly City[] = [
   { key: "joinville|BR", country: "BR", names: ["Joinville"] },
   { key: "blumenau|BR", country: "BR", names: ["Blumenau"] },
   // Argentina
-  { key: "buenos aires|AR", country: "AR", names: ["Buenos Aires"] },
+  { key: "buenos aires|AR", country: "AR", names: ["Buenos Aires", "CABA"] },
   { key: "cordoba|AR", country: "AR", names: ["Córdoba"] },
   { key: "rosario|AR", country: "AR", names: ["Rosario"] },
   { key: "mendoza|AR", country: "AR", names: ["Mendoza"] },
