@@ -4,18 +4,12 @@
  * `profile` part of the PATCH body, or the first box down the form to fix and the message to show
  * with it. A country or language typed but not added is added first, as "Add" would.
  */
-import type {
-  Compensation,
-  LocationPrefs,
-  MatchingPrefs,
-  Profile,
-} from "../../src/lib/profile-store";
+import type { Compensation, LocationPrefs, MatchingPrefs } from "../../src/lib/profile-store";
 import { deriveMatchingDefaults, withRelocationPlaces } from "./matching-defaults";
 import { compensationToSave, type SalaryBox, type SalaryDraft } from "./salary";
 import {
   addCountry,
   addLanguage,
-  workCountrySources,
   workPrefsPatch,
   type FieldEdit,
   type WorkLanguage,
@@ -76,17 +70,11 @@ export type WorkSave =
     }
   | WorkProblem;
 
-/**
- * The lists to save (`workPrefsPatch`), each with the text left in its box added. `location` is
- * the one being saved: a country its visa status gives isn't added to the list.
- */
+/** The lists to save (`workPrefsPatch`), each with the text left in its box added. */
 function listsToSave(
-  stored: StoredWork,
-  location: Partial<LocationPrefs>,
   draft: Pick<WorkDraft, "countries" | "languages">,
 ): { ok: true; lists: ReturnType<typeof workPrefsPatch> } | WorkProblem {
-  const { visa } = workCountrySources({ ...stored, location } as unknown as Profile);
-  const countries = addCountry(draft.countries.value, draft.countries.text, visa);
+  const countries = addCountry(draft.countries.value, draft.countries.text);
   if (countries.error !== null) return { ok: false, box: "countries", error: countries.error };
   const languages = addLanguage(draft.languages.value, draft.languages.text);
   if (languages.error !== null) return { ok: false, box: "languages", error: languages.error };
@@ -120,27 +108,24 @@ export function profileWorkSave(stored: StoredWork, draft: ProfileWorkDraft): Wo
     location_flexibility: draft.flexibility,
   });
   if (!salary.ok) return salary;
-  // The city lives in Personal Info's "Location" field. The country is
-  // asked here, next to the visa status: together they decide whether
-  // a remote role limited to some countries rules the candidate out.
-  // Onsite availability is now folded into the flexibility text
-  // above, so clear the old separate field.
-  const location = {
-    ...stored.location,
-    timezone: draft.timezone,
-    country: draft.country,
-    visa_status: draft.visaStatus,
-    onsite_availability: "",
-  };
-  const typed = listsToSave(stored, location, draft);
+  const typed = listsToSave(draft);
   if (!typed.ok) return typed;
   const { lists } = typed;
   return {
     ok: true,
     profile: {
       compensation: salary.compensation,
+      // The city lives in Personal Info's "Location" field. The country is
+      // asked here, next to the visa status: together they decide whether
+      // a remote role limited to some countries rules the candidate out.
+      // Onsite availability is now folded into the flexibility text
+      // above, so clear the old separate field.
       location: {
-        ...location,
+        ...stored.location,
+        timezone: draft.timezone,
+        country: draft.country,
+        visa_status: draft.visaStatus,
+        onsite_availability: "",
         ...(lists.work_countries ? { work_countries: lists.work_countries } : {}),
       },
       ...(lists.languages
@@ -159,8 +144,7 @@ export function onboardingWorkSave(
   draft: OnboardingWorkDraft,
   timeZone: string,
 ): WorkSave {
-  const place = { ...stored.location, visa_status: draft.visaStatus.trim() };
-  const typed = listsToSave(stored, place, draft);
+  const typed = listsToSave(draft);
   if (!typed.ok) return typed;
   const { lists } = typed;
   const salary = compensationToSave(draft.salary, stored.compensation, {
@@ -175,7 +159,8 @@ export function onboardingWorkSave(
   if (!salary.ok) return salary;
   const { compensation } = salary;
   const location = {
-    ...place,
+    ...stored.location,
+    visa_status: draft.visaStatus.trim(),
     ...(String(stored.location?.timezone ?? "").trim() ? {} : { timezone: timeZone }),
     ...(lists.work_countries ? { work_countries: lists.work_countries } : {}),
   };

@@ -78,23 +78,22 @@ export function countryOptions(): Array<{ code: string; name: string }> {
 /**
  * `codes` with the country `input` names (in English, another language, or as a code) added at
  * the end; "EU", "EEA", "European Union" or "Schengen" adds the shortcut's countries
- * (`addAllEea`). A country already listed or in `granted` (what the visa status gives, shown
- * beside the list), or a blank input, leaves `codes` as it is; a name no country has leaves it
- * too, with an error to show.
+ * (`addAllEea`). A country already listed or a blank input leaves `codes` as it is; a name no
+ * country has leaves it too, with an error to show. A country the visa status gives is listed all
+ * the same: the user named it, so it stays when that text changes.
  */
 export function addCountry(
   codes: string[],
   input: string,
-  granted: readonly string[] = [],
 ): { codes: string[]; error: string | null } {
   if (input.trim() === "") return { codes, error: null };
   const code = countryFromName(input);
   if (code === null) {
     return namesShortcut(input)
-      ? { codes: addAllEea(codes, granted), error: null }
+      ? { codes: addAllEea(codes), error: null }
       : { codes, error: COUNTRY_ERROR };
   }
-  return { codes: granted.includes(code) ? codes : withCodes(codes, [code]), error: null };
+  return { codes: withCodes(codes, [code]), error: null };
 }
 
 /** `codes` with each of `more` not yet listed added at the end; `codes` itself when all are. */
@@ -103,15 +102,9 @@ export function withCodes(codes: string[], more: readonly string[]): string[] {
   return added.length > 0 ? [...codes, ...added] : codes;
 }
 
-/**
- * `codes` with every country of the shortcut (the EEA and Switzerland) added at the end that is
- * neither listed yet nor in `granted`.
- */
-export function addAllEea(codes: string[], granted: readonly string[] = []): string[] {
-  return withCodes(
-    codes,
-    eeaCodes().filter((code) => !granted.includes(code)),
-  );
+/** `codes` with every country of the shortcut (the EEA and Switzerland) not yet listed added at the end. */
+export function addAllEea(codes: string[]): string[] {
+  return withCodes(codes, eeaCodes());
 }
 
 /** An offer to add the rest of a free-movement area the list already has a member of. */
@@ -120,7 +113,10 @@ export interface AreaOffer {
   key: string;
   /** The button's text: "Also add Ireland", "Also add the other EU/EEA countries and Switzerland". */
   label: string;
-  /** The area's countries not listed yet. */
+  /**
+   * All the area's countries. A citizen of one can work in every one, so taking the offer lists
+   * them all, also one that is shown only because the visa status gives it.
+   */
   codes: string[];
 }
 
@@ -160,7 +156,7 @@ export function areaOffers(codes: string[], kept: readonly string[] = []): AreaO
           !whole.some((other) => other !== area && other.members.includes(code))),
     );
     return counted.length > 0 && missing.length > 0
-      ? [{ key: area.name, label: offerLabel(area, missing), codes: [...missing] }]
+      ? [{ key: area.name, label: offerLabel(area, missing), codes: [...area.members] }]
       : [];
   });
 }
@@ -209,7 +205,8 @@ export function savedWorkCountries(profile: Profile | null): string[] {
 export interface WorkCountrySources {
   /**
    * The countries the visa status gives. The fit check adds them to the saved list, whatever the
-   * list says (`workRights`), so the field shows them as chosen, with no way to remove them.
+   * list says (`workRights`), so the field shows them as chosen. One the list doesn't have can
+   * only be removed by changing the visa status.
    */
   visa: string[];
   /** The visa status they were read from, trimmed; "" when there is none. */
@@ -276,21 +273,42 @@ function visaQuote(visaStatus: string): string {
 }
 
 /**
- * What to say under the field when the visa status gives some of the countries in `shown`, so the
- * user knows what to edit; null when it gives none. The countries are named only when the list
+ * The names for a sentence, the countries of the shortcut last and as a group when `codes` has
+ * most of them: "United Kingdom and all EU/EEA countries and Switzerland except Germany".
+ */
+function groupedNames(codes: readonly string[]): string {
+  const left = eeaCodes().filter((code) => !codes.includes(code));
+  const grouped = left.length < eeaCodes().length / 2;
+  const names = codes
+    .filter((code) => !(grouped && eeaCodes().includes(code)))
+    .map((code) => countryName(code))
+    .sort((a, b) => a.localeCompare(b, "en"));
+  if (!grouped) return andList(names);
+  const group = `all EU/EEA countries${left.includes("CH") ? "" : " and Switzerland"}`;
+  const except = left
+    .filter((code) => code !== "CH")
+    .map((code) => countryName(code))
+    .sort((a, b) => a.localeCompare(b, "en"));
+  return andList([...names, except.length > 0 ? `${group} except ${andList(except)}` : group]);
+}
+
+/** The countries only the visa status gives: not in `listed`, so they go when it changes. */
+export function onlyFromVisa(listed: readonly string[], sources: WorkCountrySources): string[] {
+  return sources.visa.filter((code) => !listed.includes(code));
+}
+
+/**
+ * What to say under the field about the countries only the visa status gives (`onlyFromVisa`), so
+ * the user knows what to edit; null when there are none. They are named only when the user's list
  * adds others.
  */
-export function visaNote(
-  shown: readonly string[],
-  { visa, visaStatus }: WorkCountrySources,
-): string | null {
-  if (visa.length === 0) return null;
-  const source = `From your visa status, "${visaQuote(visaStatus)}"`;
-  if (shown.every((code) => visa.includes(code))) {
-    return `${source}. Change that to change these.`;
-  }
-  const names = andList(workCountryChips([...visa]).map((chip) => chip.label));
-  return `${source}: ${names}. Change that to change ${visa.length > 1 ? "them" : "it"}.`;
+export function visaNote(listed: readonly string[], sources: WorkCountrySources): string | null {
+  const codes = onlyFromVisa(listed, sources);
+  if (codes.length === 0) return null;
+  const source = `From your visa status, "${visaQuote(sources.visaStatus)}"`;
+  return listed.length === 0
+    ? `${source}. Change that to change these.`
+    : `${source}: ${groupedNames(codes)}. Change that to change ${codes.length > 1 ? "them" : "it"}.`;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -377,8 +395,8 @@ export interface FieldEdit<T> {
  * The lists a save sends, each only when the user changed it. An untouched field sends nothing, so
  * a saved list stays as it is, and languages pre-filled from the CV are never saved as something
  * the user confirmed. `countries` holds only what the user listed: the home country is offered,
- * not pre-filled, and what the visa status gives is shown beside the list, never in it, so it
- * keeps following the visa status. The résumé upload saves its own languages before this, its list
+ * not pre-filled, and what only the visa status gives is shown beside the list, so it goes when
+ * that text changes. The résumé upload saves its own languages before this, its list
  * plus the language it is written in (`normalizeExtraction` in resume-extract.ts), so those reach
  * the field as the saved list.
  */

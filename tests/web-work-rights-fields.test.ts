@@ -27,6 +27,7 @@ vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts")
 vi.mock("@/lib/salary", () => import("../web/lib/salary.ts"));
 vi.mock("@/lib/work-save", () => import("../web/lib/work-save.ts"));
 vi.mock("@/lib/scan-telemetry", () => import("../web/lib/scan-telemetry.ts"));
+vi.mock("@/components/saving-fieldset", () => import("../web/components/saving-fieldset.tsx"));
 vi.mock("@/components/salary-fields", () => import("../web/components/salary-fields.tsx"));
 vi.mock(
   "@/components/work-rights-fields",
@@ -58,9 +59,12 @@ vi.mock("@/components/ui/spinner", () => ({ Spinner: () => null }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({}) }));
 vi.mock("@/components/pipeline-provider", () => ({ usePipeline: () => ({}) }));
 
+import { locationMatch } from "../src/lib/matching.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import { WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
 import { WorkCountriesField, WorkLanguagesField } from "../web/components/work-rights-fields.tsx";
+import { SavingFieldset } from "../web/components/saving-fieldset.tsx";
+import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
 import { savedWorkCountries, workCountrySources } from "../web/lib/work-rights-options.ts";
 
 afterAll(() => {
@@ -94,7 +98,11 @@ function readable(element: unknown): string {
     .replace(/&quot;/g, '"');
 }
 
-const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, " ");
 
 describe("WorkCountriesField", () => {
   it("offers a home country, and doesn't show it as chosen", () => {
@@ -125,6 +133,16 @@ describe("WorkCountriesField", () => {
     // Taking India off here would change nothing, so there is no button for it.
     expect(html).not.toContain('aria-label="Remove India"');
     expect(html.includes('aria-label="Remove Canada"')).toBe(editing);
+  });
+
+  it("lets go of a country the user listed too, and doesn't credit the visa status", () => {
+    const html = countriesField({
+      country: "United States",
+      visa_status: "Authorized to work in the US (EAD)",
+      work_countries: ["IN", "US"],
+    });
+    expect(html).toContain('aria-label="Remove United States"');
+    expect(html).not.toContain("From your visa status");
   });
 
   it("ties the note to the box", () => {
@@ -175,10 +193,58 @@ describe("the onboarding card", () => {
     expect(html).not.toContain("Add Nigeria");
   });
 
+  it("holds every field in the part that locks during a save, and Save outside it", () => {
+    const html = card({ location: { country: "Germany", work_countries: ["DE"] } });
+    const [before = "", rest = ""] = html.split(/<fieldset[^>]*>/);
+    const [fields = "", after = ""] = rest.split("</fieldset>");
+    expect(fields.match(/<input|<select/g)).toHaveLength(8);
+    expect(before + after).not.toMatch(/<input|<select/);
+    expect(text(after)).toContain("Save preferences");
+  });
+
+  it("says what a blank card costs, and it is what the matcher does", () => {
+    expect(text(card({}))).toContain(
+      "Leave them blank and we'll skip most jobs abroad, and may skip on-site jobs in your own country too.",
+    );
+    const found = (location: string, country: string, job: string) =>
+      locationMatch(
+        job,
+        deriveMatchingDefaults({
+          target_roles: { primary: ["Backend Engineer"] },
+          candidate: { location },
+          location: { country },
+        }),
+      ).eligible;
+    for (const [location, country, elsewhereAtHome] of [
+      ["Austin, TX", "United States", "New York, NY"],
+      ["Lagos, Nigeria", "Nigeria", "Port Harcourt"],
+      ["Munich, Germany", "Germany", "Hamburg"],
+      // A résumé with no address: everything on-site.
+      ["", "", "Austin, TX"],
+    ] as const) {
+      expect(found(location, country, elsewhereAtHome), elsewhereAtHome).toBe(false);
+      for (const abroad of ["Tokyo, Japan", "Remote - Canada"]) {
+        expect(found(location, country, abroad), `${location}: ${abroad}`).toBe(false);
+      }
+    }
+  });
+
   it("shows the list the user saved", () => {
     const html = card({ location: { country: "Nigeria", work_countries: ["CA"] } });
     expect(html).toContain('aria-label="Remove Canada"');
     expect(html).toMatch(/<button[^>]*>\s*Add Nigeria<\/button>/);
+  });
+});
+
+describe("SavingFieldset", () => {
+  const html = (saving: boolean) =>
+    renderToStaticMarkup(createElement(SavingFieldset, { saving }, createElement("input")));
+
+  it("turns off everything in it while a save runs", () => {
+    expect(html(true)).toMatch(/^<fieldset disabled=""[^>]*><input\/><\/fieldset>$/);
+    expect(html(false)).not.toContain("disabled=");
+    // Suggestions in a list aren't form controls, so `disabled` alone leaves them clickable.
+    expect(html(true)).toContain("disabled:pointer-events-none");
   });
 });
 

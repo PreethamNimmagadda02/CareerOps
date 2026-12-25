@@ -85,12 +85,6 @@ describe("work countries", () => {
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "en")));
     expect(options).toContainEqual({ code: "CI", name: "Côte d’Ivoire" });
   });
-
-  it("skips a country the visa status already gives", () => {
-    expect(addCountry([], "Germany", ["DE"])).toEqual({ codes: [], error: null });
-    expect(addCountry(["IN"], "EU", ["DE", "FR"]).codes).toHaveLength(30);
-    expect(addCountry(["IN"], "Nowhere", ["DE"]).error).toBe(COUNTRY_ERROR);
-  });
 });
 
 describe("what decides the work countries besides the saved list", () => {
@@ -193,20 +187,33 @@ describe("where the visa status is named as the source", () => {
     workCountrySources(profileWith({ location: { visa_status, country } }));
 
   it("says so when every country shown comes from it", () => {
-    const german = visaOf("German citizen");
-    expect(visaNote(german.visa, german)).toBe(
+    expect(visaNote([], visaOf("German citizen"))).toBe(
       'From your visa status, "German citizen". Change that to change these.',
     );
   });
 
   it("names them when the user listed others too", () => {
-    const indian = visaOf("Indian citizen");
-    expect(visaNote(["CA", "IN"], indian)).toBe(
+    expect(visaNote(["CA"], visaOf("Indian citizen"))).toBe(
       'From your visa status, "Indian citizen": India. Change that to change it.',
     );
+    expect(visaNote(["CA"], visaOf("Irish citizen"))).toBe(
+      'From your visa status, "Irish citizen": United Kingdom and all EU/EEA countries and Switzerland. Change that to change them.',
+    );
+  });
+
+  it("leaves out a country the user listed too, which would stay", () => {
+    expect(visaNote(["US", "IN"], visaOf("Green card holder", "United States"))).toBeNull();
     const irish = visaOf("Irish citizen");
-    expect(visaNote([...irish.visa, "CA"], irish)).toBe(
-      `From your visa status, "Irish citizen": ${EEA_SHORTCUT_LABEL} and United Kingdom. Change that to change them.`,
+    expect(visaNote(["DE", "FR", "CA"], irish)).toBe(
+      'From your visa status, "Irish citizen": United Kingdom and all EU/EEA countries and Switzerland except France and Germany. Change that to change them.',
+    );
+    expect(visaNote(["CH"], visaOf("German citizen"))).toBe(
+      'From your visa status, "German citizen": all EU/EEA countries. Change that to change them.',
+    );
+    // When few are left, they are named.
+    const most = irish.visa.filter((code) => !["DE", "GB"].includes(code));
+    expect(visaNote(most, irish)).toBe(
+      'From your visa status, "Irish citizen": Germany and United Kingdom. Change that to change them.',
     );
   });
 
@@ -217,12 +224,12 @@ describe("where the visa status is named as the source", () => {
 
   it("cuts a long text at a word", () => {
     const long = visaOf(`Indian citizen;\n${"open to moving with a sponsor ".repeat(6)}`);
-    expect(visaNote(long.visa, long)).toBe(
+    expect(visaNote([], long)).toBe(
       'From your visa status, "Indian citizen; open to moving with a sponsor open to moving…". Change that to change these.',
     );
     // One long word, and characters outside the basic plane, are never split in half.
     const emoji = { visa: ["IN"], visaStatus: "😀".repeat(80), home: [] };
-    expect(visaNote(["IN"], emoji)).toContain(`"${"😀".repeat(60)}…"`);
+    expect(visaNote([], emoji)).toContain(`"${"😀".repeat(60)}…"`);
   });
 });
 
@@ -387,22 +394,22 @@ describe("final review I5: free-movement partners", () => {
       {
         key: "EEA and Switzerland",
         label: "Also add the other EU/EEA countries and Switzerland",
-        codes: EEA_AND_CH.filter((code) => code !== "DE"),
+        codes: EEA_AND_CH,
       },
     ]);
   });
 
   it("names the one country left in a small area, or in a nearly whole one", () => {
     expect(areaOffers(["GB"])).toEqual([
-      { key: "Common Travel Area", label: "Also add Ireland", codes: ["IE"] },
+      { key: "Common Travel Area", label: "Also add Ireland", codes: ["GB", "IE"] },
     ]);
     expect(areaOffers(["NZ", "US"])).toEqual([
-      { key: "Trans-Tasman", label: "Also add Australia", codes: ["AU"] },
+      { key: "Trans-Tasman", label: "Also add Australia", codes: ["AU", "NZ"] },
     ]);
     expect(areaOffers(EEA_AND_CH.filter((code) => code !== "NO"))[0]).toEqual({
       key: "EEA and Switzerland",
       label: "Also add Norway",
-      codes: ["NO"],
+      codes: EEA_AND_CH,
     });
   });
 
@@ -419,7 +426,7 @@ describe("final review I5: free-movement partners", () => {
   it("keeps an area already offered while it is still part listed, so an Irish citizen sees both", () => {
     // Ireland alone offers both areas; taking one mustn't hide the other.
     expect(areaOffers(addAllEea(["IE"]), ["Common Travel Area"])).toEqual([
-      { key: "Common Travel Area", label: "Also add United Kingdom", codes: ["GB"] },
+      { key: "Common Travel Area", label: "Also add United Kingdom", codes: ["GB", "IE"] },
     ]);
     expect(areaOffers(["IE", "GB"], ["EEA and Switzerland"]).map((offer) => offer.key)).toEqual([
       "EEA and Switzerland",

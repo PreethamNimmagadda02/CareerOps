@@ -14,6 +14,7 @@ import {
   countryOptions,
   homeOffer,
   keptAreas,
+  onlyFromVisa,
   removeChip,
   visaNote,
   withCodes,
@@ -27,7 +28,7 @@ interface Chip {
   label: string;
   /** Shown after the label, quieter ("C1"). */
   detail?: string;
-  /** Something else puts it here, so it has no remove button. */
+  /** Only something else puts it here, so it has no remove button. */
   fixed?: boolean;
 }
 
@@ -234,8 +235,9 @@ function ChipPicker({
 
 /**
  * Where the user can already work without a visa sponsor: ISO codes, with an EU/EEA shortcut. The
- * chips are the user's own list (`value`) and what the visa status gives, which a note names as
- * the source: together, what the fit check goes by. The rest is only offered: the home country
+ * chips are the user's own list (`value`) and what the visa status gives: together, what the fit
+ * check goes by. A country only the visa status gives can't be removed here, and a note says where
+ * it comes from. The rest is only offered: the home country
  * while nothing says whether they can work there (`homeOffer`), and the other members of a listed
  * country's free-movement area, which only its citizens get (`areaOffers`).
  */
@@ -255,6 +257,7 @@ export function WorkCountriesField({
   const options = React.useMemo(() => countryOptions().map((country) => country.name), []);
   const shown = withCodes(value, sources.visa);
   const chips = workCountryChips(shown);
+  const visaOnly = onlyFromVisa(value, sources);
   const wholeEea = chips.some((chip) => chip.key === "EEA");
   // The areas offered while editing: taking one of Ireland's two offers keeps the other.
   const [kept, setKept] = React.useState<string[]>([]);
@@ -276,15 +279,15 @@ export function WorkCountriesField({
       chips={chips.map((chip) => ({
         key: chip.key,
         label: chip.label,
-        fixed: chip.codes.every((code) => sources.visa.includes(code)),
+        fixed: chip.codes.every((code) => visaOnly.includes(code)),
       }))}
-      note={visaNote(shown, sources)}
+      note={visaNote(value, sources)}
       editing={editing}
       text={text}
       onText={onText}
       problem={problem?.box === "countries" ? problem.error : null}
       onAdd={(input) => {
-        const result = addCountry(value, input, sources.visa);
+        const result = addCountry(value, input);
         if (result.codes !== value) onChange(result.codes);
         return result.error;
       }}
@@ -295,7 +298,7 @@ export function WorkCountriesField({
       extra={
         <button
           type="button"
-          onClick={() => onChange(addAllEea(value, sources.visa))}
+          onClick={() => onChange(addAllEea(value))}
           disabled={wholeEea}
           className={SUGGESTION}
         >

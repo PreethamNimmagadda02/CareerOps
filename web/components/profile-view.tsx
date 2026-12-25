@@ -29,6 +29,7 @@ import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
 import { ProfileNav } from "@/components/profile-nav";
 import { SalaryFields } from "@/components/salary-fields";
+import { SavingFieldset } from "@/components/saving-fieldset";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -452,7 +453,7 @@ function Section({ id, title, icon, badge, editing, saving, onEdit, onSave, onCa
         )}
       </div>
       {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
-      <div className="pt-1">{children}</div>
+      <SavingFieldset saving={saving} className="pt-1">{children}</SavingFieldset>
     </div>
   );
 }

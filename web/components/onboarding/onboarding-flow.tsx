@@ -29,6 +29,7 @@ import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
 import { SalaryFields } from "@/components/salary-fields";
+import { SavingFieldset } from "@/components/saving-fieldset";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import {
@@ -317,21 +318,28 @@ export function OnboardingFlow({
 
   // Persist edits the user makes to the parsed results, then refresh both the
   // shown data and the onboarding gates (a corrected name/title can flip
-  // profile readiness).
+  // profile readiness). Both cards wait for a save: each sends `location`
+  // whole, so two at once would undo each other.
+  const [savingFields, setSavingFields] = React.useState(false);
   const saveExtracted = React.useCallback(
     async (patch: { name?: string; profile?: Record<string, unknown>; cv?: Record<string, unknown> }) => {
-      const res = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Couldn't save your changes");
+      setSavingFields(true);
+      try {
+        const res = await fetch("/api/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j.error || "Couldn't save your changes");
+        }
+        const data = await res.json();
+        setExtracted({ profile: data.profile ?? null, cv: data.cv ?? null });
+        await refetchOnboarding();
+      } finally {
+        setSavingFields(false);
       }
-      const data = await res.json();
-      setExtracted({ profile: data.profile ?? null, cv: data.cv ?? null });
-      await refetchOnboarding();
     },
     [refetchOnboarding],
   );
@@ -745,12 +753,12 @@ export function OnboardingFlow({
                   {resumeState === "done" ? "✓ built" : resumeState === "extracting" ? "extracting…" : "idle"}
                 </span>
               </div>
-              <ExtractedFields extracted={extracted} visible={resumeState === "done"} onSave={saveExtracted} />
+              <ExtractedFields extracted={extracted} visible={resumeState === "done"} onSave={saveExtracted} busy={savingFields} />
             </Card>
           </div>
 
           {(resumeState === "done" || onboarding.profile.done) && extracted && (
-            <WorkPrefsCard extracted={extracted} onSave={saveExtracted} />
+            <WorkPrefsCard extracted={extracted} onSave={saveExtracted} busy={savingFields} />
           )}
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -948,9 +956,12 @@ function ExtractedFields({
   extracted,
   visible,
   onSave,
+  busy,
 }: {
   extracted: Record<string, unknown> | null;
   visible: boolean;
+  /** A save is running, from this card or the other. */
+  busy: boolean;
   onSave: (patch: { name?: string; profile?: Record<string, unknown>; cv?: Record<string, unknown> }) => Promise<void>;
 }) {
   const src = (extracted ?? {}) as { profile?: any; cv?: any };
@@ -1115,6 +1126,7 @@ function ExtractedFields({
   if (editing) {
     return (
       <div className="space-y-3">
+        <SavingFieldset saving={busy} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <EditRow label="Name">
             <input className={inputCls} value={dName} onChange={(e) => setDName(e.target.value)} placeholder="Full name" />
@@ -1142,11 +1154,12 @@ function ExtractedFields({
             placeholder="A short summary of your background and what you're looking for…"
           />
         </EditRow>
+        </SavingFieldset>
 
         {err && <p className="text-xs text-destructive">{err}</p>}
 
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={handleSave} disabled={saving}>
+          <Button size="sm" onClick={handleSave} disabled={saving || busy}>
             {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
             Save changes
           </Button>
@@ -1351,15 +1364,19 @@ function RevealStep({
  * Answers that decide whether a role is even possible — where they can work
  * without a sponsor, the languages they work in, work authorization, where
  * they'd move, and pay — and that résumés rarely state in full. Without them
- * the scan finds no on-site jobs abroad, and the fit check can't tell whether a
- * job would need a sponsor. Relocation places also join the scan's locations so
- * those roles get found in the first place.
+ * the scan finds no on-site jobs abroad and only some at home (none for a résumé
+ * with no address), and the fit check can't tell whether a job would need a
+ * sponsor. Relocation places also join the scan's locations so those roles get
+ * found in the first place.
  */
 export function WorkPrefsCard({
   extracted,
   onSave,
+  busy = false,
 }: {
   extracted: Record<string, unknown>;
+  /** A save is running, from this card or the other. */
+  busy?: boolean;
   onSave: (patch: { profile?: Record<string, unknown> }) => Promise<void>;
 }) {
   const p = ((extracted as { profile?: any }).profile ?? {}) as any;
@@ -1416,12 +1433,15 @@ export function WorkPrefsCard({
   }
 
   // The résumé fields above save some of the same answers (visa), so follow
-  // what's saved; otherwise saving here would put back an older value.
-  React.useEffect(() => { setCountries(savedCountries ? savedCountries.split(",") : []); setCountriesChanged(false); }, [savedCountries]);
-  React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages]);
+  // what's saved; otherwise saving here would put back an older value. A save
+  // here counts too, even one that stores what was there before: the chips
+  // then differ from it, as when one was removed and typed again.
+  const [saves, setSaves] = React.useState(0);
+  React.useEffect(() => { setCountries(savedCountries ? savedCountries.split(",") : []); setCountriesChanged(false); }, [savedCountries, saves]);
+  React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages, saves]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
-  React.useEffect(() => { setSalary(JSON.parse(savedSalary)); setSalaryChanged(false); }, [savedSalary]);
+  React.useEffect(() => { setSalary(JSON.parse(savedSalary)); setSalaryChanged(false); }, [savedSalary, saves]);
 
   async function save() {
     setSaving(true);
@@ -1442,12 +1462,10 @@ export function WorkPrefsCard({
       setProblem(work.ok ? null : work);
       if (!work.ok) return;
       await onSave({ profile: work.profile });
-      // What was sent is saved now, so it is no longer an unsaved change.
+      // Show what is stored now, the text left in the boxes included.
       setCountryText("");
       setLanguageText("");
-      setCountriesChanged(false);
-      setLanguagesChanged(false);
-      setSalaryChanged(false);
+      setSaves((n) => n + 1);
       setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Couldn't save");
@@ -1460,9 +1478,10 @@ export function WorkPrefsCard({
     <Card ref={cardRef} className="mt-5 p-5">
       <Eyebrow>Optional · what résumés rarely say</Eyebrow>
       <p className="mt-1 text-sm text-muted-foreground">
-        These decide whether a role is even possible for you. Leave them blank and we&apos;ll skip jobs abroad,
-        except remote ones open to your country.
+        These decide whether a role is even possible for you. Leave them blank and we&apos;ll skip most jobs
+        abroad, and may skip on-site jobs in your own country too.
       </p>
+      <SavingFieldset saving={saving || busy}>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <WorkCountriesField
           value={countries}
@@ -1512,9 +1531,10 @@ export function WorkPrefsCard({
           problem={problem}
         />
       </div>
+      </SavingFieldset>
       {err && <p role="alert" className="mt-2 text-xs text-destructive">{err}</p>}
       <div className="mt-3 flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={save} disabled={saving}>
+        <Button size="sm" variant="outline" onClick={save} disabled={saving || busy}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
           Save preferences
         </Button>

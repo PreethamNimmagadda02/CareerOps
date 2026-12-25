@@ -166,9 +166,11 @@ describe("text left in a box", () => {
       };
       expect(sent(nothing).location).toEqual(STORED.location);
       expect(sent(nothing)).not.toHaveProperty("candidate");
-      // Nor for a country the visa status in the form already gives.
-      const granted = sent({ visaStatus: "Indian citizen", countries: { ...DE, text: "India" } });
-      expect(granted.location.work_countries).toEqual(["DE"]);
+    });
+
+    it("stores a country the user names though the visa status gives it too", () => {
+      const both = sent({ visaStatus: "Indian citizen", countries: { ...DE, text: "India" } });
+      expect(both.location.work_countries).toEqual(["DE", "IN"]);
     });
 
     it("saves nothing when the text names no country or language, and says which box", () => {
