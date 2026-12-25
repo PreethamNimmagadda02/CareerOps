@@ -418,6 +418,35 @@ describe("a remote limit quoted in another language", () => {
     expect(jobNeed(facts, INDIAN, "Remote").need).toBe("unknown");
   });
 
+  // Whole-branch review, B4: limits that name no country and were dropped, so the job read as ok.
+  it.each([
+    ["Germany", "Wohnsitz in der BRD zwingend"],
+    ["Germany", "Mobiles Arbeiten im Inland"],
+    ["Germany", "Arbeiten im gesamten Bundesgebiet"],
+    ["Germany", "Mobiles Arbeiten im Team, bundesgebietsweit, Wohnsitz hier"],
+    ["France", "Travail depuis le territoire national"],
+    ["Spain", "Solo candidatos del territorio nacional"],
+    ["Italy", "Smart working sul territorio nazionale"],
+    ["Italy", "Lavorare sul territorio nazionale"],
+    ["Netherlands", "Woonachtig in Randstad"],
+    ["Poland", "Praca z dowolnego miejsca w kraju"],
+    ["Sweden", "Arbeta hemma för hela landet"],
+    ["Denmark", "Hjemmearbejde i hele landet"],
+    ["Norway", "Hjemmekontor i hele landet"],
+    ["Czech Republic", "Práce z domova po celé republice"],
+    ["Czech Republic", "Home office v cele CR"],
+    ["Indonesia", "Kerja dari rumah di seluruh nusantara"],
+    ["Romania", "Lucru de acasa in toata tara"],
+    ["Hungary", "Csak itteni lakohely eseten"],
+    ["Croatia", "Rad na daljinu unutar granica"],
+    ["Estonia", "Ainult kohalik kaugtoo"],
+    ["Turkey", "Evden calisma, yurt genelinde"],
+  ])("stays a limit in %s: %s", (country, quote) => {
+    const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(facts.remoteScope).toEqual({ value: [country], quote: null, unread: true });
+    expect(judgeEligibility(facts, INDIAN, "Remote").status).toBe("check");
+  });
+
   it("keeps the mark in storage", () => {
     const facts = factsFrom(UNREAD, { remote: `Germany — "${UNREAD}"` });
     expect(readEligibilityFacts(JSON.parse(JSON.stringify(facts)))).toEqual(facts);
@@ -456,6 +485,14 @@ describe("isInAnotherLanguage", () => {
     "Life at Nestlé",
     "résumé needed",
     "Distributed systems",
+    "Rio Grande do Sul office",
+    "Residence in Fond du Lac",
+    "Notre Dame graduates",
+    "Van der Waals forces",
+    "Fluent in Dari",
+    "EST, IST or CET hours",
+    "TODO lists and IM",
+    "Big Sur, CA",
   ])("is false for %s", (text) => expect(isInAnotherLanguage(text)).toBe(false));
 });
 

@@ -168,11 +168,11 @@ function isForeignCue(evidence: string): boolean {
 }
 
 /**
- * What holds a "no" that isn't English's: an e-mail or web address in Norway ("jobs@firma.no"), and
- * Spanish "no hay", "no te preocupes", "no patrocinamos".
+ * What holds a "no" that isn't English's: an e-mail or web address in Norway ("jobs@firma.no"),
+ * Spanish "no hay", "no te preocupes", "no patrocinamos", and Portuguese "no Brasil" ("in").
  */
 const FOREIGN_NO =
-  /[\w.+-]{1,64}@[\w.-]{1,255}|\b(?:https?:\/\/|www\.)\S{1,255}|\bno\s+(?:hay|te|se|lo|me|nos|le|les|[a-z]{3,20}[aei]mos)\b/g;
+  /[\w.+-]{1,64}@[\w.-]{1,255}|\b(?:https?:\/\/|www\.)\S{1,255}|\bno\s+(?:hay|te|se|lo|me|nos|le|les|[a-z]{3,20}[aei]mos|brasil|canadá|méxico|reino)(?![\p{L}\p{N}])/gu;
 
 function refusesInEnglish(quote: string): boolean {
   const evidence = quote.replace(FOREIGN_NO, " ");
