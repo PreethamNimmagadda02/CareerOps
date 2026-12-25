@@ -8,6 +8,8 @@ import {
   deleteProfile,
   type Profile,
 } from "../src/lib/profile-store.js";
+import { cleanProfilePatch } from "../src/lib/profile-validation.js";
+import { compensationToSave } from "../web/lib/salary.ts";
 
 // Single mocked DynamoDB document client shared by both stores.
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
@@ -189,6 +191,34 @@ describe("profile-store", () => {
     const cmd = sendMock.mock.calls[0][0];
     expect(cmd.input.ExpressionAttributeNames).toEqual({ "#f0": "compensation" });
     expect(cmd.input.ExpressionAttributeValues[":v0"]).toEqual(sampleProfile.compensation);
+  });
+
+  it("patchProfile replaces the whole compensation, so a cleared salary is really gone", async () => {
+    const stored = {
+      ...sampleProfile.compensation,
+      target_range: "note",
+      min_amount: 100,
+      max_amount: 200,
+      currency_code: "USD",
+      period: "year" as const,
+    };
+    const cleared = compensationToSave(
+      { value: { from: "", to: "", currency: "USD", period: "year" }, changed: true },
+      stored,
+    );
+    if (!cleared.ok) throw new Error(cleared.error);
+
+    sendMock.mockResolvedValueOnce({});
+    await patchProfile("user-1", cleanProfilePatch({ compensation: cleared.compensation }));
+
+    const { input } = sendMock.mock.calls[0][0];
+    // The field as a whole is set ("SET compensation = …"), not key by key.
+    expect(input.UpdateExpression).toBe("SET #f0 = :v0, updatedAt = :ts");
+    expect(input.ExpressionAttributeNames).toEqual({ "#f0": "compensation" });
+    expect(input.ExpressionAttributeValues[":v0"]).toEqual({
+      ...sampleProfile.compensation,
+      target_range: "note",
+    });
   });
 
   it("patchProfile is a no-op when no fields are supplied", async () => {

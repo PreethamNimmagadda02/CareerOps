@@ -9,6 +9,8 @@
 
 import type { CV } from "./cv-store.js";
 import { languageKey } from "./geo/languages.js";
+import { isCurrencyCode } from "./geo/locale-data.js";
+import { PAY_PERIODS, type PayPeriod } from "./money.js";
 import type { Profile } from "./profile-store.js";
 import { cleanCountryCodes } from "./work-rights.js";
 
@@ -97,6 +99,13 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
 const MAX_LANGUAGES = 20;
 const MAX_LANGUAGE_NAME = 60;
 const MAX_LANGUAGE_LEVEL = 40;
+/** The free-text pay fields, each with its longest stored length in characters. */
+const COMPENSATION_TEXTS = {
+  target_range: 500,
+  minimum: 500,
+  currency: 60,
+  location_flexibility: 1000,
+} as const;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -128,10 +137,44 @@ function cleanLanguages(value: unknown[]): Array<{ name: string; level?: string 
 }
 
 /**
- * A copy of a profile patch with the work-rights fields made safe. location.work_countries
- * → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 } entries:
- * strings accepted as names, blanks dropped, one per languageCode (or folded name), at
- * most 20. A non-array value for either drops the key. Every other field is untouched.
+ * Compensation safe to store: amounts are finite numbers of zero or more, in order; the currency
+ * code is a real one, in capitals; the period is in PAY_PERIODS; the texts are trimmed and clipped.
+ * A value that isn't valid drops its key, and an unknown key is untouched.
+ */
+function cleanCompensation(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...value };
+
+  for (const key of ["min_amount", "max_amount"]) {
+    const amount = out[key];
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) delete out[key];
+  }
+  const { min_amount: min, max_amount: max } = out;
+  if (typeof min === "number" && typeof max === "number" && min > max) {
+    out.min_amount = max;
+    out.max_amount = min;
+  }
+
+  const code =
+    typeof out.currency_code === "string" ? out.currency_code.trim().toUpperCase() : undefined;
+  if (isCurrencyCode(code)) out.currency_code = code;
+  else delete out.currency_code;
+
+  if (!PAY_PERIODS.includes(out.period as PayPeriod)) delete out.period;
+
+  for (const [key, longest] of Object.entries(COMPENSATION_TEXTS)) {
+    const text = out[key];
+    if (typeof text === "string") out[key] = clip(text, longest);
+    else delete out[key];
+  }
+  return out;
+}
+
+/**
+ * A copy of a profile patch with the work-rights and salary fields made safe.
+ * location.work_countries → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
+ * entries: strings accepted as names, blanks dropped, one per languageCode (or folded name), at
+ * most 20. A non-array value for either drops the key. compensation → cleanCompensation. Every
+ * other field is untouched.
  */
 export function cleanProfilePatch(profile: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...profile };
@@ -149,6 +192,8 @@ export function cleanProfilePatch(profile: Record<string, unknown>): Record<stri
       ? { ...rest, languages: cleanLanguages(languages) }
       : rest;
   }
+
+  if (isRecord(profile.compensation)) out.compensation = cleanCompensation(profile.compensation);
 
   return out;
 }

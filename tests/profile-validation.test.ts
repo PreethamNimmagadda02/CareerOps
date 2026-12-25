@@ -346,6 +346,97 @@ describe("cleanProfilePatch", () => {
     expect(patch).toEqual(before);
   });
 
+  const cleanedPay = (compensation: unknown) => cleanProfilePatch({ compensation }).compensation;
+
+  it("keeps a valid salary as it is", () => {
+    const compensation = {
+      target_range: "₹30–40 LPA",
+      currency: "INR",
+      minimum: "25 LPA",
+      location_flexibility: "Remote",
+      min_amount: 3000000,
+      max_amount: 4000000.5,
+      currency_code: "INR",
+      period: "year",
+    };
+    expect(cleanedPay(compensation)).toEqual(compensation);
+    expect(cleanedPay({ min_amount: 0 })).toEqual({ min_amount: 0 });
+  });
+
+  it("drops a salary amount that isn't a number of zero or more", () => {
+    for (const bad of [-1, Number.NaN, Infinity, "180000", null, [5], {}]) {
+      const cleaned = cleanedPay({ min_amount: bad, max_amount: 200, minimum: "" });
+      expect(cleaned, String(bad)).toEqual({ max_amount: 200, minimum: "" });
+      expect("min_amount" in (cleaned as object)).toBe(false);
+    }
+    expect(cleanedPay({ min_amount: 100, max_amount: -5 })).toEqual({ min_amount: 100 });
+  });
+
+  it("puts the salary amounts in order", () => {
+    expect(cleanedPay({ min_amount: 200, max_amount: 100 })).toEqual({
+      min_amount: 100,
+      max_amount: 200,
+    });
+  });
+
+  it("keeps only a real currency code, in capitals, and a known pay period", () => {
+    expect(cleanedPay({ currency_code: " inr ", period: "month" })).toEqual({
+      currency_code: "INR",
+      period: "month",
+    });
+    for (const [currency_code, period] of [
+      ["ZZZ", "week"],
+      ["EURO", "Year"],
+      ["", ""],
+      [5, 5],
+      [null, null],
+    ]) {
+      expect(cleanedPay({ currency_code, period, minimum: "x" })).toEqual({ minimum: "x" });
+    }
+  });
+
+  it("trims and clips the pay texts, and drops one that isn't text", () => {
+    expect(
+      cleanedPay({
+        target_range: `  ${"a".repeat(2000)}`,
+        minimum: "b".repeat(2000),
+        currency: "c".repeat(2000),
+        location_flexibility: "d".repeat(2000),
+      }),
+    ).toEqual({
+      target_range: "a".repeat(500),
+      minimum: "b".repeat(500),
+      currency: "c".repeat(60),
+      location_flexibility: "d".repeat(1000),
+    });
+    expect(
+      cleanedPay({
+        target_range: 5,
+        minimum: null,
+        currency: ["USD"],
+        location_flexibility: {},
+      }),
+    ).toEqual({});
+  });
+
+  it("leaves unknown pay fields, and compensation that isn't an object, alone", () => {
+    expect(cleanedPay({ equity: { percent: 1 }, period: "week" })).toEqual({
+      equity: { percent: 1 },
+    });
+    expect(cleanedPay(null)).toBeNull();
+    expect(cleanedPay("x")).toBe("x");
+    expect("compensation" in cleanProfilePatch({ location: {} })).toBe(false);
+  });
+
+  it("doesn't mutate the compensation it is given", () => {
+    const patch = {
+      compensation: { min_amount: 200, max_amount: 100, currency_code: "inr", target_range: " x " },
+    };
+    const before = structuredClone(patch);
+    cleanProfilePatch(patch);
+    expect(patch).toEqual(before);
+  });
+
   it("leaves a section that isn't an object as it is", () => {
     expect(cleanProfilePatch({ location: null, candidate: "x" })).toEqual({
       location: null,

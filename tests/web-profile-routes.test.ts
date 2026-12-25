@@ -35,6 +35,8 @@ import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
 import { fillEmpty as realFillEmpty, normalizeExtraction } from "../web/lib/resume-extract.ts";
+import { compensationToSave } from "../web/lib/salary.ts";
+import { workPrefsPatch } from "../web/lib/work-rights-options.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
 
@@ -138,6 +140,79 @@ describe("PATCH /api/profile work countries and languages", () => {
     expect(patchProfile).toHaveBeenCalledWith(USER, {
       location: { country: "India", work_countries: ["IN"] },
       candidate: { languages: [{ name: "Deutsch" }] },
+    });
+  });
+});
+
+describe("PATCH /api/profile salary", () => {
+  it("cleans the salary before saving", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+
+    const res = await save({
+      profile: {
+        compensation: {
+          target_range: " note ",
+          min_amount: 200000,
+          max_amount: 150000,
+          currency_code: "usd",
+          period: "week",
+        },
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledWith(USER, {
+      compensation: {
+        target_range: "note",
+        min_amount: 150000,
+        max_amount: 200000,
+        currency_code: "USD",
+      },
+    });
+  });
+
+  it("saves work countries, languages and the salary together, as the two forms send them", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+    const stored = { target_range: "€70k", minimum: "", currency: "", location_flexibility: "" };
+    const lists = workPrefsPatch(
+      { value: ["DE", "FR"], changed: true },
+      { value: [{ name: "German", level: "C1" }], changed: true },
+    );
+    const salary = compensationToSave(
+      { value: { from: "70,000", to: "80k", currency: "EUR", period: "year" }, changed: true },
+      stored,
+    );
+    if (!salary.ok) throw new Error(salary.error);
+
+    const res = await save({
+      profile: {
+        compensation: salary.compensation,
+        location: {
+          country: "Germany",
+          timezone: "Europe/Berlin",
+          work_countries: lists.work_countries,
+        },
+        candidate: { full_name: "A", languages: lists.languages },
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledTimes(1);
+    expect(patchProfile).toHaveBeenCalledWith(USER, {
+      compensation: {
+        ...stored,
+        currency: "EUR",
+        min_amount: 70000,
+        max_amount: 80000,
+        currency_code: "EUR",
+        period: "year",
+      },
+      location: {
+        country: "Germany",
+        timezone: "Europe/Berlin",
+        work_countries: ["DE", "FR"],
+      },
+      candidate: { full_name: "A", languages: [{ name: "German", level: "C1" }] },
     });
   });
 });
@@ -306,6 +381,23 @@ describe("POST /api/profile/resume/extract", () => {
       USER,
       expect.objectContaining({
         candidate: { languages: [{ name: "German" }, { name: "English" }] },
+      }),
+    );
+  });
+
+  it("cleans the salary before saving, and keeps the amounts already stored", async () => {
+    vi.mocked(getProfile).mockResolvedValue({
+      ...US_CITIZEN,
+      compensation: { target_range: "note", min_amount: 9, max_amount: 5, period: "decade" },
+    } as never);
+
+    const res = await extractResume();
+
+    expect(res.status).toBe(200);
+    expect(patchProfile).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({
+        compensation: { target_range: "note", min_amount: 5, max_amount: 9 },
       }),
     );
   });

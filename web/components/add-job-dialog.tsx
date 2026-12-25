@@ -114,7 +114,7 @@ export function AddJobDialog({
             className={inputCls}
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Bengaluru, India · Remote"
+            placeholder="City, country, or Remote"
           />
         </label>
         <label className="block text-sm">
@@ -127,7 +127,7 @@ export function AddJobDialog({
             maxLength={JD_PASTE_MAX_CHARS}
             value={jdText}
             onChange={(e) => setJdText(e.target.value)}
-            placeholder="Paste it if the link needs a login (LinkedIn, Naukri). We'll score from this text."
+            placeholder="Paste it if the link needs a login. We'll score from this text."
           />
         </label>
         <p className="text-xs text-muted-foreground">

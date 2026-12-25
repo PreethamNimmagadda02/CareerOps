@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
+import { SalaryFields } from "@/components/salary-fields";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import {
@@ -35,8 +36,11 @@ import {
   relocationPlaces,
   withRelocationPlaces,
 } from "@/lib/matching-defaults";
+import { compensationToSave, salaryDraft, type SalaryDraft } from "@/lib/salary";
 import { prefillLanguages, prefillWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
+import { localTimeZone } from "../../../src/lib/dates";
 import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
+import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
 import type { OnboardingState } from "@/lib/types";
 import {
   stepAfterRun,
@@ -1365,7 +1369,6 @@ function WorkPrefsCard({
   const flex: string = p?.compensation?.location_flexibility ?? "";
   const savedVisa: string = p?.location?.visa_status ?? "";
   const savedRelocate = relocationPlaces(flex).join(", ");
-  const savedSalary: string = p?.compensation?.target_range ?? "";
   // As strings, so the effects below follow what's saved only when it changes.
   const savedCountries = React.useMemo(() => prefillWorkCountries(savedProfile).join(","), [savedProfile]);
   const savedLanguages = React.useMemo(() => {
@@ -1374,15 +1377,21 @@ function WorkPrefsCard({
     );
     return JSON.stringify(prefillLanguages(savedProfile, cvLanguages));
   }, [savedProfile, savedCv]);
+  const currency = React.useMemo(() => profileCurrency(savedProfile), [savedProfile]);
+  const savedSalary = React.useMemo(
+    () => JSON.stringify(salaryDraft(savedProfile?.compensation, profileCountry(savedProfile), currency)),
+    [savedProfile, currency],
+  );
 
   const [countries, setCountries] = React.useState<string[]>(() => (savedCountries ? savedCountries.split(",") : []));
   const [languages, setLanguages] = React.useState<WorkLanguage[]>(() => JSON.parse(savedLanguages));
-  // A pre-filled list is a guess until the user changes it; only a changed list is saved.
+  const [salary, setSalary] = React.useState<SalaryDraft>(() => JSON.parse(savedSalary));
+  // What is pre-filled is a guess until the user changes it; only a changed list or salary is saved.
   const [countriesChanged, setCountriesChanged] = React.useState(false);
   const [languagesChanged, setLanguagesChanged] = React.useState(false);
+  const [salaryChanged, setSalaryChanged] = React.useState(false);
   const [visa, setVisa] = React.useState<string>(savedVisa);
   const [relocate, setRelocate] = React.useState<string>(savedRelocate);
-  const [salary, setSalary] = React.useState<string>(savedSalary);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
@@ -1393,7 +1402,7 @@ function WorkPrefsCard({
   React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
-  React.useEffect(() => setSalary(savedSalary), [savedSalary]);
+  React.useEffect(() => { setSalary(JSON.parse(savedSalary)); setSalaryChanged(false); }, [savedSalary]);
 
   async function save() {
     setSaving(true);
@@ -1403,16 +1412,27 @@ function WorkPrefsCard({
         { value: countries, changed: countriesChanged },
         { value: languages, changed: languagesChanged },
       );
+      const money = compensationToSave(
+        { value: salary, changed: salaryChanged },
+        {
+          ...(p.compensation ?? {}),
+          // The old salary text stays, as the salary note.
+          target_range: p.compensation?.target_range ?? "",
+          // Only the relocation clause changes; any other text there stays.
+          location_flexibility: withRelocationPlaces(flex, splitPlaces(relocate)),
+        },
+      );
+      if (!money.ok) {
+        setErr(money.error);
+        return;
+      }
+      const compensation = money.compensation;
+      const timezone = String(p.location?.timezone ?? "").trim();
       const location = {
         ...(p.location ?? {}),
         visa_status: visa.trim(),
+        ...(timezone ? {} : { timezone: localTimeZone() }),
         ...(edits.work_countries ? { work_countries: edits.work_countries } : {}),
-      };
-      const compensation = {
-        ...(p.compensation ?? {}),
-        target_range: salary.trim(),
-        // Only the relocation clause changes; any other text there stays.
-        location_flexibility: withRelocationPlaces(flex, splitPlaces(relocate)),
       };
       // Relocation places are scan locations too. Re-derive the locations the
       // way the résumé fields do, so a removed place stops being searched.
@@ -1428,6 +1448,7 @@ function WorkPrefsCard({
       // What was sent is saved now, so it is no longer an unsaved change.
       setCountriesChanged(false);
       setLanguagesChanged(false);
+      setSalaryChanged(false);
       setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Couldn't save");
@@ -1455,7 +1476,7 @@ function WorkPrefsCard({
           editing
         />
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <EditRow label="Work authorization / visa">
           <input
             className={inputCls}
@@ -1469,19 +1490,22 @@ function WorkPrefsCard({
             className={inputCls}
             value={relocate}
             onChange={(e) => { setRelocate(e.target.value); setSaved(false); }}
-            placeholder="e.g. Berlin, Amsterdam, London"
-          />
-        </EditRow>
-        <EditRow label="Target salary">
-          <input
-            className={inputCls}
-            value={salary}
-            onChange={(e) => { setSalary(e.target.value); setSaved(false); }}
-            placeholder="e.g. ₹45–55 LPA or €75k"
+            placeholder="Cities or countries, separated by commas"
           />
         </EditRow>
       </div>
-      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+      <div className="mt-3">
+        <span className="mb-1 block font-mono text-[0.6rem] uppercase tracking-[0.06em] text-muted-foreground">
+          Target salary
+        </span>
+        <SalaryFields
+          draft={salary}
+          onChange={(next) => { setSalary(next); setSalaryChanged(true); setSaved(false); }}
+          currencyHint={currency}
+          inputClassName={inputCls}
+        />
+      </div>
+      {err && <p role="alert" className="mt-2 text-xs text-destructive">{err}</p>}
       <div className="mt-3 flex items-center gap-2">
         <Button size="sm" variant="outline" onClick={save} disabled={saving}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}

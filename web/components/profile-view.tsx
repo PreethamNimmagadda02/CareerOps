@@ -27,6 +27,7 @@ import Link from "next/link";
 
 import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
+import { SalaryFields } from "@/components/salary-fields";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -34,10 +35,12 @@ import { useToast } from "@/components/ui/toast";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
 import { buildMatchingPrefs } from "@/lib/matching-defaults";
+import { compensationToSave, salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
 import { knownWorkCountries, workPrefsPatch, type WorkLanguage } from "@/lib/work-rights-options";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
 import type { Profile } from "../../src/lib/profile-store";
+import { profileCountry, profileCurrency } from "../../src/lib/user-locale";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -63,7 +66,7 @@ interface ProfileData {
   candidate?: { full_name?: string; email?: string; phone?: string; location?: string; linkedin?: string; portfolio_url?: string; github?: string; twitter?: string; languages?: Array<{ name: string; level?: string }> };
   target_roles?: { primary?: string[]; archetypes?: Array<{ name: string; level: string; fit: string }>; avoid?: string[] };
   narrative?: { headline?: string; exit_story?: string; superpowers?: string[]; proof_points?: Array<{ name: string; url?: string; hero_metric: string }> };
-  compensation?: { target_range?: string; currency?: string; minimum?: string; location_flexibility?: string };
+  compensation?: { target_range?: string; currency?: string; minimum?: string; location_flexibility?: string; min_amount?: number; max_amount?: number; currency_code?: string; period?: "year" | "month" | "hour" };
   location?: { city?: string; country?: string; timezone?: string; visa_status?: string; onsite_availability?: string; work_countries?: string[] };
   matching?: MatchingData;
 }
@@ -173,9 +176,10 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
   label: string; value: string; editing: boolean;
   onChange: (v: string) => void; placeholder?: string; multiline?: boolean; type?: string; helpText?: string;
 }) {
+  const id = React.useId();
   return (
     <div className="space-y-1.5">
-      <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+      <label htmlFor={editing ? id : undefined} className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
         {label}
         {helpText && (
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground/70 font-normal">
@@ -186,8 +190,8 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
       {editing ? (
         <div className="relative">
           {multiline
-            ? <textarea rows={4} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={cn(inputCls, "resize-y min-h-[100px]")} />
-            : <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={inputCls} autoComplete="off" />}
+            ? <textarea id={id} rows={4} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={cn(inputCls, "resize-y min-h-[100px]")} />
+            : <input id={id} type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={inputCls} autoComplete="off" />}
           {value && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground/40 text-xs">{value.length} chars</span>}
         </div>
       ) : (
@@ -423,7 +427,7 @@ function Section({ id, title, icon, badge, editing, saving, onEdit, onSave, onCa
           </div>
         )}
       </div>
-      {error && <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
+      {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
       <div className="pt-1">{children}</div>
     </div>
   );
@@ -650,7 +654,9 @@ export function ProfileView() {
   // work
   const [draftCompRange, setDraftCompRange] = React.useState("");
   const [draftCompMin, setDraftCompMin] = React.useState("");
-  const [draftCurrency, setDraftCurrency] = React.useState("");
+  const [draftSalary, setDraftSalary] = React.useState<SalaryDraft>({ from: "", to: "", currency: "", period: "year" });
+  // The amounts shown may be read from the old salary text, so they are saved only once changed.
+  const [draftSalaryChanged, setDraftSalaryChanged] = React.useState(false);
   const [draftLocFlex, setDraftLocFlex] = React.useState("");
   const [draftTimezone, setDraftTimezone] = React.useState("");
   const [draftVisaStatus, setDraftVisaStatus] = React.useState("");
@@ -772,11 +778,11 @@ export function ProfileView() {
   function startWork() {
     const c = profile?.compensation ?? {}; const l = profile?.location ?? {};
     setDraftCompRange(c.target_range ?? ""); setDraftCompMin(c.minimum ?? "");
-    setDraftCurrency(c.currency ?? "");
+    setDraftSalary(salaryDraft(c, profileCountry(profile), profileCurrency(profile))); setDraftSalaryChanged(false);
     // Flexibility and onsite-availability are now one field — merge them so
     // anything already saved under the old, separate field isn't hidden.
     setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
-    setDraftTimezone(l.timezone ?? ""); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
+    setDraftTimezone(l.timezone || localTimeZone()); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
     setDraftWorkCountries(knownWorkCountries(profile as Profile | null));
     setDraftWorkLanguages((profile?.candidate?.languages ?? []).map(lg => ({ ...lg })));
     setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
@@ -871,6 +877,8 @@ export function ProfileView() {
     { value: draftWorkCountries, changed: draftWorkCountriesChanged },
     { value: draftWorkLanguages, changed: draftWorkLanguagesChanged },
   );
+  // Only this section shows it, and the first country read builds the place tables.
+  const savedSalary = activeSection === "section-work" ? salaryText(p.compensation, profileCountry(p)) : "";
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
@@ -950,9 +958,9 @@ export function ProfileView() {
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Full name" value={isEditing("personal") ? draftFullName : (p.candidate?.full_name ?? "")} editing={isEditing("personal")} onChange={setDraftFullName} placeholder="Jane Smith" />
-                <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="+1 (555) 000-0000" type="tel" />
-                <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="San Francisco, CA" />
+                <Field label="Full name" value={isEditing("personal") ? draftFullName : (p.candidate?.full_name ?? "")} editing={isEditing("personal")} onChange={setDraftFullName} placeholder="Your full name" />
+                <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="Phone, with country code" type="tel" />
+                <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" />
                 <Field label="LinkedIn" value={isEditing("personal") ? draftLinkedin : (p.candidate?.linkedin ?? "")} editing={isEditing("personal")} onChange={setDraftLinkedin} placeholder="https://linkedin.com/in/..." type="url" />
                 <Field label="GitHub" value={isEditing("personal") ? draftGithub : (p.candidate?.github ?? "")} editing={isEditing("personal")} onChange={setDraftGithub} placeholder="https://github.com/..." type="url" />
                 <Field label="Portfolio / website" value={isEditing("personal") ? draftPortfolio : (p.candidate?.portfolio_url ?? "")} editing={isEditing("personal")} onChange={setDraftPortfolio} placeholder="https://..." type="url" />
@@ -1062,26 +1070,35 @@ export function ProfileView() {
         <Section id="section-work" title="Work Preferences" icon={<MapPin className="h-4 w-4" />}
           editing={isEditing("work")} saving={isSaving("work")} error={sectionError("work")}
           onEdit={startWork}
-          onSave={() => save("work", {
-            profile: {
-              compensation: { ...(p.compensation ?? {}), target_range: draftCompRange, minimum: draftCompMin, currency: draftCurrency, location_flexibility: draftLocFlex },
-              // The city lives in Personal Info's "Location" field. The country is
-              // asked here, next to the visa status: together they decide whether
-              // a remote role limited to some countries rules the candidate out.
-              // Onsite availability is now folded into the flexibility text
-              // above, so clear the old separate field.
-              location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "", ...(workEdits.work_countries ? { work_countries: workEdits.work_countries } : {}) },
-              ...(workEdits.languages ? { candidate: { ...(p.candidate ?? {}), languages: workEdits.languages } } : {}),
-            },
-          })}
+          onSave={() => {
+            const salary = compensationToSave(
+              { value: draftSalary, changed: draftSalaryChanged },
+              { ...(p.compensation ?? {}), target_range: draftCompRange, minimum: draftCompMin, location_flexibility: draftLocFlex },
+            );
+            if (!salary.ok) { setErrors(e => ({ ...e, work: salary.error })); return; }
+            void save("work", {
+              profile: {
+                compensation: salary.compensation,
+                // The city lives in Personal Info's "Location" field. The country is
+                // asked here, next to the visa status: together they decide whether
+                // a remote role limited to some countries rules the candidate out.
+                // Onsite availability is now folded into the flexibility text
+                // above, so clear the old separate field.
+                location: { ...(p.location ?? {}), timezone: draftTimezone, country: draftCountry, visa_status: draftVisaStatus, onsite_availability: "", ...(workEdits.work_countries ? { work_countries: workEdits.work_countries } : {}) },
+                ...(workEdits.languages ? { candidate: { ...(p.candidate ?? {}), languages: workEdits.languages } } : {}),
+              },
+            });
+          }}
           onCancel={() => cancelEdit("work")}>
           <div className="space-y-5">
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">Compensation</p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <Field label="Target range" value={isEditing("work") ? draftCompRange : (p.compensation?.target_range ?? "")} editing={isEditing("work")} onChange={setDraftCompRange} placeholder="$180k–$220k" />
-                <Field label="Minimum" value={isEditing("work") ? draftCompMin : (p.compensation?.minimum ?? "")} editing={isEditing("work")} onChange={setDraftCompMin} placeholder="$160k" />
-                <Field label="Currency" value={isEditing("work") ? draftCurrency : (p.compensation?.currency ?? "")} editing={isEditing("work")} onChange={setDraftCurrency} placeholder="USD" />
+              {isEditing("work")
+                ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} />
+                : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Minimum" value={isEditing("work") ? draftCompMin : (p.compensation?.minimum ?? "")} editing={isEditing("work")} onChange={setDraftCompMin} placeholder="Lowest pay you'd accept" />
+                <Field label="Salary note" value={isEditing("work") ? draftCompRange : (savedSalary ? (p.compensation?.target_range ?? "") : "")} editing={isEditing("work")} onChange={setDraftCompRange} placeholder="Anything else about pay, like bonus or equity" />
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1089,9 +1106,9 @@ export function ProfileView() {
               <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder="America/Los_Angeles" />
-              <Field label="Country" value={isEditing("work") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("work")} onChange={setDraftCountry} placeholder="e.g. India" />
-              <Field label="Visa status" value={isEditing("work") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("work")} onChange={setDraftVisaStatus} placeholder="US Citizen / H-1B…" />
+              <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
+              <Field label="Country" value={isEditing("work") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("work")} onChange={setDraftCountry} placeholder="Country you live in" />
+              <Field label="Visa status" value={isEditing("work") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("work")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" />
             </div>
             <Field label="Remote / location flexibility" value={isEditing("work") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("work")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
           </div>
@@ -1306,7 +1323,7 @@ export function ProfileView() {
                     <div className="space-y-2">
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <input value={ed.institution} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, institution: e.target.value } : x))} placeholder="Institution" className={inputCls} />
-                        <input value={ed.degree} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, degree: e.target.value } : x))} placeholder="Degree (e.g. B.Tech)" className={inputCls} />
+                        <input value={ed.degree} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, degree: e.target.value } : x))} placeholder="Degree" className={inputCls} />
                         <input value={ed.field} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, field: e.target.value } : x))} placeholder="Field of study" className={inputCls} />
                         <input value={ed.period} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. 2018 – 2022)" className={inputCls} />
                       </div>
