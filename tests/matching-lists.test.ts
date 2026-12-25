@@ -138,6 +138,62 @@ describe("a country listed with one of its places", () => {
     for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
   });
 
+  it.each([
+    [
+      ["austin", "texas", "usa"],
+      ["United States", "USA", "U.S.", "United States (Hybrid)"],
+    ],
+    [["austin", "tx", "us"], ["United States"]],
+    [
+      ["london", "uk"],
+      ["United Kingdom", "Great Britain"],
+    ],
+    [
+      ["berlin", "deutschland"],
+      ["Germany", "Deutschland", "Allemagne"],
+    ],
+    [
+      ["台北", "台灣"],
+      ["Taiwan", "台灣", "台湾"],
+    ],
+    [["東京", "日本"], ["Japan"]],
+    [["madrid", "españa"], ["Spain"]],
+    [
+      ["são paulo", "brasil"],
+      ["Brazil", "On-site, Brazil"],
+    ],
+  ])("%j takes a job listed as the country alone, in any spelling", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+
+  it.each([
+    // Another country, or more than the country's name.
+    [
+      ["austin", "texas", "usa"],
+      ["Canada", "Seattle, United States", "Round Rock, United States"],
+    ],
+    [
+      ["berlin", "deutschland"],
+      ["Austria", "Munich, Germany", "Ulm, Germany"],
+    ],
+    // "CA" and "IN" may be states.
+    [["toronto", "canada"], ["CA"]],
+    [["pune", "bharat"], ["IN"]],
+    // Only the city is listed.
+    [["austin"], ["United States"]],
+  ])("%j doesn't take %j for the country alone", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).eligible, job).toBe(false);
+  });
+
+  it("doesn't take a remote job for someone who wants none", () => {
+    const prefs = normalizeMatchingPrefs({
+      preferred_locations: ["austin", "texas", "usa"],
+      remote_ok: false,
+    });
+    expect(locationMatch("Remote - United States", prefs).eligible).toBe(false);
+    expect(locationMatch("United States", prefs).eligible).toBe(true);
+  });
+
   it("reads Georgia beside the United States as the state", () => {
     const user = ["Georgia", "United States"];
     expect(match(user, "Atlanta, Georgia").preferred).toBe(true);

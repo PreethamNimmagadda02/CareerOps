@@ -119,6 +119,8 @@ interface ListedPlaces {
    * country, never for `preferred`.
    */
   readonly implied: ReadonlySet<string>;
+  /** The countries listed with a place in them, so not taken whole ("Austin", "United States"). */
+  readonly narrowed: ReadonlySet<string>;
   /** The states the list names as wholes ("Texas"). */
   readonly states: readonly ListedState[];
   /** Every entry but the bare two-letter codes, matched as words in any case. */
@@ -242,9 +244,9 @@ function placedIn(entry: string, info: PlaceInfo, listed: readonly string[]): st
  * What a candidate's list of places means: a country name stands for the country, a region name
  * for every country in it, anything else for the cities it names. A country listed with a place in
  * it doesn't stand for the rest of it: a résumé's city always comes with its country, and "Austin"
- * and "United States" isn't a wish for New York. It still matches as plain words. A city doesn't
- * stand for its country either, though the country it implies is kept apart for remote limits.
- * Cached per list, as the keyword regexes are.
+ * and "United States" isn't a wish for New York. It still matches as plain words, and a job listed as
+ * that country alone (`listsCountryAlone`). A city doesn't stand for its country either, though the
+ * country it implies is kept apart for remote limits. Cached per list, as the keyword regexes are.
  */
 function placesOf(list: string[]): ListedPlaces {
   const seen = placesByList.get(list);
@@ -287,11 +289,13 @@ function placesOf(list: string[]): ListedPlaces {
     for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
   }
   const countries = new Set(inRegions);
-  for (const country of whole) (placed.has(country) ? implied : countries).add(country);
+  const narrowed = new Set([...whole].filter((country) => placed.has(country)));
+  for (const country of whole) (narrowed.has(country) ? implied : countries).add(country);
   const places = {
     cities,
     countries,
     implied,
+    narrowed,
     states: [...states].slice(0, MAX_KEYWORDS).map(listedState),
     words: list.filter((entry) => !isBareCode(entry)),
     codes: codePattern(list.filter(isBareCode)),
@@ -407,6 +411,17 @@ function sharesTown({ folded, places }: JobPlace, listed: readonly ListedTown[])
         sharesAny(places.countries, new Set(countries))) &&
       sameState(statesOfJob(places), states),
   );
+}
+
+/**
+ * True when the job's whole location is one of the countries, in any spelling: "Germany (Hybrid)"
+ * for "Deutschland". It may be in the listed city, which "Munich, Germany" isn't. A remote job is
+ * left to its limit.
+ */
+function listsCountryAlone({ text, places }: JobPlace, countries: ReadonlySet<string>): boolean {
+  if (countries.size === 0 || places.remote) return false;
+  const country = listedCountry(text);
+  return country !== null && countries.has(country);
 }
 
 /**
@@ -654,6 +669,7 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
   const preferred =
     sharesCity(job, preferredPlaces.cities) ||
     sharesAny(jobCountries, preferredPlaces.countries) ||
+    listsCountryAlone(place, preferredPlaces.narrowed) ||
     sharesState(place, preferredPlaces.states) ||
     sharesTown(place, preferredPlaces.towns) ||
     holdsEntry(place, preferredPlaces);
