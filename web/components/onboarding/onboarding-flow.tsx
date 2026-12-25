@@ -224,22 +224,19 @@ function ActivityFeed({ roles, active }: { roles: FoundRole[]; active: boolean }
   );
 }
 
-/** What the scan is doing, cycled through for the searching indicator below —
- * a mix of the real sources it hits and the matching it runs against them, so
- * the wait reads as "out combing the web for you" rather than an opaque bar. */
+/** What a scan does, cycled through for the indicator below. No board is named:
+ * the list of boards grows (`SOURCES` in src/lib/sources), and a scan matches
+ * openings already collected from them. */
 const SEARCH_STEPS = [
-  "Searching boards.greenhouse.io…",
+  "Searching openings from company job boards…",
   "Matching titles against your keywords…",
-  "Searching jobs.lever.co…",
   "Checking seniority & location fit…",
-  "Searching jobs.ashbyhq.com…",
+  "Checking the jobs are still open…",
   "Filtering out the noise…",
 ];
 
-/** A browser-bar-styled ticker that cycles through the boards being searched —
- * makes the otherwise-invisible server-side crawl legible as "we're out on
- * the web right now," without this component knowing anything about the
- * actual crawl's real-time state. */
+/** A ticker that cycles through what a scan does, so the wait on the server
+ * reads as work being done. It knows nothing about how far the scan is. */
 function SearchTicker({ active }: { active: boolean }) {
   const [i, setI] = React.useState(0);
   React.useEffect(() => {
@@ -810,8 +807,8 @@ export function OnboardingFlow({
                   : "Done — here's what we found."}
           </h1>
           <p className="mt-2 max-w-prose text-muted-foreground">
-            We comb Greenhouse, Ashby &amp; Lever and score each role on a weighted rubric — you watch it
-            happen, so the result is earned, not arbitrary.
+            We search openings from company job boards and score the best matches on a weighted rubric — you
+            watch it happen, so the result is earned, not arbitrary.
           </p>
 
           <Card className="mt-6 grid items-center gap-6 p-6 sm:grid-cols-[200px_1fr]">
@@ -1354,9 +1351,9 @@ function RevealStep({
  * Answers that decide whether a role is even possible — where they can work
  * without a sponsor, the languages they work in, work authorization, where
  * they'd move, and pay — and that résumés rarely state in full. Without them
- * the fit check treats every role outside the home city as a hard blocker.
- * Relocation places also join the scan's locations so those roles get found
- * in the first place.
+ * the scan finds no on-site jobs abroad, and the fit check can't tell whether a
+ * job would need a sponsor. Relocation places also join the scan's locations so
+ * those roles get found in the first place.
  */
 export function WorkPrefsCard({
   extracted,
@@ -1463,8 +1460,8 @@ export function WorkPrefsCard({
     <Card ref={cardRef} className="mt-5 p-5">
       <Eyebrow>Optional · what résumés rarely say</Eyebrow>
       <p className="mt-1 text-sm text-muted-foreground">
-        These decide whether a role is even possible for you. Skip them and we&apos;ll treat jobs outside your
-        city as out of reach.
+        These decide whether a role is even possible for you. Leave them blank and we&apos;ll skip jobs abroad,
+        except remote ones open to your country.
       </p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <WorkCountriesField
