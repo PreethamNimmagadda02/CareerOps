@@ -279,9 +279,16 @@ export const US_TOWNS_NAMED_AFTER_STATES: Readonly<Record<string, readonly strin
   ontario: ["CA"],
 };
 
+/**
+ * Subdivisions split off from another one, by `subdivisionId`: posts still write a city of the new
+ * one with the old one's name ("Hyderabad, Andhra Pradesh", in Telangana since 2014).
+ */
+const SPLIT_FROM: Readonly<Record<string, string>> = { "IN-TG": "IN-AP" };
+
 const CODE_TOKEN = /^[A-Z]{2,4}$/;
 
 let codeIndex: ReadonlyMap<string, readonly string[]> | undefined;
+let idIndex: ReadonlyMap<string, string> | undefined;
 let nameIndex: ReadonlyMap<string, readonly string[]> | undefined;
 
 /** Distinct countries, FIRST_COUNTRY_FOR_CODE first, then A–Z. */
@@ -303,6 +310,30 @@ function groupCountries(pairs: ReadonlyArray<readonly [string, string]>): Map<st
 /** The key a subdivision name is looked up under, with "&" read as "and". */
 function subdivisionKey(text: string): string {
   return nameKey(text.replace(/&/g, " and "));
+}
+
+/** One subdivision, whatever name or code a text writes it with: "US-OR", "PK-Sindh". */
+export function subdivisionId(record: Subdivision): string {
+  return `${record.country}-${record.codes[0] ?? record.names[0] ?? ""}`;
+}
+
+/** The id of the subdivision `country` codes exactly `code` (case-sensitive), if any. */
+export function subdivisionIdForCode(country: string, code: string): string | undefined {
+  idIndex ??= new Map(
+    SUBDIVISIONS.flatMap((record) =>
+      record.codes.map((each): [string, string] => [
+        `${record.country}-${each}`,
+        subdivisionId(record),
+      ]),
+    ),
+  );
+  return idIndex.get(`${country}-${code}`);
+}
+
+/** The ids a place in subdivision `id` may be written with: its own, and the one it was split from. */
+export function subdivisionIdsWritten(id: string): string[] {
+  const former = SPLIT_FROM[id];
+  return former === undefined ? [id] : [id, former];
 }
 
 /** Countries with a subdivision coded exactly `code` (case-sensitive): US first, then A–Z. */
