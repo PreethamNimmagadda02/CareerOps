@@ -263,6 +263,8 @@ function placesOf(list: string[]): ListedPlaces {
     if (country !== null) {
       const sameName = statesAmong(entry, country, listed);
       if (sameName.length === 0) whole.add(country);
+      // Which of the two is meant matters for on-site jobs; a remote limit to either lets the user in.
+      if (sameName.length > 0) implied.add(country);
       for (const id of sameName) {
         states.add(id);
         placed.add(countryOfState(id));
