@@ -303,13 +303,19 @@ export function OnboardingFlow({
     router.push("/");
   }, [router]);
 
+  // Refreshes can overlap, so an answer never replaces that of a later request.
+  const refreshes = React.useRef({ asked: 0, shown: 0 });
   const refetchOnboarding = React.useCallback(async (): Promise<OnboardingState | null> => {
+    const request = ++refreshes.current.asked;
     try {
       const res = await fetch("/api/onboarding", { cache: "no-store" });
       if (!res.ok) return null;
       const data = await res.json();
       const next = data.onboarding as OnboardingState;
-      setOnboarding(next);
+      if (request > refreshes.current.shown) {
+        refreshes.current.shown = request;
+        setOnboarding(next);
+      }
       return next;
     } catch {
       return null;
@@ -336,7 +342,8 @@ export function OnboardingFlow({
         }
         const data = await res.json();
         setExtracted({ profile: data.profile ?? null, cv: data.cv ?? null });
-        await refetchOnboarding();
+        // The save is done, so the cards don't wait for this. It never throws.
+        void refetchOnboarding();
       } finally {
         setSavingFields(false);
       }
@@ -1068,7 +1075,9 @@ function ExtractedFields({
   const [dHeadline, setDHeadline] = React.useState("");
   const [dTitles, setDTitles] = React.useState("");
   const [dCity, setDCity] = React.useState("");
-  const [dVisa, setDVisa] = React.useState("");
+  // Null until typed in: the preferences card can save a visa status while this
+  // form is open, and a copy made on opening would put the old one back.
+  const [dVisa, setDVisa] = React.useState<string | null>(null);
   const [dSummary, setDSummary] = React.useState("");
 
   const beginEdit = () => {
@@ -1077,7 +1086,7 @@ function ExtractedFields({
     setDHeadline(headline);
     setDTitles(titles.join(", "));
     setDCity(city);
-    setDVisa(visa);
+    setDVisa(null);
     setDSummary(summary);
     setEditing(true);
   };
@@ -1095,7 +1104,7 @@ function ExtractedFields({
         candidate: { ...(p.candidate ?? {}), full_name: dName.trim() },
         narrative: { ...(p.narrative ?? {}), headline: dHeadline.trim(), exit_story: dSummary.trim() },
         target_roles: { ...(p.target_roles ?? {}), primary },
-        location: { ...(p.location ?? {}), city: dCity.trim(), visa_status: dVisa.trim() },
+        location: { ...(p.location ?? {}), city: dCity.trim(), visa_status: (dVisa ?? visa).trim() },
       };
       // Keep the scan's matching prefs aligned with the edited titles/location.
       // Derive from the whole profile: the patch above omits fields this form
@@ -1143,7 +1152,7 @@ function ExtractedFields({
             <input className={inputCls} value={dCity} onChange={(e) => setDCity(e.target.value)} placeholder="City / region" />
           </EditRow>
           <EditRow label="Visa status">
-            <input className={inputCls} value={dVisa} onChange={(e) => setDVisa(e.target.value)} placeholder="e.g. Citizen, Needs sponsorship" />
+            <input className={inputCls} value={dVisa ?? visa} onChange={(e) => setDVisa(e.target.value)} placeholder="e.g. Citizen, Needs sponsorship" />
           </EditRow>
         </div>
         <EditRow label="Professional summary">
@@ -1441,7 +1450,12 @@ export function WorkPrefsCard({
   React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages, saves]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
-  React.useEffect(() => { setSalary(JSON.parse(savedSalary)); setSalaryChanged(false); }, [savedSalary, saves]);
+  React.useEffect(() => {
+    const stored: SalaryDraft = JSON.parse(savedSalary);
+    // A period is stored only with an amount; without one, keep what was picked.
+    setSalary((shown) => (stored.from || stored.to ? stored : { ...stored, period: shown.period }));
+    setSalaryChanged(false);
+  }, [savedSalary, saves]);
 
   async function save() {
     setSaving(true);
