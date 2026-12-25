@@ -3,7 +3,12 @@
  * Pure and synchronous: web client components import this file. Only literal data exists at
  * import; the lookup maps are built on first use.
  */
-import { PLACE_FILLER_WORDS, REMOTE_WORDS, WORLDWIDE_WORDS } from "../world-words.js";
+import {
+  PLACE_FILLER_WORDS,
+  REMOTE_WORDS,
+  REMOTE_WORDS_THAT_ARE_PLACES,
+  WORLDWIDE_WORDS,
+} from "../world-words.js";
 import { DEMONYMS } from "./demonyms.js";
 import { foldText, nameKey } from "./fold.js";
 
@@ -348,7 +353,9 @@ export function countryNameIndex(): ReadonlyMap<string, string> {
 function placeNoiseWords(): ReadonlySet<string> {
   noiseWords ??= new Set([
     ...PLACE_FILLER_WORDS,
-    ...[...REMOTE_WORDS, ...WORLDWIDE_WORDS].flatMap((entry) => entry.match(WORD) ?? []),
+    ...[...REMOTE_WORDS, ...WORLDWIDE_WORDS]
+      .flatMap((entry) => entry.match(WORD) ?? [])
+      .filter((word) => !REMOTE_WORDS_THAT_ARE_PLACES.includes(word)),
   ]);
   return noiseWords;
 }

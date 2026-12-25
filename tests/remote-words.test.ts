@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
-import { placeInfo } from "../src/lib/geo/places.js";
+import { countryFromName } from "../src/lib/geo/countries.js";
+import { placeInfo, unpinnedCountries } from "../src/lib/geo/places.js";
 import {
   NEGATION_AFTER_WORDS,
   NEGATION_WORDS,
@@ -200,3 +201,28 @@ it.each(["在宅", "リモート不可", "a distancia ", "عن بعد ", "без
     expect(performance.now() - start).toBeLessThan(5_000);
   },
 );
+
+describe("Mobile, the city", () => {
+  // "Mobile" is also the first word of "mobile Arbeit".
+  it.each(["Mobile, AL", "Mobile, AL, USA", "Mobile, AL (Hybrid)", "Mobile, Alabama"])(
+    "keeps its country in %s",
+    (location) => {
+      const info = placeInfo(location);
+      expect([...info.namedCountries, ...unpinnedCountries(info)]).toEqual(["US"]);
+      expect(info.remote).toBe(false);
+    },
+  );
+
+  it("isn't Albania", () => {
+    expect(countryFromName("Mobile, AL")).toBeNull();
+  });
+
+  it.each(["Mobile Arbeit, Deutschland", "Mobiles Arbeiten, Deutschland", "Berlin, mobile Arbeit"])(
+    "still reads %s as remote",
+    (location) => {
+      const info = placeInfo(location);
+      expect(info.remote).toBe(true);
+      expect(info.countries).toEqual(["DE"]);
+    },
+  );
+});
