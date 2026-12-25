@@ -301,7 +301,7 @@ export const CURRENCY_MARK_EXTRAS: Readonly<Record<string, readonly string[]>> =
   c$: Object.freeze(["CAD"]),
   cdn$: Object.freeze(["CAD"]),
   au$: Object.freeze(["AUD"]),
-  // Written as two words, these count only in capitals and as words of their own (see money.ts).
+  // Written as two words, these count only with their capital and as words of their own (money.ts).
   "cdn $": Object.freeze(["CAD"]),
   "au $": Object.freeze(["AUD"]),
   rmb: Object.freeze(["CNY"]),

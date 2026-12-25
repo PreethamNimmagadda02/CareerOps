@@ -5,9 +5,9 @@ The scan workflow discovers relevant jobs across configured company portals and 
 ## High-Level Flow
 
 ```
-Postgres (Portal + FilterKeyword)
+Postgres (Portal) + DynamoDB (profile)
     ↓
-Load scan targets & title-filter keywords
+Load scan targets & job matching preferences
     ↓
 For each enabled company:
   - Try structured API (Greenhouse, Lever, Ashby, SmartRecruiters,
@@ -52,9 +52,9 @@ npm run scan -- \
   --browser-concurrency 8 # Max parallel browser instances (default 8)
 ```
 
-## Configuration: Scan Targets & Keywords
+## Configuration: Scan Targets & Job Titles
 
-Scan targets and keywords are stored in Postgres (`Portal` and `FilterKeyword` tables). Manage them with the `portals` CLI:
+Scan targets are stored in Postgres (`Portal` table). Manage them with the `portals` CLI:
 
 ### List Portals
 
@@ -105,55 +105,32 @@ npm run portals -- enable --name "CompanyName"
 npm run portals -- disable --name "CompanyName"
 ```
 
-### Title-Filter Keywords
+### Job Titles
 
-Keywords control which jobs are "relevant" and added to the shortlist. Each keyword is either **positive** (include) or **negative** (exclude).
+Which titles count as a match is part of each user's profile, not a `portals` command. Set it on the dashboard's Profile page, under **Job Matching**:
+- **Job titles you want** — for example "software engineer", "backend engineer"
+- **Avoid these roles** — words that rule a title out, for example "sales", "senior"
 
-#### List Keywords
-
-```bash
-npm run portals -- keywords list
-```
-
-Example:
-```
-Positive keywords: software engineer, backend engineer, platform engineer
-Negative keywords: sales engineer, solutions engineer, data scientist
-```
-
-#### Add a Keyword
-
-```bash
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run portals -- keywords add --kind negative --value "sales engineer"
-```
-
-#### Delete a Keyword
-
-```bash
-npm run portals -- keywords del --kind positive --value "software engineer"
-```
-
-**Important:** A scan with zero positive keywords will fail (no jobs can match). Always add at least one positive keyword before running a scan.
+**Important:** A scan needs at least one job title you want, and a preferred location or remote work allowed. Without them it stops before matching anything.
 
 ## Filtering Logic
 
 ### Title Matching
 
 A job's title must:
-1. **Match at least one positive keyword** (case-insensitive substring match)
-2. **Not match any negative keyword**
+1. **Contain a title you want**, or the field of one and the role of one ("backend" and "engineer"), as whole words. Case and accents don't matter.
+2. **Contain nothing you avoid**
 
 Examples:
 ```
-Positive: ["software engineer", "backend"]
-Negative: ["sales", "solutions"]
+Job titles you want: software engineer, backend engineer
+Avoid these roles:   sales, solutions
 
-✓ "Senior Software Engineer" — matches positive "software"
-✓ "Backend Engineer, Python" — matches positive "backend"
-✗ "Sales Engineer" — matches negative "sales"
-✗ "Solutions Architect" — matches negative "solutions"
-✗ "Data Scientist" — no positive match
+✓ "Senior Software Engineer" — contains "software engineer"
+✓ "Engineer, Backend Platform" — has "backend" and "engineer"
+✗ "Sales Engineer" — contains "sales"
+✗ "Solutions Architect" — contains "solutions"
+✗ "Data Scientist" — not a title you want
 ```
 
 ### Engineering Relevance (Optional)
@@ -162,7 +139,7 @@ Additional filters can be enabled in your profile:
 - **Exclude certain roles** (e.g., "no QA", "no DevOps")
 - **Exclude certain technologies** (e.g., "no legacy .NET")
 
-These are configurable but not in the current version. Keyword matching is the primary filter.
+These are configurable but not in the current version. Title matching is the primary filter.
 
 ### Location Matching
 
@@ -263,18 +240,14 @@ The shortlist (new jobs) are now in Postgres with status **N/A** and ready for e
 
 ## Troubleshooting
 
-### Scan fails with "No positive keywords"
+### Scan is blocked: job matching preferences are missing
 
 **Error:**
 ```
-❌ No title-filter keywords configured. Add at least one "Include" keyword.
+❌ Scan blocked — job matching preferences are missing:
 ```
 
-**Fix:**
-```bash
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run scan
-```
+**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job Matching**. Then run `npm run scan` again.
 
 ### Scan fails with "No portals in Postgres"
 
@@ -319,10 +292,8 @@ Playwright: timeout waiting for selector on page
 npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 npm run portals -- add --name "Initech" --url "https://boards.greenhouse.io/initech"
 
-# 2. Set up title filters (once)
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run portals -- keywords add --kind positive --value "backend engineer"
-npm run portals -- keywords add --kind negative --value "sales engineer"
+# 2. Set the job titles you want (once)
+#    Dashboard → Profile → Job Matching
 
 # 3. Scan for new jobs (daily or weekly)
 npm run scan:fallback
@@ -341,7 +312,7 @@ npm run evaluate -- --limit 5
 - `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
 - `src/lib/matching.ts` — Title, location, and engineering filters
 - `src/lib/text.ts` — URL normalization, deduplication
-- `src/lib/portals-db.ts` — Load Portal and FilterKeyword from Postgres
+- `src/lib/portals-db.ts` — Load Portal from Postgres
 
 ## See Also
 

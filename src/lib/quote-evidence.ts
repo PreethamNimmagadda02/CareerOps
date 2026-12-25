@@ -3,10 +3,11 @@
  * to sponsor visas, and whether it is in a language other than English. `eligibility.ts` uses it
  * before it believes a fact.
  */
-import { escapeRegExp, foldText } from "./geo/fold.js";
+import { countryFromName } from "./geo/countries.js";
+import { escapeRegExp, foldText, unicodeWordPattern } from "./geo/fold.js";
 import {
   ENGLISH_SENTENCE_WORDS,
-  NOT_NEEDED_WORDS,
+  EXCEPTION_WORDS,
   OTHER_LANGUAGE_WORDS,
   SPONSORSHIP_REFUSAL_WORDS,
   type SponsorshipRefusalWords,
@@ -26,37 +27,66 @@ export function fold(text: string): string {
 }
 
 /** `fold`, then one space around every dash and one space between words. */
-export function normaliseForQuote(text: string): string {
+function withPlainSpaces(text: string): string {
   return fold(text)
     .replace(/\s*-+\s*/g, " - ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+/** Han, kana, Hangul and Thai: scripts whose words are short or written without spaces. */
+const DENSE_SCRIPTS =
+  "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}]";
+/** A space beside such a letter, where a posting may break the line and a quote not. */
+const DENSE_SPACE = new RegExp(
+  ` (?=(?=[\\p{L}\\p{M}])${DENSE_SCRIPTS})|(?<=(?=[\\p{L}\\p{M}])${DENSE_SCRIPTS}) `,
+  "gu",
+);
+
+/** A posting as quotes are looked for in it: `withPlainSpaces`, without `DENSE_SPACE`s. */
+export function normaliseForQuote(text: string): string {
+  return withPlainSpaces(text).replace(DENSE_SPACE, "");
+}
+
+const BROKEN_WORD =
+  /(?<=(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])\s+(?=(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu;
+
+/** The text without the line breaks and spaces between two Han or kana letters, which mean nothing. */
+export function joinBrokenWords(text: string): string {
+  return text.replace(BROKEN_WORD, "");
+}
+
 /** Punctuation around a quote, which a model often adds or drops. */
 const EDGE_PUNCTUATION = /^["'.,;:!? 。、「」『』・-]+|["'.,;:!? 。、「」『』・-]+$/gu;
 
-/** Letters of the scripts whose words are short or written without spaces: Han, kana, Hangul, Thai. */
-const DENSE_SCRIPT_LETTER =
-  /(?=[\p{L}\p{M}])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}]/gu;
+/** Letters of those scripts, without Thai's vowel and tone marks. */
+const DENSE_LETTER = new RegExp(`(?=\\p{L})${DENSE_SCRIPTS}`, "gu");
+const THAI_LETTER = /(?=\p{L})\p{scx=Thai}/u;
 
 /** The fewest letters, or characters over at least two words, that make a quote worth finding. */
 const MIN_QUOTE_LENGTH = 8;
+/** Thai spells a word with more letters: ประเทศไทย, "Thailand", has 9. */
+const MIN_THAI_LETTERS = 10;
+/** "Country", which Thai writes before a country's name. */
+const THAI_COUNTRY = /^ประเทศ/u;
 
 /**
  * Whether the text is long enough to prove something: 8 characters over 2 words, or 8 letters of a
- * script that needs no spaces, where 日本国内在住の方のみ is a whole condition.
+ * script that needs no spaces (10 in Thai), where 日本国内在住の方のみ is a whole condition and a
+ * country's name alone isn't.
  */
 function isLongEnough(text: string): boolean {
   if (text.length < MIN_QUOTE_LENGTH) return false;
   if (text.includes(" ")) return true;
-  return (text.match(DENSE_SCRIPT_LETTER) ?? []).length >= MIN_QUOTE_LENGTH;
+  const letters = (text.match(DENSE_LETTER) ?? []).length;
+  if (letters < (THAI_LETTER.test(text) ? MIN_THAI_LETTERS : MIN_QUOTE_LENGTH)) return false;
+  return countryFromName(text.replace(THAI_COUNTRY, "")) === null;
 }
 
 /** `quoteFound`, against a source already folded with `normaliseForQuote`. */
 export function foundIn(quote: string, normalisedSource: string): boolean {
-  const q = normaliseForQuote(quote).replace(EDGE_PUNCTUATION, "");
-  return isLongEnough(q) && normalisedSource.includes(q);
+  const q = withPlainSpaces(quote).replace(EDGE_PUNCTUATION, "");
+  return isLongEnough(q) && normalisedSource.includes(q.replace(DENSE_SPACE, ""));
 }
 
 /**
@@ -167,7 +197,15 @@ function isForeignCue(evidence: string): boolean {
   );
 }
 
-function refusesInEnglish(evidence: string): boolean {
+/**
+ * What holds a "no" that isn't English's: an e-mail or web address in Norway ("jobs@firma.no"),
+ * Spanish "no hay", "no te preocupes", "no patrocinamos", and Portuguese "no Brasil" ("in").
+ */
+const FOREIGN_NO =
+  /[\w.+-]{1,64}@[\w.-]{1,255}|\b(?:https?:\/\/|www\.)\S{1,255}|\bno\s+(?:hay|te|se|lo|me|nos|le|les|[a-z]{3,20}[aei]mos|brasil|canadá|méxico|reino)(?![\p{L}\p{N}])/gu;
+
+function refusesInEnglish(quote: string): boolean {
+  const evidence = quote.replace(FOREIGN_NO, " ");
   if (!SPONSORSHIP_TOPIC.test(evidence) || !RESTRICTIVE_CUE.test(evidence)) return false;
   if (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)) return false;
   if (WORK_AUTHORIZATION_WORDING.test(evidence) && !BEYOND_WORK_AUTHORIZATION.test(evidence)) {
@@ -178,49 +216,68 @@ function refusesInEnglish(evidence: string): boolean {
 
 // --- refusing to sponsor, in other languages --------------------------------
 
-/** The most small words between the two halves of a refusal. */
-const MAX_BETWEEN = 6;
+/** The most small words in a row in a refusal. */
+const MAX_SMALL_WORDS = 8;
+/** Where a sentence begins: at the start of the quote, or after another sentence or a bullet. */
+const SENTENCE_START = "(?:^|[.!?;。•·|])[\\s\"'(*-]{0,4}";
+/** Where one ends. A question mark isn't here ("Kein Visa-Sponsoring?"), nor is a comma. */
+const SENTENCE_END = " ?(?:$|[.!;。•·|)\"']| - )";
 
 let refusalPatterns: readonly RegExp[] | undefined;
-
-function anyOf(words: readonly string[]): string {
-  const longestFirst = [...words].sort((a, b) => b.length - a.length);
-  return `(?:${longestFirst.map(escapeRegExp).join("|")})`;
-}
+let exceptionPattern: RegExp | undefined;
 
 /**
- * The refusals of one language: the halves in order with only small words between, so "kein
- * Firmenwagen, aber Visa-Sponsoring" is none. Every repeat is bounded, so matching is linear.
+ * The refusals of one language: a whole sentence made of a refusal, in two halves, and small words.
+ * Any other word may turn it into an offer or a request ("无法提供工作签证者请勿投递" turns away
+ * applicants without a visa), so then it is none. Every repeat is bounded, so matching is linear.
  */
 function refusalPattern(words: SponsorshipRefusalWords): RegExp {
-  const { spaced, support, refusedBefore, refusedAfter, refusesToSponsor, visas, between } = words;
-  const gap = spaced ? " " : " ?";
-  const start = spaced ? "(?<![\\p{L}\\p{N}])" : "";
-  // 不可欠 ("essential") isn't 不可 ("not possible").
-  const end = spaced ? "(?![\\p{L}\\p{N}])" : "(?!欠)";
-  const links = `(?:${gap}${anyOf(between)}){0,${MAX_BETWEEN}}${gap}`;
-  const needed = `(?!(?:${gap}${anyOf(between)}){0,2}${gap}${anyOf(NOT_NEEDED_WORDS)})`;
-  const joined = (first: readonly string[], second: readonly string[], after: string): string[] =>
-    first.length === 0 || second.length === 0
-      ? []
-      : [`${start}${anyOf(first)}${links}${anyOf(second)}${end}${after}`];
-  // "Patrocinio de visa: no disponible", but not "… - no se ofrece reubicación".
-  const labelled =
-    refusedAfter.length === 0
-      ? []
-      : [`${start}${anyOf(support)} ?[:-] ?${anyOf(refusedAfter)}(?=$| ?[.,;!?)。、])`];
-  const alternatives = [
-    ...joined(refusedBefore, support, needed),
-    ...joined(refusesToSponsor, visas, needed),
-    ...joined(support, refusedAfter, ""),
-    ...labelled,
+  const { gap, support, refusedBefore, refusedAfter, refusesToSponsor, visas, no, small } = words;
+  const smallWord = `(?:${longestFirst(small).map(escapeRegExp).join("|")})`;
+  const smallWords = (before: string, after: string): string =>
+    `(?:${before}${smallWord}${after}){0,${MAX_SMALL_WORDS}}`;
+  const links = `${smallWords(gap, "")}${gap}`;
+  const anyOf = (list: readonly string[]): string => {
+    const written = longestFirst(list).map((entry) =>
+      entry
+        .split(" * ")
+        .map((part) =>
+          part
+            .split(" ")
+            .map(escapeRegExp)
+            .join(gap === " ?" ? " ?" : " "),
+        )
+        .join(links),
+    );
+    return `(?:${written.join("|")})`;
+  };
+  const joined = (first: readonly string[], second: readonly string[]): string[] =>
+    first.length === 0 || second.length === 0 ? [] : [`${anyOf(first)}${links}${anyOf(second)}`];
+  const refusals = [
+    ...joined(refusedBefore, support),
+    ...joined(refusesToSponsor, visas),
+    ...joined(support, refusedAfter),
+    `${anyOf(support)} ?[:-] ?${anyOf([...refusedAfter, ...no])}`,
   ];
-  return new RegExp(alternatives.join("|"), "u");
+  const and =
+    words.and.length === 0 ? "" : `|${gap}${anyOf(words.and)}${gap === " " ? "(?= )" : ""}`;
+  // "Actualmente, no ofrecemos …": a comma or space may follow a small word at the start.
+  const opening = smallWords("", gap === " " ? ",? " : "[,、]? ?");
+  return new RegExp(
+    `${SENTENCE_START}${opening}(?:${refusals.join("|")})${smallWords(gap, "")}(?=${SENTENCE_END}${and})`,
+    "u",
+  );
+}
+
+function longestFirst(words: readonly string[]): string[] {
+  return [...words].sort((a, b) => b.length - a.length);
 }
 
 function refusesInAnotherLanguage(quote: string): boolean {
+  const text = foldText(joinBrokenWords(quote));
+  exceptionPattern ??= unicodeWordPattern(EXCEPTION_WORDS);
+  if (exceptionPattern.test(text)) return false;
   refusalPatterns ??= SPONSORSHIP_REFUSAL_WORDS.map(refusalPattern);
-  const text = foldText(quote);
   return refusalPatterns.some((pattern) => pattern.test(text));
 }
 
@@ -250,10 +307,15 @@ function usesOtherLanguageWords(quote: string): boolean {
   const latin = quote.match(LATIN_LETTER) ?? [];
   if (letters.length - latin.length > latin.length) return true;
   const words = foldText(quote).match(WORD) ?? [];
-  return !hasEnglishWord(words) && words.some((word) => OTHER_LANGUAGE_WORDS.includes(word));
+  return !hasEnglishWords(quote) && words.some((word) => OTHER_LANGUAGE_WORDS.includes(word));
 }
 
-function hasEnglishWord(words: readonly string[]): boolean {
+/**
+ * True when the quote holds a word only English sentences use ("must", "with", "only"). Accents are
+ * kept, so French "expérience" isn't English "experience".
+ */
+export function hasEnglishWords(quote: string): boolean {
+  const words = fold(quote).match(WORD) ?? [];
   return words.some((word) => ENGLISH_SENTENCE_WORDS.includes(word));
 }
 
@@ -263,6 +325,5 @@ function hasEnglishWord(words: readonly string[]): boolean {
  */
 export function isInAnotherLanguage(quote: string): boolean {
   if (usesOtherLanguageWords(quote)) return true;
-  const text = quote.normalize("NFC");
-  return ACCENTED_WORD.test(text) && !hasEnglishWord(foldText(text).match(WORD) ?? []);
+  return ACCENTED_WORD.test(quote.normalize("NFC")) && !hasEnglishWords(quote);
 }

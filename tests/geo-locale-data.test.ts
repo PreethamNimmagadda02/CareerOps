@@ -177,11 +177,25 @@ describe("geo/locale-data", () => {
     ["BUREAU $120k", "USD"],
     ["jusqu'au $120k", "USD"],
     ["AU$120k", "AUD"],
+    ["AU $120,000 - AU $140,000", "AUD"],
+    ["JUSQU'AU $120K", "USD"],
+    ["SALAIRE JUSQU’AU $120K", "USD"],
+    ["Au $120k", "USD"],
+    ["Cdn $120k", "CAD"],
+    ["Salary: Cdn $120,000 - $140,000", "CAD"],
+    ["our cdn $120k", "USD"],
     ["$120k", "USD"],
     ["500 000 f cfa", "XOF"],
   ])("reads the currency of %s as %s", (text, currency) => {
     expect(parseSalary(text, "USD")?.currency).toBe(currency);
   });
+
+  it.each(["SALAIRE: $100,000 AU $120,000", "DE $100K AU $120K", "de $100k au $120k"])(
+    "reads the French range word between two amounts: %s",
+    (text) => {
+      expect(parseSalary(text, "USD")).toMatchObject({ currency: "USD", min: 100000, max: 120000 });
+    },
+  );
 
   it("gives an extra mark a currency of its own only where it is one of the mark's", () => {
     for (const [mark, code] of Object.entries(CURRENCY_MARK_EXTRA_PRIMARY)) {

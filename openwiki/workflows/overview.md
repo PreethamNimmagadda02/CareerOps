@@ -6,7 +6,7 @@ This section documents the four core workflows that power CareerOps: scanning, e
 
 | Workflow | Command | Entry Point | Data Source | Output |
 |----------|---------|-------------|-------------|--------|
-| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal, FilterKeyword) | Postgres (Application, status=N/A) |
+| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal), DynamoDB (profile) | Postgres (Application, status=N/A) |
 | **Evaluate** | `npm run evaluate` | `src/cli/evaluate.ts` | Postgres (Application, N/A) | MinIO (report), Postgres (score) |
 | **PDF** | `npm run pdf` | `src/cli/pdf.ts` | HTML template + resume file | PDF file |
 | **Track** | `npm run tracker` | `src/cli/tracker.ts` | Postgres (Application) | Console/JSON output |
@@ -26,11 +26,11 @@ npm run scan:fallback # API + Playwright browser fallback
 ```
 
 **Data Flow:**
-1. Load scan targets from Postgres (`Portal`, `FilterKeyword` tables)
+1. Load scan targets from Postgres (`Portal` table)
 2. For each enabled company, fetch jobs one of two ways:
    - **Job-board API** (fast, structured) — Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
    - **Playwright** (fallback for non-API boards)
-3. Filter by title keywords (positive/negative), engineering relevance, location
+3. Filter by the profile's job titles (wanted and avoided), engineering relevance, location
 4. Deduplicate by URL against existing Postgres rows
 5. Insert new jobs into Postgres (`Application` table, status=N/A)
 
@@ -38,11 +38,11 @@ npm run scan:fallback # API + Playwright browser fallback
 - `src/cli/scan.ts` — Main CLI orchestrator
 - `src/lib/scanner.ts`, `src/lib/sources/` — Job board integrations
 - `src/lib/matching.ts` — Title/location/engineering filters
-- `src/lib/portals-db.ts` — Load Portal + FilterKeyword from Postgres
+- `src/lib/portals-db.ts` — Load Portal from Postgres
 
 **Configuration:**
 - **Scan targets** (portals) → `npm run portals -- list|add|update|delete`
-- **Title filters** → `npm run portals -- keywords list|add|del`
+- **Job titles** (wanted and avoided) → the dashboard's Profile page, under Job Matching
 
 **See:** [Full Scan Workflow Guide](./scan.md)
 
@@ -167,7 +167,7 @@ All workflows are scoped to a user:
 
 This means:
 - Multiple users can run CLI pipelines independently (each gets their own email)
-- Each user has their own applications, keywords, and reports
+- Each user has their own applications, job matching preferences, and reports
 - The web dashboard filters all data by logged-in user
 
 ---
@@ -208,7 +208,7 @@ See `/modes/scan.md`, `/modes/batch.md`, etc. for Claude Code workflow guidance.
 
 - Check Postgres connectivity: `npm run portals -- list`
 - Check that at least one company portal is enabled
-- Check that at least one positive title-filter keyword is set
+- Check that the profile has at least one job title you want (Profile page, Job Matching)
 - Check Playwright installation: `npx playwright install chromium`
 
 ### Evaluate Fails

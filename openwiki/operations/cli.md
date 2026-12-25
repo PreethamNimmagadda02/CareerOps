@@ -170,32 +170,7 @@ Disable scanning for a portal.
 npm run portals -- disable --name "Acme Corp"
 ```
 
-### npm run portals -- keywords list
-List title-filter keywords.
-
-```bash
-npm run portals -- keywords list
-```
-
-**Output:** Positive and negative keywords
-
-### npm run portals -- keywords add
-Add a keyword.
-
-```bash
-npm run portals -- keywords add \
-  --kind positive \
-  --value "software engineer"
-```
-
-### npm run portals -- keywords del
-Delete a keyword.
-
-```bash
-npm run portals -- keywords del \
-  --kind positive \
-  --value "software engineer"
-```
+There is no command for job titles. Set the ones to find or avoid on the dashboard's Profile page, under **Job Matching**.
 
 ## Database Maintenance
 
@@ -208,16 +183,6 @@ npm run db:backfill:dry       # Preview (dry-run)
 ```
 
 **Use:** After changing score weighting
-
-**See:** [Operations: Maintenance](./maintenance.md)
-
-### npm run db:normalize-keywords
-Deduplicate and normalize keywords.
-
-```bash
-npm run db:normalize-keywords          # Apply
-npm run db:normalize-keywords:dry      # Preview
-```
 
 **See:** [Operations: Maintenance](./maintenance.md)
 
@@ -366,16 +331,16 @@ npm run dynamo:init
 npm run dynamo:cv
 npm run dynamo:profile
 
-# 5. Add portals and keywords
+# 5. Add portals
 npm run portals -- add --name "Acme" --url "https://..."
-npm run portals -- keywords add --kind positive --value "engineer"
 
-# 6. Run first scan
-npm run scan
-
-# 7. Start web dashboard
+# 6. Start web dashboard, and set your job titles and locations
+#    on the Profile page, under Job Matching
 cd web
 npm run dev
+
+# 7. Run first scan (in another terminal, from the repository root)
+npm run scan
 ```
 
 ### Daily Workflow

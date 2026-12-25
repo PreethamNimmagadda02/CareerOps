@@ -24,7 +24,13 @@ import {
   countryName,
   demonymCountry,
 } from "./geo/countries.js";
-import { countrySentenceForms, longerCountryNames } from "./geo/country-forms.js";
+import {
+  countrySentenceForms,
+  longerCountryNames,
+  namesPlace,
+  type PlaceText,
+  placeText,
+} from "./geo/country-forms.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
 import {
@@ -44,7 +50,9 @@ import type { Profile } from "./profile-store.js";
 import {
   fold,
   foundIn,
+  hasEnglishWords,
   isInAnotherLanguage,
+  joinBrokenWords,
   normaliseForQuote,
   refusesSponsorship,
 } from "./quote-evidence.js";
@@ -970,11 +978,30 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
   return { countries, pinned, anywhere };
 }
 
-/** The posting asks for the right to work in a country where the user has it. */
+/** Whether a region is the EU or the EEA: the whole EU, and nothing outside its free movement. */
+function isEuOrEea(members: readonly string[]): boolean {
+  const eu = regionMembers("European Union") ?? [];
+  const eea = regionMembers("EEA") ?? [];
+  return (
+    eu.every((country) => members.includes(country)) &&
+    members.every((country) => eea.includes(country))
+  );
+}
+
+/**
+ * The posting asks for the right to work somewhere the user has it: in a country or a territory it
+ * names, or in the EU or EEA for someone who can work in all of it. One country of a wider region
+ * isn't the region: a British citizen has no right to work in "Europe".
+ */
 function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): boolean {
-  const held = new Set(rights.countries);
-  return readLimit(facts?.workAuthorization.value ?? []).read.some((places) =>
-    fitsEntry(places, rights, held),
+  const holds = (country: string): boolean =>
+    rights.countries.includes(country) || rights.countries.includes(sovereignOf(country) ?? "");
+  const { entries, read } = readLimit(facts?.workAuthorization.value ?? []);
+  return (
+    read.some(({ pinned, unpinned }) => [...pinned, ...unpinned].some(holds)) ||
+    entries
+      .flatMap((entry) => mentionedRegions(entry))
+      .some((members) => isEuOrEea(members) && members.every(holds))
   );
 }
 
@@ -987,7 +1014,7 @@ function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): 
  * count, so "Remote - LATAM" is not France). A remote limit's time zone written with a country ("US
  * time zones") adds that country, unpinned: the work can be done from there, though the job isn't
  * placed there. A user who can work nowhere needs one for every job (Ruling 3). A job pinned
- * nowhere that asks for the right to work in a country the user has it in needs none, wherever they
+ * nowhere that asks for a right to work the user has (`asksForRightsHeld`) needs none, wherever they
  * live: "Remote", "authorized to work in the United States" is a US job to a US citizen in Mexico.
  * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
  * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays
@@ -1148,37 +1175,41 @@ function placeNames(): readonly PlaceName[] {
 }
 
 /**
- * The names a quote may use for one remote-limit entry: the entry itself without its filler words
- * ("US only" is "us"), and the names of each country it names outright or as a guess (never
- * through a region), aliases and other languages included: "UK" is also "great britain", and
- * "Germany" is also "deutschlands".
+ * The names a quote may use for one remote-limit entry. English ones: the entry itself without its
+ * filler words ("US only" is "us"), and the name and aliases of each country it names outright or
+ * as a guess (never through a region), so "UK" is also "great britain". Then those countries'
+ * names in other languages: "Germany" is also "deutschlands".
  */
-function entryNames(entry: string, codes: readonly string[]): string[] {
+function entryNames(
+  entry: string,
+  codes: readonly string[],
+): { english: ReadonlySet<string>; all: string[] } {
   const words = evidenceKey(entry)
     .split(" ")
     .filter((word) => word !== "" && !ENTRY_FILLER_WORDS.includes(word));
   const aliases = Object.entries(COUNTRY_NAME_ALIASES)
     .filter(([, code]) => codes.includes(code))
     .map(([alias]) => alias);
-  const names = [
-    ...[...codes.map(countryName), ...aliases].map(evidenceKey),
-    ...codes.flatMap(countrySentenceForms),
-  ];
-  return distinct([words.join(" "), ...names].filter((name) => name !== ""));
+  const english = new Set(
+    [words.join(" "), ...[...codes.map(countryName), ...aliases].map(evidenceKey)].filter(
+      (name) => name !== "",
+    ),
+  );
+  return { english, all: distinct([...english, ...codes.flatMap(countrySentenceForms)]) };
 }
 
 /**
- * True when `text` (an `evidenceKey`) names the entry as whole words. A name inside a longer place
- * name doesn't count ("America" isn't in "North America", nor "Ireland" in "Northern Ireland"),
- * unless that longer name lists it, or lists each place it lists itself: "Australia" is in
- * "Australia and New Zealand", and "Middle East and Africa" is in "Europe, Middle East and Africa".
+ * True when the quote names the entry as whole words, for the place (`namesPlace`): "日本語" and
+ * "język polski" name a language. A name inside a longer place name doesn't count ("America" isn't
+ * in "North America", nor "Ireland" in "Northern Ireland"), unless that longer name lists it, or
+ * lists each place it lists itself: "Australia" is in "Australia and New Zealand", and "Middle
+ * East and Africa" is in "Europe, Middle East and Africa".
  */
-function namesEntry(text: string, entry: string): boolean {
+function namesEntry(text: PlaceText, entry: string): boolean {
   const places = readLimitEntry(entry);
   const codes = distinct([...places.pinned, ...places.unpinned]);
-  const names = entryNames(entry, codes);
-  const named = unicodeWordPattern(names);
-  if (names.length === 0 || !named.test(text)) return false;
+  const { english, all: names } = entryNames(entry, codes);
+  if (names.length === 0 || !unicodeWordPattern(names).test(text.key)) return false;
   const listedIn = (name: string, items: readonly string[]): boolean =>
     name.split(" and ").every((item) => items.includes(item));
   const longerPlaces = placeNames()
@@ -1188,13 +1219,7 @@ function namesEntry(text: string, entry: string): boolean {
         names.some((name) => ` ${key} `.includes(` ${name} `) && !listedIn(name, items)),
     )
     .map(({ key }) => key);
-  const longer = [...longerPlaces, ...longerCountryNames(names, codes)];
-  let rest = text;
-  if (longer.length > 0) {
-    const pattern = unicodeWordPattern(longer);
-    rest = text.replace(new RegExp(pattern.source, `${pattern.flags}g`), " ");
-  }
-  return named.test(rest);
+  return namesPlace(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
 }
 
 /**
@@ -1204,7 +1229,7 @@ function namesEntry(text: string, entry: string): boolean {
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
-  const text = evidenceKey(quote.replace(/\bus\b/g, " "));
+  const text = placeText(joinBrokenWords(quote), hasEnglishWords(quote));
   return places.some((place) => namesEntry(text, place));
 }
 
