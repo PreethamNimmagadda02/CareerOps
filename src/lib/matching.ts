@@ -244,19 +244,30 @@ function listedInfo(entry: string): PlaceInfo {
 }
 
 /**
- * The countries the entry names a place in: a city or a state, a state's code among the countries
- * `listed` ("tx" beside "United States"), or a town the tables don't know, written before its
- * country ("Nashik, India").
+ * The countries among `listed` that an entry's code puts it in: the one with that state, for a
+ * bare code ("tx" beside "United States"), and for a code typed after a town the tables don't know
+ * the one it is or has as a state ("naperville, il", "ulm, de" beside "Germany"). Such a code
+ * that fits two of them settles neither.
+ */
+function codedIn(entry: string, listed: readonly string[]): string[] {
+  const open = openCode(entry);
+  if (open === null && !isBareCode(entry)) return [];
+  const code = open ?? entry.trim().toUpperCase();
+  const fits = listed.filter(
+    (country) => country === open || subdivisionIdForCode(country, code) !== undefined,
+  );
+  return open !== null && fits.length > 1 ? [] : fits;
+}
+
+/**
+ * The countries the entry names a place in: a city or a state, a code (`codedIn`), or a town the
+ * tables don't know, written before its country ("Nashik, India").
  */
 function placedIn(entry: string, info: PlaceInfo, listed: readonly string[]): string[] {
   const cities = info.cities.map((city) => city.slice(city.lastIndexOf("|") + 1));
   const states = namedSubdivisions(info).map(countryOfState);
-  const code = entry.trim();
-  const coded = isBareCode(code)
-    ? listed.filter((country) => subdivisionIdForCode(country, code.toUpperCase()) !== undefined)
-    : [];
   const town = unknownTown(entry, info) === null ? [] : info.namedCountries;
-  return [...cities, ...states, ...coded, ...town];
+  return [...cities, ...states, ...codedIn(entry, listed), ...town];
 }
 
 /**

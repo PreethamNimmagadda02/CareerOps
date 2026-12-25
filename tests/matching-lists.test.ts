@@ -62,6 +62,18 @@ describe("a country listed with one of its places", () => {
     [["nashik, india", "india"], ["Mumbai"]],
     // Only the code of a state says the town is there.
     [["cedar park", "tx", "united states"], ["New York, NY"]],
+    // As typed, in lower case. The code is a country's too, and the tables don't know the town.
+    [
+      ["naperville, il", "united states"],
+      ["New York, NY", "Seattle, WA", "Chicago", "Boston, MA"],
+    ],
+    [["tempe, az", "usa"], ["New York, NY"]],
+    [["durham, nc 27701", "us"], ["Austin, TX"]],
+    [
+      ["ulm, de", "germany"],
+      ["Berlin", "München", "Hamburg"],
+    ],
+    [["nashik, in", "india"], ["Mumbai"]],
   ])("%j doesn't take the rest of the country", (preferred, jobs) => {
     for (const job of jobs) {
       expect(match(preferred, job), job).toEqual({
@@ -106,6 +118,14 @@ describe("a country listed with one of its places", () => {
       ["bengaluru", "india"],
       ["Remote, India", "Remote - Mumbai"],
     ],
+    [
+      ["naperville, il", "united states"],
+      ["Remote - US", "Remote - Texas", "Naperville", "Naperville, IL", "United States"],
+    ],
+    [
+      ["ulm, de", "germany"],
+      ["Remote - Germany", "Ulm", "Ulm, Baden-Württemberg", "Deutschland"],
+    ],
   ])("%j still takes a role remote in the country", (preferred, jobs) => {
     for (const job of jobs) expect(match(preferred, job).eligible, job).toBe(true);
   });
@@ -129,6 +149,12 @@ describe("a country listed with one of its places", () => {
       ["München", "Wien"],
     ],
     [["remote", "united states"], ["New York, NY"]],
+    // The code is in neither country, or could be in both, so it settles nothing.
+    [["naperville, il", "canada"], ["Toronto"]],
+    [
+      ["naperville, il", "united states", "israel"],
+      ["New York, NY", "Tel Aviv"],
+    ],
     [
       ["england", "united kingdom"],
       ["Edinburgh", "London"],
