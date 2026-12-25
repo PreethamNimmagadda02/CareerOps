@@ -1016,19 +1016,30 @@ export function jobPlaces(facts: EligibilityFacts | null, jobLocation: string | 
   return { countries, pinned, anywhere };
 }
 
+/** The posting asks for the right to work in a country where the user has it. */
+function asksForRightsHeld(facts: EligibilityFacts | null, rights: WorkRights): boolean {
+  const held = new Set(rights.countries);
+  return readLimit(facts?.workAuthorization.value ?? []).read.some((places) =>
+    fitsEntry(places, rights, held),
+  );
+}
+
 /**
  * Whether this user needs a sponsor for this job. Unknown rights say nothing. A remote role with no
  * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
  * needs none, a region's member only where the region opens the job to it (`Places.open`:
- * "Singapore (APAC)" is Singapore alone), and so does a territory, pinned or read as a guess, whose sovereign they can work in
- * (Puerto Rico, Réunion, "Tamuning (GU)"; a region's territories don't count, so "Remote - LATAM"
- * is not France). A remote limit's time zone written with a country ("US time zones") adds that
- * country, unpinned: the work can be done from there, though the job isn't placed there. A user
- * who can work nowhere needs one for every job (Ruling 3); anyone else needs one only for a pinned
- * country and only when no such time zone opens the job to another country, so a region, a job
- * with no place, or "US time zones" at a Toronto office stays unknown (Ruling 5), while "US time
- * zones" at an Austin office still needs one. The sponsor country is a pinned
- * country the user lives in, else the first pinned one, else their first home country (Ruling 10).
+ * "Singapore (APAC)" is Singapore alone), and so does a territory, pinned or read as a guess, whose
+ * sovereign they can work in (Puerto Rico, Réunion, "Tamuning (GU)"; a region's territories don't
+ * count, so "Remote - LATAM" is not France). A remote limit's time zone written with a country ("US
+ * time zones") adds that country, unpinned: the work can be done from there, though the job isn't
+ * placed there. A user who can work nowhere needs one for every job (Ruling 3). A job pinned
+ * nowhere that asks for the right to work in a country the user has it in needs none, wherever they
+ * live: "Remote", "authorized to work in the United States" is a US job to a US citizen in Mexico.
+ * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
+ * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays
+ * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. The sponsor
+ * country is a pinned country the user lives in, else the first pinned one, else their first home
+ * country (Ruling 10).
  */
 export function jobNeed(
   facts: EligibilityFacts | null,
@@ -1049,6 +1060,9 @@ export function jobNeed(
     return sovereign !== null && rights.countries.includes(sovereign);
   };
   if (where.some(workable)) return { need: "no_need", country: null };
+  if (places.pinned.length === 0 && asksForRightsHeld(facts, rights)) {
+    return { need: "no_need", country: null };
+  }
   const opensWider = places.zoned.some((country) => !pinnedWhere.includes(country));
   if (rights.countries.length === 0 || (pinnedWhere.length > 0 && !opensWider)) {
     const country =
