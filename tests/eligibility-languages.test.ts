@@ -191,6 +191,123 @@ describe("a remote limit quoted in another language", () => {
     expect(factsFrom(quote, { remote: `Indonesia — "${quote}"` }).remoteScope.quote).toBe(quote);
   });
 
+  // Whole-branch review, B1: words that hold a country's name without naming the place.
+  const NOT_A_PLACE: ReadonlyArray<[string, string]> = [
+    // a language
+    ["Japan", "日本語ネイティブレベルの方"],
+    ["Japan", "ビジネスレベルの日本語力をお持ちの方"],
+    ["China", "中国語ネイティブレベルの方"],
+    ["China", "中国語と英語が堪能な方歓迎"],
+    ["Taiwan", "台湾華語が話せる方を歓迎"],
+    ["Thailand", "สื่อสารภาษาไทยได้ดี"],
+    ["South Korea", "한국어 능통자 우대합니다"],
+    ["Finland", "Erinomainen suomen kielen taito"],
+    ["Finland", "Suomen ja englannin kieli sujuvasti"],
+    ["Finland", "Suomi äidinkielenä tai vastaava"],
+    ["Sweden", "Ruotsi ja englanti eduksi"],
+    ["Poland", "Język polski na poziomie C1"],
+    ["Poland", "Polski i angielski na poziomie B2"],
+    ["Poland", "Kontakt z klientem po polsku"],
+    ["Poland", "Polska och svenska i tal och skrift"],
+    ["Estonia", "Väga hea eesti keele oskus"],
+    ["Estonia", "Eesti keel kõrgtasemel"],
+    ["Netherlands", "Vloeiend Nederlands en Engels"],
+    ["Japan", "Kennis van Japans is een plus"],
+    ["Italy", "Vous parlez italien et anglais"],
+    ["Italy", "Italien et anglais courants"],
+    ["Italy", "Français, Italien et Anglais courants"],
+    ["Indonesia", "Indonésien courant exigé"],
+    ["Indonesia", "Fasih berbahasa Indonesia dan Inggris"],
+    ["Japan", "Menguasai bahasa Jepang tingkat N2"],
+    ["South Korea", "Thành thạo tiếng Hàn Quốc"],
+    ["Japan", "Japán nyelvtudás előny"],
+    ["Romania", "Sujuva romania ja englanti"],
+    // a nationality
+    ["Japan", "日本最大級の求人サイトを運営"],
+    ["Japan", "日本酒が好きな方歓迎です"],
+    ["China", "中国企业工作经验者优先考虑"],
+    ["South Korea", "한국 기업에서 일한 경험"],
+    ["Czech Republic", "Stabilní česká společnost"],
+    ["Czech Republic", "Česká společnost s tradicí"],
+    ["Czech Republic", "Česko-německý tým vývojářů"],
+    ["Germany", "Německá společnost s tradicí"],
+    ["Slovakia", "Slovenská spoločnosť s tradíciou"],
+    ["Croatia", "Vodeća hrvatska tvrtka"],
+    ["Croatia", "Hrvatska tvrtka s tradicijom"],
+    ["Estonia", "Eesti ettevõte pika ajalooga"],
+    ["Finland", "Suomen johtava ohjelmistotalo"],
+    ["Argentina", "Knowledge of Argentine tax law"],
+    ["Argentina", "Una empresa argentina en crecimiento"],
+    ["Argentina", "EMPRESA ARGENTINA LÍDER"],
+    ["China", "Trato con clientela china"],
+    ["Switzerland", "Experience with Swiss private banking"],
+    ["Switzerland", "Fluent Swiss German is a plus"],
+    ["Switzerland", "Allemand et suisse allemand courants"],
+    ["Philippines", "Filipina and Asian cuisine"],
+    ["Japan", "Bekerja di perusahaan Jepang ternama"],
+    // a product, a company or a unit
+    ["United Kingdom", "Laptop with 16 GB of RAM"],
+    ["United Kingdom", "Process 500 GB per day of logs"],
+    ["UK", "Datasets of 100GB and more"],
+    ["GB", "Laptop, 16 GB RAM"],
+    ["Switzerland", "Projets chez Credit Suisse"],
+    ["Guernsey", "Company jerseys and guernseys"],
+    // a word that is a country's name in capitals
+    ["Togo", "Кроме того, гибкий график"],
+    ["United States", "El equipo usa Python y Go"],
+  ];
+
+  it.each(NOT_A_PLACE)(
+    "isn't proved by a quote that isn't about the place: %s, %s",
+    (country, quote) => {
+      const { remoteScope } = factsFrom(quote, { remote: `${country} — "${quote}"` });
+      expect(remoteScope.quote).toBeNull();
+      const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
+      expect(judgeEligibility(facts, INDIAN, "Remote").status).not.toBe("blocked");
+    },
+  );
+
+  it.each([
+    ["Poland", "Praca zdalna, cała Polska"],
+    ["Poland", "Zatrudniamy na terytorium Polski"],
+    ["Poland", "Praca zdalna z Polski"],
+    ["Germany", "Praca zdalna z Niemiec"],
+    ["Germany", "Homeoffice, Deutschland"],
+    ["Czech Republic", "Práce na dálku z celého Česka"],
+    ["Germany", "Práce na dálku z Německa"],
+    ["Slovakia", "Práca na diaľku na Slovensku"],
+    ["Slovakia", "Práca z domu zo Slovenska"],
+    ["Croatia", "Rad od kuće iz Hrvatske"],
+    ["Croatia", "Rad na daljinu u cijeloj Hrvatskoj"],
+    ["Estonia", "Kaugtöö kogu Eesti piires"],
+    ["Estonia", "Kaugtöö ainult Eestis"],
+    ["Finland", "Etätyö Suomen rajojen sisällä"],
+    ["Finland", "Etätyö, koko Suomi"],
+    ["Italy", "Homeoffice nur in Italien möglich"],
+    ["Italy", "Distansarbete från Italien"],
+    ["Switzerland", "Télétravail depuis la Suisse"],
+    ["Argentina", "Télétravail depuis l'Argentine"],
+    ["Argentina", "Trabajo a distancia desde Argentina"],
+    ["Japan", "Kerja jarak jauh dari Jepang"],
+    ["Indonesia", "Kerja dari rumah di Indonesia"],
+    ["Vietnam", "Làm việc từ xa tại Việt Nam"],
+    ["Japan", "日本国内からのリモート勤務"],
+    ["Japan", "日本に在住している方が対象"],
+    ["China", "必须在中国大陆远程办公"],
+    ["China", "僅限中國大陸地區遠端工作"],
+    ["Taiwan", "僅限台灣境內遠端工作人員"],
+    ["South Korea", "한국 거주자만 재택근무 가능"],
+    ["South Korea", "대한민국 내에서 재택근무"],
+    ["Thailand", "ทำงานจากที่บ้านในประเทศไทยเท่านั้น"],
+    ["Thailand", "ทำงานทางไกลได้ทั่วไทยเท่านั้น"],
+    ["United States", "Trabajo a distancia solo en USA"],
+    ["India", "open to india applicants"],
+    ["Argentina", "OPEN TO ARGENTINA APPLICANTS"],
+  ])("is proved by the country's name or its place form: %s, %s", (country, quote) => {
+    const facts = factsFrom(quote, { remote: `${country} — "${quote}"` });
+    expect(facts.remoteScope).toEqual({ value: [country], quote });
+  });
+
   const UNREAD = "Homeoffice nur mit Wohnsitz im Inland möglich";
 
   it("stays a limit without a country when the quote names none", () => {

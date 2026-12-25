@@ -257,6 +257,11 @@ function hasEnglishWord(words: readonly string[]): boolean {
   return words.some((word) => ENGLISH_SENTENCE_WORDS.includes(word));
 }
 
+/** True when the quote holds a word only English sentences use ("must", "with", "only"). */
+export function hasEnglishWords(quote: string): boolean {
+  return hasEnglishWord(foldText(quote).match(WORD) ?? []);
+}
+
 /**
  * True when the quote shows it isn't English: it uses another language's words, or accents on
  * words that aren't names, and none of English's.

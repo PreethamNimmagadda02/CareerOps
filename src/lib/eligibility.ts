@@ -23,7 +23,13 @@ import {
   countryName,
   demonymCountry,
 } from "./geo/countries.js";
-import { countrySentenceForms, longerCountryNames } from "./geo/country-forms.js";
+import {
+  countrySentenceForms,
+  longerCountryNames,
+  namesPlace,
+  type PlaceText,
+  placeText,
+} from "./geo/country-forms.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
 import { sovereignOf } from "./geo/free-movement.js";
 import {
@@ -43,6 +49,7 @@ import type { Profile } from "./profile-store.js";
 import {
   fold,
   foundIn,
+  hasEnglishWords,
   isInAnotherLanguage,
   normaliseForQuote,
   refusesSponsorship,
@@ -1144,37 +1151,41 @@ function placeNames(): readonly PlaceName[] {
 }
 
 /**
- * The names a quote may use for one remote-limit entry: the entry itself without its filler words
- * ("US only" is "us"), and the names of each country it names outright or as a guess (never
- * through a region), aliases and other languages included: "UK" is also "great britain", and
- * "Germany" is also "deutschlands".
+ * The names a quote may use for one remote-limit entry. English ones: the entry itself without its
+ * filler words ("US only" is "us"), and the name and aliases of each country it names outright or
+ * as a guess (never through a region), so "UK" is also "great britain". Then those countries'
+ * names in other languages: "Germany" is also "deutschlands".
  */
-function entryNames(entry: string, codes: readonly string[]): string[] {
+function entryNames(
+  entry: string,
+  codes: readonly string[],
+): { english: ReadonlySet<string>; all: string[] } {
   const words = evidenceKey(entry)
     .split(" ")
     .filter((word) => word !== "" && !ENTRY_FILLER_WORDS.includes(word));
   const aliases = Object.entries(COUNTRY_NAME_ALIASES)
     .filter(([, code]) => codes.includes(code))
     .map(([alias]) => alias);
-  const names = [
-    ...[...codes.map(countryName), ...aliases].map(evidenceKey),
-    ...codes.flatMap(countrySentenceForms),
-  ];
-  return distinct([words.join(" "), ...names].filter((name) => name !== ""));
+  const english = new Set(
+    [words.join(" "), ...[...codes.map(countryName), ...aliases].map(evidenceKey)].filter(
+      (name) => name !== "",
+    ),
+  );
+  return { english, all: distinct([...english, ...codes.flatMap(countrySentenceForms)]) };
 }
 
 /**
- * True when `text` (an `evidenceKey`) names the entry as whole words. A name inside a longer place
- * name doesn't count ("America" isn't in "North America", nor "Ireland" in "Northern Ireland"),
- * unless that longer name lists it, or lists each place it lists itself: "Australia" is in
- * "Australia and New Zealand", and "Middle East and Africa" is in "Europe, Middle East and Africa".
+ * True when the quote names the entry as whole words, for the place (`namesPlace`): "日本語" and
+ * "język polski" name a language. A name inside a longer place name doesn't count ("America" isn't
+ * in "North America", nor "Ireland" in "Northern Ireland"), unless that longer name lists it, or
+ * lists each place it lists itself: "Australia" is in "Australia and New Zealand", and "Middle
+ * East and Africa" is in "Europe, Middle East and Africa".
  */
-function namesEntry(text: string, entry: string): boolean {
+function namesEntry(text: PlaceText, entry: string): boolean {
   const places = readLimitEntry(entry);
   const codes = distinct([...places.pinned, ...places.unpinned]);
-  const names = entryNames(entry, codes);
-  const named = unicodeWordPattern(names);
-  if (names.length === 0 || !named.test(text)) return false;
+  const { english, all: names } = entryNames(entry, codes);
+  if (names.length === 0 || !unicodeWordPattern(names).test(text.key)) return false;
   const listedIn = (name: string, items: readonly string[]): boolean =>
     name.split(" and ").every((item) => items.includes(item));
   const longerPlaces = placeNames()
@@ -1184,13 +1195,7 @@ function namesEntry(text: string, entry: string): boolean {
         names.some((name) => ` ${key} `.includes(` ${name} `) && !listedIn(name, items)),
     )
     .map(({ key }) => key);
-  const longer = [...longerPlaces, ...longerCountryNames(names, codes)];
-  let rest = text;
-  if (longer.length > 0) {
-    const pattern = unicodeWordPattern(longer);
-    rest = text.replace(new RegExp(pattern.source, `${pattern.flags}g`), " ");
-  }
-  return named.test(rest);
+  return namesPlace(text, names, [...longerPlaces, ...longerCountryNames(names, codes)], english);
 }
 
 /**
@@ -1200,7 +1205,7 @@ function namesEntry(text: string, entry: string): boolean {
  */
 function isRemoteEvidence(quote: string, places: string[]): boolean {
   if (REMOTE_TOPIC.test(fold(quote))) return true;
-  const text = evidenceKey(quote.replace(/\bus\b/g, " "));
+  const text = placeText(quote, hasEnglishWords(quote));
   return places.some((place) => namesEntry(text, place));
 }
 
