@@ -27,6 +27,7 @@ import Link from "next/link";
 
 import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
+import { ProfileNav } from "@/components/profile-nav";
 import { SalaryFields } from "@/components/salary-fields";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -165,6 +166,7 @@ const SECTION_ICONS: Record<string, React.ReactNode> = {
   "section-projects": <FolderGit2 className="h-4 w-4" />,
   "section-data": <ShieldCheck className="h-4 w-4" />,
 };
+const TABS = SECTION_NAV.map(s => ({ ...s, icon: SECTION_ICONS[s.id] }));
 
 // ── Primitives ─────────────────────────────────────────────────────────────────
 
@@ -650,7 +652,6 @@ export function ProfileView() {
   const [loading, setLoading] = React.useState(true);
   const [pageError, setPageError] = React.useState<string | null>(null);
   const [activeSection, setActiveSection] = React.useState<string>(SECTION_NAV[0].id);
-  const navRef = React.useRef<HTMLDivElement>(null);
 
   const [editing, setEditing] = React.useState<Partial<Record<SectionKey, boolean>>>({});
   const [saving, setSaving] = React.useState<Partial<Record<SectionKey, boolean>>>({});
@@ -739,14 +740,10 @@ export function ProfileView() {
     if (SECTION_NAV.some((s) => s.id === id)) setActiveSection(id);
   }, []);
 
-  // Only one section is rendered at a time (tab-style navigation). Whenever
-  // the active tab changes: reset scroll to the top of the page, and make
-  // sure the corresponding nav button is fully visible in the (horizontally
-  // scrollable) quick-nav bar.
+  // Only one section is rendered at a time (tab-style navigation), so each
+  // starts at the top of the page. `ProfileNav` keeps the active tab in view.
   React.useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-    const activeBtn = navRef.current?.querySelector('[aria-current="true"]') as HTMLElement | null;
-    activeBtn?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
   }, [activeSection]);
 
   // ── save helper ────────────────────────────────────────────────────────────
@@ -964,24 +961,7 @@ export function ProfileView() {
       )}
 
       {/* ── Quick section nav ── */}
-      <nav
-        aria-label="Profile sections"
-        ref={navRef}
-        className="sticky top-14 z-20 -mx-4 flex gap-1 overflow-x-auto border-b border-border bg-card/95 shadow-sm px-4 py-2 backdrop-blur-sm sm:-mx-0 sm:rounded-lg sm:border sm:px-2"
-      >
-        {SECTION_NAV.map(s => (
-          <button key={s.id} type="button" onClick={() => setActiveSection(s.id)}
-            aria-current={activeSection === s.id ? "true" : undefined}
-            className={cn(
-              "flex-1 flex justify-center shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors",
-              activeSection === s.id
-                ? "bg-primary text-primary-foreground shadow-md"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}>
-            <span className="flex items-center gap-1">{SECTION_ICONS[s.id]}{s.label}</span>
-          </button>
-        ))}
-      </nav>
+      <ProfileNav tabs={TABS} active={activeSection} onSelect={setActiveSection} />
 
       {/* ── Basics: account, personal info, then résumé ── */}
       {activeSection === "section-basics" && (

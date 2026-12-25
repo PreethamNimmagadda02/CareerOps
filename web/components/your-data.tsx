@@ -109,10 +109,6 @@ export function YourData() {
 
   return (
     <div className="rounded-lg border border-border bg-card p-5 space-y-5">
-      <div role="status" className="sr-only">
-        {announcement}
-      </div>
-
       <div className="space-y-1">
         <h2 className="text-base font-semibold text-foreground">Your data</h2>
         <p className="text-sm text-muted-foreground">
@@ -217,6 +213,11 @@ export function YourData() {
             Delete my account
           </Button>
         )}
+      </div>
+
+      {/* Last, since `space-y` puts a gap above whatever follows it. */}
+      <div role="status" className="sr-only">
+        {announcement}
       </div>
     </div>
   );
