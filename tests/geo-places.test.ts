@@ -5,9 +5,12 @@ import {
   citiesNamed,
   CITY_CODES,
   CITY_CODES_BESIDE_A_CITY,
+  CODES_OF_CITIES_ABROAD,
   HUB_NAMESAKES,
 } from "../src/lib/geo/cities.js";
+import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
+import { isBareCode } from "../src/lib/geo/place-entries.js";
 import {
   clearPlaceCache,
   locationWithCountry,
@@ -15,7 +18,12 @@ import {
   unpinnedCountries,
 } from "../src/lib/geo/places.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
-import { SHARED_SUBDIVISION_NAMES, SUBDIVISIONS } from "../src/lib/geo/subdivisions.js";
+import {
+  SHARED_SUBDIVISION_NAMES,
+  subdivisionCountriesForCode,
+  subdivisionIdForCode,
+  SUBDIVISIONS,
+} from "../src/lib/geo/subdivisions.js";
 import {
   EXCLUSION_BUT_AFTER_WORDS,
   EXCLUSION_LEAD_WORDS,
@@ -672,6 +680,23 @@ describe("place data", () => {
       expect(code).toMatch(/^[A-Z]{2,3}$/);
       expect(keys.has(key), key).toBe(true);
       expect(CITY_CODES[code]).toBeUndefined();
+    }
+  });
+
+  it("has a city's own local code only where the code alone would mislead", () => {
+    const keys = new Set(CITIES.map((city) => city.key));
+    for (const [code, cities] of Object.entries(CODES_OF_CITIES_ABROAD)) {
+      expect(isBareCode(code), code).toBe(true);
+      const elsewhere =
+        subdivisionCountriesForCode(code).length > 0 || COUNTRY_CODES.includes(code);
+      for (const key of cities) {
+        const [name = "", country = ""] = key.split("|");
+        expect(elsewhere || citiesNamed(name).length > 1, `${key} ${code}`).toBe(true);
+        // A known city needs no entry in a country whose subdivisions the table codes; a city no
+        // table knows is a state capital there.
+        const inOwnState = subdivisionIdForCode(country, code) !== undefined;
+        expect(inOwnState, `${key} ${code}`).toBe(!keys.has(key));
+      }
     }
   });
 

@@ -10,9 +10,12 @@ import {
   US_GATE_TYPED,
   US_GATE_TYPED_COMMON,
   US_GATE_TYPED_ROWS,
+  US_GATE_UNSTATED,
+  US_GATE_UNSTATED_ROWS,
   type UsGateProfile,
   type UsGateResume,
   type UsGateTyped,
+  type UsGateUnstated,
 } from "./helpers/us-gate-fixture.js";
 
 // progress.md:131: the legacy reader's "worldwide" counts only when the place reader found no
@@ -166,5 +169,41 @@ describe("the US-user gate for a place typed as city and state", () => {
   ])("takes no job in the namesake abroad for %s", (typed, jobs) => {
     const prefs = typedPrefs(typed);
     expect(jobs.filter((job) => locationMatch(job, prefs).eligible)).toEqual([]);
+  });
+});
+
+describe("the US-user gate for a résumé that names no country", () => {
+  const unstated = Object.keys(US_GATE_UNSTATED) as UsGateUnstated[];
+
+  function unstatedPrefs(resume: UsGateUnstated) {
+    return normalizeMatchingPrefs({
+      role_domains: ["software"],
+      role_nouns: ["engineer"],
+      preferred_locations: [...US_GATE_UNSTATED[resume].saved],
+      remote_ok: true,
+    });
+  }
+
+  it.each(unstated)("saves the list the gate tests for %s", (resume) => {
+    const { location, saved } = US_GATE_UNSTATED[resume];
+    const filled = deriveMatchingDefaults({ candidate: { location } });
+    expect(filled.preferred_locations).toEqual(saved);
+  });
+
+  it.each(unstated)(
+    "keeps every location that was eligible for %s before the country tables",
+    (resume) => {
+      const prefs = unstatedPrefs(resume);
+      const own = US_GATE_UNSTATED_ROWS.filter(([, eligible]) => eligible.includes(resume));
+      expect(own.length).toBeGreaterThan(0);
+      const before = [...US_GATE_TYPED_COMMON, ...own.map(([location]) => location)];
+      expect(before.filter((location) => !locationMatch(location, prefs).eligible)).toEqual([]);
+    },
+  );
+
+  it.each(unstated)("adds no job on site elsewhere in the US for %s", (resume) => {
+    const prefs = unstatedPrefs(resume);
+    const elsewhere = ["New York, NY", "Boston, MA", "San Francisco", "Chicago, IL", "Hybrid - US"];
+    expect(elsewhere.filter((job) => locationMatch(job, prefs).eligible)).toEqual([]);
   });
 });

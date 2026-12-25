@@ -4,7 +4,7 @@
  * for, because as a word it would match other text: "on", "de", "or".
  * Pure and synchronous: web client components import this file.
  */
-import { CITY_CODES, citiesNamed } from "./cities.js";
+import { CITY_CODES, citiesNamed, CODES_OF_CITIES_ABROAD } from "./cities.js";
 import { COUNTRY_CODES, countryFromName, countryName } from "./countries.js";
 import { nameKey } from "./fold.js";
 import { namedSubdivisions, type PlaceInfo, placeInfo, unpinnedCountries } from "./places.js";
@@ -109,6 +109,54 @@ export function withCodesInCapitals(entry: string): string {
     lead,
     ...rest.map((part) => (codeOf(part.trim()) === null ? part : part.toUpperCase())),
   ].join(",");
+}
+
+/** An entry's last two letters, as a code after a space, a comma or "(": "MI" in "Milano (MI)". */
+const LAST_CODE = /[\s,(]([a-z]{2})\)?$/i;
+
+/** What comes between a city and its code. The lookbehind keeps a long run of spaces linear. */
+const BEFORE_CODE = /(?<![\s,(])[\s,(]+$/;
+
+/** A listed city with its own local code, read as that city. */
+export interface CityByCode {
+  /** The city as an entry of its own: "Milan, Italy" for "milano, mi", "roma" for "roma, rm". */
+  readonly entry: string;
+  /** The city's country, when the code settled it; null when the code means nothing anywhere. */
+  readonly country: string | null;
+  /** The code is also a US state's, so a US town may be meant: "milan, mi". */
+  readonly mayBeUs: boolean;
+}
+
+/**
+ * The city a user's entry names with its own local code: "milano, mi", "Torino (TO)". A code that
+ * the tables read as another place counts only for the cities in `CODES_OF_CITIES_ABROAD`; a code
+ * that is no state's or country's ("roma, rm") leaves any known city as it is without it. Null for
+ * every other entry: "dublin, oh", "london, on", "santiago, es".
+ */
+export function cityByOwnCode(entry: string): CityByCode | null {
+  const text = entry.trim();
+  const last = LAST_CODE.exec(text);
+  if (last?.[1] === undefined || !isBareCode(last[1])) return null;
+  const code = last[1].toUpperCase();
+  const town = text.slice(0, last.index + 1).replace(BEFORE_CODE, "");
+  const named = citiesNamed(town);
+  const own = CODES_OF_CITIES_ABROAD[code]?.find(
+    (key) => named.some((city) => city.key === key) || key.startsWith(`${nameKey(town)}|`),
+  );
+  if (own !== undefined) {
+    const country = own.slice(own.lastIndexOf("|") + 1);
+    const name = named.find((city) => city.key === own)?.names[0] ?? town;
+    return {
+      entry: `${name}, ${countryName(country)}`,
+      country,
+      mayBeUs: subdivisionIdForCode("US", code) !== undefined,
+    };
+  }
+  const meansNothing =
+    subdivisionCountriesForCode(code).length === 0 &&
+    !COUNTRY_CODES.includes(code) &&
+    !Object.hasOwn(CITY_CODES, code);
+  return meansNothing && named.length > 0 ? { entry: town, country: null, mayBeUs: false } : null;
 }
 
 /** What to store for a state so that it reads as that state and nothing else. */
