@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
+import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
 import {
   US_GATE_PROFILES,
   US_GATE_RESUME_ROWS,
@@ -91,6 +92,22 @@ describe("the US-user gate for lists filled from a résumé", () => {
         ([location, eligible]) =>
           eligible.includes(resume) && !locationMatch(location, prefs).eligible,
       ).map(([location]) => location);
+      expect(lost).toEqual([]);
+    },
+  );
+
+  it.each(Object.keys(US_GATE_RESUMES) as UsGateResume[])(
+    "keeps them for %s when the list is filled again",
+    (resume) => {
+      const { location } = US_GATE_RESUMES[resume];
+      const filled = deriveMatchingDefaults({
+        candidate: { location },
+        location: { country: "United States" },
+      });
+      const prefs = resumePrefs(filled.preferred_locations);
+      const lost = US_GATE_RESUME_ROWS.filter(
+        ([place, eligible]) => eligible.includes(resume) && !locationMatch(place, prefs).eligible,
+      ).map(([place]) => place);
       expect(lost).toEqual([]);
     },
   );

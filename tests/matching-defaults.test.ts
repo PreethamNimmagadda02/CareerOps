@@ -247,6 +247,84 @@ describe("relocation places", () => {
   });
 });
 
+describe("places filled from a résumé", () => {
+  function fill(location: string, country?: string, flexibility?: string) {
+    return deriveMatchingDefaults({
+      candidate: { location },
+      location: { country },
+      compensation: { location_flexibility: flexibility },
+    }).preferred_locations;
+  }
+
+  it.each([
+    ["Austin, TX", "United States", ["austin", "texas", "united states"]],
+    ["Austin, TX 78701", "United States", ["austin", "texas", "united states"]],
+    ["austin, tx", undefined, ["austin", "texas"]],
+    ["Toronto, ON", "Canada", ["toronto", "ontario", "canada"]],
+    ["Toronto, CA", "Canada", ["toronto", "canada"]],
+    ["Munich, DE", undefined, ["munich", "germany"]],
+    ["Munich, DE", "Germany", ["munich", "germany"]],
+    ["Milano, IT", "Italy", ["milano", "italy"]],
+    ["Indianapolis, IN", "United States", ["indianapolis", "indiana", "united states"]],
+    ["Bengaluru, IN", "IN", ["bengaluru", "india"]],
+    ["London, UK", undefined, ["london", "uk"]],
+  ])("stores what a code stands for: %s (%s)", (location, country, expected) => {
+    expect(fill(location, country)).toEqual(expected);
+  });
+
+  it.each([
+    // Each of these names is also a city's or a country's.
+    ["New York, NY", "United States", ["new york", "new york state", "united states"]],
+    ["Seattle, WA", "United States", ["seattle", "washington state", "united states"]],
+    ["Atlanta, GA", "United States", ["atlanta", "georgia, united states", "united states"]],
+    ["Campinas, SP", "Brazil", ["campinas", "state of são paulo", "brazil"]],
+    ["LA, CA", "United States", ["los angeles", "california", "united states"]],
+    // The code stays where job boards write a place the tables can't read from it.
+    ["New Orleans, LA", "United States", ["new orleans", "louisiana", "la", "united states"]],
+    ["San Juan, PR", "United States", ["san juan", "puerto rico", "pr", "united states"]],
+  ])("stores a name that reads as the state: %s", (location, country, expected) => {
+    expect(fill(location, country)).toEqual(expected);
+  });
+
+  it("lets the country settle a code that may be several places", () => {
+    expect(fill("Ontario, CA", "United States")).toEqual([
+      "ontario",
+      "california",
+      "united states",
+    ]);
+    expect(fill("Ontario, CA", "Canada")).toEqual(["ontario", "canada"]);
+    // With no country it stays a code, which matches in capitals only.
+    expect(fill("Ontario, CA")).toEqual(["ontario", "ca"]);
+  });
+
+  it("drops a code that means nothing there", () => {
+    expect(fill("Zürich, ZH", "Switzerland")).toEqual(["zürich", "switzerland"]);
+    expect(fill("Milano, MI", "Italy")).toEqual(["milano", "italy"]);
+  });
+
+  it("writes a town no table knows with its country, so the country isn't searched whole", () => {
+    expect(fill("Ulm, Germany")).toEqual(["ulm, germany", "germany"]);
+    expect(fill("Nashik, Maharashtra", "India")).toEqual(["nashik", "maharashtra", "india"]);
+    expect(fill("Remote, India", "India")).toEqual(["remote", "india"]);
+    expect(fill("Germany")).toEqual(["germany"]);
+  });
+
+  it("reads a code among the relocation places with the place before it", () => {
+    expect(
+      fill("Boston, MA", "United States", "Open to relocating to Austin, TX, Toronto, ON or UK"),
+    ).toEqual([
+      "boston",
+      "massachusetts",
+      "united states",
+      "austin",
+      "texas",
+      "toronto",
+      "ontario",
+      "uk",
+    ]);
+  });
+});
+
 describe("titles in any language", () => {
   it("keeps accented letters in a title's domain", () => {
     const m = buildMatchingPrefs({

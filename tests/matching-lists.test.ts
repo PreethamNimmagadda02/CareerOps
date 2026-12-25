@@ -151,3 +151,104 @@ describe("a country listed with one of its places", () => {
     expect(match(["berlin"], "Munich", ["munich", "germany"]).eligible).toBe(false);
   });
 });
+
+describe("a saved two-letter code", () => {
+  it.each([
+    [["tx"], ["Dallas, TX", "Round Rock TX", "US-TX-Austin", "Remote - TX", "DALLAS, TX (HYBRID)"]],
+    [["on"], ["Ottawa, ON", "London, ON"]],
+    [["de"], ["Munich, DE", "Wilmington, DE"]],
+    [["or"], ["Portland, OR"]],
+    [["TX"], ["Dallas, TX"]],
+  ])("%j matches the code in capitals", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+
+  it.each([
+    [["on"], ["Berlin, on-site", "On-site, Berlin", "ON-SITE, Berlin", "On site in Munich"]],
+    [["in"], ["Work in Berlin", "IN-OFFICE, Berlin", "Engineer in Paris"]],
+    [["de"], ["Rio de Janeiro", "Ciudad de México", "Área de Lisboa"]],
+    [["or"], ["Berlin or Munich", "Remote or Paris"]],
+    [["it"], ["Milano, It", "Join it in Paris"]],
+    [["me"], ["Contact me, Paris"]],
+    [["tx"], ["Austintx", "TXK, Paris"]],
+  ])("%j is no word", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(false);
+  });
+
+  it("limits a remote role the same way", () => {
+    const outside = match(["on"], "Remote - Based on Mars");
+    expect(outside.eligible).toBe(false);
+    expect(match(["mars"], "Remote - Based on Mars").eligible).toBe(true);
+    expect(match(["berlin"], "Remote - ZX", ["zx"]).eligible).toBe(true);
+  });
+
+  it.each([
+    [["uk"], "Leeds, UK"],
+    [["uk"], "Leeds"],
+    [["us"], "New York, NY"],
+    [["eu"], "Berlin"],
+  ])("%j still names its country or region: %s", (preferred, job) => {
+    expect(match(preferred, job).preferred).toBe(true);
+  });
+
+  it("names no country, whatever case it was saved in", () => {
+    expect(match(["CA"], "Vancouver, British Columbia").preferred).toBe(false);
+    expect(match(["CA"], "San Diego, CA").preferred).toBe(true);
+  });
+});
+
+describe("a listed state", () => {
+  it.each([
+    [["texas"], ["Dallas, TX", "Cedar Park, TX", "Round Rock TX", "Remote - TX", "Plano, Texas"]],
+    [["new york state"], ["Buffalo, NY", "Remote - NY", "New York, NY"]],
+    [["washington state"], ["Seattle, WA", "Redmond, Washington"]],
+    [["georgia, united states"], ["Savannah, GA", "Atlanta, Georgia"]],
+    [["punjab, india"], ["Ludhiana, Punjab, India"]],
+    [["ontario"], ["Ottawa, ON"]],
+    [["louisiana"], ["New Orleans, LA", "Lafayette, LA"]],
+  ])("%j takes the places written with it", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+
+  it.each([
+    [["texas"], ["New York, NY", "Remote USA (excluding TX)", "Berlin"]],
+    [["washington state"], ["Washington, DC", "Perth, WA"]],
+    [["washington"], ["Seattle, WA"]],
+    [["louisiana"], ["LA", "LA, CA", "Los Angeles"]],
+    [["ontario"], ["ON-SITE, Berlin"]],
+    [["cedar park, texas"], ["Dallas, TX"]],
+    [["punjab, india"], ["Lahore, Punjab, Pakistan"]],
+  ])("%j takes no other place", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(false);
+  });
+});
+
+describe("a listed town no table knows", () => {
+  it.each([
+    [["Nashik, India"], ["Nashik", "Nashik, Maharashtra", "Nashik (Hybrid)", "Nashik, India"]],
+    [["Ulm, Germany"], ["Ulm", "Ulm, Baden-Württemberg", "Remote - Ulm", "ULM"]],
+    [["Springfield, IL"], ["Springfield", "Springfield, Illinois"]],
+    [["Naples, FL"], ["Naples, Florida"]],
+  ])("%j matches on the town's name", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
+  });
+
+  it.each([
+    [["Nashik, India"], ["Pune", "Remote - Germany", "Nashikville"]],
+    [["Springfield, IL"], ["Springfield, MA", "Springfield, Queensland, Australia"]],
+    [["Naples, FL"], ["Naples", "Naples, Italy", "Miami, FL"]],
+    // Neither part is a town: a country, a region, a code, a way of working, a known city.
+    [["Georgia, USA"], ["Tbilisi"]],
+    [["Europe, Germany"], ["Paris, Europe"]],
+    [["TX, USA"], ["TXK"]],
+    [["Remote, India"], ["Remote - Germany"]],
+    [["Hybrid, India"], ["Berlin (Hybrid)"]],
+    [["Portland, OR"], ["Portland, ME"]],
+  ])("%j matches nothing else", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(false);
+  });
+
+  it("counts among the places a user may work in", () => {
+    expect(match(["berlin"], "Remote - Ulm", ["Ulm, Germany"]).eligible).toBe(true);
+  });
+});

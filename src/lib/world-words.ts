@@ -168,6 +168,20 @@ export const PLACE_FILLER_WORDS: readonly string[] = [
 ];
 
 /**
+ * Words for where the work is done that start with what is also a place code in capitals:
+ * "ON-SITE" isn't in Ontario, nor "IN-OFFICE" in Indiana. Each is stored folded.
+ */
+export const HYPHENATED_WORK_WORDS: readonly string[] = [
+  "on-site",
+  "on-premise",
+  "on-premises",
+  "on-call",
+  "in-office",
+  "in-person",
+  "in-house",
+];
+
+/**
  * Street words that come after the name: a place name directly followed by one, with only
  * spaces, full stops or a compass word between ("Nanjing E. Rd.", 南京東路, "Victoria Street"),
  * is part of a street name, not a place. Entries in Han or kana match the start of the text

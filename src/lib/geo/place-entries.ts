@@ -1,0 +1,164 @@
+/**
+ * Turns a location as a résumé writes it ("Austin, TX 78701") into the entries a list of preferred
+ * places stores ("Austin", "Texas"). A two-letter code is stored as the state or country it stands
+ * for, because as a word it would match other text: "on", "de", "or".
+ * Pure and synchronous: web client components import this file.
+ */
+import { CITY_CODES, citiesNamed } from "./cities.js";
+import { COUNTRY_CODES, countryFromName, countryName } from "./countries.js";
+import { nameKey } from "./fold.js";
+import { namedSubdivisions, type PlaceInfo, placeInfo, unpinnedCountries } from "./places.js";
+import { regionMembers } from "./regions.js";
+import {
+  SUBDIVISIONS,
+  subdivisionCountriesForCode,
+  subdivisionId,
+  subdivisionIdForCode,
+  subdivisionsNamed,
+} from "./subdivisions.js";
+import { PLACE_FILLER_WORDS } from "../world-words.js";
+
+/** A part that is only a two-letter code, with or without a postcode: "TX", "ny 11201". */
+const CODE_PART = /^([a-z]{2})(?:\s+\d[\d-]*)?$/i;
+
+/**
+ * US territories, whose code job boards write as a state's ("Ponce, PR"). The tables read most of
+ * their towns as no place, so the code is kept beside the name.
+ */
+const US_TERRITORY_CODES: ReadonlySet<string> = new Set(["AS", "GU", "MP", "PR", "VI"]);
+
+let fillerWords: ReadonlySet<string> | undefined;
+
+/** True when the text says how the work is done, not where: "Remote", "Hybrid", "On-site". */
+function isWorkStyle(text: string): boolean {
+  fillerWords ??= new Set(PLACE_FILLER_WORDS);
+  const filler = fillerWords;
+  return (
+    placeInfo(text).remote ||
+    nameKey(text)
+      .split(" ")
+      .every((word) => filler.has(word))
+  );
+}
+
+/** True when the text alone is a country's or region's name: "Germany", "UK", "EU". */
+function isCountryOrRegion(text: string): boolean {
+  return countryFromName(text) !== null || regionMembers(text) !== null;
+}
+
+/**
+ * True for a two-letter code, in any case, that isn't a name people write for a country or region
+ * ("us", "uk", "eu"). "DE" and "CA" are codes: each is a country's and a state's.
+ */
+export function isBareCode(text: string): boolean {
+  const code = text.trim();
+  // Lower case, since the country names also hold every ISO code in capitals.
+  return /^[a-z]{2}$/i.test(code) && !isCountryOrRegion(code.toLowerCase());
+}
+
+/**
+ * The town an entry lists before its state or country when no table knows it: "Nashik" for
+ * "Nashik, India", "Naples" for "Naples, FL". Null for a known city, a state, a country, a code and
+ * "Remote, India".
+ */
+export function unknownTown(entry: string, info: PlaceInfo = placeInfo(entry)): string | null {
+  const comma = entry.indexOf(",");
+  const town = entry.slice(0, comma).trim();
+  if (comma < 0 || nameKey(town) === "" || info.cities.length > 0) return null;
+  const known = isCountryOrRegion(town) || isBareCode(town) || subdivisionsNamed(town).length > 0;
+  return known || isWorkStyle(town) ? null : town;
+}
+
+/** The ISO code of the country a text names, by its name or by its code ("DE", "IN"). */
+function countryOf(text: string): string | null {
+  const code = text.trim().toUpperCase();
+  return countryFromName(text) ?? (COUNTRY_CODES.includes(code) ? code : null);
+}
+
+/** What to store for a state so that it reads as that state and nothing else. */
+function subdivisionEntry(id: string): string | null {
+  const record = SUBDIVISIONS.find((each) => subdivisionId(each) === id);
+  const name = record?.names[0];
+  if (record === undefined || name === undefined) return null;
+  const isOnly = (each: string): boolean =>
+    subdivisionsNamed(each).length === 1 &&
+    citiesNamed(each).length === 0 &&
+    !isCountryOrRegion(each) &&
+    namedSubdivisions(placeInfo(each)).includes(id);
+  const own = record.names.find(isOnly);
+  if (own !== undefined) return own;
+  // "Georgia" alone is the country, and "Punjab" is in two; a city-state is its city ("Berlin").
+  return citiesNamed(name).length > 0 ? name : `${name}, ${countryName(record.country)}`;
+}
+
+/** The entries for a code read as `country`'s state, or as `country` itself; null when it's neither. */
+function entriesIn(country: string, code: string): string[] | null {
+  const id = subdivisionIdForCode(country, code);
+  const state = id === undefined ? null : subdivisionEntry(id);
+  // Alone in a job's location "LA" reads as Los Angeles, so Louisiana keeps its code too.
+  if (state !== null) return Object.hasOwn(CITY_CODES, code) ? [state, code] : [state];
+  if (code !== country) return null;
+  return US_TERRITORY_CODES.has(code) ? [countryName(code), code] : [countryName(code)];
+}
+
+/**
+ * What a two-letter code stands for, as entries to store. The text it is in decides first when it
+ * names a known city, then the `home` country, then the text alone. A code that could be several
+ * places stays a code, which the matcher reads in capitals only; one that is none is dropped.
+ */
+function entriesForCode(code: string, info: PlaceInfo, home: string | null): string[] {
+  const inText = info.namedCountries.flatMap((country) => entriesIn(country, code) ?? []);
+  if (info.cities.length > 0 && inText.length > 0) return inText;
+
+  const isTerritory = US_TERRITORY_CODES.has(code);
+  if (home !== null) {
+    const atHome = entriesIn(home, code);
+    if (atHome !== null) return atHome;
+    if (home === "US" && isTerritory) return entriesIn(code, code) ?? [];
+  }
+  // With no country given, a territory's name would read as a country that isn't the US.
+  const isOnlyTerritory = home === null && isTerritory && info.namedCountries.includes(code);
+  if (inText.length > 0 && !isOnlyTerritory) return inText;
+
+  const means = subdivisionCountriesForCode(code).length > 0 || COUNTRY_CODES.includes(code);
+  const open = home === null && (info.cities.length === 0 || unpinnedCountries(info).length > 0);
+  return means && open ? [code] : [];
+}
+
+/**
+ * The entries to store for a location written with commas: "Austin, TX" → ["Austin", "Texas"],
+ * "Munich, DE" → ["Munich", "Germany"], "Bengaluru, Karnataka, India" → its three parts. `country`
+ * is the country the profile gives, which settles a code the text leaves open ("Ontario, CA").
+ */
+export function placeEntries(location: string | undefined, country?: string): string[] {
+  const parts = (location ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 1);
+  const codeOf = (part: string): string | null => {
+    const code = CODE_PART.exec(part)?.[1];
+    return code !== undefined && isBareCode(code) ? code.toUpperCase() : null;
+  };
+  if (!parts.some((part) => codeOf(part) !== null)) return parts;
+
+  const info = placeInfo(parts.map((part) => codeOf(part) ?? part).join(", "));
+  const written = parts
+    .map((part) => (codeOf(part) === null ? countryFromName(part) : null))
+    .filter((each) => each !== null);
+  const home = written[0] ?? countryOf(country ?? "");
+  return parts.flatMap((part, at) => {
+    const code = codeOf(part);
+    if (code === null) return [part];
+    const city = at === 0 && Object.hasOwn(CITY_CODES, code) ? CITY_CODES[code] : undefined;
+    if (city !== undefined && info.cities.includes(city)) return [city.slice(0, city.indexOf("|"))];
+    return entriesForCode(code, info, home);
+  });
+}
+
+/** The entry to store for a country field: its name, or the name its ISO code stands for ("IN"). */
+export function countryEntry(country: string | undefined): string | undefined {
+  const code = countryOf(country ?? "");
+  return country !== undefined && code !== null && isBareCode(country)
+    ? countryName(code)
+    : country;
+}

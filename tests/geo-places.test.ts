@@ -1630,3 +1630,18 @@ describe("Part 2 Task 3 fix round 2: places.ts", () => {
     expect(placeInfo(text).countries).toEqual(countries);
   });
 });
+
+describe("work words that start with a place's code", () => {
+  it.each(["ON-SITE", "ON-SITE, Berlin", "IN-OFFICE, Berlin", "Berlin (ON-SITE)"])(
+    "reads no Canada or India in %s",
+    (text) => {
+      const { countries } = placeInfo(text);
+      expect(countries).toEqual(text.includes("Berlin") ? ["DE"] : []);
+    },
+  );
+
+  it("still reads the code itself", () => {
+    expect(placeInfo("Ottawa, ON - ON-SITE").countries).toEqual(["CA"]);
+    expect(placeInfo("Remote - ON-SITE").remoteCountries).toBe("anywhere");
+  });
+});

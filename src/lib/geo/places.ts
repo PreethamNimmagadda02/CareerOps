@@ -37,6 +37,7 @@ import {
   LIST_JOINING_WORDS,
   NEGATION_WORDS,
   NEW_PREFIX_WORDS,
+  HYPHENATED_WORK_WORDS,
   PLACE_FILLER_WORDS,
   PLACE_QUALIFIER_WORDS,
   PLACE_SIDE_WORDS,
@@ -1194,6 +1195,10 @@ function findCodes(tokens: readonly Token[], names: readonly Mention[]): Mention
     for (let at = first; at <= last; at += 1) {
       const token = tokens[at];
       if (token === undefined || holder[at] !== undefined || !CAPITALS_CODE.test(token.raw)) {
+        continue;
+      }
+      const next = tokens[at + 1];
+      if (next?.gap === "-" && HYPHENATED_WORK_WORDS.includes(`${token.fold}-${next.fold}`)) {
         continue;
       }
       // After "the", only a code English writes there is a country: "the HR team" names none.
