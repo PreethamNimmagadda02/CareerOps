@@ -15,6 +15,7 @@
  * and the profile's languages field splits a typed list with `geo/languages.ts`'s
  * `languageItems`, as the judge does, so no client component imports this file.
  */
+import type { CV } from "./cv-store.js";
 import { section } from "./evaluation.js";
 import {
   COUNTRY_CODES,
@@ -1031,7 +1032,10 @@ export type EligibilityStatus = "ok" | "check" | "blocked";
 
 export interface EligibilityContext {
   rights: WorkRights;
-  /** ISO 639-1 codes of candidate.languages; [] when not stated, and English is then assumed. */
+  /**
+   * ISO 639-1 codes of candidate.languages, else of the CV's languages and English; [] when
+   * neither lists any, and English is then assumed.
+   */
   languages: string[];
   /** homeCountries(location.country): where the user lives; [] when unknown. */
   home: string[];
@@ -1397,28 +1401,66 @@ function profileText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** The ISO 639-1 codes of the languages the candidate lists, in order; names it can't read dropped. */
-function candidateLanguages(profile: Profile): string[] {
+/** The languages a CV lists: the part of it the rules read when the profile lists none. */
+export type CvLanguages = Pick<CV, "languages">;
+
+/** The ISO 639-1 codes of language names, in order; names it can't read dropped. */
+function languageCodes(names: readonly unknown[]): string[] {
+  const codes = names.map((name) => (typeof name === "string" ? languageCode(name) : null));
+  return distinct(codes.filter((code): code is string => code !== null));
+}
+
+/** The languages the profile lists, as codes. */
+function profileLanguages(profile: Profile): string[] {
   const listed: unknown = profile.candidate?.languages;
   if (!Array.isArray(listed)) return [];
-  const codes = listed.map((language: unknown) => {
-    const name = isRecord(language) ? language.name : undefined;
-    return typeof name === "string" ? languageCode(name) : null;
-  });
-  return distinct(codes.filter((code): code is string => code !== null));
+  return languageCodes(
+    listed.map((language: unknown) => (isRecord(language) ? language.name : null)),
+  );
+}
+
+/**
+ * True when the profile lists no language, so `eligibilityContext` reads the CV's: whoever judges
+ * needs the CV only then.
+ */
+export function needsCvLanguages(profile: Profile): boolean {
+  return profileLanguages(profile).length === 0;
+}
+
+/**
+ * The languages the candidate speaks, as codes: the profile's, else the CV's and English. A CV
+ * entry that lists several ("English, Spanish") is split as the profile page splits it when it
+ * offers the CV's languages (`languageItems`). English is added because a CV rarely says it: a
+ * US résumé that lists only "Spanish" is no sign its writer lacks English.
+ */
+function candidateLanguages(profile: Profile, cv: CvLanguages | null | undefined): string[] {
+  const saved = profileLanguages(profile);
+  if (saved.length > 0) return saved;
+  const listed: unknown = cv?.languages;
+  if (!Array.isArray(listed)) return [];
+  const fromCv = languageCodes(
+    listed.flatMap((entry: unknown) =>
+      isRecord(entry) && typeof entry.language === "string" ? languageItems(entry.language) : [],
+    ),
+  );
+  return fromCv.length > 0 ? distinct([...fromCv, "en"]) : [];
 }
 
 /**
  * What the rules need to know about the user: where they can work without a
  * sponsor (`workRights`), the languages they speak, and where they live
- * (`homeCountries` of `location.country`). No profile gives a context that
+ * (`homeCountries` of `location.country`). `cv` fills in the languages when the
+ * profile lists none (`needsCvLanguages`). No profile gives a context that
  * knows nothing.
  */
-export function eligibilityContext(profile: Profile | null): EligibilityContext {
+export function eligibilityContext(
+  profile: Profile | null,
+  cv: CvLanguages | null = null,
+): EligibilityContext {
   if (!profile) return unknownEligibilityContext();
   return {
     rights: workRights(profile),
-    languages: candidateLanguages(profile),
+    languages: candidateLanguages(profile, cv),
     home: homeCountries(profileText(profile.location?.country)),
   };
 }

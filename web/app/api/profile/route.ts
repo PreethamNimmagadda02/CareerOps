@@ -116,7 +116,7 @@ export async function PATCH(request: Request) {
     // Their visa status or country may have changed: bring each job's stored
     // status in line. This never fails the save.
     if (body.profile && typeof body.profile === "object") {
-      await rejudgeAfterProfileSave(userId, profile);
+      await rejudgeAfterProfileSave(userId, profile, cv);
     }
 
     return NextResponse.json({ user, profile, cv });

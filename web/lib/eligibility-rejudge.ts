@@ -4,12 +4,13 @@
  * matches what the dashboard shows. Used by each route that writes the profile.
  */
 
-import { eligibilityContext } from "../../src/lib/eligibility";
+import { eligibilityContext, type CvLanguages } from "../../src/lib/eligibility";
 import type { Profile } from "../../src/lib/profile-store";
 import { rejudgeEligibility } from "../../src/lib/tracker";
 
 /**
- * `profile` is what was read back after the save. A failure never fails the
+ * `profile` is what was read back after the save, and `cv` what the same request read:
+ * its languages count when the profile lists none. A failure never fails the
  * save, but is always logged (the user id and the reason only, never profile data).
  *
  * A profile that couldn't be read back (null) skips the re-judge: judged as "unknown",
@@ -19,6 +20,7 @@ import { rejudgeEligibility } from "../../src/lib/tracker";
 export async function rejudgeAfterProfileSave(
   userId: string,
   profile: Profile | null,
+  cv: CvLanguages | null,
 ): Promise<void> {
   if (!profile) {
     console.error(
@@ -27,7 +29,7 @@ export async function rejudgeAfterProfileSave(
     return;
   }
   try {
-    await rejudgeEligibility(userId, eligibilityContext(profile));
+    await rejudgeEligibility(userId, eligibilityContext(profile, cv));
   } catch (err) {
     console.error(
       `[eligibility] could not re-judge jobs for user ${userId}:`,

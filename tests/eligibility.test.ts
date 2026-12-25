@@ -1591,4 +1591,62 @@ describe("eligibilityContext", () => {
       "en",
     ]);
   });
+
+  describe("when the profile lists no languages", () => {
+    const cv = (...languages: string[]) => ({
+      languages: languages.map((language) => ({ language, proficiency: "" })),
+    });
+    const spoken = (candidate: Partial<Profile["candidate"]>, from: unknown) =>
+      eligibilityContext(profile({}, undefined, candidate), from as never).languages;
+
+    it("takes the CV's, and English", () => {
+      for (const candidate of [{}, { languages: [] }, { languages: null as never }]) {
+        expect(spoken(candidate, cv("Português (Nativo)", "Español"))).toEqual(["pt", "es", "en"]);
+      }
+      expect(spoken({}, cv("Inglês", "Portuguese"))).toEqual(["en", "pt"]);
+    });
+
+    it("splits a CV entry that lists several, as the profile page does", () => {
+      expect(spoken({}, cv("English, Spanish / Français", "German (B2 or above)"))).toEqual([
+        "en",
+        "es",
+        "fr",
+        "de",
+      ]);
+    });
+
+    it("still says nothing when the CV lists none it can read", () => {
+      for (const from of [
+        null,
+        undefined,
+        {},
+        { languages: null },
+        { languages: "Spanish" },
+        cv(),
+        cv("Klingon", "None", ""),
+        { languages: [null, 5, {}, { language: 7 }] },
+      ]) {
+        expect(spoken({}, from), JSON.stringify(from)).toEqual([]);
+      }
+    });
+
+    it("never adds the CV's to the ones the profile lists", () => {
+      expect(spoken({ languages: [{ name: "German" }] }, cv("Spanish"))).toEqual(["de"]);
+    });
+
+    it("so a posting in the CV's language, or in English, asks for nothing more", () => {
+      const needs = (language: string, from: unknown) =>
+        judgeForJob(
+          quiet({ languages: { value: [language], quote: `${language} required` } }),
+          eligibilityContext(profile({ country: "United States" }), from as never),
+          null,
+        ).reasons.filter((reason) => reason.kind === "languages");
+
+      expect(needs("Portuguese", cv("Português"))).toEqual([]);
+      expect(needs("English", cv("Spanish"))).toEqual([]);
+      expect(needs("German", cv("Spanish"))).toEqual([
+        { kind: "languages", level: "check", text: "Needs German", quote: "German required" },
+      ]);
+    });
+  });
 });
