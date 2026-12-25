@@ -1,7 +1,13 @@
 import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
 import { countryFromName } from "./geo/countries.js";
 import { foldText, unicodeWordPattern } from "./geo/fold.js";
-import { placeInfo, unpinnedCountries } from "./geo/places.js";
+import {
+  citySubdivisions,
+  eitherSubdivisions,
+  type PlaceInfo,
+  placeInfo,
+  unpinnedCountries,
+} from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
 import type { MatchingPrefs } from "./profile-store.js";
 
@@ -97,8 +103,8 @@ const NO_LOCATIONS: string[] = [];
 
 /** The cities and countries a list of place names stands for. */
 interface ListedPlaces {
-  /** Keys as placeInfo writes them ("bengaluru|IN"). */
-  readonly cities: ReadonlySet<string>;
+  /** Keys as placeInfo writes them ("bengaluru|IN"), each with its `citySubdivisions`. */
+  readonly cities: ReadonlyMap<string, readonly string[]>;
   /** ISO alpha-2 codes. */
   readonly countries: ReadonlySet<string>;
   /**
@@ -121,7 +127,7 @@ function placesOf(list: string[]): ListedPlaces {
   const seen = placesByList.get(list);
   if (seen && sameList(seen.snapshot, list)) return seen.places;
 
-  const cities = new Set<string>();
+  const cities = new Map<string, readonly string[]>();
   const countries = new Set<string>();
   const implied = new Set<string>();
   for (const entry of list) {
@@ -136,7 +142,9 @@ function placesOf(list: string[]): ListedPlaces {
       continue;
     }
     const info = placeInfo(entry);
-    for (const city of info.cities) cities.add(city);
+    for (const city of info.cities) {
+      cities.set(city, eitherSubdivisions(cities.get(city), citySubdivisions(info, city)));
+    }
     for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
   }
   const places = { cities, countries, implied };
@@ -166,6 +174,47 @@ function workCountries(preferred: ListedPlaces, eligible: ListedPlaces): WorkCou
 function sharesAny(values: readonly string[], set: ReadonlySet<string>): boolean {
   for (const value of values) if (set.has(value)) return true;
   return false;
+}
+
+/**
+ * Whether two mentions of one city key can be the same city, given the states each is written with.
+ * A key has no state, so two cities of one name share it: "Portland, OR" and "Portland, ME" are
+ * different places. A side that names no state, or none the tables know, may be either.
+ */
+function sameState(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === 0 || other.length === 0 || one.some((state) => other.includes(state));
+}
+
+/** True when the job is in one of the listed cities. */
+function sharesCity(job: PlaceInfo, listed: ReadonlyMap<string, readonly string[]>): boolean {
+  return job.cities.some((city) => {
+    const wanted = listed.get(city);
+    return wanted !== undefined && sameState(citySubdivisions(job, city), wanted);
+  });
+}
+
+/** True when the entry names cities, and the job is in another state's city of each name. */
+function namesOtherCity(entry: string, job: PlaceInfo): boolean {
+  const info = placeInfo(entry);
+  return (
+    info.cities.length > 0 &&
+    info.cities.every(
+      (city) =>
+        job.cities.includes(city) &&
+        !sameState(citySubdivisions(job, city), citySubdivisions(info, city)),
+    )
+  );
+}
+
+/**
+ * True when the text holds a listed entry as words. An entry that names another state's city
+ * doesn't count: "Tijuana, Baja California" is in "Tijuana, Baja California Sur" as words only.
+ */
+function holdsEntry(folded: string, job: PlaceInfo, list: string[]): boolean {
+  if (!(keywordRegex(list)?.test(folded) ?? false)) return false;
+  if (job.cities.length === 0) return true;
+  const others = list.filter((entry) => !namesOtherCity(entry, job));
+  return others.length === list.length || (keywordRegex(others)?.test(folded) ?? false);
 }
 
 /**
@@ -360,8 +409,9 @@ function namesCountryIn(token: string, countries: WorkCountries): boolean {
  * A job location is read by `placeInfo` (any language, any script) and
  * compared with what the user's lists stand for: a preferred country takes
  * every city in it, a preferred region takes its countries, a preferred city
- * takes that city under any of its names. Entries the tables don't know still
- * match as plain words, as before.
+ * takes that city under any of its names, but not another city of that name in
+ * a different state. Entries the tables don't know still match as plain words,
+ * as before.
  *
  * Remote roles come in two flavors:
  *   - Worldwide remote (e.g. "Remote", "Remote, Worldwide") — always eligible
@@ -385,9 +435,9 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
       ? [...job.namedCountries, ...unpinnedCountries(job)]
       : job.countries;
   const preferred =
-    (keywordRegex(prefs.preferred_locations)?.test(folded) ?? false) ||
-    sharesAny(job.cities, preferredPlaces.cities) ||
-    sharesAny(jobCountries, preferredPlaces.countries);
+    sharesCity(job, preferredPlaces.cities) ||
+    sharesAny(jobCountries, preferredPlaces.countries) ||
+    holdsEntry(folded, job, prefs.preferred_locations);
   const remote = job.remote;
   if (preferred) return { eligible: true, preferred, remote };
   if (!prefs.remote_ok || !remote) return { eligible: false, preferred, remote };
