@@ -23,6 +23,44 @@ import { boardFor } from "../lib/sources/index.js";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
+/** The options each command knows: `values` take one, `switches` don't. */
+const OPTIONS: Readonly<
+  Record<string, { readonly values: readonly string[]; readonly switches: readonly string[] }>
+> = {
+  list: { values: [], switches: ["--json", "--disabled"] },
+  count: { values: [], switches: [] },
+  add: { values: ["--name", "--url", "--api", "--employer-name"], switches: [] },
+  update: { values: ["--name", "--url", "--api", "--employer-name"], switches: [] },
+  delete: { values: ["--name"], switches: [] },
+  enable: { values: ["--name"], switches: [] },
+  disable: { values: ["--name"], switches: [] },
+  import: { values: [], switches: ["--dry-run"] },
+};
+
+/**
+ * Throws, in plain words, at the first argument that starts with a dash but isn't an option of the
+ * command. Without this, `import <file> --dryrun` or `delete --name X --dry-run` would write for
+ * real. An unknown command is left to the usage text.
+ */
+function refuseUnknownFlags(command: string, args: Args): void {
+  const options = Object.hasOwn(OPTIONS, command) ? OPTIONS[command] : undefined;
+  if (options === undefined) return;
+  const known = [...options.values, ...options.switches];
+  const [unknown] = args.unknownFlags(known);
+  if (unknown === undefined) return;
+  const equals = unknown.indexOf("=");
+  const flag = equals === -1 ? unknown : unknown.slice(0, equals);
+  if (equals !== -1 && options.values.includes(flag)) {
+    const value = unknown.slice(equals + 1);
+    throw new Error(`Write "${flag} ${value}", with a space, not "${unknown}". Nothing was done.`);
+  }
+  if (equals !== -1 && options.switches.includes(flag)) {
+    throw new Error(`"${flag}" takes no value: write just "${flag}". Nothing was done.`);
+  }
+  const list = known.length === 0 ? "It has none." : `Its options: ${known.join(", ")}.`;
+  throw new Error(`"${unknown}" isn't an option of "${command}". ${list} Nothing was done.`);
+}
+
 function required(args: Args, name: string): string {
   const v = args.get(name);
   if (!v) {
@@ -165,6 +203,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const sub = argv[0];
   const args = new Args(argv.slice(1));
+  refuseUnknownFlags(sub ?? "", args);
 
   switch (sub) {
     case "list":
