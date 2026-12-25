@@ -77,10 +77,13 @@ const GROUP_SPACE = /[ \u00a0\u202f\u2009]/;
 /** A ".", "," or apostrophe before exactly three digits: a grouping mark ("100,000"). */
 const GROUPING_MARK = /[.,'’](?=\d{3}(?!\d))/;
 /**
- * The word right after a number, or after its "+" ("25+ LPA"): "k", "lakh", "Mio.". It ends where the script changes, so the "K"
- * of "15K以上" is one; the scales in other scripts are single letters, which Tables.cjkScale reads.
+ * The word right after a number, or after its "+" ("25+ LPA"): "k", "lakh", "Mio.". It ends where
+ * the script changes, so the "K" of "15K以上" is one; the scales in other scripts are single
+ * letters, which Tables.cjkScale reads.
  */
 const SCALE_WORD = /^\+?\s?(\p{Script=Latin}+)(\.)?(?![\p{Script=Latin}\p{N}])/u;
+/** The "/-" that ends a price in India ("₹50,000/-"), unless another amount follows it. */
+const PRICE_END = /^\s?\/\p{Pd}(?!\s?[\p{Sc}\p{N}])/u;
 /** Three capitals; a digit may follow, so "USD120k" and "SGD8k" read. */
 const ISO_CODE = /(?<![\p{L}\p{N}])[A-Z]{3}(?!\p{L})/gu;
 /** The three capitals that end a text, with nothing letter-like before them. */
@@ -142,6 +145,10 @@ interface Tables {
   betweenLast: RegExp;
   /** Any period word at the start of folded text, after spaces or a "+"; the word is group 1. */
   periodRightAfter: RegExp;
+  /** A word that counts only right after an amount, after a slash (group 1) or in brackets (2). */
+  periodSetOff: RegExp;
+  /** Every word that counts only right after an amount, wherever it is. */
+  periodOnlyAfter: RegExp;
   /** A period word anywhere, leaving out the ones that count only right after an amount. */
   periodAnywhere: RegExp;
   periodOf: Map<string, PayPeriod>;
@@ -262,6 +269,7 @@ function getTables(): Tables {
   }
   const periodWords = [...periodOf.keys()];
   const rightAfterOnly = new Set(PAY_PERIOD_RIGHT_AFTER_WORDS.map(foldText));
+  const onlyAfter = periodAlternation([...rightAfterOnly]);
 
   tables = {
     marks,
@@ -279,6 +287,8 @@ function getTables(): Tables {
     betweenAnd: new Set(PAY_BETWEEN_AND_WORDS.map(foldText)),
     betweenLast: new RegExp(`(?:${unicodeWordPattern(PAY_BETWEEN_WORDS).source})$`, "u"),
     periodRightAfter: new RegExp(`^[+\\s]*(${periodAlternation(periodWords)})`, "u"),
+    periodSetOff: new RegExp(`^(?:\\/\\s?(${onlyAfter})|[([]\\s?(${onlyAfter})\\s?[)\\]])`, "u"),
+    periodOnlyAfter: new RegExp(onlyAfter, "gu"),
     periodAnywhere: new RegExp(
       periodAlternation(periodWords.filter((word) => !rightAfterOnly.has(word))),
       "u",
@@ -340,7 +350,7 @@ function numberValue(written: string, scaled: boolean): number | null {
 export interface Amount {
   /** Where the digits start. */
   start: number;
-  /** Where the amount ends, after its scale word when it has one. */
+  /** Where the amount ends, after its scale word and "/-" when it has them. */
   end: number;
   /** The value, scale included. */
   value: number;
@@ -349,6 +359,8 @@ export interface Amount {
   multiplier: number;
   /** The scale word, folded, when there is one. */
   scale?: string;
+  /** Written like a retirement plan's name ("401k"): an amount only as one end of a range. */
+  planName?: boolean;
 }
 
 /** A number in the text, with its amount unless it is a count or one this doesn't read. */
@@ -460,15 +472,9 @@ function rangeBetween(t: string, first: NumberRead, second: NumberRead, tab: Tab
   return tab.ranges.has(foldText(between.replace(CJK_LETTERS_FIRST, "")));
 }
 
-/**
- * Whether a retirement plan's name starts here ("401(k)"). With a currency right before it, or as
- * the end of a range ("$380k-401k", "380k to 401k"), it is an amount; "$120k-401(k)" is no range.
- */
+/** Whether a retirement plan's name starts here ("401(k)"). After a currency it is an amount. */
 function isRetirementPlan(t: string, start: number, tab: Tables): boolean {
-  const name = tab.retirementPlan.exec(t.slice(start, start + 8))?.[0];
-  if (name === undefined) return false;
-  const endsRange = /\p{N}k?(?:\p{Pd}|\s+to\s+)$/iu.test(t.slice(Math.max(0, start - 8), start));
-  if (endsRange && !name.includes("(")) return false;
+  if (!tab.retirementPlan.test(t.slice(start, start + 8))) return false;
   const before = t.slice(0, start).trimEnd();
   return !/\p{Sc}$/u.test(before) && !isCurrencyCode(ISO_CODE_AT_END.exec(before)?.[1]);
 }
@@ -490,7 +496,6 @@ function readAmounts(t: string, tab: Tables): Amount[] {
     if (/^\s?%/.test(after)) continue;
     if (t.charAt(start - 1) === "." && !followsDottedMark(t, start, tab)) continue;
     if (LETTER.test(t.charAt(start - 1)) && insideWord(t, start, marks)) continue;
-    if (isRetirementPlan(t, start, tab)) continue;
 
     let end = numberEnd;
     let multiplier = 1;
@@ -505,6 +510,10 @@ function readAmounts(t: string, tab: Tables): Amount[] {
         end = numberEnd + word[0].length;
       }
     }
+
+    // "401(k)" and "403b" are always the plan. "401k" may end a range: readMoney decides.
+    const planName = isRetirementPlan(t, start, tab);
+    if (planName && scale !== "k") continue;
 
     // A Han, kana or Hangul letter straight after the amount that is no scale or currency mark
     // makes it a count ("3年", "2名") or a number this doesn't read ("500千円"): no amount. After
@@ -541,7 +550,10 @@ function readAmounts(t: string, tab: Tables): Amount[] {
     // exact already, and rounding would change a 16-digit one.
     const value = multiplier === 1 ? written : Number((written * multiplier).toPrecision(15));
     if (!Number.isFinite(value) || value > Number.MAX_SAFE_INTEGER) continue;
-    const amount = { start, end, value, written, multiplier, ...(scale ? { scale } : {}) };
+    end += PRICE_END.exec(t.slice(end))?.[0].length ?? 0;
+    const amount: Amount = { start, end, value, written, multiplier };
+    if (scale !== undefined) amount.scale = scale;
+    if (planName) amount.planName = true;
     numbers.push({ start, end, amount });
   }
 
@@ -702,13 +714,48 @@ function dropCodeWords(t: string, reading: Reading, codeWords: ReadonlySet<strin
   };
 }
 
+/**
+ * Whether the "401k" at `index` is an amount: one end of a range ("401k-450k", "380k - 401k"). A
+ * spaced dash also separates the items of a list, so when another word or item follows, "401k"
+ * after one is the plan: "$120k - 401k match".
+ */
+function endsRange(
+  t: string,
+  amounts: readonly Amount[],
+  index: number,
+  occurrences: readonly Occurrence[],
+  tab: Tables,
+): boolean {
+  const joined = (first: Amount | undefined, second: Amount | undefined): boolean =>
+    first !== undefined &&
+    second !== undefined &&
+    // "401k - 4 weeks off": a small number is a count.
+    Math.min(first.value, second.value) >= 100 &&
+    joinsAsRange(t, first, second, occurrences, tab);
+  const amount = amounts[index];
+  if (!amount) return false;
+  if (joined(amount, amounts[index + 1])) return true;
+  if (!joined(amounts[index - 1], amount)) return false;
+  if (!/\s[\p{Pd}\u2212]\s$/u.test(t.slice(0, amount.start))) return true;
+  const rest = t.slice(amount.end);
+  return (
+    !/^(?:\s\p{Pd}\s|[\s,;&/]*\p{L})/u.test(rest) ||
+    tab.periodRightAfter.test(foldText(rest)) ||
+    occurrences.some(({ start }) => start === amount.end || start === amount.end + 1)
+  );
+}
+
 /** Steps shared by parseSalary and mentionsMoney: the amounts in the text and every currency mark. */
 function readMoney(t: string): Reading {
   if (!/\d/.test(t)) return { amounts: [], occurrences: [], next: new Map() };
   const tab = getTables();
-  const amounts = readAmounts(t, tab);
+  const found = readAmounts(t, tab);
+  let occurrences = found.length === 0 ? [] : readOccurrences(t, found, tab);
+  const amounts = found.filter(
+    (amount, index) => !amount.planName || endsRange(t, found, index, occurrences, tab),
+  );
   if (amounts.length === 0) return { amounts, occurrences: [], next: new Map() };
-  const occurrences = readOccurrences(t, amounts, tab);
+  if (amounts.length < found.length) occurrences = readOccurrences(t, amounts, tab);
   const reading = {
     amounts,
     occurrences,
@@ -803,7 +850,8 @@ function sameCurrency(
 /**
  * The pay period the text states. A period word right after an amount read, its scale or its
  * currency wins ("Pittsburgh, PA - $55/hr" is hourly). Else the first period word anywhere, but
- * the ones that are also everyday text ("pa", "pm") count only right after.
+ * the ones that are also everyday text ("pa", "pm") count only right after, where a slash or
+ * brackets may set them off ("£5,000 (pm)") when the text has no other period word.
  */
 function readPeriod(
   t: string,
@@ -812,16 +860,23 @@ function readPeriod(
   tab: Tables,
 ): PayPeriod | undefined {
   if (amounts.some((amount) => amount.scale === "lpa")) return "year";
-  for (const amount of read) {
-    let end = amount.end;
+  const after = read.map(({ end }) => {
     const mark = occurrences.find(
       (o) => o.start === end || (o.start === end + 1 && t.charAt(end) === " "),
     );
-    if (mark) end = mark.end;
-    const word = tab.periodRightAfter.exec(foldText(t.slice(end)))?.[1];
-    if (word !== undefined) return tab.periodOf.get(word);
-  }
-  const word = tab.periodAnywhere.exec(foldText(t))?.[0];
+    return foldText(t.slice(mark ? mark.end : end));
+  });
+  const firstMatch = (pattern: RegExp): string | undefined => {
+    for (const text of after) {
+      const match = pattern.exec(text);
+      if (match) return match[1] ?? match[2];
+    }
+    return undefined;
+  };
+  const word =
+    firstMatch(tab.periodRightAfter) ??
+    tab.periodAnywhere.exec(foldText(t))?.[0] ??
+    firstMatch(tab.periodSetOff);
   return word === undefined ? undefined : tab.periodOf.get(word);
 }
 
@@ -842,12 +897,21 @@ export function valueInRange(end: Amount, other: Amount): number {
   return Number((end.written * multiplier).toPrecision(15));
 }
 
+/** The second amount, when the first two are the ends of one range. */
+function rangeEnd(t: string, { amounts, occurrences, next }: Reading): Amount | undefined {
+  const [first, second] = amounts;
+  if (!first || !second || !joinsAsRange(t, first, second, occurrences, getTables())) {
+    return undefined;
+  }
+  return sameCurrency(next.get(first), next.get(second)) ? second : undefined;
+}
+
 /** Amounts, currency and period from salary text in any common style; null when it has no amount. */
 export function parseSalary(text: string, defaultCurrency?: string | null): Salary | null {
   if (typeof text !== "string") return null;
   const t = prepare(text);
   const reading = readMoney(t);
-  const { amounts, occurrences, next } = reading;
+  const { amounts, occurrences } = reading;
   const first = amounts[0];
   if (!first) return null;
 
@@ -856,12 +920,8 @@ export function parseSalary(text: string, defaultCurrency?: string | null): Sala
   let min: number | undefined;
   let max: number | undefined;
 
-  const second = amounts[1];
-  if (
-    second &&
-    joinsAsRange(t, first, second, occurrences, tab) &&
-    sameCurrency(next.get(first), next.get(second))
-  ) {
+  const second = rangeEnd(t, reading);
+  if (second) {
     read.push(second);
     const low = valueInRange(first, second);
     min = Math.min(low, second.value);
@@ -910,17 +970,22 @@ export function mentionsDayOrWeek(text: string): boolean {
 let periodWords: RegExp | undefined;
 let rangeWords: RegExp | undefined;
 
-/** Whether text has letters or digits besides its amounts, currencies and period words. */
-function saysMore(t: string, { amounts, occurrences }: Reading, allowRangeWords: boolean): boolean {
-  periodWords ??= anyOf(
-    [...PAY_PERIODS.flatMap((period) => PAY_PERIOD_WORDS[period]), ...PAY_DAY_WEEK_WORDS],
-    "gu",
-  );
+/** The text with spaces in place of its amounts and currencies, so positions stay the same. */
+function blankMoney(t: string, { amounts, occurrences }: Reading): string {
   let rest = t;
   for (const { start, end } of [...amounts, ...occurrences]) {
     rest = rest.slice(0, start) + " ".repeat(end - start) + rest.slice(end);
   }
-  rest = foldText(rest).replace(periodWords, " ");
+  return rest;
+}
+
+/** Whether text has letters or digits besides its amounts, currencies and period words. */
+function saysMore(t: string, reading: Reading, allowRangeWords: boolean): boolean {
+  periodWords ??= anyOf(
+    [...PAY_PERIODS.flatMap((period) => PAY_PERIOD_WORDS[period]), ...PAY_DAY_WEEK_WORDS],
+    "gu",
+  );
+  let rest = foldText(blankMoney(t, reading)).replace(periodWords, " ");
   if (allowRangeWords) {
     rangeWords ??= anyOf(
       [
@@ -937,12 +1002,17 @@ function saysMore(t: string, { amounts, occurrences }: Reading, allowRangeWords:
   return /[\p{L}\p{N}]/u.test(rest);
 }
 
-/** Whether text states a salary and nothing else: "€70k a year" does, "€70k + equity" doesn't. */
+/**
+ * Whether text states one amount or one range and nothing else: "€70k a year" does, "€70k + equity"
+ * doesn't, and nor does "€70k, 4-day week", whose "4" is no pay.
+ */
 export function isOnlySalary(text: string): boolean {
   if (typeof text !== "string" || text.normalize("NFKC").length > MAX_TEXT_LENGTH) return false;
   const t = prepare(text);
   const reading = readMoney(t);
-  return reading.amounts.length > 0 && !saysMore(t, reading, true);
+  const { length } = reading.amounts;
+  const one = length === 1 || (length === 2 && rangeEnd(t, reading) !== undefined);
+  return one && !saysMore(t, reading, true);
 }
 
 /** Why text typed in an amount box can't be used. */
@@ -969,6 +1039,9 @@ export function readTypedAmount(
   const reading = readMoney(t);
   const [amount] = reading.amounts;
   if (!amount) return "amount";
+  // "-5", "-$5" and "$-5" are below zero. After a word a dash is only a dash: "Monthly - 5000".
+  const rest = blankMoney(t, reading);
+  if (/^\s*[\p{Pd}\u2212]\s*$/u.test(rest.slice(0, amount.start))) return "amount";
   if (reading.amounts.length > 1) return "one";
   if (mentionsDayOrWeek(t)) return "otherPeriod";
   // Range words are more text here: "up to 120k", and "au" (French) would hide "AU $120k".
@@ -976,8 +1049,12 @@ export function readTypedAmount(
   if (reading.occurrences.some(({ codes }) => currency === null || !codes.includes(currency))) {
     return "otherCurrency";
   }
-  const stated = readPeriod(t, reading, [amount], getTables());
-  return stated !== undefined && stated !== period ? "otherPeriod" : amount;
+  const tab = getTables();
+  const stated = readPeriod(t, reading, [amount], tab);
+  if (stated !== undefined && stated !== period) return "otherPeriod";
+  // A box holds nothing but pay, so "pm" is the period wherever it stands: "£5,000, pm".
+  const words = foldText(rest).match(tab.periodOnlyAfter) ?? [];
+  return words.every((word) => tab.periodOf.get(word) === period) ? amount : "otherPeriod";
 }
 
 let formatters: Map<string, Intl.NumberFormat> | undefined;

@@ -17,7 +17,9 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 });
 
 import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
+import { PAY_PERIODS } from "../src/lib/money.js";
 import type { Compensation } from "../src/lib/profile-store.js";
+import { PAY_PERIOD_WORDS } from "../src/lib/world-words.js";
 import { SalaryFields } from "../web/components/salary-fields.tsx";
 import {
   compensationFromDraft,
@@ -99,6 +101,12 @@ describe("salaryDraft", () => {
       "GB",
       "GBP",
       { from: "", to: "", currency: "GBP", period: "year" },
+    ],
+    [
+      { target_range: "₹50,000/- pm" },
+      "IN",
+      "INR",
+      { from: "50,000", to: "", currency: "INR", period: "month" },
     ],
     [
       { target_range: "25+ LPA" },
@@ -253,9 +261,22 @@ describe("compensationFromDraft, reading a box", () => {
     ["25 LPA", "INR", "month", "otherPeriod"],
     ["£500/day", "GBP", "year", "otherPeriod"],
     ["$2,000 a week", "USD", "month", "otherPeriod"],
+    ["₹50,000/- pm", "INR", "year", "otherPeriod"],
+    ["Rs. 50,000/-p.m.", "INR", "year", "otherPeriod"],
+    ["₹12,00,000/- pa", "INR", "month", "otherPeriod"],
+    ["£5,000 (pm)", "GBP", "year", "otherPeriod"],
+    ["£5,000/pm", "GBP", "year", "otherPeriod"],
+    ["£5,000, pm", "GBP", "year", "otherPeriod"],
+    ["pm 5000", "GBP", "year", "otherPeriod"],
     ["lots", "USD", "year", "amount"],
     ["10%", "USD", "year", "amount"],
     ["401k", "USD", "year", "amount"],
+    // Pay is never below zero, and the minus isn't dropped without a word.
+    ["-5", "USD", "hour", "amount"],
+    ["-$5", "USD", "hour", "amount"],
+    ["$-5", "USD", "hour", "amount"],
+    ["CAD $-5", "CAD", "hour", "amount"],
+    ["− 120k", "USD", "year", "amount"],
     // Above Number.MAX_SAFE_INTEGER.
     ["9007199254740992", "USD", "year", "amount"],
     ["99999999 billion", "USD", "year", "amount"],
@@ -279,12 +300,33 @@ describe("compensationFromDraft, reading a box", () => {
     ["25 LPA", "INR", "year", 2500000],
     ["120k+", "USD", "year", 120000],
     ["500万円", "JPY", "year", 5000000],
+    ["₹50,000/- pm", "INR", "month", 50000],
+    ["₹12,00,000/-", "INR", "year", 1200000],
+    ["£5,000 (pm)", "GBP", "month", 5000],
+    ["£5,000, pm", "GBP", "month", 5000],
+    // Dashes that aren't a minus.
+    ["CHF 120'000.–", "CHF", "year", 120000],
+    ["120.000,- €", "EUR", "year", 120000],
+    ["Monthly - 5000", "USD", "month", 5000],
   ];
   it.each(TAKEN)("takes %s with %s and %s", (from, currency, period, amount) => {
     expect(typed(from, currency, period)).toEqual({
       ok: true,
       compensation: { min_amount: amount, currency_code: currency, currency, period },
     });
+  });
+
+  it("never drops a period word that isn't the one chosen", () => {
+    for (const period of PAY_PERIODS) {
+      for (const word of PAY_PERIOD_WORDS[period]) {
+        for (const beside of [" ", "", "/", " / ", " (", ", ", "/- ", " - ", ". "]) {
+          const text = `₹50,000${beside}${word}${beside === " (" ? ")" : ""}`;
+          for (const chosen of PAY_PERIODS) {
+            if (chosen !== period) expect(typed(text, "INR", chosen).ok, text).toBe(false);
+          }
+        }
+      }
+    }
   });
 
   it("shares a scale between the boxes, as the same range in text would", () => {
@@ -365,10 +407,26 @@ describe("compensationToSave", () => {
   });
 
   it("keeps old text that says more than the salary, as the note", () => {
-    for (const target_range of ["€70k + equity", "₹45–55 LPA or €75k", "Competitive"]) {
+    for (const target_range of [
+      "€70k + equity",
+      "₹45–55 LPA or €75k",
+      "Competitive",
+      "$180k, 4-day week",
+      "€70k, 4-day week",
+      "£500 a day, 3 days a week",
+    ]) {
       expect(save({ target_range }, { from: "90,000", to: "" }), target_range).toMatchObject({
         ok: true,
         compensation: { target_range, min_amount: 90000 },
+      });
+    }
+  });
+
+  it("drops old text that says nothing but a salary when the amounts change", () => {
+    for (const target_range of ["€70k", "$180k–$220k", "₹45–55 LPA", "£500/day", "₹50,000/- pm"]) {
+      expect(save({ target_range }, { from: "90,000", to: "" }), target_range).toMatchObject({
+        ok: true,
+        compensation: { target_range: "", min_amount: 90000 },
       });
     }
   });
