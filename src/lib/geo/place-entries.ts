@@ -75,9 +75,40 @@ function countryOf(text: string): string | null {
   return countryFromName(text) ?? (COUNTRY_CODES.includes(code) ? code : null);
 }
 
+/** The two-letter code a part of a location is, in capitals: "TX" for "tx 78701"; else null. */
+function codeOf(part: string): string | null {
+  const code = CODE_PART.exec(part)?.[1];
+  return code !== undefined && isBareCode(code) ? code.toUpperCase() : null;
+}
+
 /** True for a code in capitals that is both a country's and a state's: "DE", "IN", "CO". */
 function isCountryAndState(code: string): boolean {
   return COUNTRY_CODES.includes(code) && subdivisionCountriesForCode(code).length > 0;
+}
+
+/**
+ * The code typed after a town no table knows, when it may be a country's or a state's: "DE" for
+ * "ulm, de". Null when the code or the town leaves no doubt ("dublin, oh", "berlin, de").
+ */
+export function openCode(entry: string): string | null {
+  const [town = "", part = "", ...more] = entry.split(",");
+  const code = codeOf(part.trim());
+  if (code === null || more.length > 0 || !isCountryAndState(code)) return null;
+  return citiesNamed(town).length > 0 ? null : code;
+}
+
+/**
+ * A listed place with the codes after its first comma in capitals, as the place tables read them.
+ * Typed places are stored in lower case, and "dublin, oh" would otherwise be Dublin in Ireland. An
+ * open code stays as it is, since in capitals it would read as the US state's.
+ */
+export function withCodesInCapitals(entry: string): string {
+  if (openCode(entry) !== null) return entry;
+  const [lead = "", ...rest] = entry.split(",");
+  return [
+    lead,
+    ...rest.map((part) => (codeOf(part.trim()) === null ? part : part.toUpperCase())),
+  ].join(",");
 }
 
 /** What to store for a state so that it reads as that state and nothing else. */
@@ -142,10 +173,6 @@ export function placeEntries(location: string | undefined, country?: string): st
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part.length > 1);
-  const codeOf = (part: string): string | null => {
-    const code = CODE_PART.exec(part)?.[1];
-    return code !== undefined && isBareCode(code) ? code.toUpperCase() : null;
-  };
   if (!parts.some((part) => codeOf(part) !== null)) return parts;
 
   const info = placeInfo(parts.map((part) => codeOf(part) ?? part).join(", "));

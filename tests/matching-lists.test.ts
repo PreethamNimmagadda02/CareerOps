@@ -308,3 +308,24 @@ describe("a listed town no table knows", () => {
     expect(match(["berlin"], "Remote - Ulm", ["Ulm, Germany"]).eligible).toBe(true);
   });
 });
+
+describe("a code typed after its city", () => {
+  // The profile form stores what was typed in lower case.
+  it.each([
+    ["dublin, oh", ["Dublin, OH", "Dublin, Ohio"], ["Dublin, Ireland", "Dublin"]],
+    ["dublin, oh 43017", ["Dublin, OH"], ["Dublin, Ireland"]],
+    ["paris, tx, usa", ["Paris, TX", "Remote - US"], ["Paris, France", "Remote - France"]],
+    ["london, on", ["London, ON", "London, Ontario, Canada"], ["London", "London, UK"]],
+    ["richmond, bc", ["Richmond, BC", "Richmond, British Columbia"], ["Richmond, VA"]],
+    ["perth, wa", ["Perth", "Perth, Western Australia"], ["Seattle, WA"]],
+    ["berlin, de", ["Berlin", "Remote - Germany"], ["Dover, DE", "Remote - US"]],
+    ["bangalore, in", ["Bengaluru, Karnataka", "Remote - India"], ["Gary, IN", "Remote - US"]],
+    ["tel aviv, il", ["Tel Aviv", "Remote - Israel"], ["Chicago, IL"]],
+    // The tables don't know the town, and the code may be a country's or a state's.
+    ["ulm, de", ["Ulm", "Ulm, Germany"], ["Dover, DE", "Hamburg"]],
+    ["nashik, in", ["Nashik", "Nashik, Maharashtra"], ["Gary, IN", "Pune"]],
+  ])("reads the code of %s", (typed, mine, others) => {
+    for (const job of mine) expect(match([typed], job).eligible, job).toBe(true);
+    for (const job of others) expect(match([typed], job).eligible, job).toBe(false);
+  });
+});

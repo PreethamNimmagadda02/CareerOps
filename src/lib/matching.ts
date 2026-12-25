@@ -2,7 +2,7 @@ import type { EngineeringMatch, Job, LocationMatch } from "../types.js";
 import { countryFromName, countryName } from "./geo/countries.js";
 import { CITY_CODES } from "./geo/cities.js";
 import { foldText, foldTextKeepingCase, unicodeWordPattern } from "./geo/fold.js";
-import { isBareCode, unknownTown } from "./geo/place-entries.js";
+import { isBareCode, openCode, unknownTown, withCodesInCapitals } from "./geo/place-entries.js";
 import {
   citySubdivisions,
   eitherSubdivisions,
@@ -12,7 +12,11 @@ import {
   unpinnedCountries,
 } from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
-import { subdivisionIdForCode, subdivisionsNamed } from "./geo/subdivisions.js";
+import {
+  subdivisionCountriesForCode,
+  subdivisionIdForCode,
+  subdivisionsNamed,
+} from "./geo/subdivisions.js";
 import type { MatchingPrefs } from "./profile-store.js";
 import { EXCLUSION_WORDS, HYPHENATED_WORK_WORDS } from "./world-words.js";
 
@@ -213,15 +217,30 @@ function listedState(id: string): ListedState {
   };
 }
 
-/** The town an entry lists with its country or state, when no table knows it ("Ulm, Germany"). */
-function townOf(entry: string, info: PlaceInfo): ListedTown | null {
+/**
+ * The town an entry lists with its country or state, when no table knows it ("Ulm, Germany"): one
+ * reading, or one for each place its code may be: "gary, in" is in Indiana or in India.
+ */
+function townsOf(entry: string, info: PlaceInfo): ListedTown[] {
   const town = unknownTown(entry, info);
-  if (town === null) return null;
-  return {
-    name: unicodeWordPattern([town]),
-    countries: [...info.namedCountries, ...unpinnedCountries(info)],
-    states: namedSubdivisions(info),
-  };
+  if (town === null) return [];
+  const name = unicodeWordPattern([town]);
+  const code = openCode(entry);
+  if (code === null) {
+    const countries = [...info.namedCountries, ...unpinnedCountries(info)];
+    return [{ name, countries, states: namedSubdivisions(info) }];
+  }
+  const inStates = subdivisionCountriesForCode(code).map((country) => ({
+    name,
+    countries: [country],
+    states: [subdivisionIdForCode(country, code)].filter((id) => id !== undefined),
+  }));
+  return [{ name, countries: [code], states: [] }, ...inStates];
+}
+
+/** A listed place as the tables read it, whatever case its code was typed in. */
+function listedInfo(entry: string): PlaceInfo {
+  return placeInfo(withCodesInCapitals(entry));
 }
 
 /**
@@ -278,13 +297,12 @@ function placesOf(list: string[]): ListedPlaces {
       for (const member of members) inRegions.add(member);
       continue;
     }
-    const info = placeInfo(entry);
+    const info = listedInfo(entry);
     for (const city of info.cities) {
       cities.set(city, eitherSubdivisions(cities.get(city), citySubdivisions(info, city)));
     }
     for (const id of statesNamedBy(entry, info)) states.add(id);
-    const town = townOf(entry, info);
-    if (town !== null) towns.push(town);
+    towns.push(...townsOf(entry, info));
     for (const place of placedIn(entry, info, listed)) placed.add(place);
     for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
   }
@@ -348,7 +366,7 @@ function sharesCity(job: PlaceInfo, listed: ReadonlyMap<string, readonly string[
 
 /** True when the entry names cities, and the job is in another state's city of each name. */
 function namesOtherCity(entry: string, job: PlaceInfo): boolean {
-  const info = placeInfo(entry);
+  const info = listedInfo(entry);
   return (
     info.cities.length > 0 &&
     info.cities.every(
