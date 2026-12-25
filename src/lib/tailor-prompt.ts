@@ -44,7 +44,7 @@ const RULES = [
   "RULES",
   `1. Every line you write comes from exactly one CV line. Put that line's path in "source", for example "summary" or "experience[2].highlights[1]".`,
   "2. You may choose which lines to keep, reorder them, shorten them, and reword them using the job description's words when they mean the same thing.",
-  "3. Never add a fact that isn't in the cited line: no new numbers, percentages, dates, team sizes, tools, technologies, products, employers, titles, certifications or results.",
+  "3. Never add a fact that isn't in the cited line: no new numbers, percentages, dates, team sizes, tools, technologies, products, employers, titles, certifications or results. That includes facts about the candidate: never write that they are open to relocating, remote work or travel, or say anything about their citizenship, right to work, visa, clearance, pay or availability, unless the cited line says it.",
   "4. Copy every number exactly as the cited line has it, whether it is written in digits or in words. Don't round, convert or combine numbers, and don't write a number in words that the cited line gives in digits, or the other way round.",
   "5. Name a tool, technology or skill only if it appears somewhere in the CV. If the job asks for something the CV doesn't show, leave it out, and don't hint that the candidate has it.",
   "6. A highlight in experience entry N must cite a line from experience[N]. Never move work to another job.",
@@ -178,9 +178,21 @@ function tryParse(text: string): { value: unknown } | null {
 }
 
 /**
- * Turn the model's reply into an object. Tolerates a markdown fence (whole or cut off) and a
- * sentence before or after the JSON. A reply cut off mid-object never balances, so it fails
- * here rather than half-parsing.
+ * The two slips the model makes in the shape it was asked for, mended: no closing quote on a
+ * highlight's source (`"experience[0].highlights[1]}`) and no closing bracket on the list of jobs
+ * (`}]},"skills"`). Only for text that isn't JSON as it stands. Nothing is guessed: the result
+ * still has to parse, and `verifyTailoredCv` still checks every line of it.
+ */
+function mendReply(text: string): string {
+  return text
+    .replace(/("experience\[\d+\]\.highlights\[\d+\])(?=\s*[}\],])/g, '$1"')
+    .replace(/(\]\s*\})(\s*,\s*"skills"\s*:)/, "$1]$2");
+}
+
+/**
+ * Turn the model's reply into an object. Tolerates a markdown fence (whole or cut off), a
+ * sentence before or after the JSON, and the slips `mendReply` knows. A reply cut off mid-object
+ * never balances, so it fails here rather than half-parsing.
  */
 export function parseTailoredJson(raw: string): ParsedReply {
   const unreadable: ParsedReply = { ok: false, error: TAILOR_ERRORS.unreadable };
@@ -194,8 +206,8 @@ export function parseTailoredJson(raw: string): ParsedReply {
     if (text.endsWith(FENCE)) text = text.slice(0, -FENCE.length).trim();
   }
 
-  const parsed =
-    tryParse(text) ?? tryParse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  const object = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+  const parsed = tryParse(text) ?? tryParse(object) ?? tryParse(mendReply(object));
   const value = parsed?.value;
   if (typeof value !== "object" || value === null || Array.isArray(value)) return unreadable;
   return { ok: true, value };

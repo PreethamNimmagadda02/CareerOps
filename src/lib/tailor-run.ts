@@ -66,6 +66,9 @@ export interface RenderDeps {
 
 const FENCE = "`".repeat(3);
 
+/** How many times the model is asked for a draft when its reply can't be read. */
+const MAX_ASKS = 2;
+
 /** What a log may say about an error: its class, never its message (which can quote data). */
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : "unknown");
 
@@ -115,9 +118,10 @@ function failWith(
 
 /**
  * Draft a tailored résumé for one job: ask the model, verify every line against the CV and
- * save the result as the row's draft (`drafting` → `draft`). Any failure fails the row with a
- * plain error. If the row moved on meanwhile (the user tried again), nothing is saved and the
- * row is left alone.
+ * save the result as the row's draft (`drafting` → `draft`). A reply that can't be read is asked
+ * for once more: the same prompt usually gets a good one. Any other failure, or a second such
+ * reply, fails the row with a plain error. If the row moved on meanwhile (the user tried again),
+ * nothing is saved and the row is left alone.
  */
 export async function runTailor(
   userId: string,
@@ -158,20 +162,21 @@ export async function runTailor(
       company: app.company,
       role: app.role,
     });
-    let raw: string;
-    try {
-      raw = await deps.askModel(prompt);
-    } catch (err) {
-      deps.log(`⚠️  The AI call failed for ${where}: ${errorName(err)}`);
-      return await fail(TAILOR_ERRORS.aiFailed);
+    let draft: TailoredCv | null = null;
+    for (let ask = 1; ask <= MAX_ASKS && draft === null; ask += 1) {
+      if (ask > 1) deps.log("Asking the AI once more.");
+      let raw: string;
+      try {
+        raw = await deps.askModel(prompt);
+      } catch (err) {
+        deps.log(`⚠️  The AI call failed for ${where}: ${errorName(err)}`);
+        return await fail(TAILOR_ERRORS.aiFailed);
+      }
+      const parsed = parseTailoredJson(raw);
+      draft = parsed.ok ? coerceTailoredCv(parsed.value) : null;
+      if (draft === null) deps.log(describeUnreadableReply(raw));
     }
-
-    const parsed = parseTailoredJson(raw);
-    const draft = parsed.ok ? coerceTailoredCv(parsed.value) : null;
-    if (!draft) {
-      deps.log(describeUnreadableReply(raw));
-      return await fail(TAILOR_ERRORS.unreadable);
-    }
+    if (draft === null) return await fail(TAILOR_ERRORS.unreadable);
 
     const verified = verifyTailoredCv(draft, cv);
     const { reworded, putBack } = countChanges(verified);

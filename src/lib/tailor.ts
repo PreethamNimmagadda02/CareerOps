@@ -3,7 +3,8 @@
  *
  * The model may select, reorder, shorten and reword the user's CV lines, but never add a fact.
  * `verifyTailoredCv` enforces that before a draft is shown or rendered: every line must cite a
- * real CV line, and may not add a number, a tool or a name the CV doesn't have. A line that fails
+ * real CV line, and may not add a number, a tool or a name the CV doesn't have, nor a claim about
+ * the person (willing to relocate, allowed to work) the cited line doesn't make. A line that fails
  * goes back to its CV text with a `reverted:<reason>` flag. Lines the user typed (flag `yours`)
  * are theirs and pass untouched.
  *
@@ -19,6 +20,7 @@ import {
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "./skill-lexicon.js";
+import { claimSentences, findNewClaim } from "./tailor-claims.js";
 import { ISE_ENDINGS, IZE_ENDINGS, IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
 
 // ─── Types and constants ──────────────────────────────────────────────────────
@@ -715,7 +717,7 @@ export function coerceTailoredCv(value: unknown): TailoredCv | null {
   return readDraft(value, () => []);
 }
 
-const STORED_FLAG = /^(rewritten|yours|reverted:source|reverted:(number|term):.+)$/;
+const STORED_FLAG = /^(rewritten|yours|reverted:source|reverted:(number|term|claim):.+)$/;
 
 /** A draft read back from the database. It keeps the flags the server computed (and no others),
  *  so the review screen keeps its badges and the user's own lines stay theirs. */
@@ -725,6 +727,27 @@ export function readStoredDraft(value: unknown): TailoredCv | null {
       ? flags.filter((f): f is string => typeof f === "string" && STORED_FLAG.test(f))
       : [],
   );
+}
+
+// ─── Claims about the person ──────────────────────────────────────────────────
+
+/**
+ * What a line says about the person that its CV line doesn't, or null: a claim it doesn't make, or
+ * a name in such a claim it doesn't have ("Open to relocating to Chennai" from "Open to relocating
+ * to Berlin"), even when another line of the CV has it. A skill beside the claim is checked against
+ * the whole CV like any other.
+ */
+function newClaim(text: string, sourceText: string, summary: boolean): string | null {
+  const claim = findNewClaim(text, sourceText);
+  if (claim !== null) return claim;
+  for (const sentence of claimSentences(text)) {
+    const options = { cvCasedText: sourceText, summary };
+    const added = findUnknownTerms(sentence, sourceText.toLowerCase(), options).find(
+      (name) => !KNOWN_SKILLS.has(name.toLowerCase()),
+    );
+    if (added !== undefined) return added;
+  }
+  return null;
 }
 
 // ─── Verification ─────────────────────────────────────────────────────────────
@@ -737,7 +760,7 @@ interface CvTexts {
   cased: string;
 }
 
-/** Rules 3–6 for a line whose source resolved to `sourceText`. */
+/** Rules 3–7 for a line whose source resolved to `sourceText`. */
 function checkText(
   text: string,
   source: string,
@@ -757,6 +780,8 @@ function checkText(
   if (unknownTerm !== undefined) {
     return { text: sourceText, source, flags: [`reverted:term:${unknownTerm}`] };
   }
+  const claim = newClaim(text, sourceText, summary);
+  if (claim !== null) return { text: sourceText, source, flags: [`reverted:claim:${claim}`] };
   const flags = normaliseSpace(text) === normaliseSpace(sourceText) ? [] : ["rewritten"];
   return { text, source, flags };
 }
@@ -813,7 +838,8 @@ function verifySkills(skills: string[], cv: CV): string[] {
  * The draft with every line checked against the CV. Each line, first rule wins:
  * 1. `yours` → unchanged; 2. source doesn't resolve (or cites another job) → dropped, or the CV
  * summary flagged `reverted:source`; 3. empty → the CV text; 4. a new number → the CV text,
- * `reverted:number:<n>`; 5. an unknown term → the CV text, `reverted:term:<t>`; 6. kept, flagged
+ * `reverted:number:<n>`; 5. an unknown term → the CV text, `reverted:term:<t>`; 6. a claim about
+ * the person the cited line doesn't make → the CV text, `reverted:claim:<c>`; 7. kept, flagged
  * `rewritten` if it differs from the CV text. The result has one entry per CV job, in CV order.
  */
 export function verifyTailoredCv(draft: TailoredCv, cv: CV): TailoredCv {
@@ -942,8 +968,8 @@ export function describeFlag(flag: string): string | null {
   if (flag === "reverted:source") {
     return "Put back: the suggested line didn't match any line in your CV";
   }
-  const number = /^reverted:number:(.+)$/.exec(flag);
-  if (number) return `Put back: "${number[1]}" isn't in your original line`;
+  const added = /^reverted:(?:number|claim):(.+)$/.exec(flag);
+  if (added) return `Put back: "${added[1]}" isn't in your original line`;
   const term = /^reverted:term:(.+)$/.exec(flag);
   if (term) return `Put back: "${term[1]}" isn't in your CV`;
   return null;

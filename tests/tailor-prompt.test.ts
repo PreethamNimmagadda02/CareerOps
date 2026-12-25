@@ -196,6 +196,60 @@ describe("parseTailoredJson", () => {
     expect(parseTailoredJson(cut)).toEqual(UNREADABLE);
   });
 
+  // Shapes the model really sends: one quote or one bracket short, in the same two places.
+  it("reads a reply whose source paths have no closing quote", () => {
+    const reply = `{"summary":{"text":"Engineer","source":"summary"},"experience":[{"source":0,"highlights":[{"text":"Cut costs","source":"experience[0].highlights[0]"},{"text":"Own 11 models","source":"experience[0].highlights[1]}]},{"source":1,"highlights":[{"text":"Weekly forecasts","source":"experience[1].highlights[0]}]}],"skills":["Python"]}`;
+    expect(() => JSON.parse(reply)).toThrow();
+    expect(parseTailoredJson(reply)).toEqual({
+      ok: true,
+      value: {
+        summary: { text: "Engineer", source: "summary" },
+        experience: [
+          {
+            source: 0,
+            highlights: [
+              { text: "Cut costs", source: "experience[0].highlights[0]" },
+              { text: "Own 11 models", source: "experience[0].highlights[1]" },
+            ],
+          },
+          {
+            source: 1,
+            highlights: [{ text: "Weekly forecasts", source: "experience[1].highlights[0]" }],
+          },
+        ],
+        skills: ["Python"],
+      },
+    });
+    expect(parseTailoredJson(`${FENCE}json\n${reply}\n${FENCE}`).ok).toBe(true);
+    expect(parseTailoredJson(`Here you go:\n${reply}\nHope this helps.`).ok).toBe(true);
+  });
+
+  it("reads a reply that never closes its list of jobs", () => {
+    const reply = `{"summary":{"text":"Engineer","source":"summary"},"experience":[{"source":0,"highlights":[{"text":"Built pipelines","source":"experience[0].highlights[0]"}]},"skills":["Go"]}`;
+    expect(() => JSON.parse(reply)).toThrow();
+    expect(parseTailoredJson(reply)).toEqual({
+      ok: true,
+      value: {
+        summary: { text: "Engineer", source: "summary" },
+        experience: [
+          {
+            source: 0,
+            highlights: [{ text: "Built pipelines", source: "experience[0].highlights[0]" }],
+          },
+        ],
+        skills: ["Go"],
+      },
+    });
+    const both = reply.replace('highlights[0]"}', "highlights[0]}");
+    expect(parseTailoredJson(both).ok).toBe(true);
+  });
+
+  it("never touches a reply that is valid as it stands", () => {
+    const text = 'Wrote docs on highlights[0]} and ]},"skills" in JSON';
+    const reply = JSON.stringify({ summary: { text, source: "summary" }, experience: [] });
+    expect(parseTailoredJson(reply)).toEqual({ ok: true, value: JSON.parse(reply) });
+  });
+
   it("fails cleanly on an empty reply or a JSON array", () => {
     expect(parseTailoredJson("  ")).toEqual(UNREADABLE);
     expect(parseTailoredJson("[1,2]")).toEqual(UNREADABLE);

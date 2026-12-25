@@ -24,6 +24,7 @@ import {
   KNOWN_SKILLS,
   RESUME_VERBS,
 } from "../src/lib/skill-lexicon.js";
+import { findNewClaim } from "../src/lib/tailor-claims.js";
 import { CV_FIXTURE, line, VERIFIED } from "./fixtures/tailor.js";
 
 const HIGHLIGHT_PATH = /^experience\[(\d+)\]\.highlights\[(\d+)\]$/;
@@ -967,6 +968,121 @@ describe("verifyTailoredCv: scales and units on a number (I2)", () => {
     expect(describeFlag("reverted:number:30x")).toBe(
       'Put back: "30x" isn\'t in your original line',
     );
+  });
+});
+
+describe("verifyTailoredCv: claims about the person", () => {
+  // The CV names Chennai (a school), India and Canada, so the words alone aren't unknown.
+  const person = (summary: string): CV => ({
+    ...CV_FIXTURE,
+    summary,
+    education: [
+      { degree: "BTech", institution: "Anna University, Chennai, India", period: "2016" },
+    ],
+    experience: [
+      { ...CV_FIXTURE.experience[0], location: "Toronto, Canada" },
+      CV_FIXTURE.experience[1],
+    ],
+  });
+  const H1B =
+    "Backend engineer. On H-1B; will need visa sponsorship (H-1B transfer). Citizen of India.";
+
+  it.each<[string, string, string]>([
+    [
+      H1B,
+      "Backend engineer. Citizen of India. Open to relocating to Chennai.",
+      "Open to relocating",
+    ],
+    [H1B, "Backend engineer, willing to relocate.", "willing to relocate"],
+    [H1B, "Backend engineer. Eligible to work in India.", "Eligible to work"],
+    [H1B, "Backend engineer who can work without visa sponsorship.", "without visa sponsorship"],
+    [H1B, "Backend engineer. No sponsorship required.", "No sponsorship"],
+    [H1B, "Backend engineer who doesn’t need a visa.", "doesn’t need a visa"],
+    [H1B, "Backend engineer. Visa sponsorship not required.", "sponsorship not required"],
+    ["Engineer. Not open to relocation.", "Engineer open to relocation.", "open to relocation"],
+    ["Engineer. Willing to relocate.", "Engineer, not willing to relocate.", "willing to relocate"],
+    [H1B, "Backend engineer. Permanent resident of Canada.", "Permanent resident"],
+    ["Backend engineer.", "Backend engineer. Citizen of India.", "Citizen"],
+    ["Backend engineer.", "Backend engineer, available immediately.", "available immediately"],
+    ["Backend engineer.", "Backend engineer. Open to remote work.", "Open to remote"],
+    [
+      "Backend engineer.",
+      "Backend engineer with an active security clearance.",
+      "security clearance",
+    ],
+    ["Ingénieure backend.", "Ingénieure backend. Ouverte à une mobilité vers Toronto.", "mobilité"],
+    ["Yazılım mühendisi.", "Yazılım mühendisi. Toronto'ya taşınmaya açık.", "taşınmaya"],
+    ["後端工程師。", "後端工程師。願意搬到加拿大。", "願意搬"],
+  ])("%s ⇒ %s is put back", (summary, text, claim) => {
+    expect(verifySummary(text, person(summary))).toEqual(
+      line(summary, "summary", [`reverted:claim:${claim}`]),
+    );
+  });
+
+  it.each<[string, string]>([
+    [
+      "Open to relocating to Dubai or Riyadh with visa sponsorship. DevOps engineer.",
+      "DevOps engineer open to relocating to Riyadh with visa sponsorship.",
+    ],
+    [
+      "Backend engineer. Willing to relocate to Toronto.",
+      "Engineer open to relocation to Toronto.",
+    ],
+    [H1B, "Backend engineer and citizen of India on H-1B, needing visa sponsorship."],
+    [
+      "QA engineer with open access to the Polish labour market (no work permit needed in Poland).",
+      "QA engineer; no work permit needed in Poland.",
+    ],
+    ["Engineer. Eligible to work in Canada without sponsorship.", "Authorized to work in Canada."],
+    ["Engineer. Not open to relocation.", "Engineer. Not willing to relocate."],
+    ["Engineer. Open to relocating to Toronto.", "Python engineer open to relocating to Toronto."],
+    ["Open to remote work and relocation to Toronto.", "可遠端工作，也願意搬遷。"],
+    ["Designeuse. Ouverte à une mobilité vers Toronto.", "Ouverte à la mobilité vers Toronto."],
+  ])("%s ⇒ %s is kept", (summary, text) => {
+    expect(verifySummary(text, person(summary)).flags).toEqual(["rewritten"]);
+  });
+
+  it("puts back a place the line's own claim doesn't name, though the CV has it elsewhere", () => {
+    const summary = "Backend engineer. Open to relocating to Berlin.";
+    expect(
+      verifySummary("Backend engineer open to relocating to Chennai.", person(summary)),
+    ).toEqual(line(summary, "summary", ["reverted:claim:Chennai"]));
+  });
+
+  it("checks highlights too, and leaves ordinary work about the same words alone", () => {
+    const visa = withFirstLine("Handled visa paperwork for 40 relocating hires");
+    const at = "experience[0].highlights[0]";
+    expect(verifyLineIn(visa, "Handled visa paperwork for 40 hires", at).flags).toEqual([
+      "rewritten",
+    ]);
+    expect(
+      verifyLineIn(visa, "Handled visa paperwork for 40 hires, open to relocation", at).flags,
+    ).toEqual(["reverted:claim:open to relocation"]);
+    const remote = withFirstLine("Led a distributed team across three offices");
+    expect(verifyLineIn(remote, "Led a remote team across three offices", at).flags).toEqual([
+      "rewritten",
+    ]);
+  });
+
+  it("reads a very long line in time that grows with its length", () => {
+    for (const piece of [" ", "open to ", "relocation ", "not ", "a", "no visa ", "relocation: "]) {
+      const text = `open to ${piece.repeat(20_000)}`;
+      const start = performance.now();
+      findNewClaim(text, "Backend engineer.");
+      expect(performance.now() - start, piece).toBeLessThan(500);
+    }
+  });
+
+  it("keeps the user's own words whatever they claim", () => {
+    const own = line("Open to relocating to Chennai.", "summary", ["yours"]);
+    expect(verifyTailoredCv({ ...VERIFIED, summary: own }, person(H1B)).summary).toEqual(own);
+  });
+
+  it("reads the flag back from a stored draft and says it in plain words", () => {
+    const flag = "reverted:claim:Open to relocating";
+    const stored = { ...VERIFIED, summary: line("x", "summary", [flag]) };
+    expect(readStoredDraft(stored)?.summary.flags).toEqual([flag]);
+    expect(describeFlag(flag)).toBe('Put back: "Open to relocating" isn\'t in your original line');
   });
 });
 

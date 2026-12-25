@@ -153,14 +153,40 @@ describe("runTailor", () => {
     expect(deps.saveDraft).not.toHaveBeenCalled();
   });
 
+  it("asks once more when a reply can't be read, and saves the second one", async () => {
+    const askModel = vi
+      .fn<TailorDeps["askModel"]>()
+      .mockResolvedValueOnce('{"summary":')
+      .mockResolvedValueOnce(JSON.stringify(REPLY));
+    const deps = fakeTailorDeps({ askModel });
+
+    expect(await runTailor(USER_ID, APP_ID, deps)).toEqual({ ok: true });
+    expect(askModel).toHaveBeenCalledTimes(2);
+    expect(askModel.mock.calls[1]).toEqual(askModel.mock.calls[0]);
+    expect(saved(deps).experience.map((e) => e.source)).toEqual([0, 1]);
+    expect(deps.saveDraft).toHaveBeenCalledTimes(1);
+    expect(deps.markFailed).not.toHaveBeenCalled();
+    expect(logged(deps).join("\n")).not.toMatch(PRIVATE);
+  });
+
+  it("gives up after a second unreadable reply, and never asks twice for a readable one", async () => {
+    const bad = fakeTailorDeps({ askModel: vi.fn(async () => "no JSON here") });
+    expect((await runTailor(USER_ID, APP_ID, bad)).ok).toBe(false);
+    expect(bad.askModel).toHaveBeenCalledTimes(2);
+    expect(bad.markFailed).toHaveBeenCalledTimes(1);
+
+    const good = fakeTailorDeps();
+    await runTailor(USER_ID, APP_ID, good);
+    expect(good.askModel).toHaveBeenCalledTimes(1);
+  });
+
   it("logs only the shape of a reply it can't read, never its text", async () => {
     const raw = `${FENCE}json\n{"summary":{"text":"Backend engineer at Initech, billing in Python`;
     const deps = fakeTailorDeps({ askModel: async () => raw });
 
     await runTailor(USER_ID, APP_ID, deps);
-    expect(logged(deps)).toEqual([
-      `AI reply couldn't be read (${raw.length} chars, fenced: yes, ends with "}": no)`,
-    ]);
+    const shapeOfRaw = `AI reply couldn't be read (${raw.length} chars, fenced: yes, ends with "}": no)`;
+    expect(logged(deps)).toEqual([shapeOfRaw, "Asking the AI once more.", shapeOfRaw]);
 
     const unfenced = '{"summary":{"text":"x"},"experience":"none"}';
     const shape = fakeTailorDeps({ askModel: async () => unfenced });
@@ -168,9 +194,9 @@ describe("runTailor", () => {
       ok: false,
       error: TAILOR_ERRORS.unreadable,
     });
-    expect(logged(shape)).toEqual([
+    expect(logged(shape)[0]).toBe(
       `AI reply couldn't be read (${unfenced.length} chars, fenced: no, ends with "}": yes)`,
-    ]);
+    );
   });
 
   it("fails with a plain error when the AI call throws", async () => {
