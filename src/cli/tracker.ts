@@ -8,9 +8,9 @@
  *
  * Usage:
  *   career-ops-tracker list [--json]
- *   career-ops-tracker add    --company "Acme" --role "AI PM" [--score 4.5 --status Evaluada --pdf ❌ --report "" --date YYYY-MM-DD]
- *   career-ops-tracker update --id <uuid> [--score 4.5/5 --status Aplicado --report "012-acme-….md" --pdf ✅ --role "..." --company "..."]
- *   career-ops-tracker save   --company "Acme" --role "AI PM" --url "https://..." [--score 4.5 --status Evaluada --pdf ❌ --provider "manual"] [--file /tmp/eval.md]
+ *   career-ops-tracker add    --company "Acme" --role "AI PM" [--score 4.5 --status Evaluated --pdf ❌ --report "" --date YYYY-MM-DD]
+ *   career-ops-tracker update --id <uuid> [--score 4.5/5 --status Applied --report "012-acme-….md" --pdf ✅ --role "..." --company "..."]
+ *   career-ops-tracker save   --company "Acme" --role "AI PM" --url "https://..." [--score 4.5 --status Evaluated --pdf ❌ --provider "manual"] [--file /tmp/eval.md]
  *
  * `save` is the one-shot post-evaluation command: it uploads the report to
  * MinIO (with the canonical header) AND inserts the application row in Postgres,
@@ -95,7 +95,7 @@ async function cmdUpdate(args: Args, userId: string): Promise<void> {
   const reportVal = args.get("--report");
   if (reportVal !== undefined) fields.reportName = reportVal;
   if (Object.keys(fields).length === 0) {
-    log.error("❌ Nothing to update. Pass at least one field (e.g. --status Aplicado).");
+    log.error("❌ Nothing to update. Pass at least one field (e.g. --status Applied).");
     process.exit(1);
   }
   const ok = await patchApplication(id, userId, fields);
@@ -112,7 +112,7 @@ async function cmdSave(args: Args, userId: string): Promise<void> {
   const url = required(args, "--url");
   const provider = args.string("--provider", "manual");
   const score = args.get("--score") ?? "N/A";
-  const status = args.get("--status") ?? "Evaluada";
+  const status = args.get("--status") ?? AppStatus.Evaluated;
   const pdf = args.get("--pdf") ?? "❌";
   const date = args.get("--date") ?? today();
 
