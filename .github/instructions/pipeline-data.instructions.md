@@ -7,27 +7,27 @@ applyTo: "data/**, batch/**"
 
 ## Tracker (Postgres `Application` table)
 
-- To ADD new entries, use `npm run tracker -- save` (uploads the report to Nextcloud and inserts the Postgres `Application` row)
-- To UPDATE existing entries (status, notes), use `npm run tracker -- update`
+- To ADD new entries, use `npm run tracker -- save` (uploads the report to MinIO and inserts the Postgres `Application` row)
+- To UPDATE existing entries (status, score, PDF), use `npm run tracker -- update`
 - To READ the tracker, use `npm run tracker -- list` (`--json` for machine output)
-- Status must be canonical (see templates/states.yml)
+- Status must be canonical (see `AppStatus` in `prisma/schema.prisma`)
 
 ## Report Naming
 
-Format: `{###}-{company-slug}-{YYYY-MM-DD}.md` (stored in Nextcloud `CareerOps-Reports/`)
-- `###` = next sequential number (3-digit zero-padded, max existing + 1)
+Format: `{###}-{company-slug}-{YYYY-MM-DD}.md` (stored in MinIO under `Reports/<userId>/`)
+- `###` = next sequential number for the user (3-digit zero-padded; `save` assigns it)
 - `company-slug` = company name lowercase, hyphens instead of spaces
 - All reports MUST include `**URL:**` in the header
 
 ## Persisting an Entry
 
-Pass the fields to the tracker CLI; it uploads the report to Nextcloud and writes the
-Postgres `Application` row (num, date, company, role, status, score, pdf flag, report link, notes):
+Pass the fields to the tracker CLI; it uploads the report to MinIO and writes the
+Postgres `Application` row (id, date, company, role, status, score, pdf flag, report link):
 ```
-npm run tracker -- save --num {num} --company "{company}" --role "{role}" \
-  --status {status} --score {score} --report {num}-{slug}-{date}.md
+npm run tracker -- save --company "{company}" --role "{role}" --url "{url}" \
+  --status {status} --score {score} --file /tmp/eval.md
 ```
-Status must be a canonical value (see templates/states.yml).
+Status must be a canonical value (see `AppStatus` in `prisma/schema.prisma`).
 
 ## Canonical States
 

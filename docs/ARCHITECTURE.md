@@ -1,107 +1,54 @@
 # Architecture
 
-## System Overview
+CareerOps finds jobs, scores them against a candidate's CV and tracks the applications. Job boards are read once for all users, and slow work goes through a queue in Postgres.
 
-Career-Ops now has two agent surfaces:
+![CareerOps production architecture: web app, worker and shared scanner on AWS, joined by a Postgres run queue](architecture-diagram.svg)
 
-- **Claude Code**: reads `CLAUDE.md`, `.claude/skills/`, and `modes/*.md`; supports `claude -p` batch workers and visible-browser workflows.
-- **GitHub Copilot**: reads `.github/copilot-instructions.md`, `.github/agents/*.agent.md`, `.github/prompts/*.prompt.md`, `.github/instructions/*.instructions.md`, and `AGENTS.md`; supports Copilot chat/agent workflows and GitHub Actions JD collection for batch prep.
+Arrows run from the caller to what it calls. Teal marks the run queue.
 
-```
-                    ┌─────────────────────────────────┐
-                    │  Claude Code or GitHub Copilot   │
-                    │    (shared modes + agent files)  │
-                    └──────────┬──────────────────────┘
-                               │
-            ┌──────────────────┼──────────────────────┐
-            │                  │                       │
-     ┌──────▼──────┐   ┌──────▼──────┐   ┌───────────▼────────┐
-     │ Single Eval  │   │ Portal Scan │   │   Batch Process    │
-     │ (auto-pipe)  │   │  (scan.md)  │   │   (batch-runner)   │
-     └──────┬──────┘   └──────┬──────┘   └───────────┬────────┘
-            │                  │                       │
-            │           ┌──────▼──────┐          ┌────▼─────┐
-            │           │ pipeline.md │          │ N workers│
-            │           │ (URL inbox) │          │ (claude -p)
-            │           └─────────────┘          └────┬─────┘
-            │                                          │
-     ┌──────▼──────────────────────────────────────────▼──────┐
-     │                    Output Pipeline                      │
-     │  ┌──────────┐  ┌────────────┐  ┌───────────────────┐  │
-     │  │ Report   │  │  PDF (HTML  │  │ Tracker row       │  │
-     │  │ (A-F eval)│  │  → Puppeteer)│  │ (tracker -- save)│  │
-     │  └──────────┘  └────────────┘  └───────────────────┘  │
-     └────────────────────────────────────────────────────────┘
-                               │
-              ┌────────────────▼─────────────────┐
-              │  Postgres (Application table)     │
-              │  + Nextcloud (CareerOps-Reports/) │
-              └───────────────────────────────────┘
-```
+- For the path one job takes, see [the pipeline, step by step](architecture2.md).
+- For modules, API routes and extension points, see [the wiki's architecture page](../openwiki/architecture/overview.md).
+- For deploying, see [the AWS guide](../deploy/AWS_DEPLOY.md).
 
-## Evaluation Flow (Single Offer)
+## What runs
 
-1. **Input**: User pastes JD text or URL
-2. **Extract**: Playwright/WebFetch extracts JD from URL
-3. **Classify**: Detect archetype (1 of 6 types)
-4. **Evaluate**: 6 blocks (A-F):
-   - A: Role summary
-   - B: CV match (gaps + mitigation)
-   - C: Level strategy
-   - D: Comp research (WebSearch)
-   - E: CV personalization plan
-   - F: Interview prep (STAR stories)
-5. **Score**: Weighted average across 10 dimensions (1-5)
-6. **Report**: Upload to Nextcloud (`CareerOps-Reports/{num}-{company}-{date}.md`)
-7. **PDF**: Generate ATS-optimized CV (`npm run pdf`, `src/cli/pdf.ts`)
-8. **Track**: Persist via `npm run tracker -- save` (uploads the report to Nextcloud and inserts the Postgres `Application` row)
+| Part | Code | What it does |
+|---|---|---|
+| Web app | `web/` | Next.js pages and REST API. Checks a request, queues a run and returns. |
+| Worker | `src/worker/` | Claims queued runs, two at a time by default, and starts a CLI from `src/cli/` for each. |
+| Shared scanner | `src/cli/scan-portals.ts` | Reads every enabled board every six hours, then queues a refresh for each active user. |
+| CLIs | `src/cli/` | The same commands the worker runs, also usable by hand through `npm run`. |
 
-## Batch Processing
+## Where data lives
 
-The Claude Code batch system processes multiple offers in parallel:
+| Data | Store | Local stand-in |
+|---|---|---|
+| Users, applications, postings, scan targets, run queue | Postgres | Postgres container |
+| CV and profile | DynamoDB (`CVs`, `Profiles`) | DynamoDB Local |
+| Reports, uploaded résumés, tailored PDFs | S3 | MinIO |
 
-```
-batch-input.tsv    →  batch-runner.sh  →  N × claude -p workers
-(id, url, source)     (orchestrator)       (self-contained prompt)
-                           │
-                    batch-state.tsv
-                    (tracks progress)
-```
+Scan targets are rows in the `Portal` table, managed with `npm run portals`. Job titles and locations to match come from the user's profile, under **Job preferences**.
 
-Each worker is a headless Claude instance (`claude -p`) that receives the full `batch-prompt.md` as context. Workers produce:
-- Report uploaded to Nextcloud (`CareerOps-Reports/`)
-- PDF
-- Postgres `Application` row via `npm run tracker -- save`
+Redis is optional. When `REDIS_URL` is set it wakes idle workers and shares rate limits between web instances. Production runs one web task without it.
 
-The orchestrator manages parallelism, state, retries, and resume.
+## The run queue
 
-For GitHub Copilot, `@batch` processes offers sequentially in chat/agent mode. The `.github/workflows/batch-evaluate.yml` workflow can collect JD artifacts in parallel for larger queues, but the final AI evaluation still runs through Copilot chat/agent mode.
+The `Job` table is the queue. A worker claims a row with `FOR UPDATE SKIP LOCKED`, so two workers never get the same run.
 
-## Data Flow
+1. Tailoring and PDF runs go first, runs a user started come next, and background refreshes go last.
+2. The worker writes the log and a heartbeat to the row about every two seconds. The dashboard polls that row.
+3. If the heartbeat stops for two minutes, the run goes back to the queue. After three attempts it fails.
+4. On AWS, queuing a run starts the worker, and the worker stops itself after 10 idle minutes.
 
-```
-cv.md                    →  Evaluation context
-article-digest.md        →  Proof points for matching
-config/profile.yml       →  Candidate identity
-portals.yml              →  Scanner configuration
-templates/states.yml     →  Canonical status values
-templates/cv-template.html → PDF generation template
-```
+## Agent files
 
-## File Naming Conventions
+Claude Code and GitHub Copilot can also drive the CLIs:
 
-- Reports: `{###}-{company-slug}-{YYYY-MM-DD}.md` (3-digit zero-padded), stored in Nextcloud (`CareerOps-Reports/`)
-- PDFs: `cv-candidate-{company-slug}-{YYYY-MM-DD}.pdf`
+- **Claude Code:** `.claude/skills/career-ops/` and `modes/*.md`.
+- **GitHub Copilot:** `.github/copilot-instructions.md`, `.github/agents/`, `.github/prompts/`, `.github/instructions/` and `AGENTS.md`.
 
-## Pipeline Integrity
+## File names
 
-Scripts maintain data consistency:
-
-| Script / Command | Purpose |
-|--------|---------|
-| `npm run tracker -- save` | Uploads the report to Nextcloud and inserts the Postgres `Application` row |
-| `npm run tracker -- update` | Records status changes on an existing Postgres row |
-| `npm run tracker -- list` | Lists tracked applications from Postgres (`--json` for machine output) |
-| `verify-pipeline.mjs` | Health check: statuses, duplicates, links |
-| `dedup-tracker.mjs` | Removes duplicate entries by company+role |
-| `normalize-statuses.mjs` | Maps status aliases to canonical values |
+- Reports: `Reports/<userId>/{###}-{company-slug}-{YYYY-MM-DD}.md`, numbered per user
+- Uploaded résumés: `Resumes/<userId>/resume.<ext>`
+- Tailored PDFs: `cv/<userId>/<applicationId>.pdf`

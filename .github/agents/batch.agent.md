@@ -24,9 +24,9 @@ Read the full batch instructions from `modes/batch.md` for context, then:
 1. **Load input**: Read pending URLs from `data/pipeline.md` or `batch/batch-input.tsv`
 2. **For each offer**:
    a. Fetch JD from URL
-   b. Calculate next report number (max existing in Nextcloud `CareerOps-Reports/` + 1)
+   b. Leave the report number to `npm run tracker -- save`, which assigns the next one
    c. Execute full A-F evaluation (run `npm run dynamo:cv` + `npm run dynamo:profile` for candidate data, search comp data, etc.)
-   d. Run `npm run tracker -- save` to upload the report to Nextcloud (`CareerOps-Reports/{###}-{company-slug}-{date}.md`) and insert the Postgres `Application` row
+   d. Run `npm run tracker -- save ... --status Evaluated` to upload the report to MinIO (as `{###}-{company-slug}-{date}.md`) and insert the Postgres `Application` row
    e. Generate PDF via `npm run pdf -- <input.html> <output.pdf>`
    f. Log progress
 3. **After all offers**: Output the run summary (all persistence already done per-offer via the tracker CLI)

@@ -23,5 +23,5 @@ Read the full tracker instructions from `modes/tracker.md` and execute them.
 
 ## Canonical States
 
-See `templates/states.yml`:
+See `AppStatus` in `prisma/schema.prisma`:
 Evaluated, Applied, Responded, Interview, Offer, Rejected, Discarded, SKIP

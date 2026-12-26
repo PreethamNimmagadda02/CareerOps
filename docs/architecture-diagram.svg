@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="880" viewBox="0 0 1220 880" role="img" aria-label="CareerOps in production. The web app, a worker and a scheduled scanner run on AWS. The web app and the scanner put runs in a Postgres queue, the worker claims them, calls the LLM provider and saves results, and the scanner reads the job boards once for all users.">
+<style>:root{--bg:#f9fbfb;--card:#fff;--ink:#101c1f;--mut:#566467;--ln:#6d7b7e;--bd:#c3cfd1;--zone:#eef4f4;--pg:#e0eaea;--q:#12706a;--qf:#dcefed}@media(prefers-color-scheme:dark){:root{--bg:#0c1113;--card:#11181a;--ink:#eaf0ef;--mut:#a0abac;--ln:#8c999b;--bd:#364447;--zone:#121b1e;--pg:#1a272a;--q:#31c4b3;--qf:#143532}}
+.box{fill:var(--card);stroke:var(--bd)}.zone{fill:var(--zone);stroke:var(--bd)}.pg{fill:var(--pg);stroke:var(--bd)}.cq{fill:var(--qf);stroke:var(--q);stroke-width:1.5}
+svg text{font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}svg .t{font-size:16px;font-weight:600}svg .s{font-size:13.5px;fill:var(--mut)}svg .z{font-size:14px;font-weight:600}
+svg .l{font-size:13px;fill:var(--ink)}svg .l.q{fill:var(--q);font-weight:600}
+.e{fill:none;stroke:var(--ln);stroke-width:1.4}.e.q{stroke:var(--q);stroke-width:2.2}.a{fill:var(--ln)}.aq{fill:var(--q)}</style>
+<rect width="1220" height="880" fill="var(--bg)"/>
+<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="a" d="M0 0L8 4L0 8Z"/></marker><marker id="arrq" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="aq" d="M0 0L8 4L0 8Z"/></marker></defs>
+<rect class="zone" x="30" y="168" width="1160" height="684" rx="14"/>
+<text class="z" x="48" y="191">AWS</text>
+<rect class="pg" x="60" y="640" width="1100" height="190" rx="10"/>
+<text class="t" x="80" y="809">Postgres 16 on RDS</text><text class="s" x="244" y="809">private subnets, reachable only from the tasks and the operator’s bastion</text>
+<rect class="box " x="60" y="40" width="240" height="90" rx="8"/>
+<text class="t" x="74" y="66">Browser</text>
+<text class="s" x="74" y="87">Next.js dashboard; checks a</text>
+<text class="s" x="74" y="106">run’s progress every 1.5 s</text>
+<rect class="box " x="350" y="40" width="220" height="90" rx="8"/>
+<text class="t" x="364" y="66">Google and GitHub</text>
+<text class="s" x="364" y="87">OAuth sign-in</text>
+<rect class="box " x="640" y="40" width="220" height="90" rx="8"/>
+<text class="t" x="654" y="66">LLM provider</text>
+<text class="s" x="654" y="87">NVIDIA by default, or</text>
+<text class="s" x="654" y="106">OpenCode Zen</text>
+<rect class="box " x="930" y="40" width="230" height="90" rx="8"/>
+<text class="t" x="944" y="66">Job boards</text>
+<text class="s" x="944" y="87">8 hiring platforms by API,</text>
+<text class="s" x="944" y="106">other sites by Chromium</text>
+<rect class="box " x="60" y="205" width="170" height="60" rx="8"/>
+<text class="t" x="74" y="231">API Gateway</text>
+<text class="s" x="74" y="252">HTTPS, 30 s limit</text>
+<rect class="box " x="1040" y="205" width="120" height="60" rx="8"/>
+<text class="t" x="1054" y="231">EventBridge</text>
+<text class="s" x="1054" y="252">every 6 h</text>
+<rect class="box " x="60" y="330" width="240" height="210" rx="8"/>
+<text class="t" x="74" y="356">Web app</text>
+<text class="s" x="74" y="377">Next.js pages and REST API</text>
+<text class="s" x="74" y="396">Auth.js, JWT sessions</text>
+<text class="s" x="74" y="415">Checks profile and rate limit</text>
+<text class="s" x="74" y="434">before queuing a run</text>
+<text class="s" x="74" y="453"></text>
+<text class="s" x="74" y="472">Fargate, one task</text>
+<rect class="box " x="380" y="378" width="180" height="70" rx="8"/>
+<text class="t" x="394" y="404">DynamoDB</text>
+<text class="s" x="394" y="425">CVs, Profiles</text>
+<rect class="box " x="380" y="468" width="180" height="70" rx="8"/>
+<text class="t" x="394" y="494">S3</text>
+<text class="s" x="394" y="515">reports, résumés, PDFs</text>
+<rect class="box " x="640" y="330" width="240" height="210" rx="8"/>
+<text class="t" x="654" y="356">Worker</text>
+<text class="s" x="654" y="377">Two jobs at a time, each a</text>
+<text class="s" x="654" y="396">CLI child process:</text>
+<text class="s" x="654" y="415">match, score, refresh,</text>
+<text class="s" x="654" y="434">tailor résumé, make PDF</text>
+<text class="s" x="654" y="453"></text>
+<text class="s" x="654" y="472">Fargate Spot, zero or one task</text>
+<rect class="box " x="930" y="330" width="230" height="210" rx="8"/>
+<text class="t" x="944" y="356">Shared scanner</text>
+<text class="s" x="944" y="377">Reads every board once</text>
+<text class="s" x="944" y="396">for all users</text>
+<text class="s" x="944" y="415">Caches job descriptions</text>
+<text class="s" x="944" y="434">Rates listing trust</text>
+<text class="s" x="944" y="453"></text>
+<text class="s" x="944" y="472">Fargate, runs once and exits</text>
+<rect class="box c" x="80" y="665" width="130" height="110" rx="8"/>
+<text class="t" x="94" y="691">User</text>
+<text class="s" x="94" y="712">Account</text>
+<rect class="box c" x="230" y="665" width="330" height="110" rx="8"/>
+<text class="t" x="244" y="691">Application</text>
+<text class="s" x="244" y="712">ApplicationEvent, TailoredResume</text>
+<text class="s" x="244" y="731">one user’s jobs, scores and statuses</text>
+<rect class="box c cq" x="600" y="665" width="190" height="110" rx="8"/>
+<text class="t" x="614" y="691">Job</text>
+<text class="s" x="614" y="712">the run queue:</text>
+<text class="s" x="614" y="731">status, log, heartbeat</text>
+<rect class="box c" x="830" y="665" width="310" height="110" rx="8"/>
+<text class="t" x="844" y="691">Posting</text>
+<text class="s" x="844" y="712">Portal, EmployerSponsorship</text>
+<text class="s" x="844" y="731">shared by all users</text>
+<path class="e " d="M150 130V203" marker-end="url(#arr)"/>
+<path class="e " d="M150 265V328" marker-end="url(#arr)"/>
+<path class="e " d="M250 330V240H460V132" marker-end="url(#arr)"/>
+<path class="e " d="M280 330V290H690V132" marker-end="url(#arr)"/>
+<path class="e " d="M300 350H638" marker-end="url(#arr)"/>
+<path class="e " d="M300 413H378" marker-end="url(#arr)"/>
+<path class="e " d="M300 503H378" marker-end="url(#arr)"/>
+<path class="e " d="M640 413H562" marker-end="url(#arr)"/>
+<path class="e " d="M640 503H562" marker-end="url(#arr)"/>
+<path class="e " d="M770 330V132" marker-end="url(#arr)"/>
+<path class="e " d="M850 330V240H960V132" marker-end="url(#arr)"/>
+<path class="e " d="M1000 330V132" marker-end="url(#arr)"/>
+<path class="e " d="M1100 265V328" marker-end="url(#arr)"/>
+<path class="e " d="M110 540V663" marker-end="url(#arr)"/>
+<path class="e " d="M250 540V663" marker-end="url(#arr)"/>
+<path class="e q" d="M285 540V570H660V663" marker-end="url(#arrq)"/>
+<path class="e " d="M680 540V605H667A7 7 0 0 0 653 605H480V663" marker-end="url(#arr)"/>
+<path class="e q" d="M740 540V663" marker-end="url(#arrq)"/>
+<path class="e q" d="M950 540V605H867A7 7 0 0 0 853 605H770V663" marker-end="url(#arrq)"/>
+<path class="e " d="M840 540V563H860V663" marker-end="url(#arr)"/>
+<path class="e " d="M1060 540V663" marker-end="url(#arr)"/>
+<text class="l " x="158" y="155" text-anchor="start">all traffic</text>
+<text class="l " x="158" y="302" text-anchor="start">VPC link</text>
+<text class="l " x="350" y="233" text-anchor="middle">signs in</text>
+<text class="l " x="485" y="283" text-anchor="middle">reads an uploaded résumé</text>
+<text class="l " x="470" y="343" text-anchor="middle">starts the worker</text>
+<text class="l " x="778" y="200" text-anchor="start">scores, tailors</text>
+<text class="l " x="859" y="258" text-anchor="start">uncached pages</text>
+<text class="l " x="1008" y="158" text-anchor="start">reads listings</text>
+<text class="l " x="1108" y="302" text-anchor="start">starts</text>
+<text class="l " x="118" y="602" text-anchor="start">accounts</text>
+<text class="l " x="258" y="602" text-anchor="start">reads, edits</text>
+<text class="l q" x="420" y="563" text-anchor="middle">queues a run</text>
+<text class="l " x="565" y="598" text-anchor="middle">scores, drafts</text>
+<text class="l q" x="748" y="582" text-anchor="start">claims</text>
+<text class="l q" x="868" y="623" text-anchor="start">queues refreshes</text>
+<text class="l " x="868" y="585" text-anchor="start">matches</text>
+<text class="l " x="1068" y="602" text-anchor="start">saves postings</text>
+</svg>

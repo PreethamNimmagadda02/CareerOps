@@ -13,7 +13,7 @@ Interactive mode for when the candidate is filling out an application form in Ch
 1. DETECT     → Read the active Chrome tab (screenshot/URL/title)
 2. IDENTIFY   → Extract company + role from the page
 3. SEARCH     → Match against applications in Postgres (`npm run tracker -- list --json`)
-4. LOAD       → Download the report from Nextcloud (CareerOps-Reports/) + Section G (if it exists)
+4. LOAD       → Download the report from MinIO + Section G (if it exists)
 5. COMPARE    → Does the role on screen match the evaluated one? If it changed → warn
 6. ANALYZE    → Identify ALL visible form questions
 7. GENERATE   → For each question, generate a personalized answer
@@ -32,8 +32,8 @@ Interactive mode for when the candidate is filling out an application form in Ch
 ## Step 2 — Identify and load context
 
 1. Extract the company name and role title from the page
-2. Look up the application in Postgres: `npm run tracker -- list --json` → match by company (case-insensitive). The row contains the `report` link with the file name.
-3. If there's a match → download the report from Nextcloud (`{NEXTCLOUD_URL}/remote.php/dav/files/{NEXTCLOUD_USER}/CareerOps-Reports/{filename}` with basic auth from `.env`)
+2. Look up the application in Postgres: `npm run tracker -- list --json` → match by company (case-insensitive). The row holds `num` (its id), `reportName` and `reportUrl`.
+3. If there's a match → download the report: `curl -fsS "{reportUrl}"`. This works with local MinIO. The production S3 bucket is private, so there ask the candidate to open the report in the dashboard and paste it
 4. If there's a Section G → load the previous draft answers as a base
 5. If there's NO match → warn and offer to run a quick auto-pipeline
 
@@ -43,7 +43,7 @@ If the role on screen differs from the evaluated one:
 - **Warn the candidate**: "The role has changed from [X] to [Y]. Do you want me to re-evaluate or adapt the answers to the new title?"
 - **If adapting**: Adjust the answers to the new role without re-evaluating
 - **If re-evaluating**: Run a full A-F evaluation, update the report, regenerate Section G
-- **Update the tracker**: `npm run tracker -- update --id N --role "{new role}"` if appropriate
+- **Update the tracker**: `npm run tracker -- update --id <uuid> --role "{new role}"` if appropriate
 
 ## Step 4 — Analyze the form questions
 
@@ -56,7 +56,7 @@ Identify ALL visible questions:
 
 Classify each question:
 - **Already answered in Section G** → adapt the existing answer
-- **New question** → generate an answer from the report + cv.md
+- **New question** → generate an answer from the report + the CV (`npm run dynamo:cv`)
 
 ## Step 5 — Generate answers
 
@@ -95,8 +95,8 @@ Notes:
 ## Step 6 — Post-apply (optional)
 
 If the candidate confirms they submitted the application:
-1. Update the status in Postgres: `npm run tracker -- update --id N --status Applied`
-2. Update Section G of the report and re-upload it to Nextcloud (`npm run tracker -- save ...` with the updated report, or re-PUT the file via WebDAV)
+1. Update the status in Postgres: `npm run tracker -- update --id <uuid> --status Applied`
+2. Give the candidate the final Section G answers to keep. Don't run `tracker -- save` again for the same role: it always adds a new application, and no command replaces a stored report
 3. Suggest the next step: `/career-ops contacto` for LinkedIn outreach
 
 ## Scroll handling

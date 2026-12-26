@@ -22,7 +22,7 @@ Table with:
 
 ## Block B — CV Match
 
-Read `cv.md`. Create a table mapping each JD requirement to exact lines in the CV.
+Run `npm run dynamo:cv` for the CV. Create a table mapping each JD requirement to exact lines in the CV.
 
 **Adapted to the archetype:**
 - If FDE → prioritize fast-delivery and client-facing proof points
@@ -89,7 +89,7 @@ Also include:
 
 ## Post-evaluation
 
-**ALWAYS** after generating blocks A-F: persist to **Postgres + Nextcloud** with a single command. NEVER write `data/applications.md` or files in `reports/`.
+**ALWAYS** after generating blocks A-F: persist to **Postgres + MinIO** with a single command. NEVER write `data/applications.md` or files in `reports/`.
 
 ### 1. Write the report body to a temporary file
 
@@ -123,9 +123,9 @@ Write ONLY the A–G body (no header — the CLI adds the canonical header) to `
 (list of 15-20 keywords from the JD for ATS optimization)
 ```
 
-### 2. Save the report (Nextcloud) + register the application (Postgres)
+### 2. Save the report (MinIO) + register the application (Postgres)
 
-Run the `save` command, which uploads the report to Nextcloud, inserts the row in Postgres, and links both:
+Run the `save` command, which uploads the report to MinIO, inserts the row in Postgres, and links both:
 
 ```bash
 npm run tracker -- save \
@@ -139,4 +139,4 @@ npm run tracker -- save \
   --file /tmp/eval.md
 ```
 
-The CLI assigns the sequential number, generates `{###}-{company-slug}-{YYYY-MM-DD}.md` in Nextcloud (`CareerOps-Reports/`), and creates the row with: date, company, role, score, `Evaluated` status, PDF, and the link to the report. There are no local markdown files.
+The CLI assigns the sequential number, generates `{###}-{company-slug}-{YYYY-MM-DD}.md` in MinIO (under `Reports/<userId>/`), and creates the row with: date, company, role, score, `Evaluated` status, PDF, and the link to the report. There are no local markdown files.

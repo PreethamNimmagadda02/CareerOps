@@ -1,42 +1,53 @@
-# CareerOps Architecture Overview
+# The pipeline, step by step
 
-The CareerOps ecosystem is designed as a pipeline that bridges automated job scraping, AI-driven candidate evaluation, and durable persistence of applications and reports.
-
-Here is the end-to-end architecture:
-
-## 1. Data Ingestion & Job Boards
-*   **Target Definitions (`portals.yml`)**: This file serves as the root index. It contains over 200+ top global and high-growth Indian AI startups, mapped to their specific ATS portals (Greenhouse, Lever, Ashby, etc.).
-*   **The Scanner (`src/cli/scan.ts`)**: You run the scanner using `npm run scan`. It parses `portals.yml` and uses a hybrid extraction approach:
-    *   **Direct API**: For known ATS boards (Greenhouse, Ashby, Lever), it fetches jobs directly via their undocumented JSON APIs. This is extremely fast and avoids bot-detection.
-    *   **Headless Fallback**: For custom job boards, it falls back to Playwright to scrape the DOM.
-*   **The Tracker (Postgres `Application` table)**: The scanner normalizes all discovered jobs and persists them as new rows in Postgres via the tracker CLI (`npm run tracker -- add`).
-
-## 2. Automated AI Evaluation (The Agent)
-*   **The Evaluator (`src/cli/evaluate.ts`)**: You trigger this via `npm run evaluate`.
-*   **Playwright Extraction**: For every "shortlisted" job in the tracker that doesn't have a score, the agent spins up a headless browser, navigates to the job URL, and extracts the raw Job Description text.
-*   **Inference Gateway**: The agent constructs a massive prompt containing the Job Description, your CV (`cv.md`), and the strict 6-block scoring criteria (`modes/oferta.md`). It routes this payload to an OpenAI-compatible provider (like `build.nvidia.com` or `opencode.ai`).
-*   **Score & Reporting**: The LLM acts as an autonomous recruiter. It scores your profile against the job (from 0 to 5.0) and generates a detailed markdown report outlining your strengths, missing skills, and interview prep.
-*   **Ledger Update**: The script persists the run via `npm run tracker -- save`, which uploads the report to Nextcloud (WebDAV folder `CareerOps-Reports/`) and inserts the corresponding row (including the final score) into the Postgres `Application` table.
-
-## 3. Persistence Layer
-*   **Postgres (`Application` table)**: Application records — company, role, status, score, and report link — are stored in Postgres via Prisma. Query them with `npm run tracker -- list`.
-*   **Nextcloud (`CareerOps-Reports/`)**: Generated markdown evaluation reports are uploaded to Nextcloud over WebDAV, keeping them durable and accessible across machines.
-*   **Tracker CLI**: All persistence flows through `npm run tracker -- save|add|update|list` (see `src/cli/tracker.ts`). `save` writes both the Nextcloud report and the Postgres row in one step; `update` records status changes.
-
-## Architecture Diagram
+This page follows a job from a job board to a tailored résumé. For the parts and where they run, see [Architecture](ARCHITECTURE.md).
 
 ```mermaid
-graph TD
-    subgraph Ingestion
-        A[portals.yml] --> B(Scanner src/cli/scan.ts)
-        B -->|Greenhouse API/Playwright| C[(Postgres: Application table)]
-    end
-    
-    subgraph AI Evaluation Loop
-        C -->|Unscored Jobs| D(Evaluator src/cli/evaluate.ts)
-        D -->|Fetch JD| E{Headless Browser}
-        E -->|JD Text + CV| F((NVIDIA Llama 3.1 8B))
-        F -->|Markdown Analysis| G[Nextcloud: CareerOps-Reports/]
-        F -->|Score via npm run tracker -- save| C
-    end
+flowchart TD
+    B[Job boards] -->|every 6 hours| S(Shared scanner)
+    S --> P[(Posting: shared by all users)]
+    P --> M(Match against one user's preferences)
+    M --> A[(Application: one user's jobs)]
+    A --> E(Score with the LLM)
+    E -->|report| R[S3 or MinIO]
+    E -->|score and verdict| A
+    A --> T(Tailor the résumé)
+    T --> V{User reviews the draft}
+    V -->|approves| C(Make the PDF)
+    C --> R
 ```
+
+## 1. Read the job boards
+
+`npm run scan:portals` (`src/cli/scan-portals.ts`) runs every six hours for the whole system.
+
+- It loads enabled companies from the `Portal` table.
+- It reads Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio and Workday boards directly (`src/lib/sources/`). Other careers pages, and boards that fail, open in headless Chromium.
+- It saves what it finds to `Posting`, and closes a posting once two successful scans of its board in a row have missed it.
+- It caches up to 300 job descriptions a run and rates how far each listing can be trusted.
+- It queues a `refresh` for each active user, which does steps 2 and 3 in the background and scores at most 20 jobs a day.
+
+## 2. Match jobs to a user
+
+`npm run scan` (`src/cli/scan.ts`) doesn't read any job boards. It compares open postings with the user's job titles and locations (`src/lib/matching.ts`), then adds the matches to `Application`. With `scan:fallback` it also opens each new match in a browser first, to drop jobs that have closed.
+
+## 3. Score them
+
+`npm run evaluate` (`src/cli/evaluate.ts`) scores jobs that have no score yet.
+
+1. It uses the description the user pasted, then the cached one, and only then opens the page. A page it can't read, such as a sign-in wall, stays unscored.
+2. It sends the description, CV and profile to an OpenAI-compatible provider: NVIDIA by default, or OpenCode Zen.
+3. The reply has sections A to F (role, CV match, level, pay, CV changes, interview prep), eligibility facts, a score and a verdict.
+4. The report goes to S3 or MinIO. The score, verdict and eligibility go to `Application`.
+
+The score out of 5 is a weighted average: technical fit 35%, level 30%, location 15%, growth 10% and domain 10%.
+
+## 4. Tailor the résumé
+
+1. `tailor` picks and rewords lines from the CV for one scored job. Each line is checked against the CV before the draft is saved.
+2. The user reviews, edits and approves the draft in the dashboard.
+3. `render-cv` checks the draft against the CV again, prints the PDF in Chromium and stores it.
+
+## 5. Track the application
+
+The dashboard and `npm run tracker` read and update the same `Application` rows. Status changes made in the dashboard are also kept as a history in `ApplicationEvent`.

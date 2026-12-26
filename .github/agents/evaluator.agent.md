@@ -38,7 +38,7 @@ Read the full evaluation instructions from `modes/oferta.md` and execute them ex
 
 ## Post-Evaluation (ALWAYS)
 
-1. Run `npm run tracker -- save` to upload the report to Nextcloud (`CareerOps-Reports/{###}-{company-slug}-{YYYY-MM-DD}.md`) and insert the Postgres `Application` row
+1. Run `npm run tracker -- save ... --status Evaluated` to upload the report to MinIO (as `{###}-{company-slug}-{YYYY-MM-DD}.md`) and insert the Postgres `Application` row
 2. For later status changes, use `npm run tracker -- update`
 
 ## Constraints

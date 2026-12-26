@@ -2,92 +2,56 @@
 
 This document explains how CareerOps is structured, how data flows through the system, and how the major components interact.
 
-## System Components
+## Production Runtime
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                  User (CLI / Web Dashboard)                      │
-└──────────────────────┬──────────────────────────────────────────┘
-                       │
-        ┌──────────────┼──────────────┐
-        │              │              │
-        ▼              ▼              ▼
-   ┌─────────┐  ┌──────────┐  ┌────────────┐
-   │   CLI   │  │  Web API │  │ Auth/OAuth │
-   │ (scan,  │  │ (Next.js)│  │ (NextAuth) │
-   │ evaluate)   └──────────┘  └────────────┘
-   └──────┬──┘        │              │
-          │           └──────┬───────┘
-          │                  │
-          ▼                  ▼
-   ┌──────────────────────────────┐
-   │   Core Libraries (src/lib/)   │
-   │  - scanner.ts (job discovery) │
-   │  - llm.ts (LLM integration)   │
-   │  - prompt.ts (evaluation)     │
-   │  - tracker.ts (persistence)   │
-   │  - minio.ts (report storage)  │
-   └──────────────────────────────┘
-          │
-   ┌──────┴────────────────────────┐
-   │                               │
-   ▼                               ▼
-┌──────────────┐          ┌──────────────────┐
-│   Postgres   │          │  MinIO (S3)      │
-│   (Prisma)   │          │  (Reports)       │
-│              │          │                  │
-│ - Users      │          │ - Evaluation     │
-│ - Apps       │          │   reports        │
-│ - Portals    │          │ - Resumes        │
-│ - Keywords   │          │ - Profiles       │
-│ - Sessions   │          └──────────────────┘
-└──────────────┘
-   │
-   ▼ (optional)
-┌──────────────┐
-│  DynamoDB    │
-│              │
-│ - CVs        │
-│ - Profiles   │
-└──────────────┘
-```
+![CareerOps production architecture: web app, worker and shared scanner on AWS, joined by a Postgres run queue](../../docs/architecture-diagram.svg)
+
+Arrows run from the caller to what it calls; teal marks the run queue. Drawn from `docker-compose.yml`, `deploy/terraform/`, `src/worker/` and `src/lib/`. Locally, MinIO stands in for S3, DynamoDB Local for DynamoDB, and Redis wakes the worker.
+
+The web app and the CLIs share the modules in `src/lib/`. The worker (`src/worker/index.ts`) runs each queued job by starting a CLI from `src/cli/`.
 
 ## Data Flow
 
-### 1. Scan Pipeline
+### 1. Shared scan (every six hours, once for all users)
 
 ```
-Postgres (Portal + FilterKeyword) 
+Postgres Portal (enabled companies)
     ↓
-scanner.ts + sources/ (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday;
-  Playwright for the rest)
+global-scan.ts → scanner.ts + sources/ (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
+  Recruitee, Personio, Workday; Playwright for the rest and for boards that fail)
     ↓
-Title matching (matching.ts: title, location, engineering)
+Postgres Posting (saved by URL; closed after two missed scans)
     ↓
-Deduplication (by URL)
+Cache job descriptions (up to 300 a run), rate listing trust
     ↓
-Postgres Application table (status = "N/A")
+Postgres Job (one `refresh` per active user)
 ```
 
-### 2. Evaluate Pipeline
+### 2. Match (one user)
 
 ```
-Postgres Application (status = "N/A")
+Postgres Posting (open) + job preferences from the DynamoDB profile
     ↓
-fetchJD (extract job description from URL)
+user-match.ts → matching.ts (title, location, seniority), dedupe by URL
     ↓
-buildPrompt (src/lib/prompt.ts + CV/profile from DynamoDB)
-    ↓
-callLLM (OpenAI-compatible: NVIDIA or Zen)
-    ↓
-parseScore (extract A–F evaluation + weighted score)
-    ↓
-MinIO (store full report markdown)
-    ↓
-Postgres Application (status = "Evaluated", score updated, reportUrl populated)
+Postgres Application (not scored yet)
 ```
 
-### 3. Track Pipeline
+### 3. Evaluate
+
+```
+Postgres Application (no score yet)
+    ↓
+Job description: pasted text, else Posting cache, else fetchJD in a browser
+    ↓
+buildPrompt (prompt.ts + CV/profile from DynamoDB) → callLLM (NVIDIA or Zen)
+    ↓
+parseEvaluation (score, verdict, sections) + parseEligibility
+    ↓
+S3 or MinIO (report markdown) + Postgres Application (score, insights, eligibility)
+```
+
+### 4. Track
 
 ```
 Postgres Application (all statuses)
@@ -96,7 +60,7 @@ tracker.ts (read, update, create)
     ↓
 UI (web dashboard or CLI `tracker -- list`)
     ↓
-Status changes → Postgres (with updatedAt timestamp)
+Status changes → Postgres (dashboard changes also add an ApplicationEvent)
 ```
 
 ---
@@ -109,11 +73,17 @@ Entry points that orchestrate library functions. Each is a thin wrapper around p
 
 | File | Purpose | Inputs | Outputs |
 |------|---------|--------|---------|
-| `scan.ts` | Discover jobs | Postgres (Portal, FilterKeyword) | Postgres (Application) |
-| `evaluate.ts` | Score jobs | Postgres (Application) + CV/profile | MinIO reports + Postgres updates |
-| `pdf.ts` | Render CV | HTML template | PDF file |
-| `tracker.ts` | List/update apps | Postgres | Console table or JSON |
-| `portals.ts` | Manage scan targets | CLI args or Postgres | Postgres (Portal, FilterKeyword) |
+| `scan-portals.ts` | Shared scan of every board | Postgres (Portal) + job boards | Postgres (Posting, Job) |
+| `scan.ts` | Match postings to one user | Postgres (Posting) + profile | Postgres (Application) |
+| `evaluate.ts` | Score jobs | Postgres (Application) + CV/profile | Report in S3/MinIO + Postgres updates |
+| `refresh.ts` | Match, then score, in the background | As `scan` and `evaluate` | As `scan` and `evaluate` |
+| `tailor.ts` | Draft a tailored résumé | Application, CV, report | Postgres (TailoredResume) |
+| `render-cv.ts` | Make an approved résumé's PDF | TailoredResume, CV | PDF in S3/MinIO |
+| `tracker.ts` | List, add, update and save applications | Postgres, CLI args | Table or JSON, Postgres, report |
+| `portals.ts` | Manage scan targets | CLI args, JSON file | Postgres (Portal) |
+| `pdf.ts` | Render any HTML CV | HTML file | PDF file |
+| `sponsors-import.ts` | Load visa-sponsor lists | CSV or TSV files | Postgres (EmployerSponsorship) |
+| `outcomes.ts` | Read stored application outcomes | Postgres (ApplicationEvent) | Console |
 
 ### Libraries (`src/lib/`)
 
@@ -124,10 +94,14 @@ Pure, testable building blocks. Each module has a single responsibility.
 | File | Purpose | Key Functions |
 |------|---------|---|
 | `scanner.ts` | Job board integration | `scanCompany()`, `scanCompanyBrowser()`, `hasStructuredApi()` |
-| `matching.ts` | Job filtering | `titleMatches()`, `engineeringMatch()`, `locationMatch()`, `isHighSignal()` |
-| `jd.ts` | Job description extraction | `fetchJD()`, `isJdOk()` |
+| `global-scan.ts` | Shared scan | `runGlobalScan()` |
+| `user-match.ts` | Match postings to one user | `matchNewPostingsForUser()` |
+| `matching.ts` | Job filtering | `engineeringMatch()`, `locationMatch()`, `isHighSignal()` |
+| `jd.ts` | Job description extraction | `fetchJD()`, `checkJdReadable()` |
 | `llm.ts` | LLM provider integration | `resolveProvider()`, `callLLM()` |
 | `prompt.ts` | Evaluation prompt building | `buildPrompt()`, `parseScore()` |
+| `evaluate-run.ts` | Score one user's jobs | `evaluatePending()` |
+| `tailor-run.ts` | Tailor and print a résumé | `runTailor()`, `runRenderCv()` |
 | `tracker.ts` | Persistence layer | `getApplications()`, `updateTracker()`, `writeReport()` |
 
 #### Infrastructure
@@ -135,12 +109,14 @@ Pure, testable building blocks. Each module has a single responsibility.
 | File | Purpose | Key Functions |
 |------|---------|---|
 | `db.ts` | Prisma client | Exports `db` instance |
-| `minio.ts` | MinIO S3 storage | `uploadReport()`, `downloadReport()`, `getReportUrl()` |
+| `jobs.ts` | Run queue | `enqueueJob()`, `claimNextJob()`, `reclaimStaleJobs()` |
+| `worker-scaling.ts` | Start and stop the worker on ECS | `ensureWorkerRunning()`, `scaleToZeroIfDrained()` |
+| `minio.ts` | S3 or MinIO storage | `uploadReport()`, `downloadReport()`, `uploadCvPdf()` |
 | `dynamo.ts` | DynamoDB client | Exports initialized DynamoDB DocumentClient |
 | `cv-store.ts` | CV storage (DynamoDB) | `getCV()`, `putCV()` |
 | `profile-store.ts` | Profile storage (DynamoDB) | `getProfile()`, `putProfile()` |
 | `owner.ts` | User resolution | `resolveOwnerUserId()` |
-| `portals-db.ts` | Portal + keyword loading | `loadConfigFromDb()` |
+| `portals-db.ts` | Scan targets | `loadPortals()`, `importPortals()` |
 
 #### Utilities
 
@@ -164,15 +140,23 @@ Next.js app with App Router, server components, and shadcn/ui components.
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/applications` | GET | Fetch all applications for the signed-in user |
-| `/api/applications` | PATCH | Update application status |
-| `/api/metrics` | GET | Aggregate metrics (total, scores, counts by status) |
-| `/api/reports/:num` | GET | Fetch a single report (markdown + header) |
-| `/api/pipeline/:command` | POST | Stream pipeline execution (`scan`, `evaluate`, etc.) |
-| `/api/profile` | GET/POST | Fetch/update user profile |
-| `/api/profile/resume/*` | GET/POST | Resume upload/download |
-| `/api/keywords/:action` | GET/POST | Manage title-filter keywords |
-| `/api/onboarding/:action` | POST | Onboarding funnel (first-time setup) |
+| `/api/applications` | GET, POST, PATCH | List, add and update the signed-in user's applications |
+| `/api/applications/:id/tailored-resume` | GET, POST, PUT | Read, start, edit and approve a tailored résumé |
+| `/api/applications/:id/tailored-resume/pdf` | GET | Download its PDF |
+| `/api/metrics`, `/api/progress` | GET | Totals, and the user's progress |
+| `/api/reports/:num` | GET | One report |
+| `/api/pipeline/:command` | POST | Queue a run; answers 202 with a job id |
+| `/api/pipeline/active` | GET | The user's current run |
+| `/api/pipeline/jobs/:id` | GET | A run's status and log |
+| `/api/pipeline/jobs/:id/cancel` | POST | Cancel a run |
+| `/api/profile` | GET, PATCH | Read and update the profile |
+| `/api/profile/resume` | GET, POST, DELETE | Résumé file |
+| `/api/profile/resume/extract` | POST | Read the résumé into a profile and CV |
+| `/api/alerts`, `/api/alerts/seen` | GET, POST | New matches, and marking them seen |
+| `/api/onboarding` | GET, POST | First-time setup |
+| `/api/account/export`, `/api/account/delete` | GET, POST | Export or delete the account |
+| `/api/locations`, `/api/job-titles` | GET | Suggestions while typing |
+| `/api/healthz` | GET | Health check |
 
 #### Components
 
@@ -180,10 +164,10 @@ Next.js app with App Router, server components, and shadcn/ui components.
 |-----------|---------|
 | `dashboard.tsx` | Main view: metrics cards, applications table, status tabs |
 | `report-modal.tsx` | Full-screen report viewer (markdown → HTML) |
-| `pipeline-provider.tsx` | Real-time pipeline execution (WebSocket-like streaming) |
-| `keywords-manager.tsx` | Manage positive/negative title filters |
+| `pipeline-provider.tsx` | Starts runs and polls their log every 1.5 seconds |
 | `profile-view.tsx` | Resume upload, profile editing, skill management |
-| `launch-pad.tsx` | Onboarding flow (initial setup) |
+| `onboarding/onboarding-flow.tsx` | First-time setup |
+| `tailored-resume-modal.tsx` | Review and approve a tailored résumé |
 | `status-badge.tsx`, `status-menu.tsx` | Status display and editing |
 
 #### Auth
@@ -204,7 +188,11 @@ Multi-user Postgres schema with Auth.js tables.
 - **Account** — Auth.js OAuth state
 - **Application** — Job applications (indexed by userId + url, status flow)
 - **Portal** — Scan targets (company careers pages, APIs)
-- **FilterKeyword** — Title-filter keywords (positive/negative, scoped to userId)
+- **Posting** — Jobs found by the shared scan, shared by all users
+- **Job** — The run queue (status, log, heartbeat)
+- **ApplicationEvent** — History of status changes, follow-ups and referral drafts
+- **TailoredResume** — One résumé draft per application
+- **EmployerSponsorship** — Visa-sponsor data by employer and year
 
 See [Storage & Data Models](../storage/overview.md) for full schema documentation.
 
@@ -215,12 +203,21 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
 ### Web Dashboard: Viewing Applications
 
 ```
-1. User logs in (OAuth via Auth.js) → nextauth session created (JWT)
-2. GET /api/applications?userId=...
-3. Web calls db.application.findMany({ where: { userId } })
-4. Enrichment: fetch report summaries from MinIO (if reportPath set)
-5. Return list to component (dashboard.tsx)
-6. React renders table with sortable columns (score, date, company, status)
+1. User signs in (OAuth via Auth.js); the session is a JWT cookie
+2. GET /api/applications, for the user in the session
+3. Web reads that user's applications, a page at a time
+4. It adds each job's listing status and trust (Posting) and sponsor history (EmployerSponsorship)
+5. dashboard.tsx shows the list
+```
+
+### Web Dashboard: Running a Scan or Evaluation
+
+```
+1. POST /api/pipeline/evaluate
+2. Web checks the rate limit and the profile, then adds a Job row and returns its id
+3. On AWS, it asks ECS to start the worker
+4. The worker claims the row and starts the matching CLI
+5. The browser polls /api/pipeline/jobs/:id for status and log
 ```
 
 ### CLI: Evaluating a Job
@@ -228,15 +225,15 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
 ```
 1. npm run evaluate [--limit N] [--provider X] [--model Y]
 2. Load owner user (CAREER_OPS_USER_EMAIL)
-3. Fetch pending N/A applications from Postgres
-4. For each app:
-   a. Fetch JD from URL (Playwright)
-   b. Load CV + profile from DynamoDB
-   c. Build evaluation prompt (src/lib/prompt.ts)
-   d. Call LLM (OpenAI-compatible)
-   e. Parse score (A–F + weighted 1–5)
-   f. Upload report to MinIO (markdown)
-   g. Update Postgres row (score, reportUrl, status → Evaluated)
+3. Fetch applications without a score from Postgres
+4. Load CV + profile from DynamoDB
+5. For each app:
+   a. Get the JD: pasted text, else the Posting cache, else the page (Playwright)
+   b. Build evaluation prompt (src/lib/prompt.ts)
+   c. Call LLM (OpenAI-compatible)
+   d. Parse the sections, the weighted score (1–5) and eligibility
+   e. Upload report to S3 or MinIO (markdown)
+   f. Update Postgres row (score, insights, reportName, reportUrl)
 ```
 
 ---
@@ -245,16 +242,15 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
 
 ### 1. **Postgres as Source of Truth**
 
-Applications, portals, and keywords all live in Postgres. This enables:
-- Multi-user scoping (all data filtered by `userId`)
+Applications, postings, scan targets and the run queue all live in Postgres. This enables:
+- Multi-user scoping (each user's data is filtered by `userId`; postings, scan targets and sponsor data are shared)
 - Transactional consistency (status changes are atomic)
 - Easy querying from both CLI and web
 
-### 2. **MinIO for Report Storage**
+### 2. **S3 or MinIO for Files**
 
-Evaluation reports (markdown) are stored in MinIO S3, not Postgres. This allows:
+Evaluation reports, uploaded résumés and tailored PDFs are stored in S3 (MinIO locally), not Postgres. This allows:
 - Unbounded report size (full A–F evaluation + interview prep)
-- Easy sharing of URLs (pre-signed or public download links)
 - Cost-effective storage (S3 is cheaper than Postgres for large text blobs)
 - Postgres just stores the reference (reportName, reportUrl)
 
@@ -285,25 +281,19 @@ Prisma generates TypeScript types from the schema. This enables:
 
 ### Local Development
 
-```
-npm run dev (web)
-npm run scan (CLI)
-↓
-localhost:3000 (web) + localhost:5432 (Postgres)
-+ localhost:9000 (MinIO) + localhost:8000 (DynamoDB)
-```
+`docker compose up` starts the web app, worker, scan scheduler, Postgres, MinIO, DynamoDB Local and Redis. The web app is on `localhost:3000`.
 
-### Production (Docker)
+### Production (AWS)
 
-```
-- Postgres: RDS or managed
-- MinIO: Hosted S3 or compatible
-- DynamoDB: AWS DynamoDB
-- Web: Next.js on container/serverless
-- CLI: Cron jobs or GitHub Actions
-```
+Defined in `deploy/terraform/`, and shown in the diagram at the top of this page:
 
-See [Operations & Maintenance](../operations/overview.md) for deployment details.
+- **Entry:** API Gateway, then a VPC link to the web app
+- **Web app:** one Fargate task
+- **Worker:** Fargate Spot, started when a run is queued and stopped after 10 idle minutes
+- **Shared scanner:** a one-off Fargate task that EventBridge starts every six hours
+- **Data:** RDS Postgres 16, S3 and DynamoDB
+
+A push to `main` builds the image, runs migrations and restarts the services (`.github/workflows/deploy.yml`). See [the AWS guide](../../deploy/AWS_DEPLOY.md).
 
 ---
 
@@ -314,24 +304,24 @@ See [Operations & Maintenance](../operations/overview.md) for deployment details
 1. Add a reader in `src/lib/sources/` (a `JobSource`; `lever.ts` is a short one) and its name to `BoardType` in `src/types.ts`
 2. List it in `SOURCES` in `src/lib/sources/index.ts`; its `slugFrom()` recognises the board's careers URLs
 3. Add tests in `tests/`, next to `sources.test.ts`
-4. Run `npm run scan` to test
+4. Run `npm run scan:portals -- --limit 5` to test
 
 ### Add a New LLM Provider
 
-1. Add provider config to `src/lib/llm.ts` (`PROVIDERS` dict)
+1. Add provider config to `src/lib/llm.ts` (`BUILTIN_PROVIDERS`), and name it in `AI_PROVIDERS` in `web/lib/privacy.ts`
 2. Implement auth resolution and default model
 3. Test with `npm run evaluate -- --provider newprovider --model model-name`
 
 ### Add a New Web Component
 
 1. Create component in `web/components/`
-2. Import in a page or layout (`web/app/page.tsx`, etc.)
+2. Import in a page or layout (`web/app/(app)/page.tsx`, etc.)
 3. Use shadcn/ui primitives (button, modal, table, etc.) for consistency
 
 ### Add a New API Endpoint
 
 1. Create route in `web/app/api/resource/route.ts`
-2. Use `getUserSession()` to authenticate
+2. Use `requireUserId()` from `web/lib/session.ts` to authenticate
 3. Call `src/lib/` functions or Prisma directly
 4. Return JSON response
 
@@ -354,18 +344,18 @@ Run tests with `npm run test`, `npm run test:watch`, or `npm run test:e2e`.
 ### Scan Pipeline
 
 - **Concurrency**: Default 12 structured APIs, 8 browser instances
-- **Deduplication**: O(1) at write time (unique index on Application.url)
+- **Deduplication**: O(1) at write time (unique indexes on Posting.url and Application (userId, url))
 - **Bottleneck**: Browser instances (Playwright is CPU-heavy)
 
 ### Evaluate Pipeline
 
 - **Concurrency**: Default 8 parallel LLM calls
 - **Bottleneck**: LLM API rate limits (typically 10–50 req/min)
-- **Optimization**: Batch fetch JDs in parallel before LLM calls
+- **Optimization**: The shared scan caches JDs, so most jobs need no page load
 
 ### Web Dashboard
 
-- **Query optimization**: Applications indexed by (userId, createdAt desc)
+- **Query optimization**: Applications indexed by userId
 - **Enrichment**: Lazy-load report summaries (only fetch if user views)
 - **Caching**: Session tokens cached in browser (NextAuth handles TTL)
 
