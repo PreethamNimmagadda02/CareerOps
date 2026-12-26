@@ -2,6 +2,12 @@
 
 This document explains how CareerOps is structured, how data flows through the system, and how the major components interact.
 
+## Production Runtime
+
+![CareerOps production architecture: web app, worker and shared scanner on AWS, joined by a Postgres run queue](../../docs/architecture-diagram.svg)
+
+Arrows run from the caller to what it calls; teal marks the run queue. Drawn from `docker-compose.yml`, `deploy/terraform/`, `src/worker/` and `src/lib/`. Locally, MinIO stands in for S3, DynamoDB Local for DynamoDB, and Redis wakes the worker.
+
 ## System Components
 
 ```
