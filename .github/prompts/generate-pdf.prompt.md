@@ -14,7 +14,7 @@ Read the full PDF generation instructions from `modes/pdf.md` and execute them.
 2. Get JD from user (or from existing report if evaluating)
 3. Extract 15-20 keywords from JD
 4. Detect JD language → CV language (EN default)
-5. Detect company location → paper format (US/Canada=letter, rest=A4)
+5. Detect the job's country → paper format: letter where it is the norm (US, CA, MX, PH, CL, CO, CR, GT, NI, PA, PR, SV, VE, BZ), A4 elsewhere. When the job's location names no country, or countries that use different paper, use the candidate's country's paper
 6. Detect role archetype → adapt framing
 7. Rewrite Professional Summary with keyword injection
 8. Select top 3-4 relevant projects

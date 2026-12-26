@@ -8,8 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Spinner } from "@/components/ui/spinner";
 import { JD_PASTE_MAX_CHARS } from "@/lib/limits";
 
-const inputCls =
-  "h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50";
+const inputCls = "field h-10";
 
 /**
  * "Track a job you found" — paste a link from anywhere (LinkedIn, a company
@@ -73,9 +72,9 @@ export function AddJobDialog({
       subtitle="Paste a link from any job site. We'll score it against your CV."
       className="max-w-lg"
     >
-      <form onSubmit={submit} className="space-y-3">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">Job link</span>
+      <form onSubmit={submit} className="space-y-4">
+        <label className="block">
+          <span className="label mb-1.5 block">Job link</span>
           <input
             className={inputCls}
             type="url"
@@ -86,59 +85,63 @@ export function AddJobDialog({
             autoFocus
           />
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">Company</span>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="label mb-1.5 block">Company</span>
             <input
               className={inputCls}
+              dir="auto"
               value={company}
               onChange={(e) => setCompany(e.target.value)}
-              placeholder="Acme"
+              placeholder="Northwind"
             />
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">Job title</span>
+          <label className="block">
+            <span className="label mb-1.5 block">Job title</span>
             <input
               className={inputCls}
+              dir="auto"
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="Backend Engineer"
             />
           </label>
         </div>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">
-            Location <span className="font-normal text-muted-foreground">(optional)</span>
+        <label className="block">
+          <span className="label mb-1.5 block">
+            Location <span className="font-normal">(optional)</span>
           </span>
           <input
             className={inputCls}
+            dir="auto"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Bengaluru, India · Remote"
+            placeholder="City, country, or Remote"
           />
         </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">
-            Job description <span className="font-normal text-muted-foreground">(optional)</span>
+        <label className="block">
+          <span className="label mb-1.5 block">
+            Job description <span className="font-normal">(optional)</span>
           </span>
           <textarea
-            className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+            className="field resize-y"
+            dir="auto"
             rows={4}
             maxLength={JD_PASTE_MAX_CHARS}
             value={jdText}
             onChange={(e) => setJdText(e.target.value)}
-            placeholder="Paste it if the link needs a login (LinkedIn, Naukri). We'll score from this text."
+            placeholder="Paste it if the link needs a login. We'll score from this text."
           />
         </label>
         <p className="text-xs text-muted-foreground">
           If we already know this posting, we fill in the company, title and location for you.
         </p>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="notice-error">
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
             Cancel
           </Button>

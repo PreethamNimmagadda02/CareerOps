@@ -20,14 +20,29 @@ export interface Job {
   url: string;
   location: string;
   source: string;
+  /** The employer's own publish date from the job-board API, when it has one. */
+  postedAt?: Date | null;
 }
+
+/** A job-board type read through its public job API. */
+export type BoardType =
+  | "greenhouse"
+  | "lever"
+  | "ashby"
+  | "smartrecruiters"
+  | "workable"
+  | "recruitee"
+  | "personio"
+  | "workday";
 
 /** Result of scanning a single company. */
 export interface ScanResult {
   company: Company;
-  method: "greenhouse" | "ashby" | "lever" | "browser" | "unsupported";
+  method: BoardType | "browser" | "unsupported";
   jobs: Job[];
   error: string;
+  /** false when the board had more jobs than one scan reads; such a read never proves a posting is gone. Absent = read in full. */
+  complete?: boolean;
 }
 
 export interface EngineeringMatch {
@@ -91,6 +106,10 @@ export interface ApplicationRow {
   url: string | null;
   /** Job description the candidate pasted; scoring uses it instead of the link. */
   jdText?: string | null;
+  /** Why the page couldn't be read when it was last scored; cleared once scored or pasted. */
+  jdError?: string | null;
+  /** Where the job is, as the posting or the user wrote it; eligibility is judged there. */
+  location?: string | null;
 }
 
 /** A resolved LLM provider configuration. */

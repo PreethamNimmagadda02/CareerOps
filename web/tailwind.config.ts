@@ -52,7 +52,7 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        // Catppuccin-inspired accent palette (matches the Go TUI).
+        // What a state means (a verdict, a score, a warning). The names are historical.
         ctp: {
           green: "hsl(var(--ctp-green))",
           yellow: "hsl(var(--ctp-yellow))",
@@ -61,6 +61,16 @@ const config: Config = {
           sky: "hsl(var(--ctp-sky))",
           mauve: "hsl(var(--ctp-mauve))",
         },
+      },
+      transitionTimingFunction: {
+        // One deceleration curve for everything that arrives or responds.
+        out: "cubic-bezier(0.16, 1, 0.3, 1)",
+        "in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
+      },
+      boxShadow: {
+        soft: "var(--shadow-soft)",
+        lift: "var(--shadow-lift)",
+        pop: "var(--shadow-pop)",
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -89,7 +99,7 @@ const config: Config = {
           to: { opacity: "1", transform: "scale(1)" },
         },
         "toast-in": {
-          from: { opacity: "0", transform: "translateY(-8px) scale(0.98)" },
+          from: { opacity: "0", transform: "translateY(10px) scale(0.98)" },
           to: { opacity: "1", transform: "translateY(0) scale(1)" },
         },
         "slide-up": {
@@ -121,8 +131,8 @@ const config: Config = {
           },
         },
         "blip-in": {
-          "0%": { opacity: "0", transform: "scale(0)" },
-          "45%": { opacity: "1", transform: "scale(1.25)" },
+          "0%": { opacity: "0", transform: "scale(0.6)" },
+          "45%": { opacity: "1", transform: "scale(1.15)" },
           "100%": { opacity: "0.9", transform: "scale(1)" },
         },
         "count-flash": {
@@ -138,30 +148,58 @@ const config: Config = {
           "70%": { opacity: "0", transform: "scale(1.6)" },
           "100%": { opacity: "0", transform: "scale(1.6)" },
         },
+        // A reward landing: a small overshoot, used only for a milestone or a level.
+        pop: {
+          "0%": { opacity: "0", transform: "scale(0.9)" },
+          "60%": { opacity: "1", transform: "scale(1.04)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
+        // Points just earned, lifting off the meter and fading.
+        "rise-out": {
+          "0%": { opacity: "0", transform: "translateY(4px)" },
+          "20%": { opacity: "1", transform: "translateY(0)" },
+          "70%": { opacity: "1", transform: "translateY(-10px)" },
+          "100%": { opacity: "0", transform: "translateY(-16px)" },
+        },
+        // One pass of light across a milestone as it is earned.
+        sheen: {
+          from: { transform: "translateX(-120%) skewX(-20deg)" },
+          to: { transform: "translateX(220%) skewX(-20deg)" },
+        },
+        // A meter filling from its start to the value it already holds.
+        "grow-x": {
+          from: { transform: "scaleX(0)" },
+        },
         attention: {
           "0%": { boxShadow: "0 0 0 0 hsl(var(--primary) / 0.5)" },
           "70%": { boxShadow: "0 0 0 8px hsl(var(--primary) / 0)" },
           "100%": { boxShadow: "0 0 0 0 hsl(var(--primary) / 0)" },
         },
       },
+      // An arrival ends where the element rests, so it fills "backwards" only: a finished
+      // animation that still held a transform would trap any dialog rendered inside it.
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        "fade-in": "fade-in 0.2s ease-out",
-        "fade-in-up": "fade-in-up 0.3s ease-out both",
-        "scale-in": "scale-in 0.15s ease-out",
-        "toast-in": "toast-in 0.25s cubic-bezier(0.21, 1.02, 0.73, 1) both",
-        "slide-up": "slide-up 0.4s cubic-bezier(0.21, 1.02, 0.73, 1) both",
+        "fade-in": "fade-in 0.2s ease-out backwards",
+        "fade-in-up": "fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "scale-in": "scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "toast-in": "toast-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "slide-up": "slide-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         shimmer: "shimmer 2s linear infinite",
         float: "float 5s ease-in-out infinite",
         "pulse-dot": "pulse-dot 1.6s ease-in-out infinite",
         sweep: "sweep 2.4s linear infinite",
         "confetti-fall": "confetti-fall 2.6s cubic-bezier(0.2,0.6,0.35,1) forwards",
-        "blip-in": "blip-in 0.5s cubic-bezier(0.21,1.02,0.73,1) both",
+        "blip-in": "blip-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both",
         "count-flash": "count-flash 0.6s ease-out",
-        "ticker-in": "ticker-in 0.35s cubic-bezier(0.21,1.02,0.73,1) both",
+        "ticker-in": "ticker-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "ring-pulse": "ring-pulse 1.8s ease-out infinite",
         attention: "attention 1.8s cubic-bezier(0.4,0,0.6,1) infinite",
+        pop: "pop 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "rise-out": "rise-out 1.6s cubic-bezier(0.16, 1, 0.3, 1) both",
+        "grow-x": "grow-x 0.7s cubic-bezier(0.16, 1, 0.3, 1) both",
+        sheen: "sheen 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.15s both",
       },
     },
   },

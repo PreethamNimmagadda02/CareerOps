@@ -46,7 +46,12 @@ import {
   reclaimStaleJobs,
 } from "../lib/jobs.js";
 import { log } from "../lib/logger.js";
-import { isPipelineCommand, resolveCommandProcess } from "../lib/pipeline-commands.js";
+import {
+  childEnv,
+  isPipelineCommand,
+  resolveCommandProcess,
+  targetProblem,
+} from "../lib/pipeline-commands.js";
 import { scaleToZeroIfDrained, workerScalingEnabled } from "../lib/worker-scaling.js";
 
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2));
@@ -97,11 +102,19 @@ function idleWait(ms: number): Promise<boolean> {
 
 /** Run a single claimed job to completion, streaming output into its log. */
 async function runJob(job: Job, slot: number): Promise<void> {
-  const { id, userId, command, attempts } = job;
+  const { id, command, attempts } = job;
 
   if (!isPipelineCommand(command)) {
     const msg = `Unknown pipeline command: ${command}`;
     await finishJob(id, attempts, "Failed", { error: msg, log: msg });
+    return;
+  }
+
+  // A per-job command needs the id of the job it acts on. Without one nothing is
+  // started: the CLI would have nothing to act on.
+  const problem = targetProblem(job);
+  if (problem) {
+    await finishJob(id, attempts, "Failed", { error: problem, log: problem });
     return;
   }
 
@@ -120,13 +133,7 @@ async function runJob(job: Job, slot: number): Promise<void> {
 
   const child = spawn(cmd, args, {
     cwd: process.cwd(),
-    env: {
-      ...process.env,
-      FORCE_COLOR: "0",
-      npm_config_progress: "false",
-      // Attribute every scanned/evaluated row to the job's owner.
-      CAREER_OPS_USER_ID: userId,
-    },
+    env: childEnv(job, process.env),
   });
 
   const rlOut = createInterface({ input: child.stdout!, crlfDelay: Infinity });

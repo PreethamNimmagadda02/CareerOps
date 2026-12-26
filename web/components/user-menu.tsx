@@ -24,12 +24,9 @@ export function UserMenu() {
 
   if (status === "loading") {
     return (
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 rounded-full border border-border bg-card/50 py-1 pl-1 pr-3">
-          <Skeleton className="h-7 w-7 rounded-full" />
-          <Skeleton className="h-4 w-20" />
-        </div>
-        <Skeleton className="h-8 w-8 rounded-md" />
+      <div className="flex items-center gap-1">
+        <Skeleton className="h-8 w-8 rounded-full" />
+        <Skeleton className="hidden h-4 w-20 sm:block" />
       </div>
     );
   }
@@ -42,32 +39,34 @@ export function UserMenu() {
   const label = profileName || session.user.name || email || "Account";
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-0.5 sm:gap-1">
       <Link
         href="/profile"
-        className="flex items-center gap-2 rounded-full border border-border bg-card/50 py-1 pl-1 pr-3 transition-colors hover:border-primary/30 hover:bg-accent"
+        className="flex h-9 items-center gap-2 rounded-full pl-0.5 pr-0.5 transition-[background-color,transform] duration-150 ease-out hover:bg-accent active:scale-[0.97] sm:pr-3"
         title="View profile"
       >
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={image} alt={label} className="h-7 w-7 rounded-full" />
+          <img src={image} alt="" className="h-8 w-8 rounded-full" />
         ) : (
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <UserIcon className="h-4 w-4" />
           </span>
         )}
-        <span className="max-w-[12rem] truncate text-sm text-muted-foreground" title={email ?? undefined}>
+        {/* Phones show the avatar only, so the header fits; the name stays for screen readers. */}
+        <span className="hidden max-w-[10rem] truncate text-sm font-medium sm:inline" title={email ?? undefined}>
           {label}
         </span>
+        <span className="sr-only sm:hidden">{label}</span>
       </Link>
       <Button
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon"
         onClick={() => signOut({ callbackUrl: "/login" })}
         title="Sign out"
+        aria-label="Sign out"
       >
         <LogOut className="h-4 w-4" />
-        <span className="sr-only sm:not-sr-only">Sign out</span>
       </Button>
     </div>
   );

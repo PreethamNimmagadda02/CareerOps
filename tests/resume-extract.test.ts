@@ -6,8 +6,11 @@ import {
   normalizeCv,
   normalizeExtraction,
   normalizeProfile,
+  SCHEMA_HINT,
 } from "../web/lib/resume-extract.ts";
 import type { ExtractedProfile } from "../web/lib/resume-extract.ts";
+import { eligibilityContext, judgeEligibility } from "../src/lib/eligibility.ts";
+import type { Profile } from "../src/lib/profile-store.ts";
 
 describe("fillEmpty — scalars", () => {
   it("keeps a non-empty target value over the source", () => {
@@ -95,7 +98,7 @@ type MatchingInput = Pick<ExtractedProfile, "target_roles" | "candidate" | "loca
 
 function makeInput(over: Partial<MatchingInput> = {}): MatchingInput {
   return {
-    target_roles: { primary: [], archetypes: [] },
+    target_roles: { primary: [] },
     candidate: {
       full_name: "",
       email: "",
@@ -103,8 +106,6 @@ function makeInput(over: Partial<MatchingInput> = {}): MatchingInput {
       location: "",
       linkedin: "",
       portfolio_url: "",
-      github: "",
-      twitter: "",
     },
     location: { country: "", city: "", timezone: "", visa_status: "", onsite_availability: "" },
     ...over,
@@ -114,7 +115,7 @@ function makeInput(over: Partial<MatchingInput> = {}): MatchingInput {
 describe("deriveMatchingDefaults", () => {
   it("splits a simple title into a single-word domain + noun", () => {
     const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Backend Engineer"], archetypes: [] } }),
+      makeInput({ target_roles: { primary: ["Backend Engineer"] } }),
     );
     expect(m.role_domains).toEqual(["backend"]);
     expect(m.role_nouns).toEqual(["engineer"]);
@@ -123,30 +124,14 @@ describe("deriveMatchingDefaults", () => {
 
   it("keeps a multi-word domain phrase intact", () => {
     const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Machine Learning Engineer"], archetypes: [] } }),
+      makeInput({ target_roles: { primary: ["Machine Learning Engineer"] } }),
     );
     expect(m.role_domains).toEqual(["machine learning"]);
     expect(m.role_nouns).toEqual(["engineer"]);
   });
 
-  it("pulls titles from both target_roles.primary and archetype names, deduped", () => {
-    const m = deriveMatchingDefaults(
-      makeInput({
-        target_roles: {
-          primary: ["Backend Engineer", "Platform Engineer"],
-          archetypes: [{ name: "Backend Engineer", level: "Mid", fit: "primary" }],
-        },
-      }),
-    );
-    expect(m.include_titles).toEqual(["backend engineer", "platform engineer"]);
-    expect(m.role_domains.sort()).toEqual(["backend", "platform"]);
-    expect(m.role_nouns).toEqual(["engineer"]);
-  });
-
   it("falls back to include_titles only when the title has no recognized trailing noun", () => {
-    const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Founder"], archetypes: [] } }),
-    );
+    const m = deriveMatchingDefaults(makeInput({ target_roles: { primary: ["Founder"] } }));
     expect(m.role_domains).toEqual([]);
     expect(m.role_nouns).toEqual([]);
     expect(m.include_titles).toEqual(["founder"]);
@@ -157,7 +142,6 @@ describe("deriveMatchingDefaults", () => {
       makeInput({
         target_roles: {
           primary: ["Backend Engineer"],
-          archetypes: [],
           avoid: ["Director", "Sales"],
         },
       }),
@@ -171,8 +155,12 @@ describe("deriveMatchingDefaults", () => {
     const m = deriveMatchingDefaults(
       makeInput({
         target_roles: {
-          primary: ["Data Engineer", "Analytics Engineer", "Platform Engineer"],
-          archetypes: [{ name: "Machine Learning Engineer", level: "Mid", fit: "adjacent" }],
+          primary: [
+            "Data Engineer",
+            "Analytics Engineer",
+            "Platform Engineer",
+            "Machine Learning Engineer",
+          ],
         },
       }),
     );
@@ -186,14 +174,13 @@ describe("deriveMatchingDefaults", () => {
     expect(m.role_nouns).toEqual(["engineer"]);
   });
 
-  it("drops an inferred avoid keyword that collides with a target or archetype title", () => {
+  it("drops an inferred avoid keyword that collides with a target title", () => {
     // The extraction prompt forbids this overlap, but the model is not a
     // guarantee — and an overlap would veto the candidate's own roles.
     const m = deriveMatchingDefaults(
       makeInput({
         target_roles: {
-          primary: ["Staff Software Engineer"],
-          archetypes: [{ name: "Principal Engineer", level: "Staff+", fit: "secondary" }],
+          primary: ["Staff Software Engineer", "Principal Engineer"],
           avoid: ["staff", "principal", "intern", "vp"],
         },
       }),
@@ -212,8 +199,6 @@ describe("deriveMatchingDefaults", () => {
           location: "Bengaluru, Karnataka, India",
           linkedin: "",
           portfolio_url: "",
-          github: "",
-          twitter: "",
         },
         location: {
           country: "India",
@@ -233,7 +218,7 @@ describe("deriveMatchingDefaults", () => {
 
   it("never invents exclusions or a seniority ceiling", () => {
     const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Senior Backend Engineer"], archetypes: [] } }),
+      makeInput({ target_roles: { primary: ["Senior Backend Engineer"] } }),
     );
     expect(m.exclude_titles).toEqual([]);
     expect(m.strong_titles).toEqual([]);
@@ -264,8 +249,7 @@ describe("normalizeProfile — consistency & coercion", () => {
     const p = normalizeProfile(null);
     expect(p.candidate.full_name).toBe("");
     expect(p.target_roles.primary).toEqual([]);
-    expect(p.target_roles.archetypes).toEqual([]);
-    expect(p.narrative.superpowers).toEqual([]);
+    expect(p.narrative.headline).toBe("");
     expect(p.compensation.currency).toBe("");
     expect(p.location.city).toBe("");
   });
@@ -286,13 +270,28 @@ describe("normalizeProfile — consistency & coercion", () => {
     const c = normalizeProfile({
       candidate: {
         linkedin: "linkedin.com/in/ada",
-        github: "@ada",
         portfolio_url: "https://ada.dev",
       },
     }).candidate;
     expect(c.linkedin).toBe("https://linkedin.com/in/ada");
-    expect(c.github).toBe("ada");
     expect(c.portfolio_url).toBe("https://ada.dev");
+    expect(normalizeProfile({ candidate: { linkedin: "@ada" } }).candidate.linkedin).toBe("ada");
+  });
+
+  it("shows the model what goes in the lists it works out, never empty ones it can copy back", () => {
+    const shape = JSON.parse(SCHEMA_HINT);
+    expect(shape.profile.target_roles.primary.length).toBeGreaterThan(0);
+    expect(shape.profile.target_roles.avoid.length).toBeGreaterThan(0);
+    expect(shape.profile.narrative.headline).not.toBe("");
+    // Copied back as it is, the shape says nothing about the person.
+    const copied = normalizeExtraction(shape);
+    expect(copied).toEqual(normalizeExtraction({}));
+    expect(JSON.stringify(copied)).not.toContain("<");
+  });
+
+  it("keeps text that only has angle brackets in it", () => {
+    const p = normalizeProfile({ narrative: { headline: "C++ <templates> engineer" } });
+    expect(p.narrative.headline).toBe("C++ <templates> engineer");
   });
 
   it("coerces target_roles.primary from a delimited string and dedupes", () => {
@@ -300,20 +299,6 @@ describe("normalizeProfile — consistency & coercion", () => {
       target_roles: { primary: "Backend Engineer, Backend Engineer; Platform Engineer" },
     });
     expect(p.target_roles.primary).toEqual(["Backend Engineer", "Platform Engineer"]);
-  });
-
-  it("clamps an invalid archetype fit to 'primary' and drops nameless entries", () => {
-    const p = normalizeProfile({
-      target_roles: {
-        archetypes: [
-          { name: "Backend Engineer", level: "Mid", fit: "best" },
-          { name: "", level: "Senior", fit: "secondary" },
-        ],
-      },
-    });
-    expect(p.target_roles.archetypes).toEqual([
-      { name: "Backend Engineer", level: "Mid", fit: "primary" },
-    ]);
   });
 
   it("coerces target_roles.avoid from a delimited string and dedupes", () => {
@@ -400,5 +385,193 @@ describe("normalizeCv — consistency & coercion", () => {
       { language: "English", proficiency: "" },
       { language: "French", proficiency: "Fluent" },
     ]);
+  });
+});
+
+describe("work countries and languages from a résumé", () => {
+  it("turns stated citizenship and residence into work countries", () => {
+    const p = normalizeProfile({
+      location: { citizenship: ["Indian"], permanent_residence: ["Canada"] },
+    });
+    expect(p.location.work_countries).toEqual(["CA", "IN"]);
+  });
+
+  it.each<[string, "citizenship" | "permanent_residence", string[]]>([
+    ["Indian citizen", "citizenship", ["IN"]],
+    ["Canadian PR", "permanent_residence", ["CA"]],
+    ["Green card", "permanent_residence", ["US"]],
+    ["US citizen", "citizenship", ["US"]],
+    ["Indian", "citizenship", ["IN"]],
+    ["Canada", "permanent_residence", ["CA"]],
+    ["Martian", "citizenship", []],
+    ["Martian citizen", "citizenship", []],
+  ])("reads %j under %s as %j", (entry, field, expected) => {
+    const p = normalizeProfile({ location: { [field]: [entry] } });
+    expect(p.location.work_countries).toEqual(expected);
+  });
+
+  it('reads "EU passport" as the countries a citizen of the EU can work in', () => {
+    const { work_countries } = normalizeProfile({
+      location: { citizenship: ["EU passport"] },
+    }).location;
+    expect(work_countries).toEqual(expect.arrayContaining(["DE", "FR", "IE", "NL"]));
+    expect(work_countries).not.toContain("GB");
+    expect(work_countries).toEqual([...work_countries].sort());
+  });
+
+  it("reads the prompt's own example phrases together, once each", () => {
+    const { work_countries } = normalizeProfile({
+      location: {
+        citizenship: ["Indian citizen", "India"],
+        permanent_residence: ["Canadian PR", "Green card"],
+      },
+    }).location;
+    expect(work_countries).toEqual(["CA", "IN", "US"]);
+  });
+
+  it("leaves work countries empty when the résumé says nothing or something unreadable", () => {
+    expect(normalizeProfile({}).location.work_countries).toEqual([]);
+    expect(
+      normalizeProfile({ location: { citizenship: ["Martian"] } }).location.work_countries,
+    ).toEqual([]);
+  });
+
+  it("copies the résumé's languages into the profile", () => {
+    const { profile } = normalizeExtraction({
+      cv: { languages: [{ language: "Hindi", proficiency: "Native" }, "English"] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Hindi", level: "Native" },
+      { name: "English", level: "" },
+    ]);
+  });
+
+  it("has no languages when the résumé lists none", () => {
+    expect(normalizeExtraction({}).profile.candidate.languages).toEqual([]);
+    expect(normalizeProfile({}).candidate.languages).toEqual([]);
+  });
+
+  it("keeps work countries the user already saved", () => {
+    const merged = fillEmpty(
+      { location: { work_countries: ["GB"] } },
+      { location: { work_countries: ["IN"] } },
+    );
+    expect(merged.location.work_countries).toEqual(["GB"]);
+  });
+
+  it("fills work countries the user hasn't set", () => {
+    const merged = fillEmpty(
+      { location: { work_countries: [] as string[] } },
+      { location: { work_countries: ["IN"] } },
+    );
+    expect(merged.location.work_countries).toEqual(["IN"]);
+  });
+
+  it("asks the model for citizenship and residence", () => {
+    expect(SCHEMA_HINT).toContain('"citizenship": []');
+    expect(SCHEMA_HINT).toContain('"permanent_residence": []');
+  });
+});
+
+describe("final review I3: the language the résumé is written in", () => {
+  it("asks the model which language the résumé itself is written in", () => {
+    expect(SCHEMA_HINT).toContain('"resume_language": ""');
+    expect(() => JSON.parse(SCHEMA_HINT)).not.toThrow();
+  });
+
+  it("adds it to the profile's languages when the résumé's list lacks it", () => {
+    const { profile, cv } = normalizeExtraction({
+      resume_language: "English",
+      cv: { languages: [{ language: "Spanish", proficiency: "Conversational" }] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Spanish", level: "Conversational" },
+      { name: "English", level: "" },
+    ]);
+    // The CV's own list stays what the résumé says.
+    expect(cv.languages).toEqual([{ language: "Spanish", proficiency: "Conversational" }]);
+  });
+
+  it("names a language given by its code in English", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "de",
+      cv: { languages: ["English"] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "English", level: "" },
+      { name: "German", level: "" },
+    ]);
+  });
+
+  it.each([
+    ["English", [{ language: "English", proficiency: "Native" }]],
+    ["english", ["ENGLISH (fluent)"]],
+    ["EN", ["English"]],
+    ["English", ["Hindi, English"]],
+    ["English", ["Hindi & English"]],
+  ])("adds nothing when %j is already listed in %j", (written, languages) => {
+    const { profile } = normalizeExtraction({ resume_language: written, cv: { languages } });
+    expect(profile.candidate.languages).toHaveLength(languages.length);
+  });
+
+  it.each(["", "Martian", "  ", 42, null])("adds nothing for %j", (written) => {
+    const { profile } = normalizeExtraction({
+      resume_language: written,
+      cv: { languages: ["Spanish"] },
+    });
+    expect(profile.candidate.languages).toEqual([{ name: "Spanish", level: "" }]);
+  });
+
+  it("adds it when the résumé lists no languages at all", () => {
+    const { profile, cv } = normalizeExtraction({ resume_language: "English" });
+    expect(profile.candidate.languages).toEqual([{ name: "English", level: "" }]);
+    expect(cv.languages).toEqual([]);
+    expect(
+      normalizeExtraction({ resume_language: "German", cv: { languages: [] } }).profile.candidate
+        .languages,
+    ).toEqual([{ name: "German", level: "" }]);
+  });
+
+  it("adds each language when the model names more than one (re-review minor 6)", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "English and Spanish",
+      cv: { languages: [{ language: "Spanish", proficiency: "Native" }] },
+    });
+    expect(profile.candidate.languages).toEqual([
+      { name: "Spanish", level: "Native" },
+      { name: "English", level: "" },
+    ]);
+    expect(
+      normalizeExtraction({ resume_language: "English / Spanish, english" }).profile.candidate
+        .languages,
+    ).toEqual([
+      { name: "English", level: "" },
+      { name: "Spanish", level: "" },
+    ]);
+  });
+
+  it("a US citizen whose English résumé lists only Spanish passes an English-only job", () => {
+    const { profile } = normalizeExtraction({
+      resume_language: "English",
+      cv: { languages: [{ language: "Spanish", proficiency: "Conversational" }] },
+    });
+    const saved = {
+      location: { country: "United States", visa_status: "US citizen" },
+      candidate: { languages: profile.candidate.languages },
+    } as unknown as Profile;
+    const quote = "Excellent written and spoken English";
+    const verdict = judgeEligibility(
+      {
+        sponsorship: { value: "no", quote: "We can't sponsor visas" },
+        workAuthorization: { value: [], quote: null },
+        minYears: { value: null, quote: null },
+        clearance: { value: false, quote: null },
+        remoteScope: { value: "not_remote", quote: null },
+        languages: { value: ["English"], quote },
+      },
+      eligibilityContext(saved),
+      "Austin, TX",
+    );
+    expect(verdict).toEqual({ status: "ok", reasons: [] });
   });
 });

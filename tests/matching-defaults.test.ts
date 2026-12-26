@@ -6,6 +6,7 @@ import {
   relocationPlaces,
   withRelocationPlaces,
 } from "../web/lib/matching-defaults.ts";
+import { engineeringMatch, locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
 
 describe("buildMatchingPrefs", () => {
   it("splits titles into role_domains/role_nouns and keeps include_titles verbatim", () => {
@@ -243,5 +244,188 @@ describe("relocation places", () => {
       "berlin",
       "amsterdam",
     ]);
+  });
+});
+
+describe("places filled from a résumé", () => {
+  function fill(location: string, country?: string, flexibility?: string) {
+    return deriveMatchingDefaults({
+      candidate: { location },
+      location: { country },
+      compensation: { location_flexibility: flexibility },
+    }).preferred_locations;
+  }
+
+  it.each([
+    ["Austin, TX", "United States", ["austin", "texas", "united states"]],
+    ["Austin, TX 78701", "United States", ["austin", "texas", "united states"]],
+    ["austin, tx", undefined, ["austin", "texas"]],
+    ["Toronto, ON", "Canada", ["toronto", "ontario", "canada"]],
+    ["Toronto, CA", "Canada", ["toronto", "canada"]],
+    ["Munich, DE", undefined, ["munich", "germany"]],
+    ["Munich, DE", "Germany", ["munich", "germany"]],
+    ["Milano, IT", "Italy", ["milano", "italy"]],
+    ["Indianapolis, IN", "United States", ["indianapolis", "indiana", "united states"]],
+    ["Bengaluru, IN", "IN", ["bengaluru", "india"]],
+    ["London, UK", undefined, ["london", "uk"]],
+  ])("stores what a code stands for: %s (%s)", (location, country, expected) => {
+    expect(fill(location, country)).toEqual(expected);
+  });
+
+  it.each([
+    // Each of these names is also a city's or a country's.
+    ["New York, NY", "United States", ["new york", "new york state", "united states"]],
+    ["Seattle, WA", "United States", ["seattle", "washington state", "united states"]],
+    ["Atlanta, GA", "United States", ["atlanta", "georgia, united states", "united states"]],
+    ["Campinas, SP", "Brazil", ["campinas", "state of são paulo", "brazil"]],
+    ["LA, CA", "United States", ["los angeles", "california", "united states"]],
+    // The code stays where job boards write a place the tables can't read from it.
+    ["New Orleans, LA", "United States", ["new orleans", "louisiana", "la", "united states"]],
+    ["San Juan, PR", "United States", ["san juan", "puerto rico", "pr", "united states"]],
+  ])("stores a name that reads as the state: %s", (location, country, expected) => {
+    expect(fill(location, country)).toEqual(expected);
+  });
+
+  it("lets the country settle a code that may be several places", () => {
+    expect(fill("Ontario, CA", "United States")).toEqual([
+      "ontario",
+      "california",
+      "united states",
+    ]);
+    expect(fill("Ontario, CA", "Canada")).toEqual(["ontario", "canada"]);
+    // With no country it stays a code, which matches in capitals only.
+    expect(fill("Ontario, CA")).toEqual(["ontario", "ca"]);
+  });
+
+  // Each code is a country's and a US state's, and no table knows the town.
+  it.each([
+    ["Ulm, DE", ["ulm", "de"], "Ulm, Germany"],
+    ["Nashik, IN", ["nashik", "in"], "Nashik, Maharashtra"],
+    ["Cartagena, CO", ["cartagena", "co"], "Cartagena, Colombia"],
+    ["Ashdod, IL", ["ashdod", "il"], "Ashdod, Israel"],
+    ["Fes, MA", ["fes", "ma"], "Fes, Morocco"],
+    ["Malang, ID", ["malang", "id"], "Malang, Indonesia"],
+    ["Gary, IN", ["gary", "in"], "Gary, IN"],
+  ])("leaves the code of %s open when no country is given", (location, stored, job) => {
+    expect(fill(location)).toEqual(stored);
+    const prefs = normalizeMatchingPrefs({ preferred_locations: stored, remote_ok: true });
+    expect(locationMatch(job, prefs).eligible).toBe(true);
+    expect(locationMatch("Remote - US", prefs).eligible).toBe(false);
+    expect(locationMatch("Wilmington, Delaware", prefs).eligible).toBe(false);
+  });
+
+  it("still reads such a code when the text or the profile decides it", () => {
+    expect(fill("Ulm, DE", "Germany")).toEqual(["ulm, germany", "germany"]);
+    expect(fill("Nashik, IN, India")).toEqual(["nashik, india", "india"]);
+    expect(fill("Gary, IN", "United States")).toEqual(["gary", "indiana", "united states"]);
+    expect(fill("Berlin, DE")).toEqual(["berlin", "germany"]);
+    expect(fill("Boston, MA")).toEqual(["boston", "massachusetts"]);
+    // No country has these codes.
+    expect(fill("Round Rock, TX")).toEqual(["round rock", "texas"]);
+  });
+
+  it("drops a code that means nothing there", () => {
+    expect(fill("Zürich, ZH", "Switzerland")).toEqual(["zürich", "switzerland"]);
+    expect(fill("Milano, MI", "Italy")).toEqual(["milano", "italy"]);
+  });
+
+  it("writes a town no table knows with its country, so the country isn't searched whole", () => {
+    expect(fill("Ulm, Germany")).toEqual(["ulm, germany", "germany"]);
+    expect(fill("Nashik, Maharashtra", "India")).toEqual(["nashik", "maharashtra", "india"]);
+    expect(fill("Remote, India", "India")).toEqual(["remote", "india"]);
+    expect(fill("Germany")).toEqual(["germany"]);
+  });
+
+  it("reads a code among the relocation places with the place before it", () => {
+    expect(
+      fill("Boston, MA", "United States", "Open to relocating to Austin, TX, Toronto, ON or UK"),
+    ).toEqual([
+      "boston",
+      "massachusetts",
+      "united states",
+      "austin",
+      "texas",
+      "toronto",
+      "ontario",
+      "uk",
+    ]);
+  });
+});
+
+describe("relocating within one's own country", () => {
+  function fill(location: string, country: string | undefined, places: string) {
+    return deriveMatchingDefaults({
+      target_roles: { primary: ["Backend Engineer"] },
+      candidate: { location },
+      location: { country },
+      compensation: { location_flexibility: `Open to relocating to ${places}` },
+    });
+  }
+
+  it.each([
+    ["Austin, TX", "United States", "United States", "New York, NY"],
+    ["Austin, TX", "United States", "USA", "Austin, TX"],
+    ["Austin, TX", undefined, "United States", "New York, NY"],
+    ["Bengaluru, Karnataka", "India", "India", "Pune"],
+    ["Berlin", "Germany", "Deutschland", "München"],
+    ["Ulm, Germany", undefined, "Germany", "Berlin"],
+    ["Austin, TX", "United States", "United States, Berlin", "Berlin"],
+    // The code leaves the country open, so it can't narrow the one the clause names.
+    ["Gary, IN", undefined, "United States", "New York, NY"],
+    ["Gary, IN", undefined, "United States", "Gary, IN"],
+    ["Ulm, DE", undefined, "United States", "New York, NY"],
+    ["Ulm, DE", undefined, "United States", "Ulm"],
+    ["Ulm, DE", undefined, "Germany", "Berlin"],
+  ])("opens the whole country: %s (%s) to %s takes %s", (location, country, places, job) => {
+    expect(locationMatch(job, fill(location, country, places)).preferred).toBe(true);
+  });
+
+  it("keeps the home city for a move to another country or city", () => {
+    const canada = fill("Austin, TX", "United States", "Canada");
+    expect(canada.preferred_locations).toEqual(["austin", "texas", "united states", "canada"]);
+    expect(locationMatch("Austin, TX", canada).preferred).toBe(true);
+    expect(locationMatch("Toronto, ON", canada).preferred).toBe(true);
+    expect(locationMatch("New York, NY", canada).preferred).toBe(false);
+  });
+
+  it("looks in the places when a place in the country is named too", () => {
+    const both = fill("Austin, TX", "United States", "Seattle, United States");
+    expect(locationMatch("Austin, TX", both).preferred).toBe(true);
+    expect(locationMatch("Seattle, WA", both).preferred).toBe(true);
+    expect(locationMatch("Boston, MA", both).preferred).toBe(false);
+  });
+});
+
+describe("titles in any language", () => {
+  it("keeps accented letters in a title's domain", () => {
+    const m = buildMatchingPrefs({
+      titles: ["Sécurité Engineer"],
+      locations: [],
+      remoteOk: true,
+    });
+    expect(m.role_domains).toEqual(["sécurité"]);
+  });
+
+  it("noun-first and compound titles match through the whole-title phrase", () => {
+    const pairs = [
+      ["Ingeniero de Software", "Ingeniero de Software Senior"],
+      ["Développeur Backend", "Developpeur Backend (H/F)"],
+      ["Softwareentwickler", "Senior Softwareentwickler (m/w/d)"],
+      ["ソフトウェアエンジニア", "シニアソフトウェアエンジニア"],
+    ] as const;
+    for (const [target, job] of pairs) {
+      const prefs = buildMatchingPrefs({ titles: [target], locations: [], remoteOk: true });
+      expect(engineeringMatch(job, prefs).engineering, `${target} → ${job}`).toBe(true);
+    }
+  });
+
+  it("drops an avoid word that collides with a title after folding", () => {
+    const m = buildMatchingPrefs({
+      titles: ["Developpeur Backend"],
+      avoid: ["développeur", "intern"],
+      locations: [],
+      remoteOk: true,
+    });
+    expect(m.exclude_titles).toEqual(["intern"]);
   });
 });

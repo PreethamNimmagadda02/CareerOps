@@ -1,5 +1,17 @@
 import { db } from "../../src/lib/db";
+import { isoDay } from "../../src/lib/dates";
 import { checkJobUrl } from "../../src/lib/job-url";
+import {
+  jobNeed,
+  readEligibilityFacts,
+  unknownEligibilityContext,
+  type EligibilityContext,
+} from "../../src/lib/eligibility";
+import { sovereignOf } from "../../src/lib/geo/free-movement";
+import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
+import { isTrustLevel } from "../../src/lib/trust";
+import { otherCityNames } from "./city-names";
+import { toEligibilityView } from "./eligibility-view";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
 import { normalizeStatus } from "./status";
 import type { Application, ScoreDimensionView } from "./types";
@@ -15,6 +27,12 @@ export interface ReadApplicationsOptions {
   limit?: number;
   /** Opaque cursor — the `id` of the last row from the previous page. */
   cursor?: string | null;
+  /**
+   * Where the candidate can work and where they live, for judging each job's
+   * stored eligibility facts where the job is. Defaults to a context that knows
+   * nothing, which blocks nothing and shows no sponsor line.
+   */
+  eligibility?: EligibilityContext;
 }
 
 export interface ApplicationsPage {
@@ -27,6 +45,13 @@ interface StoredInsights {
   dimensions?: ScoreDimensionView[];
   gaps?: string[];
   recommendationNote?: string | null;
+}
+
+/** Keeps the string entries of a stored `trustReasons` array; anything else gives []. */
+function readTrustReasons(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((reason): reason is string => typeof reason === "string")
+    : [];
 }
 
 /** Safely unwrap the `insights` JSON column. */
@@ -74,11 +99,76 @@ export async function readApplications(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    // The row's Tailor button and download icon need only these two; drafts stay unread.
+    include: { tailoredResume: { select: { status: true, pdfKey: true } } },
   });
 
   const hasMore = dbApps.length > limit;
   const pageRows = hasMore ? dbApps.slice(0, limit) : dbApps;
   const nextCursor = hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null;
+
+  // One lookup for the whole page: which of these jobs the employer has taken
+  // down, and each open listing's trust. Jobs added by hand outside the corpus
+  // have no posting row, so they never show a closed notice or any trust.
+  const urls = [...new Set(pageRows.map((app) => app.url).filter((url): url is string => !!url))];
+  const postings =
+    urls.length > 0
+      ? await db.posting.findMany({
+          where: { url: { in: urls } },
+          select: {
+            url: true,
+            active: true,
+            closedAt: true,
+            lastSeenAt: true,
+            postedAt: true,
+            firstSeenAt: true,
+            trustLevel: true,
+            trustReasons: true,
+          },
+        })
+      : [];
+  const postingByUrl = new Map(postings.map((posting) => [posting.url, posting]));
+
+  // One sponsor lookup per country the page's jobs are in, and only for the jobs
+  // the candidate needs a sponsor for, so each job gets its own country's line. A
+  // territory reads its sovereign's data (Puerto Rico and Guam are on the US H-1B
+  // list), and a job whose country can't be placed reads the US data, as every job
+  // did before there was more than one list. A failed lookup is logged and that
+  // country's jobs list without the line.
+  const eligibility = opts.eligibility ?? unknownEligibilityContext();
+  const sponsorCountry = new Map<string, string>();
+  const companiesByCountry = new Map<string, string[]>();
+  for (const app of pageRows) {
+    const { need, country: jobCountry } = jobNeed(
+      readEligibilityFacts(app.eligibility),
+      eligibility,
+      app.location ?? null,
+    );
+    if (need !== "needs") continue;
+    const country =
+      jobCountry === null ? USCIS_H1B.country : (sovereignOf(jobCountry) ?? jobCountry);
+    sponsorCountry.set(app.id, country);
+    const companies = companiesByCountry.get(country) ?? [];
+    companies.push(app.company ?? "");
+    companiesByCountry.set(country, companies);
+  }
+  const sponsors = new Map(
+    await Promise.all(
+      [...companiesByCountry].map(async ([country, companies]) => {
+        let found = new Map<string, SponsorHistory>();
+        try {
+          found = await sponsorHistoryFor(companies, country);
+        } catch (err) {
+          // No country: it would say where this user needs a sponsor.
+          console.error(
+            `[tracker] sponsor lookup failed for user ${userId}:`,
+            err instanceof Error ? err.name : "unknown error",
+          );
+        }
+        return [country, found] as const;
+      }),
+    ),
+  );
 
   const apps: Application[] = [];
 
@@ -89,6 +179,17 @@ export async function readApplications(
     const reportCell = app.reportName ?? "";
     const numMatch = reportCell.match(reReportNum);
     const stored = readInsights(app.insights);
+    const posting = app.url ? postingByUrl.get(app.url) : undefined;
+    // Postings closed before `closedAt` existed fall back to the last scan that saw them.
+    const postingClosedAt =
+      posting && !posting.active ? (posting.closedAt ?? posting.lastSeenAt) : null;
+    // Trust describes an open listing only; a closed or unknown one shows none.
+    const openPosting = posting?.active ? posting : undefined;
+    // The sponsor data for the job's country, when the candidate needs a sponsor there.
+    const listCountry = sponsorCountry.get(app.id);
+    const sponsor = listCountry
+      ? (sponsors.get(listCountry)?.get(app.company ?? "") ?? null)
+      : null;
 
     apps.push({
       num: app.id,
@@ -100,15 +201,28 @@ export async function readApplications(
       status,
       normStatus: normalizeStatus(status),
       hasPdf: (app.pdf ?? "").includes("✅"),
+      tailorStatus: app.tailoredResume?.status ?? null,
+      // The review's `hasPdf` rule: a stored PDF downloads whatever the status (P5-FW-I1).
+      tailoredPdf: app.tailoredResume?.pdfKey != null,
       reportNumber: numMatch ? (numMatch[1] as string) : null,
       // `report` now stores the MinIO object name directly.
       reportPath: reportCell || null,
       reportUrl: app.reportUrl ?? null,
       jobUrl: app.url ?? null,
       location: app.location ?? null,
+      cityNames: otherCityNames(app.location ?? null),
       notes: app.notes ?? null,
       manual: app.manual,
       jdError: app.jdError ?? null,
+      appliedAt: app.appliedAt?.toISOString() ?? null,
+      lastFollowUpAt: app.lastFollowUpAt?.toISOString() ?? null,
+      postingClosedAt: postingClosedAt?.toISOString() ?? null,
+      trustLevel:
+        openPosting && isTrustLevel(openPosting.trustLevel) ? openPosting.trustLevel : null,
+      trustReasons: openPosting ? readTrustReasons(openPosting.trustReasons) : [],
+      postingPostedAt: openPosting?.postedAt?.toISOString() ?? null,
+      postingFirstSeenAt: openPosting?.firstSeenAt.toISOString() ?? null,
+      eligibility: toEligibilityView(app.eligibility, eligibility, app.location ?? null, sponsor),
       // Insights persisted at evaluate time (or by the backfill script).
       archetype: app.archetype ?? undefined,
       tldr: app.tldr ?? undefined,
@@ -155,15 +269,40 @@ export async function findAppIdByReportNumber(
 }
 
 /**
- * Update an application's status in Postgres.
- * Returns true when a row was updated.
+ * Application ids are UUIDs. Anything else can't name a row, and Postgres
+ * rejects it outright, so check before querying instead of surfacing a raw
+ * database error.
+ */
+const APPLICATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Statuses that mean the candidate has applied; the first move into one sets `appliedAt`. */
+export const APPLIED_OR_LATER: AppStatus[] = [
+  AppStatus.Applied,
+  AppStatus.Responded,
+  AppStatus.Interview,
+  AppStatus.Offer,
+];
+
+/**
+ * Move an application to a new status, stamp the dates and log the change.
+ *
+ * - `statusChangedAt` is set on every real change.
+ * - `appliedAt` is set once, the first time the job reaches an applied-or-later
+ *   status, and never cleared or moved afterwards. A job already applied-or-later
+ *   with no date (applied to before dates were tracked) stays dateless.
+ * - Every real change also writes a `status` event carrying the job's grade at
+ *   that moment. A request for the status the job already has writes nothing.
+ *
+ * Returns the job's `appliedAt` after the change, or null when the signed-in
+ * user has no matching row. Unexpected database errors are not swallowed: they
+ * propagate so the caller answers with a server error, not a false "not found".
  */
 export async function updateApplicationStatus(opts: {
   userId: string;
   num?: string;
   reportNumber?: string;
   newStatus: AppStatus;
-}): Promise<boolean> {
+}): Promise<{ appliedAt: Date | null } | null> {
   let targetId = opts.num;
 
   if (targetId === undefined && opts.reportNumber) {
@@ -171,27 +310,140 @@ export async function updateApplicationStatus(opts: {
       (await findAppIdByReportNumber(opts.userId, parseInt(opts.reportNumber, 10))) ?? undefined;
   }
 
-  if (targetId === undefined) return false;
+  if (targetId === undefined || !APPLICATION_ID_RE.test(targetId)) return null;
 
-  try {
-    // `updateMany` with the userId in the filter guarantees a user can only
-    // ever mutate their own rows, even if they guess another row's id.
-    const { count } = await db.application.updateMany({
-      where: { id: targetId, userId: opts.userId },
-      data: { status: opts.newStatus, updatedAt: new Date() },
+  // The userId in the filter guarantees a user can only ever change their own
+  // rows, even if they guess another row's id.
+  const row = await db.application.findFirst({
+    where: { id: targetId, userId: opts.userId },
+    select: { id: true, status: true, appliedAt: true, scoreNumeric: true, recommendation: true },
+  });
+  if (!row) return null;
+  if (row.status === opts.newStatus) return { appliedAt: row.appliedAt };
+
+  const now = new Date();
+  // A job that is already applied-or-later but has no date was applied to before
+  // dates were tracked: don't make one up now.
+  const firstApplied =
+    row.appliedAt === null &&
+    APPLIED_OR_LATER.includes(opts.newStatus) &&
+    !APPLIED_OR_LATER.includes(row.status);
+
+  // The write only lands if the job still has the status we read, and, on a
+  // first apply, still has no applied date. A request that lost the race
+  // (another change, or the row was deleted) writes no event.
+  const changed = await db.$transaction(async (tx) => {
+    const { count } = await tx.application.updateMany({
+      where: {
+        id: row.id,
+        userId: opts.userId,
+        status: row.status,
+        ...(firstApplied ? { appliedAt: null } : {}),
+      },
+      data: {
+        status: opts.newStatus,
+        statusChangedAt: now,
+        ...(firstApplied ? { appliedAt: now } : {}),
+      },
     });
-    return count > 0;
-  } catch {
-    return false;
-  }
+    if (count === 0) return false;
+    await tx.applicationEvent.create({
+      data: {
+        userId: opts.userId,
+        applicationId: row.id,
+        kind: "status",
+        fromStatus: row.status,
+        toStatus: opts.newStatus,
+        scoreNumeric: row.scoreNumeric,
+        recommendation: row.recommendation,
+      },
+    });
+    return true;
+  });
+  if (changed) return { appliedAt: firstApplied ? now : row.appliedAt };
+
+  // Lost the race: report what the job looks like now, or not found if it's gone.
+  const current = await db.application.findFirst({
+    where: { id: row.id, userId: opts.userId },
+    select: { appliedAt: true },
+  });
+  return current ? { appliedAt: current.appliedAt } : null;
 }
 
 /**
- * Application ids are UUIDs. Anything else can't name a row, and Postgres
- * rejects it outright, so check before querying instead of surfacing a raw
- * database error.
+ * Note that the candidate followed up on a job they applied to.
+ *
+ * - "done" means they did it; "dismiss" means "not now". Both stamp
+ *   `lastFollowUpAt`, which is what holds the next nudge back.
+ * - "done" also logs a `follow_up` event with the job's grade at that moment;
+ *   "dismiss" logs nothing, since no outcome happened.
+ * - Only a job that is still Applied can be followed up on. The stamp and the
+ *   event are written together, and only when the stamp landed.
+ *
+ * Returns the new `lastFollowUpAt`, or null when the signed-in user has no
+ * Applied job with this id. Database errors propagate.
  */
-const APPLICATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export async function recordFollowUp(opts: {
+  userId: string;
+  num: string;
+  action: "done" | "dismiss";
+}): Promise<Date | null> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return null;
+
+  const now = new Date();
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.application.updateMany({
+      where: { id: opts.num, userId: opts.userId, status: AppStatus.Applied },
+      data: { lastFollowUpAt: now },
+    });
+    if (count === 0) return null;
+    if (opts.action === "done") {
+      const row = await tx.application.findFirst({
+        where: { id: opts.num, userId: opts.userId },
+        select: { scoreNumeric: true, recommendation: true },
+      });
+      await tx.applicationEvent.create({
+        data: {
+          userId: opts.userId,
+          applicationId: opts.num,
+          kind: "follow_up",
+          fromStatus: null,
+          toStatus: null,
+          scoreNumeric: row?.scoreNumeric ?? null,
+          recommendation: row?.recommendation ?? null,
+        },
+      });
+    }
+    return now;
+  });
+}
+
+/**
+ * Log that the candidate copied a referral request for one of their jobs, with
+ * the job's grade at that moment. Nothing is sent by CareerOps; this only
+ * records the copy. Returns true when the signed-in user's job exists and the
+ * copy was logged.
+ */
+export async function recordReferralDraft(opts: { userId: string; num: string }): Promise<boolean> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return false;
+  const row = await db.application.findFirst({
+    where: { id: opts.num, userId: opts.userId },
+    select: { id: true, scoreNumeric: true, recommendation: true },
+  });
+  if (!row) return false;
+  await db.applicationEvent.create({
+    data: {
+      userId: opts.userId,
+      applicationId: row.id,
+      kind: "referral_draft",
+      fromStatus: null,
+      toStatus: null,
+      scoreNumeric: row.scoreNumeric,
+      recommendation: row.recommendation,
+    },
+  });
+  return true;
+}
 
 /**
  * Save the candidate's private notes on one of their applications.
@@ -255,6 +507,8 @@ export async function addManualApplication(opts: {
   role?: string;
   location?: string;
   jdText?: string;
+  /** The user's zone, for the day the row is stamped with. UTC when missing or unknown. */
+  timeZone?: string;
 }): Promise<AddJobResult> {
   const link = await checkJobUrl(opts.url);
   if (!link.ok) return { ok: false, status: 400, error: link.error };
@@ -284,7 +538,7 @@ export async function addManualApplication(opts: {
     const row = await db.application.create({
       data: {
         userId: opts.userId,
-        date: new Date().toISOString().slice(0, 10),
+        date: isoDay(new Date(), opts.timeZone),
         company: company.slice(0, 200),
         role: role.slice(0, 300),
         url,

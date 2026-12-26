@@ -16,10 +16,16 @@ import { loadPortals } from "./portals-db.js";
 import {
   deactivatePostingsNotSeenSince,
   getPostingsNeedingJD,
+  refreshPostingTrust,
   setPostingJD,
   upsertPostings,
 } from "./postings.js";
-import { hasStructuredApi, scanCompany, scanCompanyBrowser } from "./scanner.js";
+import {
+  companiesSafeToRetire,
+  hasStructuredApi,
+  scanCompany,
+  scanCompanyBrowser,
+} from "./scanner.js";
 import type { Job, ScanResult } from "../types.js";
 
 export interface GlobalScanOptions {
@@ -46,6 +52,7 @@ export interface GlobalScanStats {
   deactivated: number;
   jdFetched: number;
   jdFailed: number;
+  trustAssessed: number;
   seconds: number;
 }
 
@@ -90,11 +97,12 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   const jobs: Job[] = all.flatMap((r) => r.jobs);
   const upserted = await upsertPostings(jobs, scanStartedAt);
 
-  // Retire postings that didn't reappear — but only for boards we successfully
-  // scanned this run (skip entirely on a capped/test scan, which is partial).
+  // Retire postings that didn't reappear — but only for boards we are sure we
+  // read in full this run (see `companiesSafeToRetire`). Skip entirely on a
+  // capped/test scan, which is partial.
   let deactivated = 0;
   if (!opts.limitPortals) {
-    const scannedOkCompanies = [...new Set(all.filter((r) => !r.error).map((r) => r.company.name))];
+    const scannedOkCompanies = companiesSafeToRetire(results, browserResults);
     deactivated = await deactivatePostingsNotSeenSince(scanStartedAt, scannedOkCompanies);
   }
 
@@ -130,6 +138,22 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     }
   }
 
+  // ── Listing trust: rate every active posting once the corpus is up to date
+  // (saved, closed, JDs cached). It reads the whole corpus, so it also runs on
+  // capped scans. Best-effort — a failure is logged and the scan still finishes.
+  let trustAssessed = 0;
+  let trustNote = "";
+  try {
+    const trust = await refreshPostingTrust(new Date());
+    trustAssessed = trust.assessed;
+    const { high, medium, low } = trust.levels;
+    trustNote =
+      ` (${trust.changed} changed, ${trust.backfilled} newly grouped; ` +
+      `${high} high · ${medium} medium · ${low} low)`;
+  } catch (err) {
+    log.warn(`⚠️  Listing trust pass failed: ${(err as Error).message}`);
+  }
+
   const stats: GlobalScanStats = {
     portals: companies.length,
     structuredOk,
@@ -139,13 +163,15 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     deactivated,
     jdFetched,
     jdFailed,
+    trustAssessed,
     seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
   };
 
   log.step(
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
       `${stats.upserted} upserted, ${stats.deactivated} retired, ${stats.failed} board(s) failed, ` +
-      `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed`,
+      `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
+      `${stats.trustAssessed} listing(s) rated${trustNote}`,
   );
   return stats;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cleanProfilePatch,
   validateCandidateReadiness,
   validateMatchingReadiness,
 } from "../src/lib/profile-validation.js";
@@ -16,16 +17,15 @@ function makeProfile(over: Partial<Profile> = {}): Profile {
       location: "London",
       linkedin: "in/ada",
       portfolio_url: "ada.dev",
-      github: "ada",
     },
-    target_roles: { primary: ["Backend Engineer"], archetypes: [] },
+    target_roles: { primary: ["Backend Engineer"] },
     narrative: {
       headline: "Backend engineer who ships",
       exit_story: "",
       superpowers: [],
       proof_points: [],
     },
-    compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+    compensation: { target_range: "", currency: "", location_flexibility: "" },
     location: { country: "", city: "", timezone: "", visa_status: "" },
     ...over,
   };
@@ -80,9 +80,9 @@ describe("validateCandidateReadiness", () => {
   });
 
   it("flags an empty target_roles.primary list", () => {
-    const profile = makeProfile({ target_roles: { primary: [], archetypes: [] } });
+    const profile = makeProfile({ target_roles: { primary: [] } });
     const r = validateCandidateReadiness(profile, makeCV());
-    expect(r.missing).toContain("At least one target role (Career Profile)");
+    expect(r.missing).toContain("At least one job title you want (Job preferences)");
   });
 
   it("accepts a CV with a summary but no experience", () => {
@@ -119,10 +119,9 @@ describe("validateCandidateReadiness", () => {
         location: "",
         linkedin: "",
         portfolio_url: "",
-        github: "",
       },
-      target_roles: { primary: [], archetypes: [] },
-      narrative: { headline: "", exit_story: "", superpowers: [], proof_points: [] },
+      target_roles: { primary: [] },
+      narrative: { headline: "", exit_story: "" },
     });
     const cv = makeCV({ summary: "", experience: [], skills: [] });
     const r = validateCandidateReadiness(profile, cv);
@@ -130,7 +129,7 @@ describe("validateCandidateReadiness", () => {
     expect(r.missing).toEqual([
       "Full name (Personal Info)",
       "Professional headline (Career Profile)",
-      "At least one target role (Career Profile)",
+      "At least one job title you want (Job preferences)",
       "A professional summary or at least one work experience",
       "At least one skill",
     ]);
@@ -165,7 +164,9 @@ describe("validateMatchingReadiness", () => {
   it("reports when matching is missing", () => {
     const r = validateMatchingReadiness(makeProfile({ matching: undefined }));
     expect(r.ok).toBe(false);
-    expect(r.missing).toContain("Job matching preferences (Job Matching section of your profile)");
+    expect(r.missing).toContain(
+      "Job titles and locations (Job preferences section of your profile)",
+    );
   });
 
   it("reports when no role indicator is configured", () => {
@@ -181,7 +182,7 @@ describe("validateMatchingReadiness", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.missing).toContain(
-      "At least one role indicator (Job Matching section — discipline keywords, role nouns, or include titles)",
+      "At least one role indicator (Job preferences section — discipline keywords, role nouns, or include titles)",
     );
   });
 
@@ -205,7 +206,7 @@ describe("validateMatchingReadiness", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.missing).toContain(
-      "At least one preferred location — or allow remote roles (Job Matching section)",
+      "At least one preferred location — or allow remote roles (Job preferences section)",
     );
   });
 
@@ -234,5 +235,225 @@ describe("validateMatchingReadiness", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.missing.length).toBe(2);
+  });
+});
+
+describe("cleanProfilePatch", () => {
+  it("keeps only real country codes, upper-cased and once each, and leaves the country alone", () => {
+    const patch = cleanProfilePatch({
+      location: { country: "India", work_countries: ["in", "XX", "IN", "gb"] },
+    });
+    expect(patch).toEqual({ location: { country: "India", work_countries: ["IN", "GB"] } });
+  });
+
+  it("keeps names as written, folds the same language into one, and drops what isn't a language entry", () => {
+    const patch = cleanProfilePatch({
+      candidate: {
+        full_name: "A",
+        languages: [
+          "Deutsch",
+          { name: " English ", level: "C2" },
+          { name: "German" },
+          { name: "" },
+          5,
+        ],
+      },
+    });
+    expect(patch).toEqual({
+      candidate: {
+        full_name: "A",
+        languages: [{ name: "Deutsch" }, { name: "English", level: "C2" }],
+      },
+    });
+  });
+
+  it("folds a language the table doesn't know by its name alone", () => {
+    const patch = cleanProfilePatch({
+      candidate: { languages: ["Klingon", { name: " KLINGON ", level: "Fluent" }, "Élfique"] },
+    });
+    expect(patch).toEqual({ candidate: { languages: [{ name: "Klingon" }, { name: "Élfique" }] } });
+  });
+
+  it("drops a blank level and clips a long name and level", () => {
+    const patch = cleanProfilePatch({
+      candidate: {
+        languages: [
+          { name: "French", level: "   " },
+          { name: "x".repeat(80), level: "y".repeat(80) },
+        ],
+      },
+    }) as { candidate: { languages: Array<{ name: string; level?: string }> } };
+    expect(patch.candidate.languages[0]).toEqual({ name: "French" });
+    expect(patch.candidate.languages[1]?.name).toBe("x".repeat(60));
+    expect(patch.candidate.languages[1]?.level).toBe("y".repeat(40));
+  });
+
+  it("drops an empty level, so the entry is just a name", () => {
+    const patch = cleanProfilePatch({
+      candidate: {
+        languages: [
+          { name: "Hindi", level: "" },
+          { name: "English", level: "Native" },
+        ],
+      },
+    });
+    expect(patch).toEqual({
+      candidate: { languages: [{ name: "Hindi" }, { name: "English", level: "Native" }] },
+    });
+  });
+
+  it("keeps at most 20 languages", () => {
+    const names = Array.from({ length: 30 }, (_, i) => `Tongue ${String.fromCharCode(97 + i)}`);
+    const patch = cleanProfilePatch({ candidate: { languages: names } }) as {
+      candidate: { languages: unknown[] };
+    };
+    expect(patch.candidate.languages).toHaveLength(20);
+  });
+
+  it("drops work_countries when it isn't a list", () => {
+    const patch = cleanProfilePatch({ location: { country: "India", work_countries: "IN" } });
+    expect(patch).toEqual({ location: { country: "India" } });
+    expect("work_countries" in (patch.location as object)).toBe(false);
+  });
+
+  it("drops languages when it isn't a list", () => {
+    const patch = cleanProfilePatch({ candidate: { full_name: "A", languages: "English" } });
+    expect(patch).toEqual({ candidate: { full_name: "A" } });
+  });
+
+  it("keeps an empty list, so a user can clear their countries", () => {
+    expect(cleanProfilePatch({ location: { work_countries: [] } })).toEqual({
+      location: { work_countries: [] },
+    });
+  });
+
+  it("comes back deep-equal when the patch has neither field", () => {
+    const patch = {
+      candidate: { full_name: "A", email: "a@x.com" },
+      location: { country: "India", visa_status: "Citizen" },
+      target_roles: { primary: ["Engineer"] },
+    };
+    expect(cleanProfilePatch(patch)).toEqual(patch);
+  });
+
+  it("doesn't mutate its input", () => {
+    const patch = {
+      candidate: { languages: ["Deutsch", { name: " English ", level: "C2" }] },
+      location: { work_countries: ["in", "XX"] },
+    };
+    const before = structuredClone(patch);
+    cleanProfilePatch(patch);
+    expect(patch).toEqual(before);
+  });
+
+  const cleanedPay = (compensation: unknown) => cleanProfilePatch({ compensation }).compensation;
+
+  it("keeps a valid salary as it is", () => {
+    const compensation = {
+      target_range: "",
+      currency: "INR",
+      location_flexibility: "Remote",
+      min_amount: 3000000,
+      max_amount: 4000000.5,
+      currency_code: "INR",
+      period: "year",
+    };
+    expect(cleanedPay(compensation)).toEqual(compensation);
+    expect(cleanedPay({ min_amount: 0 })).toEqual({ min_amount: 0 });
+  });
+
+  it("drops a salary amount that isn't a number of zero or more", () => {
+    for (const bad of [-1, Number.NaN, Infinity, "180000", null, [5], {}]) {
+      const cleaned = cleanedPay({ min_amount: bad, max_amount: 200, currency: "" });
+      expect(cleaned, String(bad)).toEqual({ max_amount: 200, currency: "" });
+      expect("min_amount" in (cleaned as object)).toBe(false);
+    }
+    expect(cleanedPay({ min_amount: 100, max_amount: -5 })).toEqual({ min_amount: 100 });
+  });
+
+  it("puts the salary amounts in order", () => {
+    expect(cleanedPay({ min_amount: 200, max_amount: 100 })).toEqual({
+      min_amount: 100,
+      max_amount: 200,
+    });
+  });
+
+  it("keeps only a real currency code, in capitals, and a known pay period", () => {
+    expect(cleanedPay({ currency_code: " inr ", period: "month" })).toEqual({
+      currency_code: "INR",
+      period: "month",
+    });
+    for (const [currency_code, period] of [
+      ["ZZZ", "week"],
+      ["EURO", "Year"],
+      ["", ""],
+      [5, 5],
+      [null, null],
+    ]) {
+      expect(cleanedPay({ currency_code, period, currency: "x" })).toEqual({ currency: "x" });
+    }
+  });
+
+  it("trims and clips the pay texts, and drops one that isn't text", () => {
+    expect(
+      cleanedPay({
+        target_range: `  ${"a".repeat(3000)}`,
+        currency: "c".repeat(2000),
+        location_flexibility: "d".repeat(2000),
+      }),
+    ).toEqual({
+      // Long enough that a pay note of a few paragraphs, saved before amounts, is never cut.
+      target_range: "a".repeat(2000),
+      currency: "c".repeat(60),
+      location_flexibility: "d".repeat(1000),
+    });
+    expect(
+      cleanedPay({
+        target_range: 5,
+        currency: ["USD"],
+        location_flexibility: {},
+      }),
+    ).toEqual({});
+  });
+
+  it("leaves unknown pay fields alone", () => {
+    expect(cleanedPay({ equity: { percent: 1 }, period: "week" })).toEqual({
+      equity: { percent: 1 },
+    });
+  });
+
+  it("drops compensation that isn't an object", () => {
+    for (const compensation of [null, [], ["x"], "x", 5, undefined]) {
+      const cleaned = cleanProfilePatch({ compensation, location: {} });
+      expect(cleaned).toEqual({ location: {} });
+      expect("compensation" in cleaned, String(compensation)).toBe(false);
+    }
+  });
+
+  it("drops an amount too large for the salary reader to read back", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    expect(cleanedPay({ min_amount: 1, max_amount: max })).toEqual({
+      min_amount: 1,
+      max_amount: max,
+    });
+    for (const amount of [max + 1, 1e308]) {
+      expect(cleanedPay({ min_amount: 1, max_amount: amount })).toEqual({ min_amount: 1 });
+    }
+  });
+
+  it("doesn't mutate the compensation it is given", () => {
+    const patch = {
+      compensation: { min_amount: 200, max_amount: 100, currency_code: "inr", target_range: " x " },
+    };
+    const before = structuredClone(patch);
+    cleanProfilePatch(patch);
+    expect(patch).toEqual(before);
+  });
+
+  it("leaves a section that isn't an object as it is", () => {
+    expect(cleanProfilePatch({ location: null, candidate: "x" })).toEqual({
+      location: null,
+      candidate: "x",
+    });
   });
 });

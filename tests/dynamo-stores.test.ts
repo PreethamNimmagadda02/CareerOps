@@ -1,7 +1,16 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-import { getCV, putCV, patchCV, type CV } from "../src/lib/cv-store.js";
-import { getProfile, putProfile, patchProfile, type Profile } from "../src/lib/profile-store.js";
+import { getCV, putCV, patchCV, deleteCV, type CV } from "../src/lib/cv-store.js";
+import {
+  getProfile,
+  getStoredProfile,
+  putProfile,
+  patchProfile,
+  deleteProfile,
+  type Profile,
+} from "../src/lib/profile-store.js";
+import { cleanProfilePatch } from "../src/lib/profile-validation.js";
+import { compensationToSave } from "../web/lib/salary.ts";
 
 // Single mocked DynamoDB document client shared by both stores.
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
@@ -32,11 +41,10 @@ const sampleProfile: Profile = {
     location: "X",
     linkedin: "in",
     portfolio_url: "p",
-    github: "g",
   },
-  target_roles: { primary: ["BE"], archetypes: [] },
-  narrative: { headline: "h", exit_story: "", superpowers: [], proof_points: [] },
-  compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+  target_roles: { primary: ["BE"] },
+  narrative: { headline: "h", exit_story: "" },
+  compensation: { target_range: "", currency: "", location_flexibility: "" },
   location: { country: "", city: "", timezone: "", visa_status: "" },
 };
 
@@ -61,6 +69,21 @@ describe("cv-store", () => {
       TableName: "CVs",
       Key: { PK: "CV#user-1", SK: "v1" },
     });
+  });
+
+  // Final review M10: the tailor and render-cv CLIs read the CV the user may have just saved.
+  it("getCV reads with a strongly consistent read only when asked to", async () => {
+    sendMock.mockResolvedValue({ Item: { PK: "CV#user-1", SK: "v1", ...sampleCV } });
+
+    await getCV("user-1");
+    await getCV("user-1", { consistent: false });
+    await getCV("user-1", { consistent: true });
+
+    const [byDefault, notConsistent, consistent] = sendMock.mock.calls.map(([cmd]) => cmd.input);
+    expect(byDefault).not.toHaveProperty("ConsistentRead");
+    expect(notConsistent).not.toHaveProperty("ConsistentRead");
+    expect(consistent.ConsistentRead).toBe(true);
+    expect(consistent.Key).toEqual({ PK: "CV#user-1", SK: "v1" });
   });
 
   it("getCV throws an actionable error when the table is missing", async () => {
@@ -102,6 +125,15 @@ describe("cv-store", () => {
     await patchCV("user-1", {});
     expect(sendMock).not.toHaveBeenCalled();
   });
+
+  it("deletes the user's CV item", async () => {
+    sendMock.mockResolvedValueOnce({});
+    await deleteCV("u1");
+    expect(sendMock.mock.calls[0][0].input).toEqual({
+      TableName: "CVs",
+      Key: { PK: "CV#u1", SK: "v1" },
+    });
+  });
 });
 
 describe("profile-store", () => {
@@ -121,6 +153,32 @@ describe("profile-store", () => {
     const cmd = sendMock.mock.calls[0][0];
     expect(cmd.input.TableName).toBe("Profiles");
     expect(cmd.input.Key).toEqual({ PK: "PROFILE#user-1", SK: "v1" });
+  });
+
+  it("getProfile leaves out the settings the app no longer asks for; getStoredProfile doesn't", async () => {
+    const old = {
+      ...sampleProfile,
+      candidate: { ...sampleProfile.candidate, github: "g", twitter: "t" },
+      narrative: { ...sampleProfile.narrative, superpowers: ["s"], proof_points: [] },
+    };
+    sendMock.mockResolvedValue({ Item: { PK: "PROFILE#user-1", SK: "v1", ...old } });
+
+    expect(await getProfile("user-1")).toEqual(sampleProfile);
+    expect(await getStoredProfile("user-1")).toEqual(old);
+  });
+
+  it("getProfile reads with a strongly consistent read only when asked to", async () => {
+    sendMock.mockResolvedValue({ Item: { PK: "PROFILE#user-1", SK: "v1", ...sampleProfile } });
+
+    await getProfile("user-1");
+    await getProfile("user-1", { consistent: false });
+    await getProfile("user-1", { consistent: true });
+
+    const [byDefault, notConsistent, consistent] = sendMock.mock.calls.map(([cmd]) => cmd.input);
+    expect(byDefault).not.toHaveProperty("ConsistentRead");
+    expect(notConsistent).not.toHaveProperty("ConsistentRead");
+    expect(consistent.ConsistentRead).toBe(true);
+    expect(consistent.Key).toEqual({ PK: "PROFILE#user-1", SK: "v1" });
   });
 
   it("getProfile throws an actionable error when the table is missing", async () => {
@@ -147,8 +205,45 @@ describe("profile-store", () => {
     expect(cmd.input.ExpressionAttributeValues[":v0"]).toEqual(sampleProfile.compensation);
   });
 
+  it("patchProfile replaces the whole compensation, so a cleared salary is really gone", async () => {
+    const stored = {
+      ...sampleProfile.compensation,
+      target_range: "$100–$200",
+      min_amount: 100,
+      max_amount: 200,
+      currency_code: "USD",
+      period: "year" as const,
+    };
+    const cleared = compensationToSave(
+      { value: { from: "", to: "", currency: "USD", period: "year" }, changed: true },
+      stored,
+    );
+    if (!cleared.ok) throw new Error(cleared.error);
+
+    sendMock.mockResolvedValueOnce({});
+    await patchProfile("user-1", cleanProfilePatch({ compensation: cleared.compensation }));
+
+    const { input } = sendMock.mock.calls[0][0];
+    // The field as a whole is set ("SET compensation = …"), not key by key.
+    expect(input.UpdateExpression).toBe("SET #f0 = :v0, updatedAt = :ts");
+    expect(input.ExpressionAttributeNames).toEqual({ "#f0": "compensation" });
+    expect(input.ExpressionAttributeValues[":v0"]).toEqual({
+      ...sampleProfile.compensation,
+      currency: "USD",
+    });
+  });
+
   it("patchProfile is a no-op when no fields are supplied", async () => {
     await patchProfile("user-1", {});
     expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes the user's profile item", async () => {
+    sendMock.mockResolvedValueOnce({});
+    await deleteProfile("u1");
+    expect(sendMock.mock.calls[0][0].input).toEqual({
+      TableName: "Profiles",
+      Key: { PK: "PROFILE#u1", SK: "v1" },
+    });
   });
 });

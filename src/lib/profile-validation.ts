@@ -8,7 +8,12 @@
  */
 
 import type { CV } from "./cv-store.js";
+import { languageKey } from "./geo/languages.js";
+import { isCurrencyCode } from "./geo/locale-data.js";
+import { PAY_PERIODS, type PayPeriod } from "./money.js";
 import type { Profile } from "./profile-store.js";
+import { withoutRetiredSettings } from "./retired-settings.js";
+import { cleanCountryCodes } from "./work-rights.js";
 
 export interface ReadinessResult {
   ok: boolean;
@@ -35,7 +40,7 @@ export function validateCandidateReadiness(
     if (!filled(profile.narrative?.headline))
       missing.push("Professional headline (Career Profile)");
     if (!profile.target_roles?.primary?.length)
-      missing.push("At least one target role (Career Profile)");
+      missing.push("At least one job title you want (Job preferences)");
   }
 
   if (!cv) {
@@ -53,8 +58,8 @@ export function validateCandidateReadiness(
 }
 
 /**
- * The minimum job-matching preferences required before a scan can run.
- * The scan matchers are driven entirely by the profile's "Job Matching"
+ * The minimum job preferences required before a scan can run.
+ * The scan matchers are driven entirely by the profile's "Job preferences"
  * section, so a scan without it would either match nothing or match jobs the
  * candidate cannot take. Requires both a role indicator (so non-target roles
  * are filtered out) and a location indicator (so geographic eligibility is
@@ -70,7 +75,7 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
 
   const m = profile.matching;
   if (!m) {
-    missing.push("Job matching preferences (Job Matching section of your profile)");
+    missing.push("Job titles and locations (Job preferences section of your profile)");
     return { ok: false, missing };
   }
 
@@ -80,14 +85,126 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
     (m.include_titles?.length ?? 0) > 0;
   if (!hasRoleConfig) {
     missing.push(
-      "At least one role indicator (Job Matching section — discipline keywords, role nouns, or include titles)",
+      "At least one role indicator (Job preferences section — discipline keywords, role nouns, or include titles)",
     );
   }
 
   const hasLocationConfig = (m.preferred_locations?.length ?? 0) > 0 || m.remote_ok !== false;
   if (!hasLocationConfig) {
-    missing.push("At least one preferred location — or allow remote roles (Job Matching section)");
+    missing.push(
+      "At least one preferred location — or allow remote roles (Job preferences section)",
+    );
   }
 
   return { ok: missing.length === 0, missing };
+}
+
+const MAX_LANGUAGES = 20;
+const MAX_LANGUAGE_NAME = 60;
+const MAX_LANGUAGE_LEVEL = 40;
+/**
+ * The free-text pay fields, each with its longest stored length in characters. A longer text is
+ * cut without a word to the user, so the limits sit well above what people write there.
+ */
+const COMPENSATION_TEXTS = {
+  target_range: 2000,
+  currency: 60,
+  location_flexibility: 1000,
+} as const;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Trimmed and cut to `max` characters (never through the middle of one). */
+const clip = (text: string, max: number): string => [...text.trim()].slice(0, max).join("").trim();
+
+/**
+ * Language entries safe to store, or to show the AI: a string is a name, an object needs a string
+ * `name`; blanks and anything else are dropped, as is a second entry for a language already listed
+ * (the same `languageKey`: the same `languageCode`, or for a name with none, the same folded name).
+ * The first one wins. Anything but a list is no languages.
+ */
+export function cleanLanguages(value: unknown): Array<{ name: string; level?: string }> {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: Array<{ name: string; level?: string }> = [];
+  for (const item of value as unknown[]) {
+    const entry = typeof item === "string" ? { name: item } : isRecord(item) ? item : null;
+    if (!entry || typeof entry.name !== "string") continue;
+    const name = clip(entry.name, MAX_LANGUAGE_NAME);
+    const key = name ? languageKey(name) : "";
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const level = typeof entry.level === "string" ? clip(entry.level, MAX_LANGUAGE_LEVEL) : "";
+    out.push(level ? { name, level } : { name });
+    if (out.length === MAX_LANGUAGES) break;
+  }
+  return out;
+}
+
+/**
+ * Compensation safe to store: amounts are numbers from zero to MAX_SAFE_INTEGER, in order; the currency
+ * code is a real one, in capitals; the period is in PAY_PERIODS; the texts are trimmed and clipped.
+ * A value that isn't valid drops its key, and an unknown key is untouched.
+ */
+function cleanCompensation(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...value };
+
+  for (const key of ["min_amount", "max_amount"]) {
+    const amount = out[key];
+    // The salary reader takes nothing above MAX_SAFE_INTEGER, so the editor couldn't read it back.
+    const valid = typeof amount === "number" && amount >= 0 && amount <= Number.MAX_SAFE_INTEGER;
+    if (!valid) delete out[key];
+  }
+  const { min_amount: min, max_amount: max } = out;
+  if (typeof min === "number" && typeof max === "number" && min > max) {
+    out.min_amount = max;
+    out.max_amount = min;
+  }
+
+  const code =
+    typeof out.currency_code === "string" ? out.currency_code.trim().toUpperCase() : undefined;
+  if (isCurrencyCode(code)) out.currency_code = code;
+  else delete out.currency_code;
+
+  if (!PAY_PERIODS.includes(out.period as PayPeriod)) delete out.period;
+
+  for (const [key, longest] of Object.entries(COMPENSATION_TEXTS)) {
+    const text = out[key];
+    if (typeof text === "string") out[key] = clip(text, longest);
+    else delete out[key];
+  }
+  return out;
+}
+
+/**
+ * A copy of a profile patch with the work-rights and salary fields made safe, and without the
+ * settings the app no longer asks for (`withoutRetiredSettings`).
+ * location.work_countries → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
+ * entries: strings accepted as names, blanks dropped, one per languageCode (or folded name), at
+ * most 20. A non-array value for either drops the key. compensation → cleanCompensation, or dropped
+ * when it isn't an object. Every other field is untouched.
+ */
+export function cleanProfilePatch(patch: Record<string, unknown>): Record<string, unknown> {
+  const profile = withoutRetiredSettings(patch);
+  const out: Record<string, unknown> = { ...profile };
+
+  if (isRecord(profile.location) && "work_countries" in profile.location) {
+    const { work_countries, ...rest } = profile.location;
+    out.location = Array.isArray(work_countries)
+      ? { ...rest, work_countries: cleanCountryCodes(work_countries) }
+      : rest;
+  }
+
+  if (isRecord(profile.candidate) && "languages" in profile.candidate) {
+    const { languages, ...rest } = profile.candidate;
+    out.candidate = Array.isArray(languages)
+      ? { ...rest, languages: cleanLanguages(languages) }
+      : rest;
+  }
+
+  if (isRecord(profile.compensation)) out.compensation = cleanCompensation(profile.compensation);
+  else delete out.compensation;
+
+  return out;
 }

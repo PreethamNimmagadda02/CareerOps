@@ -8,6 +8,7 @@
  * table-cell vs bullet layouts, en/em dashes, and case variations.
  */
 
+import { mentionsMoney } from "./money.js";
 import { parseScore } from "./prompt.js";
 
 export type Recommendation = "APPLY_NOW" | "APPLY_WITH_TWEAKS" | "MONITOR" | "SKIP";
@@ -92,7 +93,7 @@ function clean(s: string): string {
  * heading. Level-3 headings (e.g. "### Gaps – …") are subsections and stay
  * inside their parent's scope.
  */
-function section(text: string, title: string): string | null {
+export function section(text: string, title: string): string | null {
   const re = new RegExp(`^#{2,3}\\s*(?:\\*\\*)?\\s*${title}[^\\n]*$`, "im");
   const m = re.exec(text);
   if (!m) return null;
@@ -215,16 +216,15 @@ export function parseArchetype(text: string): string | null {
   return null;
 }
 
-/** Parse the one-line comp estimate from section D (first line with money in it). */
+/** Parse the one-line comp estimate from section D (first line that states an amount of money, in any currency). */
 export function parseComp(text: string): string | null {
   const scope = section(text, "D\\)\\s*COMPENSATION") ?? section(text, "COMPENSATION");
   if (!scope) return tableField(text, "Comp(?:ensation)?");
 
-  const money = /(₹|\$|€|£|INR|USD|EUR|GBP|LPA|lakh)/i;
   for (const raw of scope.split("\n")) {
     const line = clean(raw.replace(/^[-*•\d.\s]+/, ""));
     if (!line) continue;
-    if (money.test(line) && /\d/.test(line)) return line.slice(0, 160);
+    if (mentionsMoney(line)) return line.slice(0, 160);
   }
   return null;
 }

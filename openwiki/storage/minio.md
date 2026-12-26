@@ -158,7 +158,7 @@ objectExists(key: string): Promise<boolean>;
 
 ## Permissions
 
-By default, MinIO bucket is configured for **anonymous download**:
+Locally, the MinIO bucket is configured for **anonymous download**. In production the S3 bucket blocks all public access, and the dashboard serves each report only to its signed-in owner.
 
 ```bash
 mc anonymous set download minio/careerops

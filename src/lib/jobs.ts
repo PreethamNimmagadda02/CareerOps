@@ -16,10 +16,14 @@ import type { Job, JobStatus } from "@prisma/client";
 
 import { db } from "./db.js";
 import { notifyJobQueued } from "./job-signal.js";
-import { type PipelineCommand } from "./pipeline-commands.js";
+import {
+  BACKGROUND_COMMANDS,
+  isUuid,
+  type PipelineCommand,
+  TARGETED_COMMANDS,
+  type UserCommand,
+} from "./pipeline-commands.js";
 import { ensureWorkerRunning } from "./worker-scaling.js";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Job ids are Postgres `uuid` columns — a non-UUID string thrown at a query
@@ -28,7 +32,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * letting that throw surface as an unhandled 500.
  */
 export function isValidJobId(id: string): boolean {
-  return UUID_RE.test(id);
+  return isUuid(id);
 }
 
 /** Keep the stored log bounded so a chatty run can't bloat the row. */
@@ -45,13 +49,40 @@ export function capLog(log: string): string {
   return "…[earlier output trimmed]\n" + log.slice(start);
 }
 
-/** Enqueue a pipeline run for a user. Returns the created (Queued) job. */
-export async function enqueueJob(userId: string, command: PipelineCommand): Promise<Job> {
-  const job = await db.job.create({ data: { userId, command } });
+/**
+ * Enqueue a pipeline run for a user. Returns the created (Queued) job. A per-job
+ * command also names the job it acts on (`target`); every other job leaves the
+ * column null.
+ */
+export async function enqueueJob(
+  userId: string,
+  command: PipelineCommand,
+  target?: string,
+): Promise<Job> {
+  const job = await db.job.create({ data: { userId, command, ...(target ? { target } : {}) } });
   await notifyJobQueued();
   // No-op unless the worker is scaled to zero when idle (see worker-scaling.ts).
   await ensureWorkerRunning();
   return job;
+}
+
+/**
+ * Start a run the user asked for. A user has one run at a time, so a click while
+ * their own run is queued or running reattaches to it (`reused: true`). Their
+ * background refresh doesn't count: it gives way. As the spec requires, a run the
+ * user starts cancels it first, and then the run is queued. Their command may do
+ * less (`scan` only matches, and `evaluate` scores the oldest rows): the next
+ * shared scan queues a fresh refresh.
+ */
+export async function startUserJob(
+  userId: string,
+  command: UserCommand,
+): Promise<{ job: Job; reused: boolean }> {
+  const active = await latestActiveJobForUser(userId);
+  if (active) return { job: active, reused: true };
+
+  await cancelBackgroundJobs(userId);
+  return { job: await enqueueJob(userId, command), reused: false };
 }
 
 /**
@@ -66,6 +97,13 @@ export async function countPendingJobs(): Promise<number> {
  * Atomically claim the oldest queued job and mark it Running. Uses
  * `FOR UPDATE SKIP LOCKED` so concurrent workers never collide. Returns null
  * when the queue is empty.
+ *
+ * Per-job commands go first: they are short, at most one per application and
+ * rate-limited. At the front of the queue they wait only for a free worker
+ * slot, never behind queued scan or score runs, whoever started them (a run
+ * already holding a slot still finishes first). Background jobs come last, so a
+ * click never waits behind other users' queued refreshes. Within each group the
+ * oldest job goes first.
  */
 export async function claimNextJob(): Promise<Job | null> {
   const rows = await db.$queryRaw<Job[]>`
@@ -78,7 +116,9 @@ export async function claimNextJob(): Promise<Job | null> {
     WHERE id = (
       SELECT id FROM "Job"
       WHERE status = 'Queued'
-      ORDER BY "createdAt" ASC
+      ORDER BY (command = ANY(${[...TARGETED_COMMANDS]}::text[])) DESC,
+               (command = ANY(${[...BACKGROUND_COMMANDS]}::text[])) ASC,
+               "createdAt" ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
     )
@@ -161,12 +201,85 @@ export async function getJobForUser(userId: string, id: string): Promise<Job | n
   return db.job.findFirst({ where: { id, userId } });
 }
 
-/** The user's most recent non-terminal (Queued/Running) job, if any. */
+/**
+ * The user's most recent non-terminal (Queued/Running) job that they started.
+ * Background jobs and per-job commands are left out: the app never shows them as
+ * "a run in progress", and neither stops the user starting a scan or score run.
+ */
 export async function latestActiveJobForUser(userId: string): Promise<Job | null> {
   return db.job.findFirst({
-    where: { userId, status: { in: ["Queued", "Running"] } },
+    where: {
+      userId,
+      status: { in: ["Queued", "Running"] },
+      command: { notIn: [...BACKGROUND_COMMANDS, ...TARGETED_COMMANDS] },
+    },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/** The newest per-job command (`tailor` or `render-cv`) for one of the user's applications. */
+export async function latestJobForTarget(userId: string, target: string): Promise<Job | null> {
+  return db.job.findFirst({
+    where: { userId, target, command: { in: [...TARGETED_COMMANDS] } },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+/**
+ * Cancel the user's background jobs so their own run goes first. A Queued one is
+ * canceled now; a Running one is flagged, and its worker stops it at its next
+ * heartbeat. Returns how many jobs were canceled or flagged.
+ */
+export async function cancelBackgroundJobs(userId: string): Promise<number> {
+  const background = [...BACKGROUND_COMMANDS];
+  const canceledQueued = await db.job.updateMany({
+    where: { userId, command: { in: background }, status: "Queued" },
+    data: { status: "Canceled", finishedAt: new Date() },
+  });
+  const flaggedRunning = await db.job.updateMany({
+    where: { userId, command: { in: background }, status: "Running" },
+    data: { cancelRequested: true },
+  });
+  return canceledQueued.count + flaggedRunning.count;
+}
+
+/**
+ * A running job whose worker checked in this recently can still write. Workers check
+ * in every 2 s (WORKER_HEARTBEAT_MS), so a run quiet this long has lost its worker.
+ */
+export const LIVE_HEARTBEAT_MS = 30_000;
+
+/**
+ * Stop every job the user has, whatever the command, as `cancelBackgroundJobs` does
+ * for background ones: a Queued job is canceled now, a Running one is flagged and its
+ * worker stops it at its next heartbeat. Returns how many jobs were canceled or flagged.
+ */
+export async function stopUserJobs(userId: string, now: Date = new Date()): Promise<number> {
+  const canceledQueued = await db.job.updateMany({
+    where: { userId, status: "Queued" },
+    data: { status: "Canceled", finishedAt: now },
+  });
+  const flaggedRunning = await db.job.updateMany({
+    where: { userId, status: "Running" },
+    data: { cancelRequested: true },
+  });
+  return canceledQueued.count + flaggedRunning.count;
+}
+
+/**
+ * Whether the user has a Running job whose worker checked in within
+ * LIVE_HEARTBEAT_MS of `now`, so it may still write files or rows.
+ */
+export async function hasLiveJob(userId: string, now: Date): Promise<boolean> {
+  const live = await db.job.findFirst({
+    where: {
+      userId,
+      status: "Running",
+      heartbeatAt: { gt: new Date(now.getTime() - LIVE_HEARTBEAT_MS) },
+    },
+    select: { id: true },
+  });
+  return live !== null;
 }
 
 /**

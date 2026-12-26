@@ -49,7 +49,7 @@ web/
 │   ├── pipeline-provider.tsx  Real-time pipeline execution
 │   ├── keywords-manager.tsx   Keywords UI
 │   ├── profile-view.tsx       Profile editor + resume upload
-│   ├── metrics-cards.tsx      Metric cards (totals, scores, etc.)
+│   ├── pipeline-funnel.tsx    The pipeline as a funnel (found → offers)
 │   ├── status-badge.tsx       Status display component
 │   ├── status-menu.tsx        Status selector dropdown
 │   └── ui/                    Primitives (modal, button, table, etc.)
@@ -164,8 +164,8 @@ The dashboard exposes REST endpoints for all operations. Most endpoints require 
       "jobUrl": "https://jobs.anthropic.com/...",
       "archetype": "AI Platform",
       "tldr": "Build AI infrastructure",
-      "remote": true,
-      "comp": "$180–220K + equity"
+      "remote": "Hybrid, 2 days in the office",
+      "comp": "EUR 85,000–105,000 a year"
     },
     // ... more applications
   ]

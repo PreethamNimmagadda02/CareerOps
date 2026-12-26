@@ -38,9 +38,9 @@ export function useToast(): ToastContextValue {
 }
 
 const VARIANT_META: Record<ToastVariant, { icon: React.ComponentType<{ className?: string }>; color: string; ring: string }> = {
-  success: { icon: CheckCircle2, color: "text-ctp-green", ring: "border-ctp-green/30" },
-  error: { icon: AlertCircle, color: "text-ctp-red", ring: "border-ctp-red/30" },
-  info: { icon: Info, color: "text-ctp-sky", ring: "border-ctp-sky/30" },
+  success: { icon: CheckCircle2, color: "text-primary", ring: "border-border/70" },
+  error: { icon: AlertCircle, color: "text-ctp-red", ring: "border-ctp-red/40" },
+  info: { icon: Info, color: "text-muted-foreground", ring: "border-border/70" },
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -75,7 +75,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed right-4 top-4 z-[60] flex w-full max-w-sm flex-col gap-2">
+      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-[60] flex flex-col items-center gap-2 sm:inset-x-auto sm:right-5 sm:items-end">
         {toasts.map((t) => (
           <ToastCard key={t.id} toast={t} onClose={() => remove(t.id)} />
         ))}
@@ -91,7 +91,7 @@ function ToastCard({ toast, onClose }: { toast: ToastItem; onClose: () => void }
     <div
       role="status"
       className={cn(
-        "pointer-events-auto flex animate-toast-in items-start gap-3 rounded-lg border bg-card p-3 shadow-xl",
+        "pointer-events-auto flex w-full max-w-sm animate-toast-in items-start gap-3 rounded-xl border bg-card p-3.5 shadow-pop",
         meta.ring,
       )}
     >
@@ -104,7 +104,7 @@ function ToastCard({ toast, onClose }: { toast: ToastItem; onClose: () => void }
       </div>
       <button
         onClick={onClose}
-        className="-mr-1 -mt-1 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="-mr-1 -mt-1 rounded-md p-1 text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
         aria-label="Dismiss"
       >
         <X className="h-4 w-4" />

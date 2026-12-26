@@ -181,8 +181,9 @@ services:
 
   # Shared portal scanner — runs the global scan on an interval, filling the
   # `Posting` corpus ONCE for all users (seeds immediately on startup, then
-  # every SCAN_INTERVAL_SECONDS). In AWS this maps to an EventBridge schedule
-  # firing an ECS task running `career-ops-scan-portals`.
+  # every SCAN_INTERVAL_SECONDS), then queues a background `refresh` for each
+  # active user; the `worker` service runs them. In AWS this maps to an
+  # EventBridge schedule firing an ECS task running `career-ops-scan-portals`.
   scan-scheduler:
     build:
       context: .

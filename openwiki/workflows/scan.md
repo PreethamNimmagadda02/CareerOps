@@ -5,12 +5,13 @@ The scan workflow discovers relevant jobs across configured company portals and 
 ## High-Level Flow
 
 ```
-Postgres (Portal + FilterKeyword)
+Postgres (Portal) + DynamoDB (profile)
     ↓
-Load scan targets & title-filter keywords
+Load scan targets & job preferences
     ↓
 For each enabled company:
-  - Try structured API (Greenhouse, Ashby, Lever)
+  - Try structured API (Greenhouse, Lever, Ashby, SmartRecruiters,
+    Workable, Recruitee, Personio, Workday)
   - Fall back to Playwright browser if --fallback
     ↓
   Filter by title, engineering relevance, location
@@ -30,7 +31,7 @@ Summary report (total found, duplicates, filtered out)
 npm run scan
 ```
 
-This scans all enabled companies that have a structured API endpoint (Greenhouse, Ashby, or Lever). It's fast and reliable.
+This scans all enabled companies that have a structured API endpoint (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, or Workday). It's fast and reliable.
 
 ### Scan with Browser Fallback
 
@@ -51,9 +52,9 @@ npm run scan -- \
   --browser-concurrency 8 # Max parallel browser instances (default 8)
 ```
 
-## Configuration: Scan Targets & Keywords
+## Configuration: Scan Targets & Job Titles
 
-Scan targets and keywords are stored in Postgres (`Portal` and `FilterKeyword` tables). Manage them with the `portals` CLI:
+Scan targets are stored in Postgres (`Portal` table). Manage them with the `portals` CLI:
 
 ### List Portals
 
@@ -66,9 +67,9 @@ Example output:
 ┌─────────┬──────────────────┬──────────────────────────────┬─────────┐
 │ name    │ api              │ careersUrl                   │ enabled │
 ├─────────┼──────────────────┼──────────────────────────────┼─────────┤
-│ Acme    │                  │ https://acme.ashbyhq.com/... │ true    │
+│ Acme    │                  │ https://jobs.ashbyhq.com/... │ true    │
 │ Initech │ https://boards.. │ https://initech.com/careers  │ true    │
-│ TPS Inc │                  │ https://tps.lever.co/...     │ true    │
+│ TPS Inc │                  │ https://jobs.lever.co/...    │ true    │
 └─────────┴──────────────────┴──────────────────────────────┴─────────┘
 ```
 
@@ -78,7 +79,7 @@ Example output:
 npm run portals -- add --name "CompanyName" --url "https://company.careers.url"
 ```
 
-The scanner will auto-detect if the URL is Ashby or Lever. For Greenhouse companies, optionally specify the API endpoint:
+The scanner recognises the job board from the URL (see [Structured API Support](#structured-api-support)). For a Greenhouse company whose careers page is on its own site, give the API endpoint instead:
 
 ```bash
 npm run portals -- add --name "CustomCorp" --api "https://boards-api.greenhouse.io/v1/boards/customcorp/jobs"
@@ -104,55 +105,32 @@ npm run portals -- enable --name "CompanyName"
 npm run portals -- disable --name "CompanyName"
 ```
 
-### Title-Filter Keywords
+### Job Titles
 
-Keywords control which jobs are "relevant" and added to the shortlist. Each keyword is either **positive** (include) or **negative** (exclude).
+Which titles count as a match is part of each user's profile, not a `portals` command. Set it on the dashboard's Profile page, under **Job preferences**:
+- **Job titles you want** — for example "software engineer", "backend engineer"
+- **Avoid these roles** — words that rule a title out, for example "sales", "senior"
 
-#### List Keywords
-
-```bash
-npm run portals -- keywords list
-```
-
-Example:
-```
-Positive keywords: software engineer, backend engineer, platform engineer
-Negative keywords: sales engineer, solutions engineer, data scientist
-```
-
-#### Add a Keyword
-
-```bash
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run portals -- keywords add --kind negative --value "sales engineer"
-```
-
-#### Delete a Keyword
-
-```bash
-npm run portals -- keywords del --kind positive --value "software engineer"
-```
-
-**Important:** A scan with zero positive keywords will fail (no jobs can match). Always add at least one positive keyword before running a scan.
+**Important:** A scan needs at least one job title you want, and a preferred location or remote work allowed. Without them it stops before matching anything.
 
 ## Filtering Logic
 
 ### Title Matching
 
 A job's title must:
-1. **Match at least one positive keyword** (case-insensitive substring match)
-2. **Not match any negative keyword**
+1. **Contain a title you want**, or the field of one and the role of one ("backend" and "engineer"), as whole words. Case and accents don't matter.
+2. **Contain nothing you avoid**
 
 Examples:
 ```
-Positive: ["software engineer", "backend"]
-Negative: ["sales", "solutions"]
+Job titles you want: software engineer, backend engineer
+Avoid these roles:   sales, solutions
 
-✓ "Senior Software Engineer" — matches positive "software"
-✓ "Backend Engineer, Python" — matches positive "backend"
-✗ "Sales Engineer" — matches negative "sales"
-✗ "Solutions Architect" — matches negative "solutions"
-✗ "Data Scientist" — no positive match
+✓ "Senior Software Engineer" — contains "software engineer"
+✓ "Engineer, Backend Platform" — has "backend" and "engineer"
+✗ "Sales Engineer" — contains "sales"
+✗ "Solutions Architect" — contains "solutions"
+✗ "Data Scientist" — not a title you want
 ```
 
 ### Engineering Relevance (Optional)
@@ -161,16 +139,17 @@ Additional filters can be enabled in your profile:
 - **Exclude certain roles** (e.g., "no QA", "no DevOps")
 - **Exclude certain technologies** (e.g., "no legacy .NET")
 
-These are configurable but not in the current version. Keyword matching is the primary filter.
+These are configurable but not in the current version. Title matching is the primary filter.
 
-### Location Matching (Optional)
+### Location Matching
 
-If your profile specifies location preferences:
-- **Remote preference** — filter by remote-friendly roles
-- **Regional preference** — filter by job location
-- **Relocation openness** — filter accordingly
+The scan keeps a job when its location fits your profile's **Job preferences** section:
+- **Preferred locations** — a city keeps jobs there, a country keeps jobs anywhere in it. With both, the country only keeps jobs whose location names it.
+- **Remote work** — when you allow it, remote jobs are kept too, unless the posting limits them to countries outside your preferred and eligible work locations.
 
-Currently handled during evaluation (not during scan), but can be extended.
+Places are matched across spellings and languages: "München" and "Munich" are the same city.
+
+Whether you can take a job (visa sponsorship, work rights, languages) is checked later, when the job is scored.
 
 ## Deduplication
 
@@ -187,37 +166,23 @@ This means:
 
 ## Structured API Support
 
-### Greenhouse
+The board is recognised from the careers URL. Each board has a reader in `src/lib/sources/`.
 
-Auto-detected from careers URLs like `https://jobs.greenhouse.io/company` or `https://company.greenhouse.io`.
+| Board | Careers URL | API read |
+|-------|-------------|----------|
+| Greenhouse | `boards.greenhouse.io/{slug}`, `job-boards.greenhouse.io/{slug}`; EU boards on `boards.eu.greenhouse.io` and `job-boards.eu.greenhouse.io` | `https://boards-api.greenhouse.io/v1/boards/{slug}/jobs` |
+| Lever | `jobs.lever.co/{slug}`, `jobs.eu.lever.co/{slug}` | `https://api.lever.co/v0/postings/{slug}?mode=json` (`api.eu.lever.co` for EU boards) |
+| Ashby | `jobs.ashbyhq.com/{slug}` | `https://api.ashbyhq.com/posting-api/job-board/{slug}` |
+| SmartRecruiters | `careers.smartrecruiters.com/{slug}`, `jobs.smartrecruiters.com/{slug}` | `https://api.smartrecruiters.com/v1/companies/{slug}/postings` |
+| Workable | `apply.workable.com/{slug}`, `{slug}.workable.com` | `https://apply.workable.com/api/v1/widget/accounts/{slug}` |
+| Recruitee | `{slug}.recruitee.com` | `https://{slug}.recruitee.com/api/offers/` |
+| Personio | `{slug}.jobs.personio.de`, `{slug}.jobs.personio.com` | `/xml` on the same host |
+| Workday | `{slug}.wd1.myworkdayjobs.com/{site}` (any `wd` number) | `/wday/cxs/{slug}/{site}/jobs` on the same host |
 
-**API endpoint:** `https://boards-api.greenhouse.io/v1/boards/{slug}/jobs`
-
-Example:
-```bash
-npm run portals -- add --name "Anthropic" --api "https://boards-api.greenhouse.io/v1/boards/anthropic/jobs"
-```
-
-### Ashby
-
-Auto-detected from URLs like `https://jobs.ashbyhq.com/{slug}`.
-
-**API endpoint:** `https://api.ashbyhq.com/posting-api/job-board/{slug}`
-
-Example:
+Examples:
 ```bash
 npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
-```
-
-### Lever
-
-Auto-detected from URLs like `https://jobs.lever.co/{slug}`.
-
-**API endpoint:** `https://api.lever.co/v0/postings/{slug}?mode=json`
-
-Example:
-```bash
-npm run portals -- add --name "TPS" --url "https://jobs.lever.co/tps-inc"
+npm run portals -- add --name "Anthropic" --api "https://boards-api.greenhouse.io/v1/boards/anthropic/jobs"
 ```
 
 ### Browser Fallback (Playwright)
@@ -275,18 +240,14 @@ The shortlist (new jobs) are now in Postgres with status **N/A** and ready for e
 
 ## Troubleshooting
 
-### Scan fails with "No positive keywords"
+### Scan is blocked: job preferences are missing
 
 **Error:**
 ```
-❌ No title-filter keywords configured. Add at least one "Include" keyword.
+❌ Scan blocked — job preferences are missing:
 ```
 
-**Fix:**
-```bash
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run scan
-```
+**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ### Scan fails with "No portals in Postgres"
 
@@ -297,7 +258,7 @@ npm run scan
 
 **Fix:**
 ```bash
-npm run portals -- add --name "Acme" --url "https://acme.ashbyhq.com/..."
+npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 npm run scan
 ```
 
@@ -321,20 +282,18 @@ Playwright: timeout waiting for selector on page
 
 **Fix:**
 1. Test the API manually: `curl "https://api.ashbyhq.com/posting-api/job-board/SLUG"`
-2. Check the response structure in `src/lib/scanner.ts`
+2. Check the response structure in the board's reader in `src/lib/sources/`
 3. File an issue or submit a PR to update the parser
 
 ## Typical Workflow
 
 ```bash
 # 1. Set up your scan targets (once)
-npm run portals -- add --name "Acme" --url "https://acme.ashbyhq.com/..."
-npm run portals -- add --name "Initech" --url "https://initech.greenhouse.io/..."
+npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
+npm run portals -- add --name "Initech" --url "https://boards.greenhouse.io/initech"
 
-# 2. Set up title filters (once)
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run portals -- keywords add --kind positive --value "backend engineer"
-npm run portals -- keywords add --kind negative --value "sales engineer"
+# 2. Set the job titles you want (once)
+#    Dashboard → Profile → Job preferences
 
 # 3. Scan for new jobs (daily or weekly)
 npm run scan:fallback
@@ -349,10 +308,11 @@ npm run evaluate -- --limit 5
 ## Key Files
 
 - `src/cli/scan.ts` — Main scan orchestrator
-- `src/lib/scanner.ts` — Greenhouse, Ashby, Lever, and browser implementations
+- `src/lib/scanner.ts` — Picks the board's API or the browser for each company
+- `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
 - `src/lib/matching.ts` — Title, location, and engineering filters
 - `src/lib/text.ts` — URL normalization, deduplication
-- `src/lib/portals-db.ts` — Load Portal and FilterKeyword from Postgres
+- `src/lib/portals-db.ts` — Load Portal from Postgres
 
 ## See Also
 

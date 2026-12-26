@@ -1,24 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { Radar, Sparkles } from "lucide-react";
+import { Radar } from "lucide-react";
 
 import { ScoreBadge, StatusBadge } from "@/components/status-badge";
 import { cn } from "@/lib/utils";
 
 /**
  * The landing page's live product demo — a self-running "pipeline" that scans,
- * reveals scored roles one by one (scores counting up), and reacts to the
- * pointer with a subtle tilt. Purely decorative (aria-hidden) and fully
- * reduced-motion aware: motion-sensitive visitors get the same information as a
- * calm, static board.
+ * reveals scored roles one by one (scores counting up), fills the week's goal as
+ * applications go out, and leans a little toward the pointer. Purely decorative
+ * (aria-hidden) and fully reduced-motion aware: motion-sensitive visitors get the
+ * same information as a calm, static board. Every name and figure here is made up.
  */
 
 type Role = { company: string; role: string; score: number; status: string };
 
 const POOL: Role[] = [
   { company: "Northwind Labs", role: "Senior Software Engineer", score: 4.8, status: "interview" },
-  { company: "Acme Cloud", role: "Staff Platform Engineer", score: 4.5, status: "applied" },
+  { company: "Kestrel Cloud", role: "Staff Platform Engineer", score: 4.5, status: "applied" },
   { company: "Lumen AI", role: "Backend Engineer, Infra", score: 4.2, status: "evaluated" },
   { company: "Vertex Systems", role: "Distributed Systems Engineer", score: 4.6, status: "applied" },
   { company: "Orbit Data", role: "Senior Backend Engineer", score: 4.3, status: "evaluated" },
@@ -29,6 +29,9 @@ const POOL: Role[] = [
 
 const BOARDS = ["Greenhouse", "Ashby", "Lever", "Workday"];
 const VISIBLE = 4;
+/** The demo's weekly goal, and how many applications were out before this board. */
+const DEMO_GOAL = 5;
+const DEMO_SENT_BEFORE = 1;
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = React.useState(false);
@@ -69,7 +72,7 @@ function PreviewRow({ role, revealed, animate }: { role: Role; revealed: boolean
   return (
     <li
       className={cn(
-        "flex items-center gap-3 px-4 py-3 transition-all duration-500 ease-out hover:bg-accent/40",
+        "flex items-center gap-3 px-5 py-3 transition-[opacity,transform] duration-500 ease-out",
         revealed ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
       )}
     >
@@ -122,21 +125,29 @@ export function LandingPreview() {
   const matches = 18 + cycle * 3 + revealed;
   const chipRole = POOL[chip];
   const resting = tilt.rx === 0 && tilt.ry === 0;
+  // Each revealed role that was applied to counts toward the week, as it does in the app.
+  const sent = Math.min(
+    DEMO_GOAL,
+    DEMO_SENT_BEFORE + rows.slice(0, revealed).filter((r) => r.status !== "evaluated").length,
+  );
 
   const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (reduced) return;
     const r = e.currentTarget.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width - 0.5;
     const py = (e.clientY - r.top) / r.height - 0.5;
-    setTilt({ rx: -py * 6, ry: px * 6 });
+    setTilt({ rx: -py * 4, ry: px * 4 });
   };
 
   return (
-    <div aria-hidden="true" className="relative max-w-xl" style={{ perspective: "1200px" }}>
-      {/* Floating "new match" chip — rotates through the pool. */}
-      <div className="absolute -top-4 right-2 z-10 animate-float rounded-full border border-border bg-card/90 px-3 py-1.5 shadow-xl backdrop-blur sm:right-6">
+    <div aria-hidden="true" className="relative" style={{ perspective: "1200px" }}>
+      {/* A match arriving: it comes in again each time the role changes. */}
+      <div
+        key={reduced ? "still" : chip}
+        className="absolute -top-7 right-3 z-10 animate-fade-in-up rounded-xl border border-border/70 bg-card px-3 py-1.5 shadow-lift sm:right-6"
+      >
         <div className="flex items-center gap-2 text-xs">
-          <Sparkles className="h-3.5 w-3.5 text-ctp-green" />
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" />
           <span className="font-medium">New match</span>
           <span className="hidden max-w-[8rem] truncate text-muted-foreground sm:inline">
             {chipRole.role}
@@ -150,17 +161,19 @@ export function LandingPreview() {
         onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
         style={{
           transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-          transition: resting ? "transform 0.5s ease-out" : "transform 0.08s linear",
+          transition: resting
+            ? "transform 0.6s cubic-bezier(0.16, 1, 0.3, 1)"
+            : "transform 0.08s linear",
           transformStyle: "preserve-3d",
         }}
-        className="brand-glow overflow-hidden rounded-2xl border border-border bg-card/80 shadow-2xl backdrop-blur"
+        className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift"
       >
         {/* Title bar */}
-        <div className="flex items-center justify-between border-b border-border/80 px-4 py-2.5">
-          <div className="flex items-center gap-2 text-sm font-medium">
+        <div className="flex items-center justify-between px-5 pb-2.5 pt-4">
+          <div className="flex items-center gap-2 text-sm font-semibold">
             <span className="relative flex h-2 w-2">
-              <span className="absolute h-2 w-2 animate-pulse-dot rounded-full bg-ctp-green" />
-              <span className="relative h-2 w-2 rounded-full bg-ctp-green" />
+              <span className="absolute h-2 w-2 animate-ring-pulse rounded-full bg-primary" />
+              <span className="relative h-2 w-2 rounded-full bg-primary" />
             </span>
             Your pipeline
           </div>
@@ -168,28 +181,57 @@ export function LandingPreview() {
         </div>
 
         {/* Scanning strip */}
-        <div className="border-b border-border/60 px-4 py-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 text-ctp-sky">
-              <Radar className="h-3.5 w-3.5" />
+        <div className="border-b border-border/70 px-5 pb-3.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <Radar className="h-3.5 w-3.5 text-primary" />
               Scanning{" "}
-              <span key={board} className="inline-block min-w-[5.5rem] animate-fade-in font-medium">
+              <span
+                key={board}
+                className="inline-block min-w-[5.5rem] animate-fade-in font-medium text-foreground"
+              >
                 {BOARDS[board]}…
               </span>
             </span>
-            <span className="tabular-nums text-muted-foreground">{matches} matches</span>
+            <span className="num">{matches} matches</span>
           </div>
-          <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-            <div className="h-full w-full animate-shimmer bg-[linear-gradient(90deg,transparent,hsl(var(--brand-from)/0.9),hsl(var(--brand-to)/0.9),transparent)] bg-[length:200%_100%]" />
+          <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-muted">
+            <div className="h-full w-full animate-shimmer bg-[linear-gradient(90deg,transparent,hsl(var(--primary)),transparent)] bg-[length:200%_100%]" />
           </div>
         </div>
 
         {/* Scored roles */}
-        <ul className="divide-y divide-border/60">
+        <ul className="divide-y divide-border/70">
           {rows.map((r, i) => (
             <PreviewRow key={`${cycle}-${i}`} role={r} revealed={i < revealed} animate={!reduced} />
           ))}
         </ul>
+
+        {/* The week's goal filling as applications go out. */}
+        <div className="flex items-center gap-4 border-t border-border/70 px-5 py-3.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted-foreground">
+              <span className="num font-semibold text-foreground">{sent}</span> of {DEMO_GOAL}{" "}
+              applications this week
+            </p>
+            <div className="mt-2 flex gap-1">
+              {Array.from({ length: DEMO_GOAL }, (_, i) => (
+                <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className={cn(
+                      "block h-full origin-left rounded-full bg-primary transition-transform duration-500 ease-out",
+                      i < sent ? "scale-x-100" : "scale-x-0",
+                    )}
+                  />
+                </span>
+              ))}
+            </div>
+          </div>
+          <p className="shrink-0 text-right text-xs text-muted-foreground">
+            <span className="block font-semibold text-foreground">Level 3</span>
+            Tracker
+          </p>
+        </div>
       </div>
     </div>
   );

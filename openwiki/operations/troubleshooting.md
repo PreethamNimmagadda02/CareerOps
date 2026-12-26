@@ -51,17 +51,13 @@ npm run dynamo:init
 
 ## Scan Issues
 
-### Scan Fails with "No positive keywords"
+### Scan Is Blocked: Job Preferences Are Missing
 
 ```
-❌ No title-filter keywords configured
+❌ Scan blocked — job preferences are missing:
 ```
 
-**Fix:**
-```bash
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run scan
-```
+**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ### Scan Fails with "No portals"
 
@@ -71,7 +67,7 @@ npm run scan
 
 **Fix:**
 ```bash
-npm run portals -- add --name "Acme" --url "https://acme.ashbyhq.com"
+npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 npm run scan
 ```
 
@@ -81,24 +77,20 @@ npm run scan
 
 **Diagnosis:**
 ```bash
-# Check keywords
-npm run portals -- keywords list
-
 # Check portals
 npm run portals -- list
 
 # Check if jobs exist on websites
-curl "https://acme.ashbyhq.com"
+curl "https://jobs.ashbyhq.com/acme"
 ```
 
 **Fix:**
 ```bash
-# Add positive keywords if missing
-npm run portals -- keywords add --kind positive --value "engineer"
-
 # Try with browser fallback
 npm run scan:fallback
 ```
+
+If the portals are fine, look at the job titles, avoided roles and locations on the dashboard's Profile page, under **Job preferences**: they may be too narrow.
 
 ### Browser Crashes During Scan
 
@@ -121,7 +113,7 @@ npx playwright install chromium
 
 ### Job Count Lower Than Expected
 
-**Cause:** Some jobs filtered by title keywords.
+**Cause:** Some jobs' titles don't match the ones in your profile.
 
 **Check:**
 ```bash
@@ -131,13 +123,7 @@ npm run scan -- --verbose
 # Look for "skipped by title" count
 ```
 
-**Fix:**
-```bash
-# Review and adjust keywords
-npm run portals -- keywords list
-npm run portals -- keywords add --kind positive --value "platform"  # Add broader keyword
-npm run scan
-```
+**Fix:** Add broader job titles, or take words out of "Avoid these roles", on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ## Evaluation Issues
 

@@ -34,16 +34,13 @@ export function makeProfile(over: Partial<Profile> = {}): Profile {
       location: "London",
       linkedin: "in/ada",
       portfolio_url: "ada.dev",
-      github: "ada",
     },
-    target_roles: { primary: ["Backend Engineer"], archetypes: [] },
+    target_roles: { primary: ["Backend Engineer"] },
     narrative: {
       headline: "Backend engineer who ships",
       exit_story: "",
-      superpowers: [],
-      proof_points: [],
     },
-    compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+    compensation: { target_range: "", currency: "", location_flexibility: "" },
     location: { country: "", city: "", timezone: "", visa_status: "" },
     ...over,
   };

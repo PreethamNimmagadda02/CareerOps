@@ -6,12 +6,12 @@ Welcome to CareerOps, an AI-powered job-search pipeline that automates repetitiv
 
 CareerOps helps you manage a structured job search by automating four core workflows:
 
-1. **Scan** — Discover relevant roles across job boards, company portals, and APIs (Greenhouse, Ashby, Lever, or Playwright browser fallback)
+1. **Scan** — Discover relevant roles across job boards, company portals, and APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday, or Playwright browser fallback)
 2. **Evaluate** — Fetch each job description and run a structured A–F evaluation through an LLM (OpenAI-compatible), storing scored reports in MinIO
 3. **PDF** — Render a personalized, ATS-parseable CV from an HTML template
 4. **Track** — Manage applications in Postgres; view and edit the pipeline through the CLI or Next.js web dashboard
 
-All data lives in **Postgres** (applications, companies, filter keywords) and **MinIO** (evaluation reports), with optional DynamoDB storage for CV and profile information.
+All data lives in **Postgres** (applications, companies) and **MinIO** (evaluation reports), with optional DynamoDB storage for CV and profile information.
 
 ---
 
@@ -28,7 +28,7 @@ CareerOps/
 │   ├── components/     Reusable React components: dashboard, report viewer, pipeline runner
 │   └── lib/            Server utilities: tracker integration, reporting, auth
 │
-├── prisma/             Database schema (User, Application, Portal, FilterKeyword, etc.)
+├── prisma/             Database schema (User, Application, Portal, etc.)
 ├── tests/              Vitest unit and e2e tests
 ├── scripts/            Utility scripts: backfill, migrate, validation
 ├── docker-compose.yml  Local development services: Postgres, MinIO, DynamoDB
@@ -69,11 +69,9 @@ npm run portals -- list
 
 # Add a new portal
 npm run portals -- add --name "Acme Corp" --url "https://jobs.acme.com"
-
-# Add title-filter keywords (required for scanning)
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run portals -- keywords add --kind negative --value "sales engineer"
 ```
+
+Then set the job titles and locations you want (required for scanning) on the dashboard's Profile page, under **Job preferences**.
 
 ### 3. Run the Pipeline
 
@@ -125,7 +123,7 @@ The system supports multiple users (via NextAuth):
 
 - **CLI pipelines** run under a configured user (set by `CAREER_OPS_USER_EMAIL`)
 - **Web dashboard** injects the signed-in user automatically
-- All applications, keywords, and reports are scoped to a `userId`
+- All applications and reports are scoped to a `userId`
 
 ### **Data Integrity**
 
@@ -291,7 +289,7 @@ See `.env.example` for all options and defaults.
 
 ## Troubleshooting & Support
 
-- **Scan fails with "No positive keywords"** → Add title-filter keywords: `npm run portals -- keywords add --kind positive --value "..."`
+- **Scan fails with "job preferences are missing"** → Add a job title and a location on the dashboard's Profile page, under **Job preferences**
 - **LLM evaluation fails** → Check `OPENCODE_API_KEY` or `NVIDIA_API_KEY` is set and valid
 - **Web dashboard won't start** → Ensure `cd web && npm install` was run; check `AUTH_SECRET` and `DATABASE_URL`
 - **Docker services won't start** → Run `docker compose down && docker compose up -d` to reset

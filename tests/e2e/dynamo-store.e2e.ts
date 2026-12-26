@@ -65,7 +65,6 @@ describe("DynamoDB Profile store (live)", () => {
       compensation: {
         target_range: "£120k",
         currency: "GBP",
-        minimum: "£100k",
         location_flexibility: "remote",
       },
     });

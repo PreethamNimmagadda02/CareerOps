@@ -1,6 +1,8 @@
 import type { Browser } from "playwright";
 
+import { foldText, unicodeWordPattern } from "./geo/fold.js";
 import { checkHost, isPublicIp } from "./job-url.js";
+import { JOB_TEXT_WORDS, SIGN_IN_WALL_WORDS, type JobTextSignal } from "./world-words.js";
 
 const PAGE_TIMEOUT_MS = 30_000;
 /** The most job-description text a prompt gets, fetched or pasted. */
@@ -10,6 +12,10 @@ export const MAX_JD_CHARS = 8000;
 const BLOCKED_SENTINEL = "(JD fetch failed: the page tried to reach a private network address)";
 /** Sentinel for a link whose host doesn't resolve, worded as the browser words it. */
 const NOT_FOUND_SENTINEL = "(JD fetch failed: net::ERR_NAME_NOT_RESOLVED)";
+/** Sentinel for a page that opened with no text on it. */
+const EMPTY_SENTINEL = "(Could not extract text)";
+/** How every other sentinel starts; the reason and ")" follow. */
+const FAILED_PREFIX = "(JD fetch failed: ";
 
 type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
 
@@ -100,7 +106,7 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
         .slice(0, maxChars);
     }, MAX_JD_CHARS);
     if ((await Promise.all(origins)).includes(false)) return BLOCKED_SENTINEL;
-    return text || "(Could not extract text)";
+    return text || EMPTY_SENTINEL;
   } catch (err) {
     return `(JD fetch failed: ${(err as Error).message})`;
   } finally {
@@ -108,9 +114,12 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
   }
 }
 
-/** Whether a `fetchJD` result represents a real extraction (not a sentinel). */
+/**
+ * Whether a `fetchJD` result represents a real extraction, not one of its sentinels. A page's
+ * own text may start with a bracket too: "(株)サンプル", "(Senior) Engineer".
+ */
 export function isJdOk(jdText: string): boolean {
-  return !jdText.startsWith("(");
+  return jdText !== EMPTY_SENTINEL && !jdText.startsWith(FAILED_PREFIX);
 }
 
 /**
@@ -120,7 +129,7 @@ export function isJdOk(jdText: string): boolean {
  * handling) is actually worth making.
  */
 export function describeJdFailure(jdText: string): string {
-  if (jdText === "(Could not extract text)") return "empty extraction";
+  if (jdText === EMPTY_SENTINEL) return "empty extraction";
   if (jdText === BLOCKED_SENTINEL) return "private address";
   const match = jdText.match(/^\(JD fetch failed: (.+)\)$/);
   if (!match) return "unknown";
@@ -151,18 +160,39 @@ const WALL_PATTERNS = [
   /\baccess denied\b/i,
 ];
 
-/** Words nearly every job description uses. */
-const JD_PATTERNS = [
-  /responsibilit/i,
-  /requirement/i,
-  /qualification/i,
-  /\bexperience\b/i,
-  /\bskills?\b/i,
-  /what you(?:'ll| will) do/i,
-  /about (?:the|this) (?:role|job|position)/i,
-  /\byou will\b/i,
-  /\bbenefits\b/i,
-];
+/** Words nearly every job description uses, one pattern for each thing a description says. */
+const JD_PATTERNS: Record<JobTextSignal, RegExp> = {
+  responsibilities: /responsibilit/i,
+  requirements: /requirement/i,
+  qualifications: /qualification/i,
+  experience: /\bexperience\b/i,
+  skills: /\bskills?\b/i,
+  whatYouWillDo: /what you(?:'ll| will) do/i,
+  aboutTheRole: /about (?:the|this) (?:role|job|position)/i,
+  youWill: /\byou will\b/i,
+  benefits: /\bbenefits\b/i,
+};
+
+const JOB_TEXT_SIGNALS = Object.keys(JD_PATTERNS) as JobTextSignal[];
+
+/** The same wording in other languages, matched against folded text. */
+interface WorldPatterns {
+  wall: RegExp;
+  jobText: Record<JobTextSignal, RegExp>;
+}
+
+let worldPatterns: WorldPatterns | undefined;
+
+/** Built on first use, so the cost of compiling the long word lists stays out of processes that never check a page. */
+function otherLanguages(): WorldPatterns {
+  worldPatterns ??= {
+    wall: unicodeWordPattern(SIGN_IN_WALL_WORDS),
+    jobText: Object.fromEntries(
+      JOB_TEXT_SIGNALS.map((signal) => [signal, unicodeWordPattern(JOB_TEXT_WORDS[signal])]),
+    ) as Record<JobTextSignal, RegExp>,
+  };
+  return worldPatterns;
+}
 
 export type JdReadability = { ok: true } | { ok: false; reason: string };
 
@@ -184,8 +214,13 @@ export function checkJdReadable(text: string): JdReadability {
   }
   const body = text.trim();
   if (body.length < MIN_JD_CHARS) return { ok: false, reason: "the page had almost no text" };
-  const walled = WALL_PATTERNS.some((re) => re.test(body));
-  const jdSignals = JD_PATTERNS.filter((re) => re.test(body)).length;
+  const folded = foldText(body);
+  const world = otherLanguages();
+  const walled = WALL_PATTERNS.some((re) => re.test(body)) || world.wall.test(folded);
+  // Each thing counts once, in whichever language the page says it.
+  const jdSignals = JOB_TEXT_SIGNALS.filter(
+    (signal) => JD_PATTERNS[signal].test(body) || world.jobText[signal].test(folded),
+  ).length;
   // A real posting can carry a "Sign in to apply" button; a wall has no job text.
   if (walled && jdSignals < 2 && body.length < 3000) {
     return { ok: false, reason: "the site asked for a sign-in or a robot check" };

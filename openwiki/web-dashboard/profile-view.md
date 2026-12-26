@@ -7,7 +7,7 @@ This document describes the **Profile View** page (`web/components/profile-view.
 ## Overview
 
 - **Entry point**: `/profile/page.tsx` renders `ProfileView`.
-- **Purpose**: Let the user manage personal data, career information, work preferences, job‑matching settings, and CV details.
+- **Purpose**: Let the user manage personal data, career information, job preferences, and CV details.
 - **Key UI features**:
   - Profile‑completeness banner with a progress bar.
   - Sticky quick‑section navigation bar.
@@ -26,12 +26,12 @@ This document describes the **Profile View** page (`web/components/profile-view.
 | `section-resume` | Résumé / CV file | Upload/replace/delete PDF/Word, auto‑fill button | Drag‑and‑drop area, status notices, download link |
 | `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | Simple form fields |
 | `section-career` | Career Profile | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
-| `section-work` | Work Preferences | Compensation (target range, minimum, currency), location flexibility, timezone, visa status, remote/open‑to‑hybrid flag | Grouped input rows, combined “flexibility” text field |
-| `section-matching` | Job Matching | Desired job titles, preferred locations, remote ok toggle, titles to avoid | Chips input, badge *“Required for scans”* when incomplete |
+| `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Location**: preferred locations, remote work toggle, a free‑text note (used for scoring only). **Right to work and languages**: country, visa status, countries where the user can work without a visa sponsor, languages. **Pay and time zone**: target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Location while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
 | `section-experience` | Work Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
 | `section-education` | Education | Institution, degree, field, location, period |
 | `section-skills` | Skills | Category + list of items (repeatable) |
 | `section-certLang` | Certifications & Languages | Certification name/issuer/date, language + proficiency |
+| `section-data` | Your data | “Download my data” and “Delete my account” (type DELETE to confirm) | Link to `/privacy` |
 
 ### Profile Completeness Banner
 
@@ -60,12 +60,14 @@ This document describes the **Profile View** page (`web/components/profile-view.
 - Consolidates user‑entered titles, avoid list, preferred locations, and remote flag into the `matching` object.
 - Handles legacy fields (`exclude_titles`, `seniority_exclusions`) by merging them.
 - Guarantees deterministic output used by the scanner.
+- *Job preferences* sends `matching` only when a role or place box changed (`web/lib/preferences-save.ts`), so saving a new salary never rebuilds these lists.
 
 ### Removed / Consolidated Fields
 
+- **Work Preferences** and **Job Matching** are one section, *Job preferences*. Links to `#section-work` and `#section-matching` open it (`web/lib/profile-sections.ts`).
 - **Twitter** field removed from `candidate` (no longer displayed).
 - **Archetype `level`** and **fit** UI collapsed; only `name` and a simplified `fit` selection remain.
-- Duplicate location fields merged – city/country lives solely in *Personal Info*; onsite availability merged into a free‑form *flexibility* field.
+- Duplicate location fields merged – *Personal Info* has the location shown on the CV, *Job preferences* the country the user lives in; onsite availability merged into the free‑text location note.
 
 ---
 

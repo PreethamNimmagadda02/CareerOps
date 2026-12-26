@@ -2,22 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  ListChecks,
-  Lock,
-  MapPin,
-  PartyPopper,
-  Pencil,
-  Radar,
-  RotateCw,
-  Sparkles,
-  UserRound,
-} from "lucide-react";
+import { ArrowRight, Check, Lock, MapPin, Pencil, Radar, RotateCw, Sparkles } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,7 +15,7 @@ import type { PipelineCommand } from "@/lib/pipeline";
 
 /**
  * The dashboard collapses `OnboardingState`'s 4 backend gates (profile,
- * keywords, scan, evaluate) into 3 visible steps — "keywords" (Job Matching
+ * keywords, scan, evaluate) into 3 visible steps — "keywords" (Job preferences
  * prefs) is folded into "profile" since both now live on the same profile
  * page, with nothing left on the dashboard to separately manage.
  */
@@ -48,12 +33,6 @@ interface LaunchPadProps {
   progressLabel: string | null;
   onRun: (command: PipelineCommand) => void;
 }
-
-const ICONS: Record<DashboardStep, React.ComponentType<{ className?: string }>> = {
-  profile: UserRound,
-  scan: Radar,
-  evaluate: Sparkles,
-};
 
 const COPY: Record<DashboardStep, { title: string; help: string }> = {
   profile: { title: "Add your profile", help: "Upload your résumé — we fill in the rest." },
@@ -74,36 +53,76 @@ function runningStep(running: PipelineCommand | null): DashboardStep | null {
 }
 
 /**
- * Live percent bar for a post-onboarding re-run, reusing the same
- * brand-gradient bar onboarding's goal-gradient bar uses
- * (onboarding-flow.tsx:630-635) for visual consistency. Self-suppresses
+ * Live percent bar for a post-onboarding re-run. Self-suppresses
  * (renders nothing) until real per-item telemetry exists, so callers don't
  * need their own null-guards beyond "is something running".
  */
-function RunProgress({
+export function RunProgress({
   percent,
   progressLabel,
+  className,
 }: {
   percent: number | null;
   progressLabel: string | null;
+  className?: string;
 }) {
   if (percent === null || progressLabel === null) return null;
   return (
-    <div className="mt-1.5 max-w-[220px]">
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+    <div className={cn("mt-2 w-full max-w-[220px]", className)}>
+      <div
+        className="h-1 overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-label={progressLabel}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
         <div
-          className="brand-gradient h-full rounded-full transition-all duration-700 ease-out"
-          style={{ width: `${percent}%` }}
+          className="h-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
+          style={{ transform: `scaleX(${percent / 100})` }}
         />
       </div>
-      <p
-        className={cn(
-          "mt-1 truncate text-[0.68rem] text-muted-foreground",
-          percent >= 80 && "font-medium text-primary",
-        )}
-      >
-        {progressLabel} · {percent}%
+      <p className="mt-1.5 truncate text-xs text-muted-foreground">
+        {progressLabel} · <span className="num">{percent}%</span>
       </p>
+    </div>
+  );
+}
+
+/**
+ * The two things the pipeline can be asked to do once setup is done: look for new roles,
+ * and score the ones not scored yet. They sit in the page's heading, with the live
+ * progress of a run under them.
+ */
+export function PipelineActions({
+  running,
+  percent,
+  progressLabel,
+  onRun,
+}: Pick<LaunchPadProps, "running" | "percent" | "progressLabel" | "onRun">) {
+  const active = runningStep(running);
+  const busy = running !== null;
+  return (
+    <div className="flex flex-col items-end">
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => onRun("evaluate:all")} disabled={busy}>
+          {active === "evaluate" ? (
+            <Spinner className="h-3.5 w-3.5" decorative />
+          ) : (
+            <Sparkles className="h-3.5 w-3.5" />
+          )}
+          {active === "evaluate" ? "Scoring…" : "Score matches"}
+        </Button>
+        <Button size="sm" onClick={() => onRun("scan:fallback")} disabled={busy}>
+          {active === "scan" ? (
+            <Spinner className="h-3.5 w-3.5" decorative />
+          ) : (
+            <Radar className="h-3.5 w-3.5" />
+          )}
+          {active === "scan" ? "Scanning…" : "Find new roles"}
+        </Button>
+      </div>
+      <RunProgress percent={percent} progressLabel={progressLabel} />
     </div>
   );
 }
@@ -121,7 +140,7 @@ interface StepView {
 
 function buildSteps(o: OnboardingState, running: PipelineCommand | null): StepView[] {
   const active = runningStep(running);
-  // The backend's "keywords" gate (Job Matching prefs) has no dashboard
+  // The backend's "keywords" gate (Job preferences) has no dashboard
   // surface of its own anymore — it's folded into "profile", so the profile
   // step isn't done (and is the one the user should act on) until both are.
   const uiNextStep = o.nextStep === "keywords" ? "profile" : o.nextStep;
@@ -167,8 +186,8 @@ function buildSteps(o: OnboardingState, running: PipelineCommand | null): StepVi
             ? "Scan again"
             : "Run scan"
           : done
-            ? "Evaluate again"
-            : "Evaluate roles";
+            ? "Score again"
+            : "Score roles";
 
     return {
       key,
@@ -184,32 +203,35 @@ function buildSteps(o: OnboardingState, running: PipelineCommand | null): StepVi
 }
 
 function Indicator({ step }: { step: StepView }) {
-  const base = "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold";
+  const base =
+    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition-colors duration-300";
   if (step.busy) {
     return (
-      <span className={cn(base, "bg-primary/15 text-primary")}>
-        <Spinner className="h-4 w-4" />
+      <span className={cn(base, "bg-primary/10 text-primary")}>
+        <Spinner className="h-3.5 w-3.5" decorative />
       </span>
     );
   }
   if (step.status === "done") {
     return (
-      <span className={cn(base, "bg-ctp-green/20 text-ctp-green")}>
-        <Check className="h-4 w-4" />
+      <span className={cn(base, "bg-foreground text-background")}>
+        <Check className="h-3.5 w-3.5" strokeWidth={3} />
       </span>
     );
   }
   if (step.status === "locked") {
     return (
-      <span className={cn(base, "border border-border text-muted-foreground")}>
-        <Lock className="h-3.5 w-3.5" />
+      <span className={cn(base, "border border-dashed border-input text-muted-foreground")}>
+        <Lock className="h-3 w-3" />
       </span>
     );
   }
   if (step.status === "current") {
-    return <span className={cn(base, "brand-gradient text-white")}>{step.index + 1}</span>;
+    return <span className={cn(base, "num bg-primary text-primary-foreground")}>{step.index + 1}</span>;
   }
-  return <span className={cn(base, "border border-border text-muted-foreground")}>{step.index + 1}</span>;
+  return (
+    <span className={cn(base, "num border border-input text-muted-foreground")}>{step.index + 1}</span>
+  );
 }
 
 function StepAction({
@@ -222,13 +244,7 @@ function StepAction({
   onRun: (command: PipelineCommand) => void;
 }) {
   // Locked steps explain why instead of offering an action.
-  if (step.status === "locked") {
-    return (
-      <span className="hidden items-center gap-1 text-xs text-muted-foreground sm:flex" title={step.lockedReason ?? undefined}>
-        <Lock className="h-3 w-3" /> {step.lockedReason}
-      </span>
-    );
-  }
+  if (step.status === "locked") return null;
 
   const primary = step.status === "current";
   // The leading glyph for each step's button (re-run steps get a refresh arrow).
@@ -242,7 +258,7 @@ function StepAction({
           : Sparkles;
   const icon = <StepIcon className="h-3.5 w-3.5" />;
 
-  // Profile (which now also covers Job Matching prefs) is a navigation;
+  // Profile (which now also covers Job preferences) is a navigation;
   // everything else is an in-place action.
   if (step.key === "profile") {
     return (
@@ -271,8 +287,8 @@ function StepAction({
       onClick={onClick}
       disabled={disabled}
     >
-      {step.busy ? <Spinner className="h-3.5 w-3.5" /> : icon}
-      {step.busy ? (step.key === "scan" ? "Scanning…" : "Evaluating…") : step.ctaLabel}
+      {step.busy ? <Spinner className="h-3.5 w-3.5" decorative /> : icon}
+      {step.busy ? (step.key === "scan" ? "Scanning…" : "Scoring…") : step.ctaLabel}
       {primary && !step.busy && <ArrowRight className="h-3.5 w-3.5" />}
     </Button>
   );
@@ -312,7 +328,6 @@ export function LaunchPad({
   progressLabel,
   onRun,
 }: LaunchPadProps) {
-  const [open, setOpen] = React.useState(false);
   // Read synchronously on the client (LaunchPad only renders after the
   // dashboard's client-side onboarding fetch, so `window` is always defined
   // here — the guard just keeps any SSR path safe).
@@ -328,11 +343,14 @@ export function LaunchPad({
   if (!onboarding) {
     if (!loading) return null;
     return (
-      <Card className="p-5">
-        <Skeleton className="mb-4 h-4 w-40" />
-        <div className="space-y-2">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-12" />
+      <Card className="p-5 sm:p-6">
+        <Skeleton className="mb-5 h-4 w-48" />
+        <div className="space-y-4">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3">
+              <Skeleton className="h-7 w-7 rounded-full" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
           ))}
         </div>
       </Card>
@@ -354,40 +372,28 @@ export function LaunchPad({
     setSeenScore(onboarding.topScore);
   };
 
-  // ── Complete + collapsed: reframe / reveal / steady state (in priority order). ──
-  if (onboarding.complete && !open) {
+  // ── Setup is done: a reframe, a reveal, or nothing (in priority order). ──
+  if (onboarding.complete) {
     // R5 — Weak-scan reframe: setup is done, but nothing cleared the bar.
     // For a career-switcher, "0 matches" reads as "I'm unqualified" — so frame
     // the empty result as the product doing its job (screening out noise), and
     // always offer a way to widen the net rather than a dead end.
     if (strong === 0) {
       return (
-        <Card className="animate-fade-in-up p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ctp-yellow/20">
-                <Radar className="h-5 w-5 text-ctp-yellow" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">Nothing cleared your bar yet — and that&apos;s the point.</p>
-                <p className="mt-0.5 max-w-prose text-xs text-muted-foreground">
-                  We screened {onboarding.scan.count} role{onboarding.scan.count === 1 ? "" : "s"}; none were
-                  strong matches. We&apos;d rather show you zero great roles than a pile of mediocre ones —
-                  widen the net and we&apos;ll keep looking.
-                </p>
-              </div>
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => setOpen(true)} title="Show setup steps">
-              <ChevronDown className="h-4 w-4" /> Steps
-            </Button>
-          </div>
+        <Card className="animate-fade-in-up p-5 sm:p-6">
+          <h2 className="h-section">Nothing cleared your bar yet, and that&apos;s the point.</h2>
+          <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+            We screened {onboarding.scan.count} role{onboarding.scan.count === 1 ? "" : "s"}; none
+            were strong matches. We&apos;d rather show you zero great roles than a pile of mediocre
+            ones. Widen the net and we&apos;ll keep looking.
+          </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Link href="/profile" className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
               <MapPin className="h-3.5 w-3.5" /> Widen locations
             </Link>
             <Button variant="outline" size="sm" onClick={() => onRun("scan:fallback")} disabled={busyAny}>
               {runningStep(running) === "scan" ? (
-                <Spinner className="h-3.5 w-3.5" />
+                <Spinner className="h-3.5 w-3.5" decorative />
               ) : (
                 <RotateCw className="h-3.5 w-3.5" />
               )}
@@ -400,29 +406,26 @@ export function LaunchPad({
     }
 
     // R4 — Reveal payoff: end the activation flow on a peak, not a to-do list.
-    // The score counts up from 0 as the dopamine hit. (A real social-proof line
+    // The score counts up from 0 as the reward. (A real social-proof line
     // — "beats X% of applicants for roles like this" — belongs here too, but is
     // gated on a benchmark data source that doesn't exist yet; omitted rather
     // than faked.)
     if (hasNewBest) {
       const top = onboarding.topScore as number;
       return (
-        <Card className="animate-fade-in-up overflow-hidden p-5">
-          <Confetti fire count={70} />
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="brand-gradient flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-2xl text-white">
-              <span className="text-xl font-bold tabular-nums leading-none">{revealScore.toFixed(1)}</span>
-              <span className="text-[10px] font-medium opacity-80">/ 5</span>
+        <Card className="animate-fade-in-up overflow-hidden p-5 sm:p-6">
+          <Confetti fire count={60} />
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="flex h-16 w-16 shrink-0 animate-pop flex-col items-center justify-center rounded-2xl bg-foreground text-background">
+              <span className="num text-xl font-semibold leading-none">{revealScore.toFixed(1)}</span>
+              <span className="mt-1 text-[0.625rem] font-medium opacity-70">of 5</span>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <PartyPopper className="h-4 w-4 text-primary" />
-                <p className="font-display text-sm font-semibold">
-                  We found {strong} role{strong === 1 ? "" : "s"} that fit you.
-                </p>
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Your top match scores {top.toFixed(1)}/5. Take a look — the rest are in your pipeline below.
+              <h2 className="h-section">
+                We found {strong} role{strong === 1 ? "" : "s"} that fit you.
+              </h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Your top match scores {top.toFixed(1)} of 5. The rest are in your pipeline below.
               </p>
             </div>
             <Button size="sm" onClick={dismissReveal} className="shrink-0">
@@ -433,123 +436,76 @@ export function LaunchPad({
       );
     }
 
-    // Steady state: everything's set up → slim status strip.
-    return (
-      <Card className="animate-fade-in-up p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ctp-green/20">
-              <CheckCircle2 className="h-5 w-5 text-ctp-green" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold">You&apos;re all set</p>
-              <p className="text-xs text-muted-foreground">
-                {onboarding.scan.count} roles · {onboarding.evaluate.count} scored · re-run anytime
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => onRun("scan:fallback")} disabled={busyAny}>
-              {runningStep(running) === "scan" ? <Spinner className="h-3.5 w-3.5" /> : <Radar className="h-3.5 w-3.5" />}
-              Scan
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => onRun("evaluate:all")} disabled={busyAny}>
-              {runningStep(running) === "evaluate" ? <Spinner className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-              Evaluate
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setOpen(true)} title="Show setup steps">
-              <ChevronDown className="h-4 w-4" /> Steps
-            </Button>
-          </div>
-        </div>
-        <RunProgress percent={percent} progressLabel={progressLabel} />
-      </Card>
-    );
+    // Steady state: the page's heading carries the pipeline's two actions.
+    return null;
   }
 
   // ── Activation state: guided checklist with a single highlighted next step. ──
-  const headline = onboarding.complete
-    ? "Setup complete"
-    : onboarding.nextStep === "profile"
+  const headline =
+    onboarding.nextStep === "profile"
       ? "Let's set up your job search"
       : "Finish setup to see your matches";
 
   return (
-    <Card className="animate-fade-in-up p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <ListChecks className="h-4 w-4 text-primary" />
-          <div>
-            <h2 className="font-display text-sm font-semibold">{headline}</h2>
-            <p className="text-xs text-muted-foreground">
-              {onboarding.complete
-                ? "Re-run any step, or collapse this panel."
-                : "Do the highlighted step next — the rest unlock as you go."}
-            </p>
-          </div>
+    <Card className="animate-fade-in-up p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="h-section">{headline}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Do the highlighted step next. The rest unlock as you go.
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
-              <div
-                className="brand-gradient h-full rounded-full transition-all duration-500"
-                style={{ width: `${(doneCount / steps.length) * 100}%` }}
-              />
-            </div>
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {doneCount}/{steps.length}
-            </span>
-          </div>
-          {onboarding.complete && (
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} title="Collapse">
-              <ChevronUp className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
+        <p className="num text-sm text-muted-foreground" aria-label={`${doneCount} of ${steps.length} steps done`}>
+          <span className="font-semibold text-foreground">{doneCount}</span> / {steps.length}
+        </p>
       </div>
 
-      <div className="space-y-1.5">
-        {steps.map((step) => {
-          const Icon = ICONS[step.key];
-          return (
+      <ol className="mt-5">
+        {steps.map((step, i) => (
+          <li key={step.key} className="relative flex gap-4 pb-5 last:pb-0">
+            {/* The line that joins a step to the next one, filled once the step is done. */}
+            {i < steps.length - 1 && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute bottom-0 left-[13px] top-8 w-px transition-colors duration-300",
+                  step.done ? "bg-foreground/60" : "bg-border",
+                )}
+              />
+            )}
+            <Indicator step={step} />
             <div
-              key={step.key}
               className={cn(
-                "flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors",
-                step.status === "current"
-                  ? "border-primary/40 bg-primary/5 shadow-[0_0_24px_-12px_hsl(var(--brand-to)/0.6)]"
-                  : "border-transparent",
+                "flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2",
                 step.status === "locked" && "opacity-60",
               )}
             >
-              <Indicator step={step} />
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <Icon className={cn("h-4 w-4 shrink-0", step.done ? "text-ctp-green" : "text-muted-foreground")} />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium">{COPY[step.key].title}</span>
-                    {step.summary && <span className="text-xs text-ctp-green">{step.summary}</span>}
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {step.status === "locked" ? step.lockedReason : COPY[step.key].help}
-                  </p>
-                  {/* Not gated on onboarding.complete: `onboarding` is a snapshot
-                      fetched once on load/onDone, so during the very run that
-                      would flip it true (e.g. the first evaluate that clears the
-                      last N/A score) it's still stale-false for the run's whole
-                      duration — which silently hid the bar for exactly the
-                      pre-completion runs a user watches most closely. `step.busy`
-                      alone is what actually means "this step is running now". */}
-                  {step.busy && <RunProgress percent={percent} progressLabel={progressLabel} />}
-                </div>
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
+                  {COPY[step.key].title}
+                  {step.summary && (
+                    <span className="num text-xs font-normal text-muted-foreground">{step.summary}</span>
+                  )}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {step.status === "locked" ? step.lockedReason : COPY[step.key].help}
+                </p>
+                {/* Not gated on onboarding.complete: `onboarding` is a snapshot
+                    fetched once on load/onDone, so during the very run that
+                    would flip it true (e.g. the first evaluate that clears the
+                    last N/A score) it's still stale-false for the run's whole
+                    duration — which silently hid the bar for exactly the
+                    pre-completion runs a user watches most closely. `step.busy`
+                    alone is what actually means "this step is running now". */}
+                {step.busy && <RunProgress percent={percent} progressLabel={progressLabel} />}
               </div>
               <div className="shrink-0">
                 <StepAction step={step} busyAny={busyAny} onRun={onRun} />
               </div>
             </div>
-          );
-        })}
-      </div>
+          </li>
+        ))}
+      </ol>
     </Card>
   );
 }

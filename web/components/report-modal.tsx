@@ -48,7 +48,7 @@ export function ReportModal({ reportNumber, title, onClose }: ReportModalProps) 
           href={report.url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-ctp-blue hover:text-ctp-sky"
+          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
         >
           View job posting <ExternalLink className="h-3 w-3" />
         </a>
@@ -56,7 +56,7 @@ export function ReportModal({ reportNumber, title, onClose }: ReportModalProps) 
       {report?.absolutePath && (
         <a
           href={`file://${report.absolutePath}`}
-          className="inline-flex items-center gap-1 text-ctp-green hover:text-ctp-sky"
+          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
           title={report.absolutePath}
         >
           <FileText className="h-3 w-3" /> Open report file
@@ -90,9 +90,13 @@ export function ReportModal({ reportNumber, title, onClose }: ReportModalProps) 
           <Skeleton className="h-4 w-4/5" />
         </div>
       )}
-      {error && <div className="py-6 text-ctp-red">Error: {error}</div>}
+      {error && (
+        <div role="alert" className="notice-error my-4">
+          {error}
+        </div>
+      )}
       {report && !loading && (
-        <article className="markdown-body">
+        <article className="markdown-body animate-fade-in">
           <Markdown remarkPlugins={[remarkGfm]}>{report.markdown}</Markdown>
         </article>
       )}

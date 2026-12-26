@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { cleanTitle, isUsableTitle, matchTitles } from "@/lib/job-titles";
 import { cacheGetJSON, cacheSetJSON } from "@/lib/kv";
 
 export const runtime = "nodejs";
@@ -21,10 +22,11 @@ export const runtime = "nodejs";
  * roles — not just software engineering.
  *
  * Titles are cleaned (company-name prefixes, gender-marker suffixes like
- * "(m/w/d)", HTML entities, trailing location fragments) and filtered to
- * exclude obviously non-English listings, then cached in-memory (the
+ * "(m/w/d)" or "(H/F)", HTML entities, trailing location fragments), kept in
+ * whatever language they were written in, then cached in-memory (the
  * combined fetch is a non-trivial number of requests — too slow/heavy to
- * redo on every keystroke).
+ * redo on every keystroke). Matching ignores case and accents, so
+ * "developpeur" finds "Développeur Backend".
  *
  * Used for both "Job titles you want" and "Avoid these roles" — both are
  * just free-form job-title strings, so the same suggestion source works
@@ -33,7 +35,7 @@ export const runtime = "nodejs";
 
 const UA = "CareerOps/1.0 (job-search dashboard; contact@careerops.dev)";
 const CACHE_TTL_SEC = 6 * 60 * 60; // 6 hours
-const CACHE_KEY = "job-titles:v1";
+const CACHE_KEY = "job-titles:v2";
 
 const WWR_CATEGORIES = [
   "remote-full-stack-programming-jobs",
@@ -53,48 +55,6 @@ const WWR_CATEGORIES = [
 // configured) so the expensive multi-feed fetch is reused across every
 // instance, not just within one process.
 let inFlight: Promise<string[]> | null = null;
-
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"');
-}
-
-/**
- * Clean a raw job-title string from either source into a plain, presentable
- * title: strips "Company Name: " prefixes (WWR), gender-marker suffixes
- * common on European job boards, "(copy)" artifacts, trailing pipe-delimited
- * taglines, and trailing "- City, ST" location fragments.
- */
-function cleanTitle(raw: string): string {
-  let t = decodeEntities(raw);
-
-  // WWR titles are "Company Name: Job Title" — drop the company prefix.
-  const colonIdx = t.indexOf(": ");
-  if (colonIdx > 0 && colonIdx < 60) t = t.slice(colonIdx + 2);
-
-  t = t.replace(/\s*\(copy\)\s*/gi, " ");
-  t = t.replace(/\(\s*[mwfdx]\s*\/\s*[mwfdx]\s*(\/\s*[mwfdx]\s*)?\)/gi, "");
-  t = t.replace(/\(\s*all genders?\s*\)/gi, "");
-  t = t.replace(/[\u2010-\u2015\u23e4]/g, "-"); // normalize dash/bar variants
-  t = t.replace(/\s*-\s*[A-Z][A-Za-z. ]+,\s*[A-Z]{2}$/, ""); // trailing "- City, ST"
-  t = t.split("|")[0];
-  t = t.replace(/\s{2,}/g, " ").trim();
-  t = t.replace(/[-/]+$/, "").trim();
-
-  return t;
-}
-
-/** Rough heuristic to filter out obviously non-English listings. */
-function looksEnglish(t: string): boolean {
-  if (/[äöüßÄÖÜ]/.test(t)) return false;
-  if (/[\u00c0-\u00ff]{2,}/.test(t)) return false; // runs of accented Latin (PT/FR/ES-heavy)
-  if (t.length < 3 || t.length > 70) return false;
-  return true;
-}
 
 async function fetchWWRTitles(): Promise<string[]> {
   const results = await Promise.allSettled(
@@ -133,7 +93,7 @@ async function fetchTitles(): Promise<string[]> {
     ...(remoteok.status === "fulfilled" ? remoteok.value : []),
   ];
 
-  const cleaned = raw.map(cleanTitle).filter(looksEnglish);
+  const cleaned = raw.map(cleanTitle).filter(isUsableTitle);
   return [...new Set(cleaned)];
 }
 
@@ -162,7 +122,7 @@ async function getTitles(): Promise<string[]> {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const q = searchParams.get("q")?.trim().toLowerCase();
+  const q = searchParams.get("q")?.trim();
 
   if (!q || q.length < 2) {
     return NextResponse.json([], { status: 200 });
@@ -170,18 +130,8 @@ export async function GET(request: Request) {
 
   try {
     const titles = await getTitles();
-    const matches = titles
-      .filter((t) => t.toLowerCase().includes(q))
-      // Prefer titles that *start with* the query, then shorter titles first.
-      .sort((a, b) => {
-        const aStarts = a.toLowerCase().startsWith(q) ? 0 : 1;
-        const bStarts = b.toLowerCase().startsWith(q) ? 0 : 1;
-        if (aStarts !== bStarts) return aStarts - bStarts;
-        return a.length - b.length;
-      })
-      .slice(0, 8);
-
-    return NextResponse.json(matches);
+    // Titles that *start with* the query first, then shorter titles; accents ignored.
+    return NextResponse.json(matchTitles(titles, q));
   } catch (err) {
     console.warn("[job-titles] error:", (err as Error).message);
     return NextResponse.json([], { status: 200 });

@@ -20,11 +20,10 @@ const fullProfile: Profile = {
     location: "X",
     linkedin: "in",
     portfolio_url: "p",
-    github: "g",
   },
-  target_roles: { primary: ["Backend Engineer"], archetypes: [] },
-  narrative: { headline: "Builder", exit_story: "", superpowers: [], proof_points: [] },
-  compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+  target_roles: { primary: ["Backend Engineer"] },
+  narrative: { headline: "Builder", exit_story: "" },
+  compensation: { target_range: "", currency: "", location_flexibility: "" },
   location: { country: "", city: "", timezone: "", visa_status: "" },
   matching: {
     role_domains: ["backend"],
@@ -48,16 +47,16 @@ const fullCV: CV = {
 beforeEach(() => vi.clearAllMocks());
 
 describe("preflightPipeline — scan", () => {
-  it("allows scan when job matching preferences exist", async () => {
+  it("allows scan when job preferences exist", async () => {
     getProfileMock.mockResolvedValueOnce(fullProfile);
     expect(await preflightPipeline("scan", "user-1")).toBeNull();
   });
 
-  it("blocks scan when the profile has no job matching preferences", async () => {
+  it("blocks scan when the profile has no job preferences", async () => {
     getProfileMock.mockResolvedValueOnce({ ...fullProfile, matching: undefined });
     const msg = await preflightPipeline("scan", "user-1");
     expect(msg).toMatch(/Scan skipped/);
-    expect(msg).toContain("Job matching preferences");
+    expect(msg).toContain("Job preferences");
   });
 
   it("blocks scan when the user allows no locations at all", async () => {

@@ -30,6 +30,14 @@ model User {
   /// normal usage, not "un-onboarding"). Null = has not completed onboarding.
   onboardedAt     DateTime?
 
+  /// In-app alerts. The profile switch "Find and score new matches for me
+  /// automatically": background matching and scoring for this user.
+  alertsEnabled Boolean   @default(true)
+  /// "Mark all as seen". Matches scored after this are new.
+  alertsSeenAt  DateTime?
+  /// Last dashboard load, bumped at most hourly. Background runs stop 14 days after it.
+  lastActiveAt  DateTime?
+
   /// Per-user monotonic report counter. Allocated atomically via
   /// `UPDATE … SET reportSeq = reportSeq + 1 RETURNING reportSeq` so report
   /// numbers are unique + gap-tolerant per tenant without a global table scan.
@@ -104,6 +112,14 @@ model Application {
   /// Why the last scoring attempt couldn't read the job description; null
   /// once it was read. Such rows stay unscored until the text is pasted.
   jdError   String?
+  /// When the candidate first moved this job into Applied, Responded,
+  /// Interview or Offer. Null until then (and for rows from before this was
+  /// tracked, whose real date is unknown).
+  appliedAt       DateTime?
+  /// When the status last changed, whichever way. Null until the first change.
+  statusChangedAt DateTime?
+  /// When the candidate last said they followed up on this application.
+  lastFollowUpAt  DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -122,11 +138,66 @@ model Application {
   /// { dimensions: [{key,label,weight,score,reason}], gaps: [], recommendationNote }
   insights       Json?
   evaluatedAt    DateTime?
+  /// Eligibility facts read from the job description at scoring time
+  /// (EligibilityFacts); quotes are verified.
+  eligibility       Json?
+  /// ok | check | blocked, judged against the profile; re-judged when the
+  /// profile changes.
+  eligibilityStatus String?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events ApplicationEvent[]
+  tailoredResume TailoredResume?
 
   @@unique([userId, url])
   @@index([userId])
+}
+
+/// One thing that happened to an application (a status change, a follow-up, a
+/// drafted referral). Deleted together with its application.
+model ApplicationEvent {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String
+  applicationId  String     @db.Uuid
+  /// "status" | "follow_up" | "referral_draft"
+  kind           String
+  /// The status before a "status" event; null for other kinds.
+  fromStatus     AppStatus?
+  /// The status after a "status" event; null for other kinds.
+  toStatus       AppStatus?
+  /// The application's grade at the time of the event (mirrors `Application.scoreNumeric`).
+  scoreNumeric   Float?
+  /// The application's recommendation at the time of the event.
+  recommendation String?
+  at             DateTime   @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([applicationId])
+}
+
+/// One tailored résumé per application: the draft the user reviews and, once
+/// approved, the PDF made from it. Deleted together with its application.
+model TailoredResume {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String
+  applicationId String    @unique @db.Uuid
+  /// "drafting" | "draft" | "rendering" | "ready" | "failed"
+  status        String
+  /// TailoredCv (src/lib/tailor.ts)
+  draft         Json?
+  /// Plain-language reason shown to the user when status is "failed".
+  error         String?
+  /// Object-storage key of the rendered PDF: cv/<userId>/<applicationId>.pdf
+  pdfKey        String?
+  approvedAt    DateTime?
+  /// When the current draft was started. Reset each time tailoring (re)starts,
+  /// so a CV saved after this makes the draft stale.
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
 /// A scan target — global, shared across all users.
@@ -136,15 +207,39 @@ model Portal {
   careersUrl String?
   api        String?
   enabled    Boolean  @default(true)
+  /// Legal employer name for matching USCIS H-1B data, when the board name differs.
+  employerName String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+}
+
+/// Visa-sponsor data per employer and year, from one country's list — GLOBAL,
+/// shared across all users. `country` is the list's two-letter country code and
+/// `source` names the list ("uscis-h1b": USCIS H-1B approvals, loaded by
+/// `npm run sponsors:import`). Rows stored before there was more than one list
+/// are US H-1B data. `employerKey` is the employer's name normalised
+/// (lowercase, legal suffixes removed).
+model EmployerSponsorship {
+  id                  String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  country             String @default("US")
+  source              String @default("uscis-h1b")
+  employerKey         String
+  employerName        String
+  fiscalYear          Int
+  initialApprovals    Int
+  continuingApprovals Int
+
+  @@unique([country, source, employerKey, fiscalYear])
+  @@index([country, employerKey])
 }
 
 /// A discovered job posting — GLOBAL, shared across all users. The scheduled
 /// shared scan fetches every portal ONCE and upserts postings here; each user's
 /// "scan" then just matches this corpus against their own preferences (cheap,
 /// no scraping) instead of re-fetching all ~685 boards per user. `active` is
-/// flipped false for postings not seen in the latest scan (i.e. filled/removed).
+/// flipped false once a posting has been missed by two successful scans of its
+/// board in a row (`missedScans` counts them, `closedAt` records when it
+/// closed); a posting listed again is reopened and the count resets.
 model Posting {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   url         String    @unique
@@ -153,6 +248,10 @@ model Posting {
   location    String    @default("")
   source      String    @default("")
   active      Boolean   @default(true)
+  /// How many successful board scans in a row did not list this posting.
+  missedScans Int       @default(0)
+  /// When this posting was marked closed; null while it is open.
+  closedAt    DateTime?
   /// Cached job-description text, fetched once globally so per-user evaluation
   /// doesn't re-scrape the same posting N times.
   jd          String?   @db.Text
@@ -163,9 +262,23 @@ model Posting {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  /// The employer's own publish date: Greenhouse `first_published`, Lever
+  /// `createdAt`, Ashby `publishedAt`. Null when the board gives none.
+  postedAt     DateTime?
+  /// Repost group: `company|normalised title|normalised location`. Empty when
+  /// the title normalises to nothing, so unrelated jobs never share a group.
+  groupKey     String    @default("")
+  /// How much the listing can be trusted to be open: "high", "medium" or "low".
+  /// Recomputed after each shared scan; null until the first one.
+  trustLevel   String?
+  /// Plain-sentence reasons behind `trustLevel` (a string array). Recomputed
+  /// after each shared scan.
+  trustReasons Json?
+
   // Per-user matching queries the active corpus.
   @@index([active])
   @@index([company])
+  @@index([groupKey])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -188,8 +301,10 @@ enum JobStatus {
 model Job {
   id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId    String
-  /// PipelineCommand: scan | scan:fallback | evaluate | evaluate:all | evaluate:dry
+  /// PipelineCommand: scan | scan:fallback | evaluate | evaluate:all | evaluate:dry | refresh | tailor | render-cv
   command   String
+  /// The Application.id a per-job command (tailor, render-cv) acts on; null for scan/score runs.
+  target    String?
   status    JobStatus @default(Queued)
   /// Rolling captured stdout/stderr (bounded by the worker before each flush).
   log       String    @default("") @db.Text

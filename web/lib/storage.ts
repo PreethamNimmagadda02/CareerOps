@@ -100,6 +100,27 @@ export async function downloadResume(
   }
 }
 
+/**
+ * Open a stored tailored résumé PDF as a web stream, so a route can pass it
+ * straight to the browser without holding the whole file in memory.
+ * Returns null if the object is missing, unreadable or has no body.
+ */
+export async function openCvPdf(
+  key: string,
+): Promise<{ stream: ReadableStream<Uint8Array>; size: number | null } | null> {
+  try {
+    const client = resolveClient();
+    const res = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+    if (!res.Body) return null;
+    return { stream: res.Body.transformToWebStream(), size: res.ContentLength ?? null };
+  } catch (err) {
+    // A missing PDF is an ordinary answer; anything else is worth a line in the logs.
+    const name = err instanceof Error ? err.name : "unknown";
+    if (name !== "NoSuchKey") console.error(`[storage] openCvPdf failed: ${name}`);
+    return null;
+  }
+}
+
 /** Delete a resume object from MinIO. */
 export async function deleteResume(key: string): Promise<void> {
   const client = resolveClient();

@@ -25,11 +25,11 @@ Postgres is the **single source of truth** — there is no `portals.yml`. Manage
 | Update a portal | `npm run portals -- update --name "Acme" --url "https://..."` |
 | Delete a portal | `npm run portals -- delete --name "Acme"` |
 | Enable / disable | `npm run portals -- enable|disable --name "Acme"` |
-| Title-filter keywords | `npm run portals -- keywords list|add|del` |
 
 The DB contains:
 - `Portal` table: name, `careersUrl` for direct navigation, optional `api` (Greenhouse), `scanMethod`, `scanQuery`, `notes`, `enabled`
-- `FilterKeyword` table: positive/negative title-filter keywords
+
+Which job titles count isn't in Postgres and has no command. The user sets it on the dashboard's Profile page, under **Job preferences** ("Job titles you want" and "Avoid these roles"). It is stored in their DynamoDB profile, as `matching`.
 
 ## Discovery strategy (4 levels)
 
@@ -42,7 +42,7 @@ Use Apify actors to scrape job boards at scale. This level is the broadest — i
 **Workflow:**
 1. Use `search-actors` tool to find job scraping actors (e.g., `bebity/google-jobs-scraper`, `curious_coder/linkedin-jobs-search-scraper`, `misceres/indeed-scraper`)
 2. Use `add-actor` to register the best actor as a tool
-3. Call the actor with search parameters from `portals.yml` (`title_filter.positive` keywords + location)
+3. Call the actor with search parameters from the profile's `matching` (`include_titles` + `preferred_locations`)
 4. Parse results → extract `{title, url, company, location, posted_date}`
 5. Feed into the same title filter + dedup pipeline as other levels
 
@@ -85,7 +85,7 @@ The levels are additive — they all run, and the results are merged and dedupli
 
 ## Workflow
 
-1. **Read configuration**: Postgres `Portal` + `FilterKeyword` tables (`npm run portals -- list --json`).
+1. **Read configuration**: the Postgres `Portal` table (`npm run portals -- list --json`) and `matching` in the DynamoDB profile.
 2. **Read history**: `data/scan-history.tsv` → URLs already seen
 3. **Read dedup sources**: applications in Postgres (`npm run tracker -- list --json`) + `data/pipeline.md`
 
@@ -114,10 +114,9 @@ The levels are additive — they all run, and the results are merged and dedupli
       - **company**: after the " @ " in the title, or extract from the domain/path
    c. Accumulate into the candidate list (dedup with Levels 1+2)
 
-6. **Filter by title** using `title_filter` from `portals.yml`:
-   - At least 1 `positive` keyword must appear in the title (case-insensitive)
-   - 0 `negative` keywords must appear
-   - `seniority_boost` keywords give priority but are not required
+6. **Filter by title** using `matching` in the profile (upper and lower case are the same):
+   - The title must contain one of `include_titles`, or a word from `role_domains` and one from `role_nouns`
+   - It must contain nothing from `exclude_titles` or `seniority_exclusions`
 
 7. **Deduplicate** against 3 sources:
    - `scan-history.tsv` → exact URL already seen
@@ -203,5 +202,5 @@ Every company in `tracked_companies` must have a `careers_url` — the direct UR
 - **ALWAYS set `careers_url`** when adding a new company: `npm run portals -- add --name "X" --url "https://..."`
 - Disable noisy portals: `npm run portals -- disable --name "X"`
 - Fix a broken URL: `npm run portals -- update --name "X" --url "https://..."`
-- Adjust title-filter keywords: `npm run portals -- keywords add|del --kind positive|negative --value "keyword"`
+- Job titles to find or avoid aren't portal settings: change them on the dashboard's Profile page, under **Job preferences**
 - Companies change ATS platforms — verify `careers_url` periodically and update in Postgres

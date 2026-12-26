@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Nothing here reaches Postgres or DynamoDB: the alert library and the tracker are stand-ins.
+// (tests/alerts.test.ts pins the strip size at 10; here it only has to reach the lookup.)
+vi.mock("../src/lib/alerts.js", () => ({
+  ALERT_STRIP_LIMIT: 10,
+  newMatchesForUser: vi.fn(),
+  markAlertsSeen: vi.fn(),
+  touchLastActive: vi.fn(),
+}));
+// The routes import these through the web app's "@/" alias, which vitest doesn't
+// resolve: the two plain modules are the real ones, the rest are stand-ins.
+vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
+vi.mock("@/lib/tracker", () => ({ readApplications: vi.fn() }));
+vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
+vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
+vi.mock("@/lib/status", () => import("../web/lib/status.ts"));
+
+import { markAlertsSeen, newMatchesForUser, touchLastActive } from "../src/lib/alerts.js";
+import { loadEligibilityContext } from "@/lib/eligibility-view";
+import { requireUserId } from "@/lib/session";
+import { readApplications } from "@/lib/tracker";
+import { GET as readAlerts } from "../web/app/api/alerts/route.ts";
+import { POST as markSeen } from "../web/app/api/alerts/seen/route.ts";
+import { GET as listApplications } from "../web/app/api/applications/route.ts";
+
+const USER = "user-1";
+const FOUND = new Date("2026-12-22T09:00:00Z");
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(requireUserId).mockResolvedValue(USER);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("GET /api/alerts", () => {
+  it("refuses a visitor who isn't signed in", async () => {
+    vi.mocked(requireUserId).mockResolvedValue(null);
+
+    const res = await readAlerts();
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Unauthorized" });
+    expect(newMatchesForUser).not.toHaveBeenCalled();
+  });
+
+  it("returns the count and the ten newest items, with the date as text", async () => {
+    const item = {
+      id: "a1",
+      company: "Acme",
+      role: "SWE",
+      url: "https://example.com/1",
+      score: 4.4,
+      recommendation: "APPLY_NOW",
+      foundAt: FOUND,
+    };
+    vi.mocked(newMatchesForUser).mockResolvedValue({ count: 14, items: [item] } as never);
+
+    const res = await readAlerts();
+
+    expect(res.status).toBe(200);
+    expect(newMatchesForUser).toHaveBeenCalledWith(USER, 10);
+    expect(await res.json()).toEqual({
+      count: 14,
+      items: [{ ...item, foundAt: "2026-12-22T09:00:00.000Z" }],
+    });
+  });
+
+  it("answers 500 with the reason when the lookup fails", async () => {
+    vi.mocked(newMatchesForUser).mockRejectedValue(new Error("db down"));
+
+    const res = await readAlerts();
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "db down" });
+  });
+});
+
+describe("POST /api/alerts/seen", () => {
+  it("refuses a visitor who isn't signed in", async () => {
+    vi.mocked(requireUserId).mockResolvedValue(null);
+
+    const res = await markSeen();
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Unauthorized" });
+    expect(markAlertsSeen).not.toHaveBeenCalled();
+  });
+
+  it("marks everything seen as of now", async () => {
+    vi.mocked(markAlertsSeen).mockResolvedValue(undefined);
+
+    const res = await markSeen();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(markAlertsSeen).toHaveBeenCalledWith(USER, expect.any(Date));
+  });
+
+  it("answers 500 with the reason when it can't save", async () => {
+    vi.mocked(markAlertsSeen).mockRejectedValue(new Error("db down"));
+
+    const res = await markSeen();
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "db down" });
+  });
+});
+
+describe("GET /api/applications", () => {
+  const ELIGIBILITY = { need: "needs", country: "India" };
+  const PAGE = { applications: [{ id: "a1" }], nextCursor: null };
+
+  function load(query = "") {
+    return listApplications(new Request(`http://localhost/api/applications${query}`));
+  }
+
+  beforeEach(() => {
+    vi.mocked(loadEligibilityContext).mockResolvedValue(ELIGIBILITY as never);
+    vi.mocked(readApplications).mockResolvedValue(PAGE as never);
+    vi.mocked(touchLastActive).mockResolvedValue(true);
+  });
+
+  it("still returns the page, and says the user was active", async () => {
+    const res = await load("?limit=25&cursor=c1");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(PAGE);
+    expect(touchLastActive).toHaveBeenCalledWith(USER, expect.any(Date));
+    expect(readApplications).toHaveBeenCalledWith(USER, {
+      limit: 25,
+      cursor: "c1",
+      eligibility: ELIGIBILITY,
+    });
+  });
+
+  it("returns the same page when recording the activity fails, and logs it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(touchLastActive).mockRejectedValue(new Error("db down"));
+
+    const res = await load();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(PAGE);
+    // The eligibility lines still reach the read.
+    expect(readApplications).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ eligibility: ELIGIBILITY }),
+    );
+    // The user id and the reason, nothing else.
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(USER), "db down");
+  });
+
+  it("logs a failure that isn't an Error without leaking what it threw", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(touchLastActive).mockRejectedValue({ secret: "token" });
+
+    const res = await load();
+
+    expect(res.status).toBe(200);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(USER), "unknown error");
+  });
+
+  it("records the activity while the page is still being read, not after", async () => {
+    let finishEligibility!: (value: unknown) => void;
+    vi.mocked(loadEligibilityContext).mockReturnValue(
+      new Promise((resolve) => (finishEligibility = resolve)) as never,
+    );
+
+    const pending = load();
+    await vi.waitFor(() => expect(touchLastActive).toHaveBeenCalledTimes(1));
+    expect(readApplications).not.toHaveBeenCalled();
+    finishEligibility(ELIGIBILITY);
+
+    expect((await pending).status).toBe(200);
+  });
+
+  it("still fails the request when the read itself fails", async () => {
+    vi.mocked(readApplications).mockRejectedValue(new Error("read failed"));
+
+    const res = await load();
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "read failed" });
+  });
+
+  it("refuses a visitor who isn't signed in, without recording any activity", async () => {
+    vi.mocked(requireUserId).mockResolvedValue(null);
+
+    const res = await load();
+
+    expect(res.status).toBe(401);
+    expect(touchLastActive).not.toHaveBeenCalled();
+  });
+});

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 
 import { Providers } from "@/components/providers";
+import { TimeZoneCookie } from "@/components/time-zone-cookie";
 import "./globals.css";
 
 /** Brand body face — humanist, highly legible at data-dense sizes. */
@@ -31,8 +32,12 @@ export const metadata: Metadata = {
   keywords: ["job search", "career", "applications", "CV", "AI", "job tracker"],
 };
 
+/** The browser's own chrome takes the page's surface colour in each theme. */
 export const viewport: Viewport = {
-  themeColor: "#0b1417",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f9fbfb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c1113" },
+  ],
 };
 
 export default function RootLayout({
@@ -41,9 +46,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${spaceGrotesk.variable}`} suppressHydrationWarning>
-      <body className="min-h-screen font-sans antialiased">
+    <html
+      lang="en"
+      className={`${dmSans.variable} ${spaceGrotesk.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="min-h-dvh font-sans antialiased">
         <Providers>{children}</Providers>
+        <TimeZoneCookie />
       </body>
     </html>
   );

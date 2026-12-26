@@ -1,3 +1,26 @@
+import { COUNTRY_CODES, countryName } from "./geo/countries.js";
+import { isCurrencyCode } from "./geo/locale-data.js";
+import { oneLine } from "./text.js";
+
+/**
+ * The prompt's "country and currency" block: the lines whose value is known, or "" when neither
+ * is. Starts with a blank line, so it can follow the profile directly.
+ */
+function candidateLocaleBlock(
+  country: string | null | undefined,
+  currency: string | null | undefined,
+): string {
+  const lines: string[] = [];
+  if (typeof country === "string" && COUNTRY_CODES.includes(country)) {
+    lines.push(`Country: ${countryName(country)} (${country})`);
+  }
+  if (isCurrencyCode(currency)) lines.push(`Currency: ${currency}`);
+  return lines.length > 0 ? `\n\n## CANDIDATE COUNTRY AND CURRENCY\n${lines.join("\n")}` : "";
+}
+
+/** The most of a job's stored location the prompt gets: a long list of offices still fits. */
+const MAX_LOCATION_CHARS = 300;
+
 /** Build the structured A–F evaluation prompt for a single job. */
 export function buildPrompt(opts: {
   cv: string;
@@ -5,18 +28,27 @@ export function buildPrompt(opts: {
   jdText: string;
   company: string;
   role: string;
+  /** Where the job board lists the job. The page's text often leaves it out. */
+  jobLocation?: string | null;
+  /** ISO code of the candidate's country. */
+  candidateCountry?: string | null;
+  /** ISO 4217 code of the candidate's currency. */
+  candidateCurrency?: string | null;
 }): string {
   const { cv, profileYml, jdText, company, role } = opts;
+  const localeBlock = candidateLocaleBlock(opts.candidateCountry, opts.candidateCurrency);
+  const location = oneLine(opts.jobLocation ?? "", MAX_LOCATION_CHARS);
+  const locationLine = location ? `Location as listed: ${location}\n` : "";
   return `You are an expert career advisor evaluating a job opportunity for a candidate.
 
 ## CANDIDATE CV
 ${cv}
 
 ## CANDIDATE PROFILE
-${profileYml}
+${profileYml}${localeBlock}
 
 ## JOB: ${company} — ${role}
-${jdText}
+${locationLine}${jdText}
 
 ---
 
@@ -48,7 +80,9 @@ Map each key JD requirement to a specific line/project from the CV:
 - If likely downleveled: acceptable and why?
 
 ## D) COMPENSATION
-- Estimated salary range for this role in the candidate's location (see profile) or remote
+- Estimated pay range for this role in the job's country, in that country's currency, with its ISO 4217 code (for example "<ISO code> <low>–<high> a year"). For a remote role, use the candidate's country unless the posting states pay for another country.
+- If the candidate's currency (see CANDIDATE COUNTRY AND CURRENCY) is different, add the range in the candidate's currency in brackets, marked "about".
+- Name the pay sources you used: ones people in the job's country rely on (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country). If you have no data, say so instead of guessing.
 - Does it meet the candidate's target based on their profile?
 
 ## E) CV PERSONALIZATION (Top 5 changes)
@@ -58,6 +92,33 @@ Map each key JD requirement to a specific line/project from the CV:
 ## F) INTERVIEW PREP (Top 5 STAR stories)
 | # | JD Requirement | STAR Story | Result | Reflection |
 |---|---|---|---|---|
+
+## ELIGIBILITY
+Fill this in from the job description only, not the CV or profile. Write
+exactly these six lines, in this order. After each value write " — " and a
+quote copied word for word from the job description that shows it, in double
+quotes: one continuous phrase or sentence, never reworded, never pieces joined
+with "...". If the job description says nothing about it, write none instead
+of a quote.
+SPONSORSHIP: YES | NO | UNKNOWN — "<exact quote from the posting, or none>"
+WORK_AUTHORIZATION: <countries required, or NONE> — "<quote or none>"
+MIN_YEARS: <number or NONE> — "<quote or none>"
+CLEARANCE: YES | NO — "<quote or none>"
+REMOTE_SCOPE: ANYWHERE | NOT_REMOTE | <comma-separated countries> — "<quote or none>"
+LANGUAGES: <every required language, including English, or NONE> — "<quote or none>"
+How to choose each value:
+- SPONSORSHIP: NO if the posting says it won't sponsor a visa, or requires
+  citizenship, permanent residency or the right to work without sponsorship.
+  YES only if it says it sponsors visas. UNKNOWN if it doesn't say.
+- WORK_AUTHORIZATION: the countries the candidate must already be allowed to
+  work in, or NONE.
+- MIN_YEARS: the fewest years of experience the posting requires ("5+ years"
+  is 5, "3-5 years" is 3). Years that are only preferred don't count.
+- CLEARANCE: YES only if a security clearance is required.
+- REMOTE_SCOPE: ANYWHERE if the role is remote with no country limit,
+  NOT_REMOTE if it is onsite or hybrid or doesn't mention remote work,
+  otherwise the countries remote work is limited to.
+- LANGUAGES: every language the posting requires, including English, or NONE.
 
 ## SCORE BREAKDOWN
 Rate each dimension 1–5:

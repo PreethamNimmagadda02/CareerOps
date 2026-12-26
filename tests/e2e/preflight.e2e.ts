@@ -40,14 +40,14 @@ describe("preflight gate (live, DynamoDB profile)", () => {
     expect(await preflightPipeline("evaluate", userId)).toBeNull();
   });
 
-  it("blocks scan when the profile has no job matching preferences", async () => {
+  it("blocks scan when the profile has no job preferences", async () => {
     await putProfile(userId, makeProfile());
 
     const msg = await preflightPipeline("scan", userId);
     expect(msg).toMatch(/Scan skipped/);
   });
 
-  it("allows scan once job matching preferences are seeded", async () => {
+  it("allows scan once job preferences are seeded", async () => {
     await putProfile(
       userId,
       makeProfile({

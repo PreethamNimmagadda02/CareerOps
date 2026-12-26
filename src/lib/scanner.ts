@@ -1,153 +1,97 @@
 import type { Browser, Page } from "playwright";
 
-import type { Company, Job, ScanResult } from "../types.js";
+import type { Company, ScanResult } from "../types.js";
+import { ashby } from "./sources/ashby.js";
+import { pickJobLinks, type PageAnchor } from "./sources/browser-links.js";
+import { greenhouse } from "./sources/greenhouse.js";
+import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "./sources/index.js";
+import { lever } from "./sources/lever.js";
+import type { JobSource } from "./sources/types.js";
 
-const FETCH_TIMEOUT_MS = 16_000;
+export { parsePublishDate } from "./sources/shared.js";
+
 const PAGE_TIMEOUT_MS = 25_000;
 
-type StructuredMethod = "greenhouse" | "ashby" | "lever";
+/**
+ * Most jobs a browser scrape keeps from one careers page. A scrape that reaches
+ * it may have been cut short, so it is never proof that a posting is gone.
+ */
+export const BROWSER_JOB_CAP = 80;
 
 /** Extract the Ashby board slug from a careers URL, if present. */
 export function slugFromAshby(url: string | undefined): string | null {
-  const match = url?.match(/jobs\.ashbyhq\.com\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1] as string) : null;
+  return ashby.slugFrom(url);
 }
 
 /** Extract the Lever board slug from a careers URL, if present. */
 export function slugFromLever(url: string | undefined): string | null {
-  const match = url?.match(/jobs\.lever\.co\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1] as string) : null;
+  return lever.slugFrom(url);
 }
 
 /** Extract the Greenhouse board slug from a careers URL, if present. */
 export function slugFromGreenhouse(url: string | undefined): string | null {
-  const match = url?.match(/(?:boards|job-boards)\.greenhouse\.io\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1] as string) : null;
+  return greenhouse.slugFrom(url);
 }
 
 /** Whether a company can be scanned via a structured JSON API. */
 export function hasStructuredApi(company: Company): boolean {
-  return Boolean(
-    company.api ||
-    slugFromAshby(company.careers_url) ||
-    slugFromLever(company.careers_url) ||
-    slugFromGreenhouse(company.careers_url),
-  );
+  return Boolean(company.api || boardFor(company.careers_url));
 }
 
-async function fetchJson(url: string): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { "user-agent": "career-ops-scan/1.0" },
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${text.slice(0, 80)}`);
-    return JSON.parse(text);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Build the structured job-board API URL for a discovered ATS slug. */
-function apiUrlFor(method: StructuredMethod, slug: string): string {
-  if (method === "ashby") return `https://api.ashbyhq.com/posting-api/job-board/${slug}`;
-  if (method === "lever") return `https://api.lever.co/v0/postings/${slug}?mode=json`;
-  return `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`;
-}
-
-function resolveApiSource(company: Company): { source: string; method: StructuredMethod } | null {
-  if (company.api) return { source: company.api, method: "greenhouse" };
-  const ashby = slugFromAshby(company.careers_url);
-  if (ashby) return { source: apiUrlFor("ashby", ashby), method: "ashby" };
-  const lever = slugFromLever(company.careers_url);
-  if (lever) return { source: apiUrlFor("lever", lever), method: "lever" };
-  const greenhouse = slugFromGreenhouse(company.careers_url);
-  if (greenhouse) return { source: apiUrlFor("greenhouse", greenhouse), method: "greenhouse" };
-  return null;
-}
-
-/** Fetch and parse jobs from a known structured job-board API. */
-async function fetchStructuredJobs(
-  company: Company,
-  source: string,
-  method: StructuredMethod,
-): Promise<ScanResult> {
-  const jobs: Job[] = [];
-  try {
-    // The shape varies per provider; we defensively access optional fields.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = (await fetchJson(source)) as any;
-
-    if (method === "ashby") {
-      for (const job of data.jobs || []) {
-        jobs.push({
-          company: company.name,
-          title: job.title,
-          url: job.jobUrl || job.applyUrl || `${company.careers_url}/${job.id || ""}`,
-          location: (job.location || job.locationName || "").trim(),
-          source,
-        });
-      }
-    } else if (method === "lever") {
-      for (const job of data || []) {
-        jobs.push({
-          company: company.name,
-          title: job.text,
-          url: job.hostedUrl || job.applyUrl,
-          location: (job.categories?.location || "").trim(),
-          source,
-        });
-      }
-    } else {
-      for (const job of data.jobs || []) {
-        jobs.push({
-          company: company.name,
-          title: job.title,
-          url: job.absolute_url || job.url,
-          location: (job.location?.name || "").trim(),
-          source,
-        });
-      }
-    }
-    return { company, method, jobs, error: "" };
-  } catch (err) {
-    return { company, method, jobs, error: (err as Error).message };
-  }
-}
-
-/** Scan a company via its structured job-board API (Greenhouse/Ashby/Lever). */
+/** Scan a company via its structured job-board API. An explicit API URL wins over the careers URL. */
 export async function scanCompany(company: Company): Promise<ScanResult> {
-  const resolved = resolveApiSource(company);
-  if (!resolved) return { company, method: "unsupported", jobs: [], error: "" };
-  return fetchStructuredJobs(company, resolved.source, resolved.method);
+  if (company.api) return readGreenhouseApi(company, company.api);
+  const board = boardFor(company.careers_url);
+  if (!board) return { company, method: "unsupported", jobs: [], error: "" };
+  return readBoard(company, board.source, board.slug);
 }
 
-/** Known ATS link patterns to sniff for on an otherwise-bespoke careers page. */
-const ATS_DISCOVERY: Array<{ method: StructuredMethod; regex: RegExp }> = [
-  { method: "ashby", regex: /jobs\.ashbyhq\.com\/([^/?#"]+)/i },
-  { method: "lever", regex: /jobs\.lever\.co\/([^/?#"]+)/i },
-  { method: "greenhouse", regex: /(?:boards|job-boards)\.greenhouse\.io\/([^/?#"]+)/i },
-];
+const STRUCTURED_METHODS: ReadonlySet<ScanResult["method"]> = new Set(SOURCES.map((s) => s.id));
+
+/**
+ * Names of the companies whose postings may be retired after this scan, because
+ * their board was read in full and anything missing from it is really gone.
+ *
+ * - A company on the structured list qualifies when its structured call worked.
+ *   If that call failed it never qualifies this run, even when a browser
+ *   fallback worked: a scrape isn't proof a posting is gone.
+ * - A browser-only company qualifies when its scrape had no error and found at
+ *   least one job but fewer than the cap. No jobs usually means the page didn't
+ *   render, and a full cap means the list may have been cut off.
+ * - A board read only in part (`complete === false`), whether found by the
+ *   structured scan or from the browser, never qualifies.
+ */
+export function companiesSafeToRetire(
+  structuredResults: ScanResult[],
+  browserResults: ScanResult[],
+): string[] {
+  const structuredNames = new Set(structuredResults.map((r) => r.company.name));
+  const safe = new Set<string>();
+  for (const r of structuredResults) {
+    if (r.complete === false) continue;
+    if (!r.error && STRUCTURED_METHODS.has(r.method)) safe.add(r.company.name);
+  }
+  for (const r of browserResults) {
+    if (structuredNames.has(r.company.name)) continue;
+    if (r.complete === false) continue;
+    if (!r.error && r.jobs.length >= 1 && r.jobs.length < BROWSER_JOB_CAP) safe.add(r.company.name);
+  }
+  return [...safe];
+}
 
 /**
  * Many "bespoke" careers pages are just a marketing shell that links out to a
  * real Greenhouse/Lever/Ashby board (e.g. a custom domain embedding an Ashby
  * board link). Prefer that structured board over scraping the marketing page.
  */
-async function discoverAtsBoard(
-  page: Page,
-): Promise<{ source: string; method: StructuredMethod } | null> {
+async function discoverAtsBoard(page: Page): Promise<{ source: JobSource; slug: string } | null> {
   const hrefs = await page.evaluate(() =>
     [...document.querySelectorAll("a[href]")].map((a) => (a as HTMLAnchorElement).href),
   );
-  for (const { method, regex } of ATS_DISCOVERY) {
+  for (const source of SOURCES) {
     for (const href of hrefs) {
-      const match = href.match(regex);
-      if (match)
-        return { source: apiUrlFor(method, decodeURIComponent(match[1] as string)), method };
+      const slug = source.slugFrom(href);
+      if (slug !== null) return { source, slug };
     }
   }
   return null;
@@ -173,26 +117,9 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
     });
     await page.waitForTimeout(3500);
 
-    const jobs = await page.evaluate((companyName: string) => {
-      const words =
-        /(engineer|architect|developer|machine learning|software|backend|platform|solutions|forward deployed|deployed|ai|ml|llm|agent|automation)/i;
-      // Occupational nouns that mark real job titles specifically — unlike
-      // `words` above (which also matches generic marketing copy: "Platform",
-      // "AI-powered Solutions"), these rarely appear outside an actual title.
-      // The final acceptance gate below requires one of these (or a
-      // job-specific href) rather than the broader, leakier `words` set.
-      const strongWords =
-        /(engineer|architect|developer|scientist|researcher|specialist|manager|coordinator|recruiter|designer|director|counsel|attorney|representative|associate|technician|administrator|consultant|intern\b|lead\b|head of )/i;
-      const bad =
-        /(privacy|terms|cookie|linkedin|instagram|facebook|twitter|youtube|blog|about|contact|login|sign in)/i;
-      // Anchor labels that are never a job title: apply/nav/CTA chrome duplicated
-      // next to the real title link, e.g. a separate "Apply Now" button that
-      // shares the job's own URL.
-      const genericCta =
-        /^(apply( now| today| here)?|join( today| now| our team| us)?|learn more|read more|view (more|all|all open positions|all roles|open positions|open roles)|see (more|all|all jobs)|clear all|explore|get started|sign up|subscribe|our values|talent community)$/i;
-      // Locale switchers rendered as "<language> (<Language>)" links.
-      const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
-
+    // The page function only gathers facts about each candidate link; which
+    // links are jobs is decided in Node by pickJobLinks, where it can be tested.
+    const { pageUrl, anchors } = await page.evaluate(() => {
       // A page with real job postings renders many structurally-identical
       // cards; a marketing/nav link that happens to contain a keyword like
       // "platform" or "solutions" is a one-off. Require either that repetition
@@ -220,13 +147,9 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
         signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
       }
 
-      const byHref = new Map<string, Job & { fromAnchorText: boolean }>();
+      const anchors: PageAnchor[] = [];
       for (const anchor of document.querySelectorAll("a[href]")) {
         const href = new URL(anchor.getAttribute("href") as string, location.href).href;
-        // Path+query+hash only — a domain like "wise.jobs" or "career.acme.com"
-        // would otherwise make every single link on the whole site look
-        // job-shaped to the loose href check below.
-        const hrefPath = href.replace(/^[a-z]+:\/\/[^/]+/i, "");
         // innerText (not textContent) — it's CSS-aware and inserts a line
         // break between sibling block elements a browser visually renders on
         // separate lines. Many card layouts are ONE anchor wrapping title,
@@ -240,11 +163,6 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
           .map((l) => l.replace(/\s+/g, " ").trim())
           .filter(Boolean);
         const rawText = anchorLines[0] || "";
-        const anchorMetaLocation = anchorLines
-          .slice(1)
-          .filter((l) => l !== "·" && !genericCta.test(l) && !/^apply\b/i.test(l))
-          .join(", ")
-          .slice(0, 120);
         const rawParent = anchor.closest("li, article, tr, div") as HTMLElement | null;
         const parentFullText = rawParent ? rawParent.innerText || rawParent.textContent || "" : "";
         // A container that spans way more text than one card usually means
@@ -255,11 +173,7 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
           !rawParent || parentFullText.length > 600
             ? rawText
             : parentFullText.replace(/\s+/g, " ").trim();
-
-        // Same-page CTA anchors (nav links, "#section" jumps) are never job
-        // postings unless their own text is a strong job-title signal.
         const samePage = href.split("#")[0] === location.href.split("#")[0];
-        if (samePage && !words.test(rawText)) continue;
 
         const ownClass = (anchor.getAttribute("class") || "").trim();
         const parentClass = anchor.parentElement?.getAttribute("class")?.trim();
@@ -271,73 +185,32 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
         const repeated = (signatureCounts.get(sig) || 0) >= 3;
         if (!repeated && !strongJobHref.test(href)) continue;
 
-        const rawStripped = rawText.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
-        const anchorIsGeneric =
-          rawStripped.length < 8 ||
-          genericCta.test(rawStripped) ||
-          localeSwitcher.test(rawStripped);
-        const title = anchorIsGeneric ? parentText.slice(0, 140) : rawText;
-        if (!title || title.length < 8 || title.length > 180) continue;
-        if (anchorIsGeneric) {
-          const titleStripped = title.replace(/^[↳→▸›»\-•*\s]+/, "").trim();
-          if (
-            titleStripped.length < 8 ||
-            genericCta.test(titleStripped) ||
-            localeSwitcher.test(titleStripped)
-          )
-            continue;
-        }
-        if (bad.test(title) || bad.test(href)) continue;
-        if (
-          !strongWords.test(title) &&
-          !/(job|career|greenhouse|ashby|lever|workable|workday|apply)/i.test(hrefPath)
-        )
-          continue;
-
-        // Look near the anchor for a tag/pill list (locations, departments) —
-        // generic "text minus title" slicing can't reliably isolate these.
-        let listLocation = "";
+        // The li texts around the anchor (tags, pills: locations, departments),
+        // one list per level, nearest first.
+        const listLevels: string[][] = [];
         for (
           let el: Element | null = anchor, depth = 0;
           el && depth < 5;
           el = el.parentElement, depth++
         ) {
           if (((el as HTMLElement).innerText || el.textContent || "").length > 2000) break;
-          const items = [...el.querySelectorAll("li")]
-            .map((li) => (li.innerText || li.textContent || "").replace(/\s+/g, " ").trim())
-            .filter((t) => t && t.length <= 40 && t !== title);
-          if (items.length) {
-            listLocation = [...new Set(items)].slice(0, 6).join(", ").slice(0, 120);
-            break;
-          }
+          listLevels.push(
+            [...el.querySelectorAll("li")]
+              .map((li) => (li.innerText || li.textContent || "").replace(/\s+/g, " ").trim())
+              .filter((t) => t && t.length <= 40),
+          );
         }
-        const jobLocation =
-          listLocation ||
-          anchorMetaLocation ||
-          (parentText === title ? "" : parentText.replace(title, "").trim().slice(0, 120));
 
-        const fromAnchorText = !anchorIsGeneric;
-        const candidate = {
-          company: companyName,
-          title,
-          url: href,
-          location: jobLocation,
-          source: location.href,
-          fromAnchorText,
-        };
-        const existing = byHref.get(href);
-        const candidateIsBetter =
-          !existing ||
-          (candidate.fromAnchorText && !existing.fromAnchorText) ||
-          (candidate.fromAnchorText === existing.fromAnchorText &&
-            candidate.title.length > existing.title.length);
-        if (candidateIsBetter) byHref.set(href, candidate);
+        anchors.push({ href, lines: anchorLines, parentText, samePage, listLevels });
       }
 
-      return [...byHref.values()]
-        .slice(0, 80)
-        .map(({ fromAnchorText: _fromAnchorText, ...row }) => row);
-    }, company.name);
+      return { pageUrl: location.href, anchors };
+    });
+    const jobs = pickJobLinks(anchors, {
+      company: company.name,
+      pageUrl,
+      cap: BROWSER_JOB_CAP,
+    });
 
     // A linked-out ATS board (e.g. a custom domain embedding a Greenhouse
     // board) beats the DOM heuristic — but a coincidental, genuinely SMALLER
@@ -352,7 +225,7 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
     // postings are URLs we already scraped, it's the same board.
     const discovered = await discoverAtsBoard(page);
     if (discovered) {
-      const result = await fetchStructuredJobs(company, discovered.source, discovered.method);
+      const result = await readBoard(company, discovered.source, discovered.slug);
       if (!result.error && result.jobs.length > 0) {
         const domUrls = new Set(jobs.map((j) => j.url));
         const overlap = result.jobs.filter((j) => domUrls.has(j.url)).length / result.jobs.length;

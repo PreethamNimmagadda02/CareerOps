@@ -179,48 +179,49 @@ Downloads profile for current user.
 ### YAML Example
 
 ```yaml
-name: John Doe
-email: john@example.com
+candidate:
+  full_name: John Doe
+  email: john@example.com
+  location: São Paulo, Brazil
+  languages:
+    - { name: Portuguese }
+    - { name: English, level: Fluent }
 
 target_roles:
-  - AI Platform Engineer
-  - LLMOps Engineer
-  - Senior Software Engineer
+  primary:
+    - AI Platform Engineer
+    - LLMOps Engineer
 
-target_salary: 200000
-target_location: Remote or San Francisco
+narrative:
+  headline: Platform engineer for AI teams
 
-excluded_roles:
-  - QA Engineer
-  - Sales Engineer
-  - Support Engineer
+compensation:
+  min_amount: 240000
+  max_amount: 300000
+  currency_code: BRL
+  period: year               # year, month or hour
 
-skills:
-  - Python
-  - Rust
-  - Kubernetes
-  - LLMs
-  - Distributed Systems
+location:
+  country: Brazil
+  visa_status: Brazilian citizen
+  work_countries: [BR]       # where the user can work without a visa sponsor
 
-education:
-  - BS Computer Science, MIT
-  - MS AI, Stanford
-
-experience_years: 7
+matching:
+  include_titles: [AI Platform Engineer, LLMOps Engineer]
+  exclude_titles: [QA Engineer, Sales Engineer]
+  preferred_locations: [São Paulo, Portugal]
+  remote_ok: true
 ```
 
 ### JSON Example
 
 ```json
 {
-  "name": "John Doe",
-  "email": "john@example.com",
-  "targetRoles": ["AI Platform Engineer", "LLMOps Engineer"],
-  "targetSalary": 200000,
-  "targetLocation": "Remote or San Francisco",
-  "excludedRoles": ["QA Engineer", "Sales Engineer"],
-  "skills": ["Python", "Rust", "Kubernetes"],
-  "educationYears": 2024
+  "candidate": { "full_name": "John Doe", "location": "São Paulo, Brazil" },
+  "target_roles": { "primary": ["AI Platform Engineer", "LLMOps Engineer"] },
+  "compensation": { "min_amount": 240000, "currency_code": "BRL", "period": "year" },
+  "location": { "country": "Brazil", "visa_status": "Brazilian citizen", "work_countries": ["BR"] },
+  "matching": { "preferred_locations": ["São Paulo", "Portugal"], "remote_ok": true }
 }
 ```
 

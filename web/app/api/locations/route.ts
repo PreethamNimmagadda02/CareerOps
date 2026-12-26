@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       format: "json",
       addressdetails: "1",
       limit: "5",
-      accept_language: "en",
+      "accept-language": "en", // English names; with a hyphen, or Nominatim ignores it
       featureType: "city", // prefer city-level results
     })}`;
 
@@ -49,7 +49,13 @@ export async function GET(request: Request) {
 
     const data = (await res.json()) as Array<{
       display_name?: string;
-      address?: { city?: string; town?: string; village?: string; state?: string; country?: string };
+      address?: {
+        city?: string;
+        town?: string;
+        village?: string;
+        state?: string;
+        country?: string;
+      };
     }>;
 
     const suggestions = data

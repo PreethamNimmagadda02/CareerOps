@@ -51,7 +51,7 @@ resource "aws_ecs_task_definition" "scanner" {
     essential = true
     # Runs the portal scan once and exits (EventBridge fires it on schedule)
     command   = ["run", "scan:portals:prod"]
-    environment  = local.common_env
+    environment  = concat(local.common_env, local.worker_scaling_env)
     secrets      = local.common_secrets
     logConfiguration = local.log_config
   }])
