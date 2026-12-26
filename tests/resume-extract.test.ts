@@ -98,7 +98,7 @@ type MatchingInput = Pick<ExtractedProfile, "target_roles" | "candidate" | "loca
 
 function makeInput(over: Partial<MatchingInput> = {}): MatchingInput {
   return {
-    target_roles: { primary: [], archetypes: [] },
+    target_roles: { primary: [] },
     candidate: {
       full_name: "",
       email: "",
@@ -106,8 +106,6 @@ function makeInput(over: Partial<MatchingInput> = {}): MatchingInput {
       location: "",
       linkedin: "",
       portfolio_url: "",
-      github: "",
-      twitter: "",
     },
     location: { country: "", city: "", timezone: "", visa_status: "", onsite_availability: "" },
     ...over,
@@ -117,7 +115,7 @@ function makeInput(over: Partial<MatchingInput> = {}): MatchingInput {
 describe("deriveMatchingDefaults", () => {
   it("splits a simple title into a single-word domain + noun", () => {
     const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Backend Engineer"], archetypes: [] } }),
+      makeInput({ target_roles: { primary: ["Backend Engineer"] } }),
     );
     expect(m.role_domains).toEqual(["backend"]);
     expect(m.role_nouns).toEqual(["engineer"]);
@@ -126,30 +124,14 @@ describe("deriveMatchingDefaults", () => {
 
   it("keeps a multi-word domain phrase intact", () => {
     const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Machine Learning Engineer"], archetypes: [] } }),
+      makeInput({ target_roles: { primary: ["Machine Learning Engineer"] } }),
     );
     expect(m.role_domains).toEqual(["machine learning"]);
     expect(m.role_nouns).toEqual(["engineer"]);
   });
 
-  it("pulls titles from both target_roles.primary and archetype names, deduped", () => {
-    const m = deriveMatchingDefaults(
-      makeInput({
-        target_roles: {
-          primary: ["Backend Engineer", "Platform Engineer"],
-          archetypes: [{ name: "Backend Engineer", level: "Mid", fit: "primary" }],
-        },
-      }),
-    );
-    expect(m.include_titles).toEqual(["backend engineer", "platform engineer"]);
-    expect(m.role_domains.sort()).toEqual(["backend", "platform"]);
-    expect(m.role_nouns).toEqual(["engineer"]);
-  });
-
   it("falls back to include_titles only when the title has no recognized trailing noun", () => {
-    const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Founder"], archetypes: [] } }),
-    );
+    const m = deriveMatchingDefaults(makeInput({ target_roles: { primary: ["Founder"] } }));
     expect(m.role_domains).toEqual([]);
     expect(m.role_nouns).toEqual([]);
     expect(m.include_titles).toEqual(["founder"]);
@@ -160,7 +142,6 @@ describe("deriveMatchingDefaults", () => {
       makeInput({
         target_roles: {
           primary: ["Backend Engineer"],
-          archetypes: [],
           avoid: ["Director", "Sales"],
         },
       }),
@@ -174,8 +155,12 @@ describe("deriveMatchingDefaults", () => {
     const m = deriveMatchingDefaults(
       makeInput({
         target_roles: {
-          primary: ["Data Engineer", "Analytics Engineer", "Platform Engineer"],
-          archetypes: [{ name: "Machine Learning Engineer", level: "Mid", fit: "adjacent" }],
+          primary: [
+            "Data Engineer",
+            "Analytics Engineer",
+            "Platform Engineer",
+            "Machine Learning Engineer",
+          ],
         },
       }),
     );
@@ -189,14 +174,13 @@ describe("deriveMatchingDefaults", () => {
     expect(m.role_nouns).toEqual(["engineer"]);
   });
 
-  it("drops an inferred avoid keyword that collides with a target or archetype title", () => {
+  it("drops an inferred avoid keyword that collides with a target title", () => {
     // The extraction prompt forbids this overlap, but the model is not a
     // guarantee — and an overlap would veto the candidate's own roles.
     const m = deriveMatchingDefaults(
       makeInput({
         target_roles: {
-          primary: ["Staff Software Engineer"],
-          archetypes: [{ name: "Principal Engineer", level: "Staff+", fit: "secondary" }],
+          primary: ["Staff Software Engineer", "Principal Engineer"],
           avoid: ["staff", "principal", "intern", "vp"],
         },
       }),
@@ -215,8 +199,6 @@ describe("deriveMatchingDefaults", () => {
           location: "Bengaluru, Karnataka, India",
           linkedin: "",
           portfolio_url: "",
-          github: "",
-          twitter: "",
         },
         location: {
           country: "India",
@@ -236,7 +218,7 @@ describe("deriveMatchingDefaults", () => {
 
   it("never invents exclusions or a seniority ceiling", () => {
     const m = deriveMatchingDefaults(
-      makeInput({ target_roles: { primary: ["Senior Backend Engineer"], archetypes: [] } }),
+      makeInput({ target_roles: { primary: ["Senior Backend Engineer"] } }),
     );
     expect(m.exclude_titles).toEqual([]);
     expect(m.strong_titles).toEqual([]);
@@ -267,8 +249,7 @@ describe("normalizeProfile — consistency & coercion", () => {
     const p = normalizeProfile(null);
     expect(p.candidate.full_name).toBe("");
     expect(p.target_roles.primary).toEqual([]);
-    expect(p.target_roles.archetypes).toEqual([]);
-    expect(p.narrative.superpowers).toEqual([]);
+    expect(p.narrative.headline).toBe("");
     expect(p.compensation.currency).toBe("");
     expect(p.location.city).toBe("");
   });
@@ -289,13 +270,28 @@ describe("normalizeProfile — consistency & coercion", () => {
     const c = normalizeProfile({
       candidate: {
         linkedin: "linkedin.com/in/ada",
-        github: "@ada",
         portfolio_url: "https://ada.dev",
       },
     }).candidate;
     expect(c.linkedin).toBe("https://linkedin.com/in/ada");
-    expect(c.github).toBe("ada");
     expect(c.portfolio_url).toBe("https://ada.dev");
+    expect(normalizeProfile({ candidate: { linkedin: "@ada" } }).candidate.linkedin).toBe("ada");
+  });
+
+  it("shows the model what goes in the lists it works out, never empty ones it can copy back", () => {
+    const shape = JSON.parse(SCHEMA_HINT);
+    expect(shape.profile.target_roles.primary.length).toBeGreaterThan(0);
+    expect(shape.profile.target_roles.avoid.length).toBeGreaterThan(0);
+    expect(shape.profile.narrative.headline).not.toBe("");
+    // Copied back as it is, the shape says nothing about the person.
+    const copied = normalizeExtraction(shape);
+    expect(copied).toEqual(normalizeExtraction({}));
+    expect(JSON.stringify(copied)).not.toContain("<");
+  });
+
+  it("keeps text that only has angle brackets in it", () => {
+    const p = normalizeProfile({ narrative: { headline: "C++ <templates> engineer" } });
+    expect(p.narrative.headline).toBe("C++ <templates> engineer");
   });
 
   it("coerces target_roles.primary from a delimited string and dedupes", () => {
@@ -303,20 +299,6 @@ describe("normalizeProfile — consistency & coercion", () => {
       target_roles: { primary: "Backend Engineer, Backend Engineer; Platform Engineer" },
     });
     expect(p.target_roles.primary).toEqual(["Backend Engineer", "Platform Engineer"]);
-  });
-
-  it("clamps an invalid archetype fit to 'primary' and drops nameless entries", () => {
-    const p = normalizeProfile({
-      target_roles: {
-        archetypes: [
-          { name: "Backend Engineer", level: "Mid", fit: "best" },
-          { name: "", level: "Senior", fit: "secondary" },
-        ],
-      },
-    });
-    expect(p.target_roles.archetypes).toEqual([
-      { name: "Backend Engineer", level: "Mid", fit: "primary" },
-    ]);
   });
 
   it("coerces target_roles.avoid from a delimited string and dedupes", () => {

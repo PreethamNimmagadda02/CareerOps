@@ -5,7 +5,6 @@ import {
   formatAmount,
   formatMoney,
   formatSalary,
-  isOnlySalary,
   mentionsDayOrWeek,
   mentionsMoney,
   parseSalary,
@@ -425,51 +424,6 @@ describe("money", () => {
     ]) {
       expect(mentionsDayOrWeek(text), text).toBe(false);
     }
-  });
-
-  it("tells text that is nothing but a salary", () => {
-    for (const text of [
-      "€70k",
-      "₹45–55 LPA",
-      "$180k–$220k",
-      "$180k+",
-      "Rs 30 lakh per annum",
-      "USD 120,000 - 150,000 a year",
-      "$120,000 (CAD)",
-      "between 100k and 120k",
-      "up to $200k",
-      "£40k pa",
-      "£500/day",
-      "₹50,000/- pm",
-      "401k-450k",
-      "400万から600万円まで",
-      "120000",
-    ]) {
-      expect(isOnlySalary(text), text).toBe(true);
-    }
-    for (const text of [
-      "",
-      "Competitive",
-      "a year",
-      "€70k + equity",
-      "₹45–55 LPA or €75k",
-      "AUD $150k + super",
-      "$120k and 401k",
-      "$180k, 5 weeks off",
-      // A count of days or hours isn't an amount of pay.
-      "$180k, 4-day week",
-      "€70k, 4-day week",
-      "£500 a day, 3 days a week",
-      "$60/hr, 40 hours/week",
-      "$180k–$220k, 4-day week",
-      // Two amounts, but no range.
-      "€60k – $70k",
-      // Past the reader's limit, nothing is known about the rest.
-      `$180k${" ".repeat(600)}plus equity`,
-    ]) {
-      expect(isOnlySalary(text), text.slice(0, 20)).toBe(false);
-    }
-    expect(isOnlySalary(undefined as never)).toBe(false);
   });
 
   it("reads no amount of zero from a grouped number after a letter", () => {

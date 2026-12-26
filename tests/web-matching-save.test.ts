@@ -8,7 +8,7 @@ const draft = (edits: Partial<MatchingDraft> = {}): MatchingDraft => ({
   avoid: ["sales"],
   remoteOk: true,
   locations: { value: ["Berlin"], text: "" },
-  eligible: { value: ["Germany"], text: "" },
+  eligible: ["Germany"],
   ...edits,
 });
 
@@ -24,17 +24,16 @@ describe("what the Job Matching section saves", () => {
     }),
   });
 
-  it("saves the lists as they are when nothing is left in a box", () => {
+  it("saves the lists as they are when nothing is left in the box, and keeps old eligible places", () => {
     expect(matchingSave(draft())).toEqual(built(["Berlin"], ["Germany"]));
   });
 
   it("adds places that were typed but not added", () => {
     const typed = draft({
       locations: { value: ["Berlin"], text: " São Paulo " },
-      eligible: { value: [], text: "Brazil" },
     });
     const saved = matchingSave(typed);
-    expect(saved).toEqual(built(["Berlin", "São Paulo"], ["Brazil"]));
+    expect(saved).toEqual(built(["Berlin", "São Paulo"], ["Germany"]));
     // One already listed is saved once, however it is written.
     const again = draft({ locations: { value: ["Berlin"], text: "berlin" } });
     expect(matchingSave(again)).toEqual(built(["Berlin"], ["Germany"]));
@@ -48,7 +47,6 @@ describe("what the Job Matching section saves", () => {
       box: "locations",
       error,
     });
-    expect(matchingSave(draft({ eligible: bad }))).toEqual({ ok: false, box: "eligible", error });
   });
 });
 

@@ -12,6 +12,7 @@ import { languageKey } from "./geo/languages.js";
 import { isCurrencyCode } from "./geo/locale-data.js";
 import { PAY_PERIODS, type PayPeriod } from "./money.js";
 import type { Profile } from "./profile-store.js";
+import { withoutRetiredSettings } from "./retired-settings.js";
 import { cleanCountryCodes } from "./work-rights.js";
 
 export interface ReadinessResult {
@@ -39,7 +40,7 @@ export function validateCandidateReadiness(
     if (!filled(profile.narrative?.headline))
       missing.push("Professional headline (Career Profile)");
     if (!profile.target_roles?.primary?.length)
-      missing.push("At least one target role (Career Profile)");
+      missing.push("At least one job title you want (Job Matching)");
   }
 
   if (!cv) {
@@ -105,7 +106,6 @@ const MAX_LANGUAGE_LEVEL = 40;
  */
 const COMPENSATION_TEXTS = {
   target_range: 2000,
-  minimum: 2000,
   currency: 60,
   location_flexibility: 1000,
 } as const;
@@ -176,13 +176,15 @@ function cleanCompensation(value: Record<string, unknown>): Record<string, unkno
 }
 
 /**
- * A copy of a profile patch with the work-rights and salary fields made safe.
+ * A copy of a profile patch with the work-rights and salary fields made safe, and without the
+ * settings the app no longer asks for (`withoutRetiredSettings`).
  * location.work_countries → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
  * entries: strings accepted as names, blanks dropped, one per languageCode (or folded name), at
  * most 20. A non-array value for either drops the key. compensation → cleanCompensation, or dropped
  * when it isn't an object. Every other field is untouched.
  */
-export function cleanProfilePatch(profile: Record<string, unknown>): Record<string, unknown> {
+export function cleanProfilePatch(patch: Record<string, unknown>): Record<string, unknown> {
+  const profile = withoutRetiredSettings(patch);
   const out: Record<string, unknown> = { ...profile };
 
   if (isRecord(profile.location) && "work_countries" in profile.location) {

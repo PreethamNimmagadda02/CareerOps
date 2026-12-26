@@ -175,7 +175,7 @@ describe("PATCH /api/profile salary", () => {
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledWith(USER, {
       compensation: {
-        target_range: "note",
+        target_range: "",
         min_amount: 150000,
         max_amount: 200000,
         currency_code: "USD",
@@ -186,7 +186,7 @@ describe("PATCH /api/profile salary", () => {
   describe("with work countries, languages and the salary in one save", () => {
     const stored = {
       candidate: { full_name: "A" },
-      compensation: { target_range: "€70k", minimum: "", currency: "", location_flexibility: "" },
+      compensation: { target_range: "€70k", currency: "", location_flexibility: "" },
       location: { country: "Germany", city: "", timezone: "Europe/Berlin", visa_status: "Citizen" },
     };
     const edits = {
@@ -202,8 +202,6 @@ describe("PATCH /api/profile salary", () => {
       "the profile page": () =>
         profileWorkSave(stored, {
           ...edits,
-          note: "€70k",
-          minimum: "",
           flexibility: "",
           timezone: "Europe/Berlin",
           country: "Germany",
@@ -224,7 +222,6 @@ describe("PATCH /api/profile salary", () => {
       expect(patchProfile).toHaveBeenCalledWith(USER, {
         compensation: {
           target_range: "",
-          minimum: "",
           location_flexibility: "",
           currency: "EUR",
           min_amount: 70000,
@@ -424,7 +421,7 @@ describe("POST /api/profile/resume/extract", () => {
     expect(patchProfile).toHaveBeenCalledWith(
       USER,
       expect.objectContaining({
-        compensation: { target_range: "note", min_amount: 5, max_amount: 9 },
+        compensation: { target_range: "", min_amount: 5, max_amount: 9 },
       }),
     );
   });

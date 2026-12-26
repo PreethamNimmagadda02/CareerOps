@@ -35,23 +35,17 @@ const profile: Profile = {
     location: "London",
     linkedin: "in/ada",
     portfolio_url: "ada.dev",
-    github: "ada",
-    twitter: "@ada",
   },
   target_roles: {
     primary: ["Backend Engineer"],
-    archetypes: [{ name: "Platform", level: "Senior", fit: "primary" }],
   },
   narrative: {
     headline: "Backend engineer who ships",
     exit_story: "Looking for impact",
-    superpowers: ["systems"],
-    proof_points: [{ name: "Project X", url: "x.dev", hero_metric: "10x" }],
   },
   compensation: {
     target_range: "£100k",
     currency: "GBP",
-    minimum: "£90k",
     location_flexibility: "remote",
   },
   location: {
@@ -89,25 +83,21 @@ describe("cvToMarkdown", () => {
 });
 
 describe("profileToYaml", () => {
-  it("serializes the profile and includes optional twitter when present", () => {
+  it("serializes the profile", () => {
     const yaml = profileToYaml(profile);
     expect(yaml).toContain('full_name: "Ada Lovelace"');
-    expect(yaml).toContain('twitter: "@ada"');
     expect(yaml).toContain("target_roles:");
     expect(yaml).toContain('    - "Backend Engineer"');
-    expect(yaml).toContain('      fit: "primary"');
     expect(yaml).toContain('headline: "Backend engineer who ships"');
     expect(yaml).toContain('onsite_availability: "hybrid"');
   });
 
-  it("omits optional twitter/onsite_availability when absent", () => {
+  it("omits the optional onsite_availability when absent", () => {
     const slim: Profile = {
       ...profile,
-      candidate: { ...profile.candidate, twitter: undefined },
       location: { ...profile.location, onsite_availability: undefined },
     };
     const yaml = profileToYaml(slim);
-    expect(yaml).not.toContain("twitter:");
     expect(yaml).not.toContain("onsite_availability:");
   });
 
@@ -135,62 +125,37 @@ describe("profileToYaml", () => {
       ?.split("\n\n")[0]
       ?.split("\n");
 
-  it("tells the AI that stored amounts are the target and the old text is a note", () => {
-    const stored = {
-      target_range: "€70k + equity",
-      currency: "EUR",
-      minimum: "€60k",
-      location_flexibility: "Remote",
-      min_amount: 90000,
-      currency_code: "EUR",
-      period: "year",
-    };
-    expect(payLines(stored)).toEqual([
-      "  # The target salary is min_amount to max_amount. salary_note is only a note.",
-      "  min_amount: 90000",
-      '  currency_code: "EUR"',
-      '  period: "year"',
-      '  salary_note: "€70k + equity"',
-      '  currency: "EUR"',
-      '  minimum: "€60k"',
-      '  location_flexibility: "Remote"',
-    ]);
-    // No leftover text, no note.
-    expect(payLines({ ...stored, target_range: " " })?.join("\n")).not.toContain('salary_note: "');
-  });
-
-  it("leaves out the note when the stored text beside the amounts isn't text", () => {
-    for (const target_range of [90000, null, undefined, ["€70k"], { text: "€70k" }, true]) {
-      expect(
-        payLines({
-          target_range,
-          currency: "EUR",
-          minimum: "€60k",
-          location_flexibility: "Remote",
-          min_amount: 90000,
-        }),
-      ).toEqual([
-        "  # The target salary is min_amount to max_amount. salary_note is only a note.",
+  it("tells the AI that stored amounts are the target, whatever text is left beside them", () => {
+    for (const target_range of ["€70k + equity", "", 90000, null, undefined, ["€70k"]]) {
+      const stored = {
+        target_range,
+        currency: "EUR",
+        location_flexibility: "Remote",
+        min_amount: 90000,
+        currency_code: "EUR",
+        period: "year",
+      };
+      expect(payLines(stored)).toEqual([
+        "  # The target salary is min_amount to max_amount.",
         "  min_amount: 90000",
+        '  currency_code: "EUR"',
+        '  period: "year"',
         '  currency: "EUR"',
-        '  minimum: "€60k"',
         '  location_flexibility: "Remote"',
       ]);
     }
   });
 
-  it("writes the same lines as before when no amounts are stored", () => {
+  it("writes the target as text when no amounts are stored", () => {
     expect(
       payLines({
         target_range: "$180k–$220k",
         currency: "USD",
-        minimum: "$160k",
         location_flexibility: "Remote",
       }),
     ).toEqual([
       '  target_range: "$180k–$220k"',
       '  currency: "USD"',
-      '  minimum: "$160k"',
       '  location_flexibility: "Remote"',
     ]);
   });
@@ -200,7 +165,6 @@ describe("profileToYaml", () => {
       expect(payLines(compensation)).toEqual([
         '  target_range: ""',
         '  currency: ""',
-        '  minimum: ""',
         '  location_flexibility: ""',
       ]);
     }

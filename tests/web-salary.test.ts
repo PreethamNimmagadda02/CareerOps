@@ -139,7 +139,7 @@ describe("compensationFromDraft", () => {
         { from: "30 lakh", to: "40,00,000", currency: "inr", period: "year" },
         {
           target_range: "₹45–55 LPA",
-          minimum: "",
+          location_flexibility: "",
           currency: "",
           location_flexibility: "Remote",
         },
@@ -148,7 +148,7 @@ describe("compensationFromDraft", () => {
       ok: true,
       compensation: {
         target_range: "₹45–55 LPA",
-        minimum: "",
+        location_flexibility: "",
         location_flexibility: "Remote",
         currency: "INR",
         min_amount: 3000000,
@@ -366,25 +366,17 @@ describe("compensationFromDraft, reading a box", () => {
     expect(
       compensationFromDraft(
         { from: "", to: "", currency: "eur", period: "year" },
-        { currency: "INR", minimum: "" },
+        { currency: "INR", location_flexibility: "" },
       ),
-    ).toEqual({ ok: true, compensation: { currency: "EUR", minimum: "" } });
+    ).toEqual({ ok: true, compensation: { currency: "EUR", location_flexibility: "" } });
   });
 });
 
 describe("compensationToSave", () => {
-  const save = (
-    stored: Partial<Compensation>,
-    edits: Partial<SalaryDraft> | null,
-    note = stored.target_range,
-  ) =>
+  const save = (stored: Partial<Compensation>, edits: Partial<SalaryDraft> | null) =>
     compensationToSave(
-      {
-        value: { ...salaryDraft(stored, "IN", "INR"), ...edits },
-        changed: edits !== null,
-      },
+      { value: { ...salaryDraft(stored, "IN", "INR"), ...edits }, changed: edits !== null },
       stored,
-      { ...stored, ...(note === undefined ? {} : { target_range: note }) },
     );
 
   it("never saves amounts it only read from the old text", () => {
@@ -404,10 +396,6 @@ describe("compensationToSave", () => {
   it("keeps the stored amounts, exactly, when the fields weren't touched", () => {
     const comp = { ...STORED, min_amount: 3000000.125, target_range: "note" };
     expect(save(comp, null)).toEqual({ ok: true, compensation: comp });
-    expect(save(comp, null, "other note")).toEqual({
-      ok: true,
-      compensation: { ...comp, target_range: "other note" },
-    });
   });
 
   it("saves every field once the user changed one, and drops the old text they replace", () => {
@@ -420,24 +408,8 @@ describe("compensationToSave", () => {
     expect(save({ ...STORED }, { from: "lots" })).toMatchObject({ ok: false });
   });
 
-  it("keeps old text that says more than the salary, as the note", () => {
-    for (const target_range of [
-      "€70k + equity",
-      "₹45–55 LPA or €75k",
-      "Competitive",
-      "$180k, 4-day week",
-      "€70k, 4-day week",
-      "£500 a day, 3 days a week",
-    ]) {
-      expect(save({ target_range }, { from: "90,000", to: "" }), target_range).toMatchObject({
-        ok: true,
-        compensation: { target_range, min_amount: 90000 },
-      });
-    }
-  });
-
-  it("drops old text that says nothing but a salary when the amounts change", () => {
-    for (const target_range of ["€70k", "$180k–$220k", "₹45–55 LPA", "£500/day", "₹50,000/- pm"]) {
+  it("drops the old text, whatever it says, once there are amounts", () => {
+    for (const target_range of ["€70k", "€70k + equity", "₹45–55 LPA", "£500/day", "Competitive"]) {
       expect(save({ target_range }, { from: "90,000", to: "" }), target_range).toMatchObject({
         ok: true,
         compensation: { target_range: "", min_amount: 90000 },
@@ -465,41 +437,6 @@ describe("compensationToSave", () => {
       expect(save({ target_range, currency: "INR" }, { currency: "EUR" })).toEqual({
         ok: true,
         compensation: { target_range, currency: "EUR" },
-      });
-    }
-  });
-
-  it("leaves a note the user edited in the same save as they wrote it", () => {
-    expect(save({ target_range: "€70k" }, { from: "", to: "" }, "€80k")).toMatchObject({
-      compensation: { target_range: "€80k" },
-    });
-    expect(save({ target_range: "€70k" }, { from: "90,000" }, "€80k")).toMatchObject({
-      compensation: { target_range: "€80k", min_amount: 90000 },
-    });
-  });
-
-  it("keeps the amounts shown when the user replaced the text they were read from", () => {
-    // The old text was the only place this salary was stored, and the boxes still show it.
-    for (const note of [
-      "plus bonus",
-      "plus 10% bonus and 401k",
-      "4-day week preferred",
-      "RSUs vesting over 4 years",
-      "open to 2 days on site",
-      "",
-      // No currency, so it may not be pay: both are kept, and nothing is lost.
-      "200k-240k",
-    ]) {
-      expect(save({ target_range: "₹45–55 LPA" }, null, note), note).toMatchObject({
-        ok: true,
-        compensation: { target_range: note, min_amount: 4500000, max_amount: 5500000 },
-      });
-    }
-    // Text that still states a salary is what the user means; the boxes hold the old one.
-    for (const note of ["₹60 LPA", "$60k"]) {
-      expect(save({ target_range: "₹45–55 LPA" }, null, note), note).toEqual({
-        ok: true,
-        compensation: { target_range: note },
       });
     }
   });

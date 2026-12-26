@@ -982,7 +982,6 @@ export function mentionsDayOrWeek(text: string): boolean {
 }
 
 let periodWords: RegExp | undefined;
-let rangeWords: RegExp | undefined;
 
 /** The text with spaces in place of its amounts and currencies, so positions stay the same. */
 function blankMoney(t: string, { amounts, occurrences }: Reading): string {
@@ -994,39 +993,13 @@ function blankMoney(t: string, { amounts, occurrences }: Reading): string {
 }
 
 /** Whether text has letters or digits besides its amounts, currencies and period words. */
-function saysMore(t: string, reading: Reading, allowRangeWords: boolean): boolean {
+function saysMore(t: string, reading: Reading): boolean {
   periodWords ??= anyOf(
     [...PAY_PERIODS.flatMap((period) => PAY_PERIOD_WORDS[period]), ...PAY_DAY_WEEK_WORDS],
     "gu",
   );
-  let rest = foldText(blankMoney(t, reading)).replace(periodWords, " ");
-  if (allowRangeWords) {
-    rangeWords ??= anyOf(
-      [
-        ...PAY_RANGE_WORDS,
-        ...PAY_RANGE_END_WORDS,
-        ...PAY_BETWEEN_WORDS,
-        ...PAY_BETWEEN_AND_WORDS,
-        ...PAY_UP_TO_WORDS,
-      ],
-      "gu",
-    );
-    rest = rest.replace(rangeWords, " ");
-  }
+  const rest = foldText(blankMoney(t, reading)).replace(periodWords, " ");
   return /[\p{L}\p{N}]/u.test(rest);
-}
-
-/**
- * Whether text states one amount or one range and nothing else: "€70k a year" does, "€70k + equity"
- * doesn't, and nor does "€70k, 4-day week", whose "4" is no pay.
- */
-export function isOnlySalary(text: string): boolean {
-  if (typeof text !== "string" || text.normalize("NFKC").length > MAX_TEXT_LENGTH) return false;
-  const t = prepare(text);
-  const reading = readMoney(t);
-  const { length } = reading.amounts;
-  const one = length === 1 || (length === 2 && rangeEnd(t, reading) !== undefined);
-  return one && !saysMore(t, reading, true);
 }
 
 /** Why text typed in an amount box can't be used. */
@@ -1059,7 +1032,7 @@ export function readTypedAmount(
   if (reading.amounts.length > 1) return "one";
   if (mentionsDayOrWeek(t)) return "otherPeriod";
   // Range words are more text here: "up to 120k", and French "au $120k".
-  if (saysMore(t, reading, false)) return "one";
+  if (saysMore(t, reading)) return "one";
   if (reading.occurrences.some(({ codes }) => currency === null || !codes.includes(currency))) {
     return "otherCurrency";
   }

@@ -28,7 +28,10 @@ vi.mock("../src/lib/db.js", () => {
 });
 vi.mock("../src/lib/minio.js", () => ({ listUserObjects: vi.fn(), deleteUserObjects: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), deleteCV: vi.fn() }));
-vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), deleteProfile: vi.fn() }));
+vi.mock("../src/lib/profile-store.js", () => ({
+  getStoredProfile: vi.fn(),
+  deleteProfile: vi.fn(),
+}));
 vi.mock("../src/lib/jobs.js", () => ({ stopUserJobs: vi.fn(), hasLiveJob: vi.fn() }));
 vi.mock("../src/lib/alerts.js", () => ({ setAlertsEnabled: vi.fn() }));
 
@@ -38,7 +41,7 @@ import { deleteCV, getCV } from "../src/lib/cv-store.js";
 import { db } from "../src/lib/db.js";
 import { hasLiveJob, stopUserJobs } from "../src/lib/jobs.js";
 import { deleteUserObjects, listUserObjects } from "../src/lib/minio.js";
-import { deleteProfile, getProfile } from "../src/lib/profile-store.js";
+import { deleteProfile, getStoredProfile } from "../src/lib/profile-store.js";
 
 const USER_ROW = {
   id: "u1",
@@ -111,7 +114,7 @@ function allFakes(): unknown[] {
     db.$queryRaw,
     listUserObjects,
     deleteUserObjects,
-    getProfile,
+    getStoredProfile,
     deleteProfile,
     getCV,
     deleteCV,
@@ -152,7 +155,7 @@ beforeEach(() => {
 
   vi.mocked(db.user.findUnique).mockResolvedValue(USER_ROW as never);
   vi.mocked(db.account.findMany).mockResolvedValue([SIGN_IN] as never);
-  vi.mocked(getProfile).mockResolvedValue(PROFILE as never);
+  vi.mocked(getStoredProfile).mockResolvedValue(PROFILE as never);
   vi.mocked(getCV).mockResolvedValue(CV as never);
   vi.mocked(db.application.findMany).mockResolvedValue([APP] as never);
   vi.mocked(db.applicationEvent.findMany).mockResolvedValue([EVENT] as never);
@@ -319,13 +322,13 @@ describe("exportAccount", () => {
       where: { userId: "u1", application: { userId: "u1" } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    expect(getProfile).toHaveBeenCalledWith("u1", { consistent: true });
+    expect(getStoredProfile).toHaveBeenCalledWith("u1", { consistent: true });
     expect(getCV).toHaveBeenCalledWith("u1", { consistent: true });
     expect(listUserObjects).toHaveBeenCalledWith("u1");
   });
 
   it("exports an account with no profile, CV or rows yet", async () => {
-    vi.mocked(getProfile).mockResolvedValue(null);
+    vi.mocked(getStoredProfile).mockResolvedValue(null);
     vi.mocked(getCV).mockResolvedValue(null);
     vi.mocked(db.application.findMany).mockResolvedValue([]);
     vi.mocked(listUserObjects).mockResolvedValue([]);

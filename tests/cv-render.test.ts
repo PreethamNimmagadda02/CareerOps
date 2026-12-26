@@ -338,7 +338,7 @@ describe("renderCvHtml", () => {
       "javascript://example.com/%0Aalert(1)",
     ];
     for (const url of hostile) {
-      const p = withCandidate({ linkedin: url, portfolio_url: url, github: url });
+      const p = withCandidate({ linkedin: url, portfolio_url: url });
       const cv: CV = { ...FULL_CV, projects: [{ ...FULL_CV.projects![0], url }] };
       const html = renderCvHtml(draft, cv, p);
       expect(html, url).not.toMatch(/javascript:|data:text|vbscript:/i);

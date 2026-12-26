@@ -54,11 +54,10 @@ export const PROFILE_FIXTURE: Profile = {
     location: "Austin, TX",
     linkedin: "https://www.linkedin.com/in/janedoe/",
     portfolio_url: "",
-    github: "",
   },
-  target_roles: { primary: [], archetypes: [] },
-  narrative: { headline: "", exit_story: "", superpowers: [], proof_points: [] },
-  compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+  target_roles: { primary: [] },
+  narrative: { headline: "", exit_story: "" },
+  compensation: { target_range: "", currency: "", location_flexibility: "" },
   location: { country: "United States", city: "", timezone: "", visa_status: "" },
 };
 

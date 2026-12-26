@@ -19,13 +19,13 @@ export interface MatchingDraft {
   remoteOk: boolean;
   /** "Preferred locations". */
   locations: PlacesEdit;
-  /** "Eligible work locations". */
-  eligible: PlacesEdit;
+  /** "Eligible work locations" saved before the box went: kept, so no remote role stops matching. */
+  eligible: string[];
 }
 
 export type MatchingSave =
   | { ok: true; matching: MatchingPrefs }
-  | { ok: false; box: "locations" | "eligible"; error: string };
+  | { ok: false; box: "locations"; error: string };
 
 /**
  * Why `text` can't be added as a place; null when it can, or is blank. Any name will do, since no
@@ -43,13 +43,8 @@ export function matchingSave({
   locations,
   eligible,
 }: MatchingDraft): MatchingSave {
-  for (const [box, { text }] of [
-    ["locations", locations] as const,
-    ["eligible", eligible] as const,
-  ]) {
-    const error = placeError(text);
-    if (error !== null) return { ok: false, box, error };
-  }
+  const error = placeError(locations.text);
+  if (error !== null) return { ok: false, box: "locations", error };
   return {
     ok: true,
     // Drops blanks and repeats.
@@ -58,7 +53,7 @@ export function matchingSave({
       avoid,
       remoteOk,
       locations: [...locations.value, locations.text],
-      eligibleLocations: [...eligible.value, eligible.text],
+      eligibleLocations: eligible,
     }),
   };
 }

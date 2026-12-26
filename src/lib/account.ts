@@ -18,7 +18,7 @@ import { type CV, deleteCV, getCV } from "./cv-store.js";
 import { db } from "./db.js";
 import { hasLiveJob, stopUserJobs } from "./jobs.js";
 import { deleteUserObjects, listUserObjects } from "./minio.js";
-import { deleteProfile, getProfile, type Profile } from "./profile-store.js";
+import { deleteProfile, getStoredProfile, type Profile } from "./profile-store.js";
 
 /** How long a delete waits for the user's running jobs to stop. */
 export const DELETE_WAIT_MS = 15_000;
@@ -150,7 +150,7 @@ export async function exportAccount(userId: string, now: Date): Promise<AccountE
       where: { userId },
       select: { provider: true, type: true, providerAccountId: true },
     }),
-    getProfile(userId, { consistent: true }),
+    getStoredProfile(userId, { consistent: true }),
     getCV(userId, { consistent: true }),
     db.application.findMany({
       where: { userId },

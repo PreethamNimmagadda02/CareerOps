@@ -7,9 +7,7 @@ import { isCurrencyCode } from "../../src/lib/geo/locale-data";
 import {
   formatAmount,
   formatSalary,
-  isOnlySalary,
   mentionsDayOrWeek,
-  mentionsMoney,
   parseSalary,
   readTypedAmount,
   valueInRange,
@@ -113,35 +111,22 @@ export function compensationFromDraft(draft: SalaryDraft, comp: CompensationLike
 }
 
 /**
- * What a save writes for the salary: `next` is the `stored` compensation with the form's other
- * edits, its note among them.
+ * What a save writes for the salary; `comp` is the stored compensation with the form's other edits.
  *
  * Fields the user didn't touch change nothing: the amounts in them are the stored ones, or a guess
- * read from the old text, and a guess is never saved. The one exception is a guess whose text the
- * same save replaces with text that states no pay: the fields then hold the only copy.
- *
- * Fields the user did change replace the old text they were read from, unless the same save edits
- * it: clearing them clears it, and new amounts clear it when it says nothing but a salary.
+ * read from the old text, and a guess is never saved. Fields the user did change replace that text.
+ * Text the fields never showed ("£500/day") stays while they are empty.
  */
 export function compensationToSave(
   { value: draft, changed }: FieldEdit<SalaryDraft>,
-  stored: CompensationLike,
-  next: CompensationLike = stored,
+  comp: CompensationLike,
 ): SalaryResult {
-  const noteEdited = payText(next) !== payText(stored);
+  if (!changed) return { ok: true, compensation: { ...comp } };
+  const saved = compensationFromDraft(draft, comp);
+  if (!saved.ok) return saved;
   const empty = draft.from.trim() === "" && draft.to.trim() === "";
-  const amountsStored = profileSalary({ compensation: stored }) !== null;
-  if (!changed) {
-    const onlyCopy = noteEdited && !empty && !amountsStored && !mentionsMoney(payText(next));
-    return onlyCopy ? compensationFromDraft(draft, next) : { ok: true, compensation: { ...next } };
-  }
-
-  const saved = compensationFromDraft(draft, next);
-  if (!saved.ok || noteEdited) return saved;
-  const replaced = empty
-    ? amountsStored || textSalary(stored, null) !== null
-    : isOnlySalary(payText(stored));
-  if (replaced) saved.compensation.target_range = "";
+  const shown = profileSalary({ compensation: comp }) !== null || textSalary(comp, null) !== null;
+  if (!empty || shown) saved.compensation.target_range = "";
   return saved;
 }
 

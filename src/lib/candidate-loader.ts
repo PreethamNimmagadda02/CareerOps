@@ -185,34 +185,18 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  location: "${c.location}"`);
   lines.push(`  linkedin: "${c.linkedin}"`);
   lines.push(`  portfolio_url: "${c.portfolio_url}"`);
-  lines.push(`  github: "${c.github}"`);
-  if (c.twitter) lines.push(`  twitter: "${c.twitter}"`);
   lines.push(...languageLines(profile));
   lines.push("");
 
   lines.push("target_roles:");
   lines.push("  primary:");
   for (const r of profile.target_roles.primary) lines.push(`    - "${r}"`);
-  lines.push("  archetypes:");
-  for (const a of profile.target_roles.archetypes) {
-    lines.push(`    - name: "${a.name}"`);
-    lines.push(`      level: "${a.level}"`);
-    lines.push(`      fit: "${a.fit}"`);
-  }
   lines.push("");
 
   lines.push("narrative:");
   const n = profile.narrative;
   lines.push(`  headline: "${n.headline}"`);
   lines.push(`  exit_story: "${n.exit_story}"`);
-  lines.push("  superpowers:");
-  for (const s of n.superpowers) lines.push(`    - "${s}"`);
-  lines.push("  proof_points:");
-  for (const p of n.proof_points) {
-    lines.push(`    - name: "${p.name}"`);
-    if (p.url) lines.push(`      url: "${p.url}"`);
-    lines.push(`      hero_metric: "${p.hero_metric}"`);
-  }
   lines.push("");
 
   lines.push("compensation:");
@@ -220,26 +204,20 @@ export function profileToYaml(profile: Profile): string {
   const comp = (profile.compensation as Profile["compensation"] | null | undefined) ?? {
     target_range: "",
     currency: "",
-    minimum: "",
     location_flexibility: "",
   };
   // The structured salary as the app reads it, so a damaged or injected value never reaches the AI.
   const salary = profileSalary(profile);
   if (salary) {
-    // The old text may still state another salary, so it is labelled as the note it now is.
-    lines.push("  # The target salary is min_amount to max_amount. salary_note is only a note.");
+    lines.push("  # The target salary is min_amount to max_amount.");
     if (salary.min !== undefined) lines.push(`  min_amount: ${salary.min}`);
     if (salary.max !== undefined) lines.push(`  max_amount: ${salary.max}`);
     if (salary.currency) lines.push(`  currency_code: "${salary.currency}"`);
     if (salary.period) lines.push(`  period: "${salary.period}"`);
-    // A damaged profile can hold a note that isn't text: then there is no note.
-    const note: unknown = comp.target_range;
-    if (typeof note === "string" && note.trim()) lines.push(`  salary_note: "${note}"`);
   } else {
     lines.push(`  target_range: "${comp.target_range}"`);
   }
   lines.push(`  currency: "${comp.currency}"`);
-  lines.push(`  minimum: "${comp.minimum}"`);
   lines.push(`  location_flexibility: "${comp.location_flexibility}"`);
   lines.push("");
 

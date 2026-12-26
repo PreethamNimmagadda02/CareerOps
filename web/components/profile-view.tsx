@@ -41,7 +41,7 @@ import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
 import { matchingSave, placeError } from "@/lib/matching-save";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
-import { savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
+import { prefillLanguages, savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
 import { profileWorkSave } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
 import type { Profile } from "../../src/lib/profile-store";
@@ -68,10 +68,10 @@ interface MatchingData {
 }
 
 interface ProfileData {
-  candidate?: { full_name?: string; email?: string; phone?: string; location?: string; linkedin?: string; portfolio_url?: string; github?: string; twitter?: string; languages?: Array<{ name: string; level?: string }> };
-  target_roles?: { primary?: string[]; archetypes?: Array<{ name: string; level: string; fit: string }>; avoid?: string[] };
-  narrative?: { headline?: string; exit_story?: string; superpowers?: string[]; proof_points?: Array<{ name: string; url?: string; hero_metric: string }> };
-  compensation?: { target_range?: string; currency?: string; minimum?: string; location_flexibility?: string; min_amount?: number; max_amount?: number; currency_code?: string; period?: "year" | "month" | "hour" };
+  candidate?: { full_name?: string; email?: string; phone?: string; location?: string; linkedin?: string; portfolio_url?: string; languages?: Array<{ name: string; level?: string }> };
+  target_roles?: { primary?: string[]; avoid?: string[] };
+  narrative?: { headline?: string; exit_story?: string; };
+  compensation?: { target_range?: string; currency?: string; location_flexibility?: string; min_amount?: number; max_amount?: number; currency_code?: string; period?: "year" | "month" | "hour" };
   location?: { city?: string; country?: string; timezone?: string; visa_status?: string; onsite_availability?: string; work_countries?: string[] };
   matching?: MatchingData;
 }
@@ -125,7 +125,7 @@ function buildChecklist(p: ProfileData, c: CvData, resumeKey: string | null): Ch
     {
       id: "section-career",
       label: "Career profile",
-      done: isFilled(p.narrative?.headline) && (p.target_roles?.primary?.length ?? 0) > 0,
+      done: isFilled(p.narrative?.headline),
     },
     {
       id: "section-matching",
@@ -618,14 +618,11 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
 
 // ── Main ───────────────────────────────────────────────────────────────────────
 
-type Archetype = { name: string; level: string; fit: string };
-type ProofPoint = { name: string; url: string; hero_metric: string };
 type Experience = { company: string; role: string; location: string; period: string; highlights: string[] };
 type SkillGroup = { category: string; items: string[] };
 type Education = { institution: string; degree: string; field: string; period: string; details: string };
 type Certification = { name: string; issuer: string; year: string };
 type Project = { name: string; description: string; url: string; highlights: string[] };
-type Language = { language: string; proficiency: string };
 
 // ── section edit states ────────────────────────────────────────────────────
 type SectionKey =
@@ -671,20 +668,12 @@ export function ProfileView() {
   const [draftPhone, setDraftPhone] = React.useState("");
   const [draftLocation, setDraftLocation] = React.useState("");
   const [draftLinkedin, setDraftLinkedin] = React.useState("");
-  const [draftGithub, setDraftGithub] = React.useState("");
   const [draftPortfolio, setDraftPortfolio] = React.useState("");
-  const [draftTwitter, setDraftTwitter] = React.useState("");
   const [draftContactEmail, setDraftContactEmail] = React.useState("");
   // career
   const [draftHeadline, setDraftHeadline] = React.useState("");
   const [draftExitStory, setDraftExitStory] = React.useState("");
-  const [draftRoles, setDraftRoles] = React.useState<string[]>([]);
-  const [draftSuperpowers, setDraftSuperpowers] = React.useState<string[]>([]);
-  const [draftArchetypes, setDraftArchetypes] = React.useState<Archetype[]>([]);
-  const [draftProofPoints, setDraftProofPoints] = React.useState<ProofPoint[]>([]);
   // work
-  const [draftCompRange, setDraftCompRange] = React.useState("");
-  const [draftCompMin, setDraftCompMin] = React.useState("");
   const [draftSalary, setDraftSalary] = React.useState<SalaryDraft>({ from: "", to: "", currency: "", period: "year" });
   // The amounts shown may be read from the old salary text, so they are saved only once changed.
   const [draftSalaryChanged, setDraftSalaryChanged] = React.useState(false);
@@ -704,14 +693,11 @@ export function ProfileView() {
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
   const [draftPrefLocations, setDraftPrefLocations] = React.useState<string[]>([]);
-  const [draftEligibleLocations, setDraftEligibleLocations] = React.useState<string[]>([]);
   const [draftPrefText, setDraftPrefText] = React.useState("");
-  const [draftEligibleText, setDraftEligibleText] = React.useState("");
   const [draftRemoteOk, setDraftRemoteOk] = React.useState(true);
   // cv
   const [draftExperience, setDraftExperience] = React.useState<Experience[]>([]);
   const [draftSkills, setDraftSkills] = React.useState<SkillGroup[]>([]);
-  const [draftLanguages, setDraftLanguages] = React.useState<Language[]>([]);
   const [draftEducation, setDraftEducation] = React.useState<Education[]>([]);
   const [draftCertifications, setDraftCertifications] = React.useState<Certification[]>([]);
   const [draftProjects, setDraftProjects] = React.useState<Project[]>([]);
@@ -799,32 +785,27 @@ export function ProfileView() {
     const c = profile?.candidate ?? {};
     setDraftFullName(c.full_name ?? ""); setDraftPhone(c.phone ?? "");
     setDraftLocation(c.location ?? ""); setDraftLinkedin(c.linkedin ?? "");
-    setDraftGithub(c.github ?? ""); setDraftPortfolio(c.portfolio_url ?? "");
-    setDraftTwitter(c.twitter ?? "");
+    setDraftPortfolio(c.portfolio_url ?? "");
     setDraftContactEmail(c.email ?? "");
     startEdit("personal");
   }
   function startCareer() {
-    const n = profile?.narrative ?? {}; const tr = profile?.target_roles ?? {};
+    const n = profile?.narrative ?? {};
     setDraftHeadline(n.headline ?? "");
     // "Professional summary" is shared with cv.summary (see onSave below) —
     // fall back to it so a summary written before this merge isn't hidden.
     setDraftExitStory(n.exit_story || cv?.summary || "");
-    setDraftRoles(tr.primary ?? []); setDraftSuperpowers(n.superpowers ?? []);
-    setDraftArchetypes((tr.archetypes ?? []).map(a => ({ name: a.name ?? "", level: a.level ?? "", fit: a.fit ?? "primary" })));
-    setDraftProofPoints((n.proof_points ?? []).map(p => ({ name: p.name ?? "", url: p.url ?? "", hero_metric: p.hero_metric ?? "" })));
     startEdit("career");
   }
   function startWork() {
     const c = profile?.compensation ?? {}; const l = profile?.location ?? {};
-    setDraftCompRange(c.target_range ?? ""); setDraftCompMin(c.minimum ?? "");
     setDraftSalary(salaryDraft(c, profileCountry(profile), profileCurrency(profile))); setDraftSalaryChanged(false);
     // Flexibility and onsite-availability are now one field — merge them so
     // anything already saved under the old, separate field isn't hidden.
     setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
     setDraftTimezone(l.timezone || localTimeZone()); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
     setDraftWorkCountries(savedWorkCountries(profile as Profile | null));
-    setDraftWorkLanguages((profile?.candidate?.languages ?? []).map(lg => ({ ...lg })));
+    setDraftWorkLanguages(prefillLanguages(profile as Profile | null, cv?.languages ?? []));
     setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
     setDraftCountryText(""); setDraftLanguageText("");
     startEdit("work");
@@ -837,10 +818,8 @@ export function ProfileView() {
     // from whatever's already saved so a save that only touches, say,
     // locations doesn't silently wipe the avoid list back to empty.
     setDraftAvoid([...new Set([...(m.exclude_titles ?? []), ...(m.seniority_exclusions ?? [])])]);
-    // Load eligible locations if present (new field).
-    setDraftEligibleLocations(m.eligible_locations ?? []);
     setDraftPrefLocations(m.preferred_locations ?? []);
-    setDraftPrefText(""); setDraftEligibleText("");
+    setDraftPrefText("");
     setDraftRemoteOk(m.remote_ok ?? true);
     startEdit("matching");
   }
@@ -850,7 +829,6 @@ export function ProfileView() {
   }
   function startSkills() {
     setDraftSkills((cv?.skills ?? []).map(s => ({ category: s.category, items: [...s.items] })));
-    setDraftLanguages((cv?.languages ?? []).map(l => ({ ...l })));
     startEdit("skills");
   }
   function startEducation() {
@@ -970,7 +948,7 @@ export function ProfileView() {
           <Section id="section-account" title="Personal Info" icon={<UserIcon className="h-4 w-4" />}
             editing={isEditing("account") || isEditing("personal")} saving={isSaving("account") || isSaving("personal")} error={sectionError("account") || sectionError("personal")}
             onEdit={() => { startAccount(); startPersonal(); }}
-            onSave={() => { save("account", { name: draftFullName }); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, github: draftGithub, portfolio_url: draftPortfolio, twitter: draftTwitter, email: draftContactEmail } } }); }}
+            onSave={() => { save("account", { name: draftFullName }); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail } } }); }}
             onCancel={() => { cancelEdit("account"); cancelEdit("personal"); }}>
             <div className="space-y-5">
               <div className="flex items-start gap-4">
@@ -987,9 +965,7 @@ export function ProfileView() {
                 <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="Phone, with country code" type="tel" />
                 <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" />
                 <Field label="LinkedIn" value={isEditing("personal") ? draftLinkedin : (p.candidate?.linkedin ?? "")} editing={isEditing("personal")} onChange={setDraftLinkedin} placeholder="https://linkedin.com/in/..." type="url" />
-                <Field label="GitHub" value={isEditing("personal") ? draftGithub : (p.candidate?.github ?? "")} editing={isEditing("personal")} onChange={setDraftGithub} placeholder="https://github.com/..." type="url" />
-                <Field label="Portfolio / website" value={isEditing("personal") ? draftPortfolio : (p.candidate?.portfolio_url ?? "")} editing={isEditing("personal")} onChange={setDraftPortfolio} placeholder="https://..." type="url" />
-                <Field label="X / Twitter" value={isEditing("personal") ? draftTwitter : (p.candidate?.twitter ?? "")} editing={isEditing("personal")} onChange={setDraftTwitter} placeholder="https://x.com/..." type="url" />
+                <Field label="Website, portfolio or GitHub" value={isEditing("personal") ? draftPortfolio : (p.candidate?.portfolio_url ?? "")} editing={isEditing("personal")} onChange={setDraftPortfolio} placeholder="https://..." type="url" />
                 {/* Distinct from the read-only account email above: this is the
                     address pulled off the résumé and printed on generated CVs
                     (src/lib/candidate-loader.ts). */}
@@ -1013,8 +989,7 @@ export function ProfileView() {
           onEdit={startCareer}
           onSave={() => save("career", {
             profile: {
-              narrative: { ...(p.narrative ?? {}), headline: draftHeadline, exit_story: draftExitStory, superpowers: draftSuperpowers, proof_points: draftProofPoints.map(pp => ({ name: pp.name, url: pp.url || undefined, hero_metric: pp.hero_metric })) },
-              target_roles: { ...(p.target_roles ?? {}), primary: draftRoles, archetypes: draftArchetypes },
+              narrative: { ...(p.narrative ?? {}), headline: draftHeadline, exit_story: draftExitStory },
             },
             // Same text as the profile's "Professional summary" — kept in sync
             // with cv.summary so it also satisfies the CV-readiness check.
@@ -1024,62 +999,6 @@ export function ProfileView() {
           <div className="space-y-4">
             <Field label="Headline" value={isEditing("career") ? draftHeadline : (p.narrative?.headline ?? "")} editing={isEditing("career")} onChange={setDraftHeadline} placeholder="e.g. Senior Software Engineer · AI/ML" />
             <Field label="Professional summary" value={isEditing("career") ? draftExitStory : (p.narrative?.exit_story ?? "")} editing={isEditing("career")} onChange={setDraftExitStory} placeholder="Your background, motivations, and what you're looking for…" multiline />
-            <ChipsField label="Target roles" values={isEditing("career") ? draftRoles : (p.target_roles?.primary ?? [])} editing={isEditing("career")} onChange={setDraftRoles} placeholder="e.g. Software Engineer" />
-            <ChipsField label="Superpowers" values={isEditing("career") ? draftSuperpowers : (p.narrative?.superpowers ?? [])} editing={isEditing("career")} onChange={setDraftSuperpowers} placeholder="e.g. distributed systems" />
-
-            {/* Archetypes */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-muted-foreground">Role archetypes</label>
-              {(isEditing("career") ? draftArchetypes : (p.target_roles?.archetypes ?? [])).map((a, i) => (
-                <EntryCard key={i} editing={isEditing("career")} onRemove={() => setDraftArchetypes(d => d.filter((_, j) => j !== i))}>
-                  {isEditing("career") ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <input value={(a as Archetype).name} onChange={e => setDraftArchetypes(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Name (e.g. Backend Engineer)" className={inputCls} />
-                      <input value={(a as Archetype).level} onChange={e => setDraftArchetypes(d => d.map((x, j) => j === i ? { ...x, level: e.target.value } : x))} placeholder="Level (e.g. Senior)" className={inputCls} />
-                      <select value={(a as Archetype).fit} onChange={e => setDraftArchetypes(d => d.map((x, j) => j === i ? { ...x, fit: e.target.value } : x))} className={inputCls}>
-                        <option value="primary">Primary</option>
-                        <option value="secondary">Secondary</option>
-                        <option value="adjacent">Adjacent</option>
-                      </select>
-                    </div>
-                  ) : (
-                    <p className="text-sm">
-                      <span className="font-medium">{(a as Archetype).name}</span>
-                      {(a as Archetype).level ? <span className="text-muted-foreground">{" · "}{(a as Archetype).level}</span> : null}
-                      <span className="text-muted-foreground">{" · "}<span className="capitalize">{(a as Archetype).fit}</span></span>
-                    </p>
-                  )}
-                </EntryCard>
-              ))}
-              {isEditing("career") && (
-                <AddButton onClick={() => setDraftArchetypes(d => [...d, { name: "", level: "", fit: "primary" }])} label="Add archetype" />
-              )}
-              {!isEditing("career") && (p.target_roles?.archetypes ?? []).length === 0 && <p className="text-sm text-muted-foreground">—</p>}
-            </div>
-
-            {/* Proof points */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-muted-foreground">Proof points</label>
-              {(isEditing("career") ? draftProofPoints : (p.narrative?.proof_points ?? [])).map((pp, i) => (
-                <EntryCard key={i} editing={isEditing("career")} onRemove={() => setDraftProofPoints(d => d.filter((_, j) => j !== i))}>
-                  {isEditing("career") ? (
-                    <div className="grid grid-cols-1 gap-2">
-                      <input value={(pp as ProofPoint).name} onChange={e => setDraftProofPoints(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Name (e.g. Launched payment system)" className={inputCls} />
-                      <input value={(pp as ProofPoint).hero_metric} onChange={e => setDraftProofPoints(d => d.map((x, j) => j === i ? { ...x, hero_metric: e.target.value } : x))} placeholder="Hero metric (e.g. reduced latency by 40%)" className={inputCls} />
-                      <input value={(pp as ProofPoint).url} onChange={e => setDraftProofPoints(d => d.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} placeholder="URL (optional)" type="url" className={inputCls} />
-                    </div>
-                  ) : (
-                    <div className="text-sm space-y-0.5">
-                      <p className="font-medium">{(pp as { name: string }).name}</p>
-                      <p className="text-muted-foreground">{(pp as { hero_metric: string }).hero_metric}</p>
-                      {(pp as { url?: string }).url && <a href={(pp as { url: string }).url} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline">{(pp as { url: string }).url}</a>}
-                    </div>
-                  )}
-                </EntryCard>
-              ))}
-              {isEditing("career") && <AddButton onClick={() => setDraftProofPoints(d => [...d, { name: "", url: "", hero_metric: "" }])} label="Add proof point" />}
-              {!isEditing("career") && (p.narrative?.proof_points ?? []).length === 0 && <p className="text-sm text-muted-foreground">—</p>}
-            </div>
           </div>
         </Section>
       )}
@@ -1098,7 +1017,7 @@ export function ProfileView() {
           onSave={() => {
             const work = profileWorkSave(p, {
               salary: { value: draftSalary, changed: draftSalaryChanged },
-              note: draftCompRange, minimum: draftCompMin, flexibility: draftLocFlex,
+              flexibility: draftLocFlex,
               timezone: draftTimezone, country: draftCountry, visaStatus: draftVisaStatus,
               countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged, text: draftCountryText },
               languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged, text: draftLanguageText },
@@ -1113,14 +1032,10 @@ export function ProfileView() {
               {isEditing("work")
                 ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
                 : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Minimum" value={isEditing("work") ? draftCompMin : (p.compensation?.minimum ?? "")} editing={isEditing("work")} onChange={setDraftCompMin} placeholder="Lowest pay you'd accept" />
-                <Field label="Salary note" value={isEditing("work") ? draftCompRange : (savedSalary ? (p.compensation?.target_range ?? "") : "")} editing={isEditing("work")} onChange={setDraftCompRange} placeholder="Anything else about pay, like bonus or equity" />
-              </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
-              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : (p.candidate?.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
+              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
@@ -1149,7 +1064,7 @@ export function ProfileView() {
               avoid: draftAvoid,
               remoteOk: draftRemoteOk,
               locations: { value: draftPrefLocations, text: draftPrefText },
-              eligible: { value: draftEligibleLocations, text: draftEligibleText },
+              eligible: p.matching?.eligible_locations ?? [],
             });
             if (!saved.ok) { refuse("matching", saved); return; }
             void save("matching", { profile: { matching: saved.matching } });
@@ -1182,7 +1097,6 @@ export function ProfileView() {
               <p className="mb-2 text-xs font-semibold text-muted-foreground">Location</p>
               <div className="space-y-3">
                 <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
-                <ChipsField label="Eligible work locations (optional)" values={isEditing("matching") ? draftEligibleLocations : (p.matching?.eligible_locations ?? [])} editing={isEditing("matching")} onChange={setDraftEligibleLocations} placeholder="Start typing a country…" autocomplete="locations" typed={{ text: draftEligibleText, onText: v => { setDraftEligibleText(v); editedBox("eligible"); }, check: placeError, problem: problem?.box === "eligible" ? problem.error : null }} />
 
                 {/* Remote toggle — styled as a toggle chip */}
                 <div>
@@ -1278,7 +1192,7 @@ export function ProfileView() {
         <Section id="section-skills" title="Skills" icon={<Zap className="h-4 w-4" />}
           editing={isEditing("skills")} saving={isSaving("skills")} error={sectionError("skills")}
           onEdit={startSkills}
-          onSave={() => save("skills", { cv: { skills: draftSkills, languages: draftLanguages } })}
+          onSave={() => save("skills", { cv: { skills: draftSkills } })}
           onCancel={() => cancelEdit("skills")}>
           <div className="space-y-3">
             {(isEditing("skills") ? draftSkills : (c.skills ?? [])).map((sg, i) => (
@@ -1299,27 +1213,6 @@ export function ProfileView() {
             {isEditing("skills") && <AddButton onClick={() => setDraftSkills(d => [...d, { category: "", items: [] }])} label="Add skill group" />}
             {!isEditing("skills") && (c.skills ?? []).length === 0 && <p className="text-sm text-muted-foreground">No skills added yet.</p>}
 
-            {/* Languages — grouped here rather than given their own nav entry. */}
-            <div className="space-y-2 pt-2">
-              <label className="text-xs font-medium text-muted-foreground">Languages</label>
-              {(isEditing("skills") ? draftLanguages : (c.languages ?? [])).map((lg, i) => (
-                <EntryCard key={i} editing={isEditing("skills")} onRemove={() => setDraftLanguages(d => d.filter((_, j) => j !== i))}>
-                  {isEditing("skills") ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <input value={lg.language} onChange={e => setDraftLanguages(d => d.map((x, j) => j === i ? { ...x, language: e.target.value } : x))} placeholder="Language (e.g. Spanish)" className={inputCls} />
-                      <input value={lg.proficiency} onChange={e => setDraftLanguages(d => d.map((x, j) => j === i ? { ...x, proficiency: e.target.value } : x))} placeholder="Proficiency (e.g. Fluent)" className={inputCls} />
-                    </div>
-                  ) : (
-                    <p className="text-sm">
-                      <span className="font-medium">{lg.language}</span>
-                      {lg.proficiency ? <span className="text-muted-foreground">{" · "}{lg.proficiency}</span> : null}
-                    </p>
-                  )}
-                </EntryCard>
-              ))}
-              {isEditing("skills") && <AddButton onClick={() => setDraftLanguages(d => [...d, { language: "", proficiency: "" }])} label="Add language" />}
-              {!isEditing("skills") && (c.languages ?? []).length === 0 && <p className="text-sm text-muted-foreground">—</p>}
-            </div>
           </div>
         </Section>
       )}

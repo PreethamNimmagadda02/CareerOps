@@ -989,16 +989,13 @@ function ExtractedFields({
   // that collided with one of the candidate's own target titles. Showing the
   // raw inference would promise an exclusion that isn't in effect.
   const avoid: string[] = arr(p?.matching?.exclude_titles);
-  const level: string = p?.target_roles?.archetypes?.[0]?.level ?? "";
-  const supers: string[] = arr(p?.narrative?.superpowers);
   const city: string = p?.location?.city || p?.candidate?.location || "";
   const visa: string = p?.location?.visa_status ?? "";
   const email: string = p?.candidate?.email ?? "";
   const phone: string = p?.candidate?.phone ?? "";
   const links: string[] = [
     nonEmpty(p?.candidate?.linkedin) && "LinkedIn",
-    nonEmpty(p?.candidate?.github) && "GitHub",
-    nonEmpty(p?.candidate?.portfolio_url) && "Portfolio",
+    nonEmpty(p?.candidate?.portfolio_url) && "Website",
   ].filter(Boolean) as string[];
 
   // CV-side signal
@@ -1019,9 +1016,7 @@ function ExtractedFields({
   if (nonEmpty(headline)) add("Headline", headline);
   if (titles.length) add("Target titles", <Chips items={titles.slice(0, 4)} tone="primary" />);
   if (avoid.length) add("Not matching", <Chips items={avoid.slice(0, 6)} />);
-  if (nonEmpty(level)) add("Seniority", level);
   if (skills.length) add("Skills", <Chips items={skills.slice(0, 8)} />);
-  if (supers.length) add("Strengths", <Chips items={supers.slice(0, 3)} />);
   if (experience.length) {
     const top = experience[0] ?? {};
     const lead = [top.role, top.company].filter(Boolean).join(" · ");

@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { getCV, putCV, patchCV, deleteCV, type CV } from "../src/lib/cv-store.js";
 import {
   getProfile,
+  getStoredProfile,
   putProfile,
   patchProfile,
   deleteProfile,
@@ -40,11 +41,10 @@ const sampleProfile: Profile = {
     location: "X",
     linkedin: "in",
     portfolio_url: "p",
-    github: "g",
   },
-  target_roles: { primary: ["BE"], archetypes: [] },
-  narrative: { headline: "h", exit_story: "", superpowers: [], proof_points: [] },
-  compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+  target_roles: { primary: ["BE"] },
+  narrative: { headline: "h", exit_story: "" },
+  compensation: { target_range: "", currency: "", location_flexibility: "" },
   location: { country: "", city: "", timezone: "", visa_status: "" },
 };
 
@@ -153,6 +153,18 @@ describe("profile-store", () => {
     const cmd = sendMock.mock.calls[0][0];
     expect(cmd.input.TableName).toBe("Profiles");
     expect(cmd.input.Key).toEqual({ PK: "PROFILE#user-1", SK: "v1" });
+  });
+
+  it("getProfile leaves out the settings the app no longer asks for; getStoredProfile doesn't", async () => {
+    const old = {
+      ...sampleProfile,
+      candidate: { ...sampleProfile.candidate, github: "g", twitter: "t" },
+      narrative: { ...sampleProfile.narrative, superpowers: ["s"], proof_points: [] },
+    };
+    sendMock.mockResolvedValue({ Item: { PK: "PROFILE#user-1", SK: "v1", ...old } });
+
+    expect(await getProfile("user-1")).toEqual(sampleProfile);
+    expect(await getStoredProfile("user-1")).toEqual(old);
   });
 
   it("getProfile reads with a strongly consistent read only when asked to", async () => {

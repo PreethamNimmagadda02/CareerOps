@@ -17,16 +17,15 @@ function makeProfile(over: Partial<Profile> = {}): Profile {
       location: "London",
       linkedin: "in/ada",
       portfolio_url: "ada.dev",
-      github: "ada",
     },
-    target_roles: { primary: ["Backend Engineer"], archetypes: [] },
+    target_roles: { primary: ["Backend Engineer"] },
     narrative: {
       headline: "Backend engineer who ships",
       exit_story: "",
       superpowers: [],
       proof_points: [],
     },
-    compensation: { target_range: "", currency: "", minimum: "", location_flexibility: "" },
+    compensation: { target_range: "", currency: "", location_flexibility: "" },
     location: { country: "", city: "", timezone: "", visa_status: "" },
     ...over,
   };
@@ -81,9 +80,9 @@ describe("validateCandidateReadiness", () => {
   });
 
   it("flags an empty target_roles.primary list", () => {
-    const profile = makeProfile({ target_roles: { primary: [], archetypes: [] } });
+    const profile = makeProfile({ target_roles: { primary: [] } });
     const r = validateCandidateReadiness(profile, makeCV());
-    expect(r.missing).toContain("At least one target role (Career Profile)");
+    expect(r.missing).toContain("At least one job title you want (Job Matching)");
   });
 
   it("accepts a CV with a summary but no experience", () => {
@@ -120,10 +119,9 @@ describe("validateCandidateReadiness", () => {
         location: "",
         linkedin: "",
         portfolio_url: "",
-        github: "",
       },
-      target_roles: { primary: [], archetypes: [] },
-      narrative: { headline: "", exit_story: "", superpowers: [], proof_points: [] },
+      target_roles: { primary: [] },
+      narrative: { headline: "", exit_story: "" },
     });
     const cv = makeCV({ summary: "", experience: [], skills: [] });
     const r = validateCandidateReadiness(profile, cv);
@@ -131,7 +129,7 @@ describe("validateCandidateReadiness", () => {
     expect(r.missing).toEqual([
       "Full name (Personal Info)",
       "Professional headline (Career Profile)",
-      "At least one target role (Career Profile)",
+      "At least one job title you want (Job Matching)",
       "A professional summary or at least one work experience",
       "At least one skill",
     ]);
@@ -350,9 +348,8 @@ describe("cleanProfilePatch", () => {
 
   it("keeps a valid salary as it is", () => {
     const compensation = {
-      target_range: "₹30–40 LPA",
+      target_range: "",
       currency: "INR",
-      minimum: "25 LPA",
       location_flexibility: "Remote",
       min_amount: 3000000,
       max_amount: 4000000.5,
@@ -365,8 +362,8 @@ describe("cleanProfilePatch", () => {
 
   it("drops a salary amount that isn't a number of zero or more", () => {
     for (const bad of [-1, Number.NaN, Infinity, "180000", null, [5], {}]) {
-      const cleaned = cleanedPay({ min_amount: bad, max_amount: 200, minimum: "" });
-      expect(cleaned, String(bad)).toEqual({ max_amount: 200, minimum: "" });
+      const cleaned = cleanedPay({ min_amount: bad, max_amount: 200, currency: "" });
+      expect(cleaned, String(bad)).toEqual({ max_amount: 200, currency: "" });
       expect("min_amount" in (cleaned as object)).toBe(false);
     }
     expect(cleanedPay({ min_amount: 100, max_amount: -5 })).toEqual({ min_amount: 100 });
@@ -391,7 +388,7 @@ describe("cleanProfilePatch", () => {
       [5, 5],
       [null, null],
     ]) {
-      expect(cleanedPay({ currency_code, period, minimum: "x" })).toEqual({ minimum: "x" });
+      expect(cleanedPay({ currency_code, period, currency: "x" })).toEqual({ currency: "x" });
     }
   });
 
@@ -399,21 +396,18 @@ describe("cleanProfilePatch", () => {
     expect(
       cleanedPay({
         target_range: `  ${"a".repeat(3000)}`,
-        minimum: "b".repeat(3000),
         currency: "c".repeat(2000),
         location_flexibility: "d".repeat(2000),
       }),
     ).toEqual({
       // Long enough that a pay note of a few paragraphs, saved before amounts, is never cut.
       target_range: "a".repeat(2000),
-      minimum: "b".repeat(2000),
       currency: "c".repeat(60),
       location_flexibility: "d".repeat(1000),
     });
     expect(
       cleanedPay({
         target_range: 5,
-        minimum: null,
         currency: ["USD"],
         location_flexibility: {},
       }),

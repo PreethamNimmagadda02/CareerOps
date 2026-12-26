@@ -18,7 +18,7 @@ import {
 /** The stored profile as the forms hold it: every field may be missing. */
 export interface StoredWork {
   candidate?: { location?: string; languages?: WorkLanguage[]; [key: string]: unknown };
-  target_roles?: { primary?: string[]; archetypes?: Array<{ name: string }>; avoid?: string[] };
+  target_roles?: { primary?: string[]; avoid?: string[] };
   compensation?: Partial<Compensation>;
   location?: Partial<LocationPrefs>;
   matching?: Partial<MatchingPrefs>;
@@ -38,9 +38,6 @@ interface WorkDraft {
 }
 
 export interface ProfileWorkDraft extends WorkDraft {
-  /** The "Salary note". */
-  note: string;
-  minimum: string;
   flexibility: string;
   timezone: string;
   country: string;
@@ -101,10 +98,9 @@ function splitPlaces(v: string): string[] {
 
 /** The profile page's Work section. */
 export function profileWorkSave(stored: StoredWork, draft: ProfileWorkDraft): WorkSave {
-  const salary = compensationToSave(draft.salary, stored.compensation, {
+  const salary = compensationToSave(draft.salary, {
     ...stored.compensation,
-    target_range: draft.note,
-    minimum: draft.minimum,
+    target_range: stored.compensation?.target_range ?? "",
     location_flexibility: draft.flexibility,
   });
   if (!salary.ok) return salary;
@@ -135,10 +131,7 @@ export function profileWorkSave(stored: StoredWork, draft: ProfileWorkDraft): Wo
   };
 }
 
-/**
- * The onboarding card. It has no field for the salary note, so the note always counts as not
- * edited. `timeZone` is the browser's, for a profile with none.
- */
+/** The onboarding card. `timeZone` is the browser's, for a profile with none. */
 export function onboardingWorkSave(
   stored: StoredWork,
   draft: OnboardingWorkDraft,
@@ -147,7 +140,7 @@ export function onboardingWorkSave(
   const typed = listsToSave(draft);
   if (!typed.ok) return typed;
   const { lists } = typed;
-  const salary = compensationToSave(draft.salary, stored.compensation, {
+  const salary = compensationToSave(draft.salary, {
     ...stored.compensation,
     target_range: stored.compensation?.target_range ?? "",
     // Only the relocation clause changes; any other text there stays.

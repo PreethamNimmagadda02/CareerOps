@@ -141,20 +141,15 @@ function buildProfileFromYml(raw: string): Profile {
       location: val("location"),
       linkedin: val("linkedin"),
       portfolio_url: val("portfolio_url"),
-      github: val("github"),
-      twitter: val("twitter") || undefined,
     },
-    target_roles: { primary: listAfter("primary"), archetypes: [] },
+    target_roles: { primary: listAfter("primary") },
     narrative: {
       headline: val("headline"),
       exit_story: val("exit_story"),
-      superpowers: listAfter("superpowers"),
-      proof_points: [],
     },
     compensation: {
       target_range: val("target_range"),
       currency: val("currency"),
-      minimum: val("minimum"),
       location_flexibility: val("location_flexibility"),
     },
     location: {

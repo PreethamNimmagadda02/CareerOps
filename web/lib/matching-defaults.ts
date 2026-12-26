@@ -321,7 +321,7 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
 /**
  * Résumé auto-fill path: derive the same `MatchingPrefs` defaults from
  * free-text fields the LLM extraction already produces reliably (target
- * roles/archetypes, candidate location, structured location, and the places
+ * roles, candidate location, structured location, and the places
  * they'd relocate to). Locations here may be comma-separated free text
  * ("Bengaluru, Karnataka, India"), unlike `buildMatchingPrefs`'s
  * already-discrete chip values. Relocation places count as preferred
@@ -339,15 +339,12 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
  * feeds (`relevant`) is broader than the shortlist by design.
  */
 export function deriveMatchingDefaults(profile: {
-  target_roles?: { primary?: string[]; archetypes?: Array<{ name: string }>; avoid?: string[] };
+  target_roles?: { primary?: string[]; avoid?: string[] };
   candidate?: { location?: string };
   location?: { city?: string; country?: string };
   compensation?: { location_flexibility?: string };
 }): MatchingPrefs {
-  const titles = [
-    ...(profile.target_roles?.primary ?? []),
-    ...(profile.target_roles?.archetypes ?? []).map((a) => a.name),
-  ];
+  const titles = profile.target_roles?.primary ?? [];
   const avoid = profile.target_roles?.avoid ?? [];
   const country = countryEntry(profile.location?.country?.trim());
   const home = [

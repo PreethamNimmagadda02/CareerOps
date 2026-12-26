@@ -22,7 +22,6 @@ const STORED = {
   compensation: {
     target_range: "€70k",
     currency: "",
-    minimum: "€60k",
     location_flexibility: "Remote; Open to relocating to Berlin",
   },
   location: {
@@ -45,8 +44,6 @@ const untouched = { value: [], changed: false, text: "" };
 /** What the profile page holds when its Work section opens, with `edits` on top. */
 const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
   salary: salary(null),
-  note: STORED.compensation.target_range,
-  minimum: STORED.compensation.minimum,
   flexibility: STORED.compensation.location_flexibility,
   timezone: STORED.location.timezone,
   country: STORED.location.country,
@@ -204,8 +201,7 @@ describe("profileWorkSave", () => {
     const saved = profileWorkSave(
       { ...STORED, location: { ...STORED.location, onsite_availability: "Hybrid" } },
       page({
-        note: "plus equity",
-        minimum: "€65k",
+        salary: salary({ to: "80,000" }),
         flexibility: "Remote · Hybrid",
         timezone: "Europe/Paris",
         country: "France",
@@ -218,11 +214,11 @@ describe("profileWorkSave", () => {
       ok: true,
       profile: {
         compensation: {
-          target_range: "plus equity",
+          target_range: "",
           currency: "EUR",
-          minimum: "€65k",
           location_flexibility: "Remote · Hybrid",
           min_amount: 70000,
+          max_amount: 80000,
           currency_code: "EUR",
           period: "year",
         },
@@ -240,10 +236,10 @@ describe("profileWorkSave", () => {
   });
 
   it("saves a first profile", () => {
-    const saved = profileWorkSave({}, page({ salary: salary(null, {}), note: "", minimum: "" }));
+    const saved = profileWorkSave({}, page({ salary: salary(null, {}) }));
     expect(saved).toMatchObject({
       ok: true,
-      profile: { compensation: { target_range: "", minimum: "" } },
+      profile: { compensation: { target_range: "" } },
     });
   });
 });
