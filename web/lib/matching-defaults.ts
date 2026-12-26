@@ -6,7 +6,7 @@
  * `web/lib/resume-extract.ts`) and client components (the profile page).
  *
  * Two entry points:
- *   - `buildMatchingPrefs()` — the manual-entry path. The "Job Matching"
+ *   - `buildMatchingPrefs()` — the manual-entry path. The "Job preferences"
  *     profile section only exposes a handful of fields (target titles,
  *     locations, remote toggle, an "avoid" list); this expands them into the
  *     full 9-field `MatchingPrefs` record.
@@ -218,7 +218,7 @@ function withoutSelfCollisions(avoid: string[], titles: string[]): string[] {
 
 /**
  * Build a full `MatchingPrefs` record from already-clean, discrete inputs —
- * the shape the simplified "Job Matching" profile form collects.
+ * the shape the simplified "Job preferences" profile form collects.
  */
 export function buildMatchingPrefs(input: {
   /** Job titles the candidate wants (drives role_domains, role_nouns, include_titles). */

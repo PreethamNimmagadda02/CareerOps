@@ -465,7 +465,7 @@ export function OnboardingFlow({
     };
   }, [refetchOnboarding]);
 
-  // The Job Matching prefs that scanning needs are derived from the target
+  // The Job preferences that scanning needs are derived from the target
   // roles. If the profile is complete (target roles are a required field) but
   // matching prefs aren't set yet — e.g. the user filled the profile by hand
   // instead of via a résumé — derive and save them so "Find my roles" isn't
@@ -488,7 +488,7 @@ export function OnboardingFlow({
           await refetchOnboarding();
         }
       } catch {
-        /* non-fatal — the Job Matching section still lets them fill this in by hand */
+        /* non-fatal — the Job preferences section still lets them fill this in by hand */
       } finally {
         seedingMatching.current = false;
       }

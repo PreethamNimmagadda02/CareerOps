@@ -82,7 +82,7 @@ describe("validateCandidateReadiness", () => {
   it("flags an empty target_roles.primary list", () => {
     const profile = makeProfile({ target_roles: { primary: [] } });
     const r = validateCandidateReadiness(profile, makeCV());
-    expect(r.missing).toContain("At least one job title you want (Job Matching)");
+    expect(r.missing).toContain("At least one job title you want (Job preferences)");
   });
 
   it("accepts a CV with a summary but no experience", () => {
@@ -129,7 +129,7 @@ describe("validateCandidateReadiness", () => {
     expect(r.missing).toEqual([
       "Full name (Personal Info)",
       "Professional headline (Career Profile)",
-      "At least one job title you want (Job Matching)",
+      "At least one job title you want (Job preferences)",
       "A professional summary or at least one work experience",
       "At least one skill",
     ]);
@@ -164,7 +164,9 @@ describe("validateMatchingReadiness", () => {
   it("reports when matching is missing", () => {
     const r = validateMatchingReadiness(makeProfile({ matching: undefined }));
     expect(r.ok).toBe(false);
-    expect(r.missing).toContain("Job matching preferences (Job Matching section of your profile)");
+    expect(r.missing).toContain(
+      "Job titles and locations (Job preferences section of your profile)",
+    );
   });
 
   it("reports when no role indicator is configured", () => {
@@ -180,7 +182,7 @@ describe("validateMatchingReadiness", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.missing).toContain(
-      "At least one role indicator (Job Matching section — discipline keywords, role nouns, or include titles)",
+      "At least one role indicator (Job preferences section — discipline keywords, role nouns, or include titles)",
     );
   });
 
@@ -204,7 +206,7 @@ describe("validateMatchingReadiness", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.missing).toContain(
-      "At least one preferred location — or allow remote roles (Job Matching section)",
+      "At least one preferred location — or allow remote roles (Job preferences section)",
     );
   });
 

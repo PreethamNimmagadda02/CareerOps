@@ -160,7 +160,7 @@ describe("when the profile isn't ready", () => {
 
   it("still tells the user what is missing", async () => {
     await matchNewPostingsForUser("u1");
-    expect(lines.join("\n")).toContain("❌ Scan blocked — job matching preferences are missing:");
+    expect(lines.join("\n")).toContain("❌ Scan blocked — job preferences are missing:");
     expect(lines).toContain("   • Add at least one job title");
   });
 });

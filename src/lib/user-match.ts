@@ -75,9 +75,9 @@ export async function matchNewPostingsForUser(
   const matchingReadiness = validateMatchingReadiness(profile);
   if (!matchingReadiness.ok) {
     log.error(
-      "❌ Scan blocked — job matching preferences are missing:\n" +
+      "❌ Scan blocked — job preferences are missing:\n" +
         matchingReadiness.missing.map((m) => `   • ${m}`).join("\n") +
-        "\n   Fill in the “Job Matching” section on your profile page, then try again.",
+        "\n   Fill in the “Job preferences” section on your profile page, then try again.",
     );
     return { status: "not_ready", missing: matchingReadiness.missing };
   }

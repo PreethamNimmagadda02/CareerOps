@@ -1,6 +1,6 @@
 /**
- * What the profile page's Job Matching section sends when saved. Pure, so tests can run a save
- * without a browser.
+ * The roles and places of the profile page's Job preferences section, as a save sends them
+ * (`preferences-save.ts`). Pure, so tests can run a save without a browser.
  */
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { buildMatchingPrefs } from "./matching-defaults";
@@ -35,7 +35,7 @@ export function placeError(text: string): string | null {
   return text.trim() === "" || /\p{L}/u.test(text) ? null : PLACE_ERROR;
 }
 
-/** The section's preferences, with a place left in a box added; or the box to fix. */
+/** The roles and places to save, with a place left in a box added; or the box to fix. */
 export function matchingSave({
   titles,
   avoid,

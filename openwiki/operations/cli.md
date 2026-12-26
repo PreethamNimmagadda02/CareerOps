@@ -170,7 +170,7 @@ Disable scanning for a portal.
 npm run portals -- disable --name "Acme Corp"
 ```
 
-There is no command for job titles. Set the ones to find or avoid on the dashboard's Profile page, under **Job Matching**.
+There is no command for job titles. Set the ones to find or avoid on the dashboard's Profile page, under **Job preferences**.
 
 ## Database Maintenance
 
@@ -335,7 +335,7 @@ npm run dynamo:profile
 npm run portals -- add --name "Acme" --url "https://..."
 
 # 6. Start web dashboard, and set your job titles and locations
-#    on the Profile page, under Job Matching
+#    on the Profile page, under Job preferences
 cd web
 npm run dev
 

@@ -47,16 +47,16 @@ const fullCV: CV = {
 beforeEach(() => vi.clearAllMocks());
 
 describe("preflightPipeline — scan", () => {
-  it("allows scan when job matching preferences exist", async () => {
+  it("allows scan when job preferences exist", async () => {
     getProfileMock.mockResolvedValueOnce(fullProfile);
     expect(await preflightPipeline("scan", "user-1")).toBeNull();
   });
 
-  it("blocks scan when the profile has no job matching preferences", async () => {
+  it("blocks scan when the profile has no job preferences", async () => {
     getProfileMock.mockResolvedValueOnce({ ...fullProfile, matching: undefined });
     const msg = await preflightPipeline("scan", "user-1");
     expect(msg).toMatch(/Scan skipped/);
-    expect(msg).toContain("Job matching preferences");
+    expect(msg).toContain("Job preferences");
   });
 
   it("blocks scan when the user allows no locations at all", async () => {

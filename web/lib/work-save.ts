@@ -1,6 +1,6 @@
 /**
- * What the two forms that ask for work preferences send when saved: the profile page's Work section
- * and the onboarding card. Pure, so tests can run a save without a browser. Each returns the
+ * What the two forms that ask for work preferences send when saved: the profile page's Job
+ * preferences section (`preferences-save.ts` adds its roles and places) and the onboarding card. Pure, so tests can run a save without a browser. Each returns the
  * `profile` part of the PATCH body, or the first box down the form to fix and the message to show
  * with it. A country or language typed but not added is added first, as "Add" would.
  */
@@ -96,17 +96,17 @@ function splitPlaces(v: string): string[] {
     .filter(Boolean);
 }
 
-/** The profile page's Work section. */
+/** The profile page's Job preferences section, but for its roles and places. */
 export function profileWorkSave(stored: StoredWork, draft: ProfileWorkDraft): WorkSave {
+  const typed = listsToSave(draft);
+  if (!typed.ok) return typed;
+  const { lists } = typed;
   const salary = compensationToSave(draft.salary, {
     ...stored.compensation,
     target_range: stored.compensation?.target_range ?? "",
     location_flexibility: draft.flexibility,
   });
   if (!salary.ok) return salary;
-  const typed = listsToSave(draft);
-  if (!typed.ok) return typed;
-  const { lists } = typed;
   return {
     ok: true,
     profile: {

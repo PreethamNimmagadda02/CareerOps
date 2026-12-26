@@ -41,7 +41,7 @@ const salary = (edits: Partial<SalaryDraft> | null, stored: StoredWork = STORED)
 });
 const untouched = { value: [], changed: false, text: "" };
 
-/** What the profile page holds when its Work section opens, with `edits` on top. */
+/** What the profile page holds when Job preferences opens for editing, with `edits` on top. */
 const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
   salary: salary(null),
   flexibility: STORED.compensation.location_flexibility,
@@ -189,10 +189,13 @@ describe("text left in a box", () => {
       countries: { ...DE, text: "Narnia" },
       languages: { ...ENGLISH, text: "Klingon" },
     };
-    expect(forms["the profile page"](lists, { from: "lots" })).toMatchObject({ box: "from" });
-    expect(forms["the onboarding card"](lists, { from: "lots" })).toMatchObject({
-      box: "countries",
-    });
+    // Both forms ask for the countries, then the languages, then the salary.
+    for (const send of Object.values(forms)) {
+      expect(send(lists, { from: "lots" })).toMatchObject({ box: "countries" });
+      expect(send({ languages: lists.languages }, { from: "lots" })).toMatchObject({
+        box: "languages",
+      });
+    }
   });
 });
 

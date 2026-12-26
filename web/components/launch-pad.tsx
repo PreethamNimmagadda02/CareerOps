@@ -15,7 +15,7 @@ import type { PipelineCommand } from "@/lib/pipeline";
 
 /**
  * The dashboard collapses `OnboardingState`'s 4 backend gates (profile,
- * keywords, scan, evaluate) into 3 visible steps — "keywords" (Job Matching
+ * keywords, scan, evaluate) into 3 visible steps — "keywords" (Job preferences
  * prefs) is folded into "profile" since both now live on the same profile
  * page, with nothing left on the dashboard to separately manage.
  */
@@ -140,7 +140,7 @@ interface StepView {
 
 function buildSteps(o: OnboardingState, running: PipelineCommand | null): StepView[] {
   const active = runningStep(running);
-  // The backend's "keywords" gate (Job Matching prefs) has no dashboard
+  // The backend's "keywords" gate (Job preferences) has no dashboard
   // surface of its own anymore — it's folded into "profile", so the profile
   // step isn't done (and is the one the user should act on) until both are.
   const uiNextStep = o.nextStep === "keywords" ? "profile" : o.nextStep;
@@ -258,7 +258,7 @@ function StepAction({
           : Sparkles;
   const icon = <StepIcon className="h-3.5 w-3.5" />;
 
-  // Profile (which now also covers Job Matching prefs) is a navigation;
+  // Profile (which now also covers Job preferences) is a navigation;
   // everything else is an in-place action.
   if (step.key === "profile") {
     return (

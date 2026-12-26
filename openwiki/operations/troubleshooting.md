@@ -51,13 +51,13 @@ npm run dynamo:init
 
 ## Scan Issues
 
-### Scan Is Blocked: Job Matching Preferences Are Missing
+### Scan Is Blocked: Job Preferences Are Missing
 
 ```
-❌ Scan blocked — job matching preferences are missing:
+❌ Scan blocked — job preferences are missing:
 ```
 
-**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job Matching**. Then run `npm run scan` again.
+**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ### Scan Fails with "No portals"
 
@@ -90,7 +90,7 @@ curl "https://jobs.ashbyhq.com/acme"
 npm run scan:fallback
 ```
 
-If the portals are fine, look at the job titles, avoided roles and locations on the dashboard's Profile page, under **Job Matching**: they may be too narrow.
+If the portals are fine, look at the job titles, avoided roles and locations on the dashboard's Profile page, under **Job preferences**: they may be too narrow.
 
 ### Browser Crashes During Scan
 
@@ -123,7 +123,7 @@ npm run scan -- --verbose
 # Look for "skipped by title" count
 ```
 
-**Fix:** Add broader job titles, or take words out of "Avoid these roles", on the dashboard's Profile page, under **Job Matching**. Then run `npm run scan` again.
+**Fix:** Add broader job titles, or take words out of "Avoid these roles", on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ## Evaluation Issues
 

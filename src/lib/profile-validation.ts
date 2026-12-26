@@ -40,7 +40,7 @@ export function validateCandidateReadiness(
     if (!filled(profile.narrative?.headline))
       missing.push("Professional headline (Career Profile)");
     if (!profile.target_roles?.primary?.length)
-      missing.push("At least one job title you want (Job Matching)");
+      missing.push("At least one job title you want (Job preferences)");
   }
 
   if (!cv) {
@@ -58,8 +58,8 @@ export function validateCandidateReadiness(
 }
 
 /**
- * The minimum job-matching preferences required before a scan can run.
- * The scan matchers are driven entirely by the profile's "Job Matching"
+ * The minimum job preferences required before a scan can run.
+ * The scan matchers are driven entirely by the profile's "Job preferences"
  * section, so a scan without it would either match nothing or match jobs the
  * candidate cannot take. Requires both a role indicator (so non-target roles
  * are filtered out) and a location indicator (so geographic eligibility is
@@ -75,7 +75,7 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
 
   const m = profile.matching;
   if (!m) {
-    missing.push("Job matching preferences (Job Matching section of your profile)");
+    missing.push("Job titles and locations (Job preferences section of your profile)");
     return { ok: false, missing };
   }
 
@@ -85,13 +85,15 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
     (m.include_titles?.length ?? 0) > 0;
   if (!hasRoleConfig) {
     missing.push(
-      "At least one role indicator (Job Matching section — discipline keywords, role nouns, or include titles)",
+      "At least one role indicator (Job preferences section — discipline keywords, role nouns, or include titles)",
     );
   }
 
   const hasLocationConfig = (m.preferred_locations?.length ?? 0) > 0 || m.remote_ok !== false;
   if (!hasLocationConfig) {
-    missing.push("At least one preferred location — or allow remote roles (Job Matching section)");
+    missing.push(
+      "At least one preferred location — or allow remote roles (Job preferences section)",
+    );
   }
 
   return { ok: missing.length === 0, missing };

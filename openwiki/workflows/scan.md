@@ -7,7 +7,7 @@ The scan workflow discovers relevant jobs across configured company portals and 
 ```
 Postgres (Portal) + DynamoDB (profile)
     ↓
-Load scan targets & job matching preferences
+Load scan targets & job preferences
     ↓
 For each enabled company:
   - Try structured API (Greenhouse, Lever, Ashby, SmartRecruiters,
@@ -107,7 +107,7 @@ npm run portals -- disable --name "CompanyName"
 
 ### Job Titles
 
-Which titles count as a match is part of each user's profile, not a `portals` command. Set it on the dashboard's Profile page, under **Job Matching**:
+Which titles count as a match is part of each user's profile, not a `portals` command. Set it on the dashboard's Profile page, under **Job preferences**:
 - **Job titles you want** — for example "software engineer", "backend engineer"
 - **Avoid these roles** — words that rule a title out, for example "sales", "senior"
 
@@ -143,7 +143,7 @@ These are configurable but not in the current version. Title matching is the pri
 
 ### Location Matching
 
-The scan keeps a job when its location fits your profile's **Job Matching** section:
+The scan keeps a job when its location fits your profile's **Job preferences** section:
 - **Preferred locations** — a city keeps jobs there, a country keeps jobs anywhere in it. With both, the country only keeps jobs whose location names it.
 - **Remote work** — when you allow it, remote jobs are kept too, unless the posting limits them to countries outside your preferred and eligible work locations.
 
@@ -240,14 +240,14 @@ The shortlist (new jobs) are now in Postgres with status **N/A** and ready for e
 
 ## Troubleshooting
 
-### Scan is blocked: job matching preferences are missing
+### Scan is blocked: job preferences are missing
 
 **Error:**
 ```
-❌ Scan blocked — job matching preferences are missing:
+❌ Scan blocked — job preferences are missing:
 ```
 
-**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job Matching**. Then run `npm run scan` again.
+**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ### Scan fails with "No portals in Postgres"
 
@@ -293,7 +293,7 @@ npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 npm run portals -- add --name "Initech" --url "https://boards.greenhouse.io/initech"
 
 # 2. Set the job titles you want (once)
-#    Dashboard → Profile → Job Matching
+#    Dashboard → Profile → Job preferences
 
 # 3. Scan for new jobs (daily or weekly)
 npm run scan:fallback

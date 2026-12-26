@@ -31,11 +31,12 @@ import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights
 import { YourData } from "@/components/your-data";
 import { isComposing } from "@/lib/ime";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
-import { matchingSave, placeError } from "@/lib/matching-save";
+import { placeError } from "@/lib/matching-save";
+import { openRolesAndPlaces, preferencesSave } from "@/lib/preferences-save";
+import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { cn } from "@/lib/utils";
 import { prefillLanguages, savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
-import { profileWorkSave } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
 import type { Profile } from "../../src/lib/profile-store";
 import { profileCountry, profileCurrency } from "../../src/lib/user-locale";
@@ -95,10 +96,8 @@ function hasRoleIndicator(m: MatchingData | undefined): boolean {
 }
 
 function hasLocationIndicator(m: MatchingData | undefined): boolean {
-  return Boolean(
-    m?.preferred_locations?.length ||
-    m?.remote_ok
-  );
+  // Remote counts as allowed until it is turned off, as in the server's check.
+  return Boolean(m?.preferred_locations?.length) || m?.remote_ok !== false;
 }
 
 interface ChecklistItem {
@@ -121,8 +120,8 @@ function buildChecklist(p: ProfileData, c: CvData, resumeKey: string | null): Ch
       done: isFilled(p.narrative?.headline),
     },
     {
-      id: "section-matching",
-      label: "Job matching preferences",
+      id: "section-preferences",
+      label: "Job preferences",
       done: hasRoleIndicator(p.matching) && hasLocationIndicator(p.matching),
     },
     {
@@ -135,18 +134,6 @@ function buildChecklist(p: ProfileData, c: CvData, resumeKey: string | null): Ch
     { id: "section-skills", label: "Skills", done: (c.skills?.length ?? 0) > 0 },
   ];
 }
-
-const SECTION_NAV: { id: string; label: string }[] = [
-  { id: "section-basics", label: "Basics" },
-  { id: "section-career", label: "Career" },
-  { id: "section-work", label: "Preferences" },
-  { id: "section-matching", label: "Job matching" },
-  { id: "section-experience", label: "Experience" },
-  { id: "section-skills", label: "Skills" },
-  { id: "section-education", label: "Education" },
-  { id: "section-projects", label: "Projects" },
-  { id: "section-data", label: "Your data" },
-];
 
 // ── Primitives ─────────────────────────────────────────────────────────────────
 
@@ -411,34 +398,36 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
  * One part of the profile: a panel with its title, its Edit or Save and Cancel, and its fields.
  * Nothing in it is boxed again; groups and repeated entries are parted by space or a hairline.
  */
-function Section({ id, title, badge, editing, saving, onEdit, onSave, onCancel, error, children, description }: {
-  id?: string; title: string; badge?: React.ReactNode; editing: boolean; saving: boolean;
+function Section({ id, title, editing, saving, onEdit, onSave, onCancel, error, children, description, long = false }: {
+  id?: string; title: string; editing: boolean; saving: boolean;
   onEdit: () => void; onSave: () => void; onCancel: () => void; error?: string | null; children: React.ReactNode; description?: string;
+  /** For a form taller than the screen: Save and Cancel are at its end too. */
+  long?: boolean;
 }) {
   const headingId = React.useId();
+  const actions = (
+    <div className="flex items-center gap-2">
+      <Button type="button" size="sm" onClick={onSave} disabled={saving} className="min-w-[5rem]">
+        {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+        {saving ? "Saving…" : "Save"}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={saving}>
+        Cancel
+      </Button>
+    </div>
+  );
   return (
     <section id={id} aria-labelledby={headingId} className={cn("surface scroll-mt-28 p-5 sm:p-6", arriveCls)} style={step(1)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 py-1">
           <h2 id={headingId} className="h-section">{title}</h2>
           {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
-          {badge && <div className="mt-1">{badge}</div>}
         </div>
         {!editing ? (
           <Button type="button" variant="outline" size="sm" onClick={onEdit}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Button type="button" size="sm" onClick={onSave} disabled={saving} className="min-w-[5rem]">
-              {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
-              {saving ? "Saving…" : "Save"}
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={saving}>
-              Cancel
-            </Button>
-          </div>
-        )}
+        ) : actions}
       </div>
       {error && (
         <div role="alert" className="notice-error mt-4 flex items-start gap-2">
@@ -447,15 +436,28 @@ function Section({ id, title, badge, editing, saving, onEdit, onSave, onCancel, 
         </div>
       )}
       <SavingFieldset saving={saving} className="mt-5">{children}</SavingFieldset>
+      {long && editing && <div className="mt-6 border-t border-border/70 pt-5">{actions}</div>}
     </section>
   );
 }
 
 /** A group of fields inside a section, under its own small title. */
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, missing = false, children }: {
+  title: string; children: React.ReactNode;
+  /** Whether a scan is still waiting for something in this group. */
+  missing?: boolean;
+}) {
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {missing && (
+          <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium">
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-ctp-yellow" />
+            Required for scans
+          </span>
+        )}
+      </div>
       {children}
     </div>
   );
@@ -644,15 +646,14 @@ type Project = { name: string; description: string; url: string; highlights: str
 
 // ── section edit states ────────────────────────────────────────────────────
 type SectionKey =
-  | "account" | "personal" | "career" | "work" | "matching"
+  | "account" | "personal" | "career" | "preferences"
   | "experience" | "skills" | "education" | "projects" | "alerts";
 
 const SECTION_LABEL: Record<SectionKey, string> = {
   account: "Account",
   personal: "Personal info",
   career: "Career profile",
-  work: "Work preferences",
-  matching: "Job matching",
+  preferences: "Job preferences",
   experience: "Work experience",
   skills: "Skills",
   education: "Education & certifications",
@@ -691,7 +692,7 @@ export function ProfileView() {
   // career
   const [draftHeadline, setDraftHeadline] = React.useState("");
   const [draftExitStory, setDraftExitStory] = React.useState("");
-  // work
+  // job preferences: right to work, languages, pay and time zone
   const [draftSalary, setDraftSalary] = React.useState<SalaryDraft>({ from: "", to: "", currency: "", period: "year" });
   // The amounts shown may be read from the old salary text, so they are saved only once changed.
   const [draftSalaryChanged, setDraftSalaryChanged] = React.useState(false);
@@ -707,7 +708,7 @@ export function ProfileView() {
   // What is typed in the two chip boxes but not added; a save adds it.
   const [draftCountryText, setDraftCountryText] = React.useState("");
   const [draftLanguageText, setDraftLanguageText] = React.useState("");
-  // matching (drives the job-scan matchers — expanded via buildMatchingPrefs)
+  // job preferences: roles and places (drive the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
   const [draftPrefLocations, setDraftPrefLocations] = React.useState<string[]>([]);
@@ -737,12 +738,12 @@ export function ProfileView() {
 
   React.useEffect(() => { void load(); }, [load]);
 
-  // Deep-link support (e.g. `/profile#section-matching` from the dashboard's
-  // "Adjust keywords" link) — open directly on the linked section instead of
-  // always defaulting to the first one.
+  // Deep-link support (e.g. `/profile#section-data` from the privacy page) —
+  // open directly on the linked section instead of always defaulting to the
+  // first one.
   React.useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (SECTION_NAV.some((s) => s.id === id)) setActiveSection(id);
+    const id = sectionForHash(window.location.hash);
+    if (id) setActiveSection(id);
   }, []);
 
   // Only one section is rendered at a time (tab-style navigation), so each
@@ -816,7 +817,10 @@ export function ProfileView() {
     setDraftExitStory(n.exit_story || cv?.summary || "");
     startEdit("career");
   }
-  function startWork() {
+  function startPreferences() {
+    const roles = openRolesAndPlaces(profile?.matching);
+    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid); setDraftRemoteOk(roles.remoteOk);
+    setDraftPrefLocations(roles.locations.value); setDraftPrefText(roles.locations.text);
     const c = profile?.compensation ?? {}; const l = profile?.location ?? {};
     setDraftSalary(salaryDraft(c, profileCountry(profile), profileCurrency(profile))); setDraftSalaryChanged(false);
     // Flexibility and onsite-availability are now one field — merge them so
@@ -827,20 +831,7 @@ export function ProfileView() {
     setDraftWorkLanguages(prefillLanguages(profile as Profile | null, cv?.languages ?? []));
     setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
     setDraftCountryText(""); setDraftLanguageText("");
-    startEdit("work");
-  }
-  function startMatching() {
-    const m = profile?.matching ?? {};
-    setDraftTitles(m.include_titles ?? []);
-    // Union of exclude_titles/seniority_exclusions — buildMatchingPrefs always
-    // mirrors "avoid" into both, so they're the same list in practice. Prefill
-    // from whatever's already saved so a save that only touches, say,
-    // locations doesn't silently wipe the avoid list back to empty.
-    setDraftAvoid([...new Set([...(m.exclude_titles ?? []), ...(m.seniority_exclusions ?? [])])]);
-    setDraftPrefLocations(m.preferred_locations ?? []);
-    setDraftPrefText("");
-    setDraftRemoteOk(m.remote_ok ?? true);
-    startEdit("matching");
+    startEdit("preferences");
   }
   function startExperience() {
     setDraftExperience((cv?.experience ?? []).map(e => ({ ...e, highlights: [...e.highlights] })));
@@ -868,7 +859,6 @@ export function ProfileView() {
   );
   const completedCount = checklist.filter(i => i.done).length;
   const completionPct = Math.round((completedCount / checklist.length) * 100);
-  const matchingComplete = checklist.find(i => i.id === "section-matching")?.done ?? false;
 
   if (loading) return (
     <div className="mx-auto max-w-3xl animate-fade-in space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
@@ -912,11 +902,15 @@ export function ProfileView() {
   const isSaving = (s: SectionKey) => saving[s] ?? false;
   const sectionError = (s: SectionKey) => errors[s] ?? null;
   // Only this section shows it, and the first country read builds the place tables.
-  const savedSalary = activeSection === "section-work" ? salaryText(p.compensation, profileCountry(p)) : "";
+  const savedSalary = activeSection === "section-preferences" ? salaryText(p.compensation, profileCountry(p)) : "";
   // While editing, the countries follow the country and visa status as typed.
-  const workSources = workCountrySources(activeSection !== "section-work" ? null : (isEditing("work")
+  const workSources = workCountrySources(activeSection !== "section-preferences" ? null : (isEditing("preferences")
     ? { ...p, location: { ...p.location, country: draftCountry, visa_status: draftVisaStatus } }
     : p) as Profile);
+
+  // What a scan still waits for: as typed while editing, as saved otherwise.
+  const rolesMissing = isEditing("preferences") ? draftTitles.length === 0 : !hasRoleIndicator(p.matching);
+  const placesMissing = isEditing("preferences") ? draftPrefLocations.length === 0 && !draftRemoteOk : !hasLocationIndicator(p.matching);
 
   const remoteOption = (on: boolean) => cn(
     "flex min-h-10 flex-1 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97]",
@@ -1041,8 +1035,8 @@ export function ProfileView() {
         </Section>
       )}
 
-      {/* ── Work Preferences ── */}
-      {activeSection === "section-work" && (
+      {/* ── Job preferences ── */}
+      {activeSection === "section-preferences" && (
         <>
         <div className="enter" style={step(1)}>
           <AlertsSwitch
@@ -1051,65 +1045,32 @@ export function ProfileView() {
             onChange={(next) => save("alerts", { alertsEnabled: next })}
           />
         </div>
-        <Section id="section-work" title="Work preferences"
-          editing={isEditing("work")} saving={isSaving("work")} error={sectionError("work")}
-          onEdit={startWork}
+        <Section id="section-preferences" title="Job preferences" long
+          description="What we search for, and what we check each job against."
+          editing={isEditing("preferences")} saving={isSaving("preferences")} error={sectionError("preferences")}
+          onEdit={startPreferences}
           onSave={() => {
-            const work = profileWorkSave(p, {
-              salary: { value: draftSalary, changed: draftSalaryChanged },
-              flexibility: draftLocFlex,
-              timezone: draftTimezone, country: draftCountry, visaStatus: draftVisaStatus,
-              countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged, text: draftCountryText },
-              languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged, text: draftLanguageText },
+            const saved = preferencesSave(p, {
+              roles: {
+                titles: draftTitles,
+                avoid: draftAvoid,
+                remoteOk: draftRemoteOk,
+                locations: { value: draftPrefLocations, text: draftPrefText },
+              },
+              work: {
+                salary: { value: draftSalary, changed: draftSalaryChanged },
+                flexibility: draftLocFlex,
+                timezone: draftTimezone, country: draftCountry, visaStatus: draftVisaStatus,
+                countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged, text: draftCountryText },
+                languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged, text: draftLanguageText },
+              },
             });
-            if (!work.ok) { refuse("work", work); return; }
-            void save("work", { profile: work.profile });
+            if (!saved.ok) { refuse("preferences", saved); return; }
+            void save("preferences", { profile: saved.profile });
           }}
-          onCancel={() => cancelEdit("work")}>
+          onCancel={() => cancelEdit("preferences")}>
           <div className="space-y-6">
-            <Group title="Compensation">
-              {isEditing("work")
-                ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
-                : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
-            </Group>
-            <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
-            <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
-            <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-3">
-              <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
-              <Field label="Country" value={isEditing("work") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("work")} onChange={setDraftCountry} placeholder="Country you live in" />
-              <Field label="Visa status" value={isEditing("work") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("work")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" />
-            </div>
-            <Field label="Remote / location flexibility" value={isEditing("work") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("work")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
-          </div>
-        </Section>
-        </>
-      )}
-
-      {/* ── Job Matching ── */}
-      {activeSection === "section-matching" && (
-        <Section id="section-matching" title="Job matching"
-          badge={!matchingComplete && (
-            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium">
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-ctp-yellow" />
-              Required for scans
-            </span>
-          )}
-          editing={isEditing("matching")} saving={isSaving("matching")} error={sectionError("matching")}
-          onEdit={startMatching}
-          onSave={() => {
-            const saved = matchingSave({
-              titles: draftTitles,
-              avoid: draftAvoid,
-              remoteOk: draftRemoteOk,
-              locations: { value: draftPrefLocations, text: draftPrefText },
-              eligible: p.matching?.eligible_locations ?? [],
-            });
-            if (!saved.ok) { refuse("matching", saved); return; }
-            void save("matching", { profile: { matching: saved.matching } });
-          }}
-          onCancel={() => cancelEdit("matching")}>
-          <div className="space-y-6">
-            {!matchingComplete && !isEditing("matching") && (
+            {(rolesMissing || placesMissing) && !isEditing("preferences") && (
               <div className="notice-warn flex items-start gap-2.5">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ctp-yellow" />
                 <span>Scans are blocked until you&apos;ve added at least one job title and one location — or allowed remote roles.</span>
@@ -1117,10 +1078,10 @@ export function ProfileView() {
             )}
 
             {/* ── Roles ── */}
-            <Group title="Roles">
-              <ChipsField label="Job titles you want" values={isEditing("matching") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("matching")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" hint={TITLES_HINT} />
-              <ChipsField label="Avoid these roles" values={isEditing("matching") ? draftAvoid : [...new Set([...(p.matching?.exclude_titles ?? []), ...(p.matching?.seniority_exclusions ?? [])])]} editing={isEditing("matching")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" autocomplete="job-titles" />
-              {!isEditing("matching") && (p.matching?.include_titles?.length ?? 0) > 0 && (
+            <Group title="Roles" missing={rolesMissing}>
+              <ChipsField label="Job titles you want" values={isEditing("preferences") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("preferences")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" hint={TITLES_HINT} />
+              <ChipsField label="Avoid these roles" values={isEditing("preferences") ? draftAvoid : openRolesAndPlaces(p.matching).avoid} editing={isEditing("preferences")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" autocomplete="job-titles" />
+              {!isEditing("preferences") && (p.matching?.include_titles?.length ?? 0) > 0 && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Both lists are inferred from your résumé — edit them to add anything we missed.
                 </p>
@@ -1129,13 +1090,13 @@ export function ProfileView() {
 
             {/* ── Location ── */}
             <div className="border-t border-border/70 pt-6">
-              <Group title="Location">
-                <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
+              <Group title="Location" missing={placesMissing}>
+                <ChipsField label="Preferred locations" values={isEditing("preferences") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("preferences")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
 
                 {/* Remote: one of two choices while editing, a plain value otherwise */}
                 <div className="space-y-2">
                   <span className="label block">Remote work</span>
-                  {isEditing("matching") ? (
+                  {isEditing("preferences") ? (
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <button
                         type="button"
@@ -1162,10 +1123,36 @@ export function ProfileView() {
                     </p>
                   )}
                 </div>
+                <Field label="Anything else about location" helpText={isEditing("preferences") ? "(optional — used to score a job, never to hide one)" : undefined} value={isEditing("preferences") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("preferences")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
+              </Group>
+            </div>
+
+            {/* ── Right to work and languages: the countries follow the two boxes above them ── */}
+            <div className="border-t border-border/70 pt-6">
+              <Group title="Right to work and languages">
+                <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+                  <Field label="Country you live in" value={isEditing("preferences") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("preferences")} onChange={setDraftCountry} placeholder="e.g. Canada" />
+                  <Field label="Visa status" value={isEditing("preferences") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("preferences")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" />
+                </div>
+                <WorkCountriesField value={isEditing("preferences") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("preferences")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
+                <WorkLanguagesField value={isEditing("preferences") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("preferences")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
+              </Group>
+            </div>
+
+            {/* ── Pay and time zone ── */}
+            <div className="border-t border-border/70 pt-6">
+              <Group title="Pay and time zone">
+                <div className={cn("grid grid-cols-1 gap-x-6 gap-y-5", !isEditing("preferences") && "sm:grid-cols-2")}>
+                  {isEditing("preferences")
+                    ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
+                    : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
+                  <Field label="Time zone" value={isEditing("preferences") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("preferences")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
+                </div>
               </Group>
             </div>
           </div>
         </Section>
+        </>
       )}
 
       {/* ── CV: Experience ── */}

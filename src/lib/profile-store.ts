@@ -41,7 +41,7 @@ export interface TargetRoles {
    * `deriveMatchingDefaults`. It is NOT the live list: `buildMatchingPrefs`
    * filters it (dropping keywords that collide with the candidate's own
    * titles) into `MatchingPrefs.exclude_titles`, and that is what the scan
-   * honours and what the "Avoid these roles" field in the Job Matching UI
+   * honours and what the "Avoid these roles" field in the Job preferences UI
    * reads and writes. Re-deriving matching from this field would discard any
    * edit the user made there, so read `matching.exclude_titles` when you want
    * to know what is actually being excluded.
@@ -77,7 +77,7 @@ export interface LocationPrefs {
 }
 
 /**
- * Per-user job-matching preferences consumed by the scan matchers
+ * Per-user job preferences consumed by the scan matchers
  * (src/lib/matching.ts). Every list is a set of plain keywords/phrases that
  * are compiled into case-insensitive word-boundary regexes at scan time, so
  * each user's scan is driven entirely by their own profile — nothing is

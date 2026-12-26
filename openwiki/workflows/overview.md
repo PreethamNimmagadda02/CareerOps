@@ -42,7 +42,7 @@ npm run scan:fallback # API + Playwright browser fallback
 
 **Configuration:**
 - **Scan targets** (portals) → `npm run portals -- list|add|update|delete`
-- **Job titles** (wanted and avoided) → the dashboard's Profile page, under Job Matching
+- **Job titles** (wanted and avoided) → the dashboard's Profile page, under Job preferences
 
 **See:** [Full Scan Workflow Guide](./scan.md)
 
@@ -167,7 +167,7 @@ All workflows are scoped to a user:
 
 This means:
 - Multiple users can run CLI pipelines independently (each gets their own email)
-- Each user has their own applications, job matching preferences, and reports
+- Each user has their own applications, job preferences, and reports
 - The web dashboard filters all data by logged-in user
 
 ---
@@ -208,7 +208,7 @@ See `/modes/scan.md`, `/modes/batch.md`, etc. for Claude Code workflow guidance.
 
 - Check Postgres connectivity: `npm run portals -- list`
 - Check that at least one company portal is enabled
-- Check that the profile has at least one job title you want (Profile page, Job Matching)
+- Check that the profile has at least one job title you want (Profile page, Job preferences)
 - Check Playwright installation: `npx playwright install chromium`
 
 ### Evaluate Fails

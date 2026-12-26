@@ -108,7 +108,7 @@ export interface ExtractionResult {
 // until there is at least one role indicator AND one location indicator.
 // Rather than asking the LLM to invent keyword lists — unreliable and hard to
 // validate — defaults are derived deterministically in `./matching-defaults`
-// (shared with the manual "Job Matching" form) from fields the LLM already
+// (shared with the manual "Job preferences" form) from fields the LLM already
 // extracts reliably (target_roles, candidate/location). See that module for
 // details; `deriveMatchingDefaults` is re-exported above for callers of this
 // module (and existing tests).

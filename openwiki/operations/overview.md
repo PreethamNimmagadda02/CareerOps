@@ -267,7 +267,7 @@ npm run portals -- list
 # Should show at least one enabled portal
 ```
 
-Also check the job titles, avoided roles and locations on the dashboard's Profile page, under **Job Matching**.
+Also check the job titles, avoided roles and locations on the dashboard's Profile page, under **Job preferences**.
 
 **Fix:**
 ```bash

@@ -12,7 +12,7 @@ const draft = (edits: Partial<MatchingDraft> = {}): MatchingDraft => ({
   ...edits,
 });
 
-describe("what the Job Matching section saves", () => {
+describe("the roles and places Job preferences saves", () => {
   const built = (locations: string[], eligibleLocations: string[]) => ({
     ok: true,
     matching: buildMatchingPrefs({

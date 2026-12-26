@@ -13,7 +13,7 @@ import { LOCATION_SAMPLES } from "./helpers/location-samples.js";
 
 /**
  * A prefs fixture equivalent to what a candidate would enter in the
- * "Job Matching" section of their profile (here: an entry-level engineer
+ * "Job preferences" section of their profile (here: an entry-level engineer
  * based in India, open to remote).
  */
 const PREFS: MatchingPrefs = normalizeMatchingPrefs({

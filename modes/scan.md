@@ -29,7 +29,7 @@ Postgres is the **single source of truth** — there is no `portals.yml`. Manage
 The DB contains:
 - `Portal` table: name, `careersUrl` for direct navigation, optional `api` (Greenhouse), `scanMethod`, `scanQuery`, `notes`, `enabled`
 
-Which job titles count isn't in Postgres and has no command. The user sets it on the dashboard's Profile page, under **Job Matching** ("Job titles you want" and "Avoid these roles"). It is stored in their DynamoDB profile, as `matching`.
+Which job titles count isn't in Postgres and has no command. The user sets it on the dashboard's Profile page, under **Job preferences** ("Job titles you want" and "Avoid these roles"). It is stored in their DynamoDB profile, as `matching`.
 
 ## Discovery strategy (4 levels)
 
@@ -202,5 +202,5 @@ Every company in `tracked_companies` must have a `careers_url` — the direct UR
 - **ALWAYS set `careers_url`** when adding a new company: `npm run portals -- add --name "X" --url "https://..."`
 - Disable noisy portals: `npm run portals -- disable --name "X"`
 - Fix a broken URL: `npm run portals -- update --name "X" --url "https://..."`
-- Job titles to find or avoid aren't portal settings: change them on the dashboard's Profile page, under **Job Matching**
+- Job titles to find or avoid aren't portal settings: change them on the dashboard's Profile page, under **Job preferences**
 - Companies change ATS platforms — verify `careers_url` periodically and update in Postgres

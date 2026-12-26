@@ -24,9 +24,9 @@ exports[`browser-checks only untracked shortlisted jobs with --fallback 1`] = `
 
 exports[`exits 1 and writes nothing when matching preferences are missing 1`] = `
 [
-  "❌ Scan blocked — job matching preferences are missing:",
+  "❌ Scan blocked — job preferences are missing:",
   "   • Add at least one job title",
-  "   Fill in the “Job Matching” section on your profile page, then try again.",
+  "   Fill in the “Job preferences” section on your profile page, then try again.",
 ]
 `;
 

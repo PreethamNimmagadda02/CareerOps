@@ -71,7 +71,7 @@ npm run portals -- list
 npm run portals -- add --name "Acme Corp" --url "https://jobs.acme.com"
 ```
 
-Then set the job titles and locations you want (required for scanning) on the dashboard's Profile page, under **Job Matching**.
+Then set the job titles and locations you want (required for scanning) on the dashboard's Profile page, under **Job preferences**.
 
 ### 3. Run the Pipeline
 
@@ -289,7 +289,7 @@ See `.env.example` for all options and defaults.
 
 ## Troubleshooting & Support
 
-- **Scan fails with "job matching preferences are missing"** → Add a job title and a location on the dashboard's Profile page, under **Job Matching**
+- **Scan fails with "job preferences are missing"** → Add a job title and a location on the dashboard's Profile page, under **Job preferences**
 - **LLM evaluation fails** → Check `OPENCODE_API_KEY` or `NVIDIA_API_KEY` is set and valid
 - **Web dashboard won't start** → Ensure `cd web && npm install` was run; check `AUTH_SECRET` and `DATABASE_URL`
 - **Docker services won't start** → Run `docker compose down && docker compose up -d` to reset
