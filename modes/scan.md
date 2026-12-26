@@ -16,7 +16,7 @@ Agent(
 
 ## Configuration
 
-Postgres is the **single source of truth** — there is no `portals.yml`. Manage scan targets with:
+Postgres is the **single source of truth** — no YAML file holds them. Manage scan targets with:
 
 | Action | Command |
 |--------|---------|
@@ -27,7 +27,9 @@ Postgres is the **single source of truth** — there is no `portals.yml`. Manage
 | Enable / disable | `npm run portals -- enable|disable --name "Acme"` |
 
 The DB contains:
-- `Portal` table: name, `careersUrl` for direct navigation, optional `api` (Greenhouse), `scanMethod`, `scanQuery`, `notes`, `enabled`
+- `Portal` table: name, `careersUrl` for direct navigation, optional `api` (Greenhouse), optional `employerName` (for visa-sponsor lookups), `enabled`
+
+Below, `tracked_companies` means the enabled rows of this table, and `careers_url` means its `careersUrl`. No search queries are stored: for `search_queries`, build `site:` searches from the job titles in the profile's `matching`. Likewise `scan_query` means a `site:` search for that one company.
 
 Which job titles count isn't in Postgres and has no command. The user sets it on the dashboard's Profile page, under **Job preferences** ("Job titles you want" and "Avoid these roles"). It is stored in their DynamoDB profile, as `matching`.
 

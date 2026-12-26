@@ -2,7 +2,7 @@
 
 ## Full pipeline
 
-1. Read `cv.md` as the source of truth
+1. Run `npm run dynamo:cv` for the CV (DynamoDB is the source of truth)
 2. Ask the user for the JD if it's not in context (text or URL)
 3. Extract 15-20 keywords from the JD
 4. Detect the JD language → CV language (EN default)

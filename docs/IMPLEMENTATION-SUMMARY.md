@@ -1,6 +1,8 @@
 # Career-Ops: Implementation Summary
 
 > Generated: 2026-04-07 — Full system analysis and working documentation.
+>
+> **Historical.** This describes the original command-line agent. Storage and scan settings below were updated to match today's code; the rest was not, and it names scripts, modes and `batch/` files that are no longer in the repository. For the current platform, read [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -17,9 +19,9 @@
 | PDF Engine | Playwright (Chromium headless) → HTML template → PDF |
 | Scanner | Playwright (browser automation) + WebSearch + API calls |
 | Batch | `claude -p` pipe mode (headless parallel workers) |
-| Persistence | Postgres (Prisma `Application` table) + Nextcloud (WebDAV `CareerOps-Reports/`) |
-| Data Layer | Postgres rows, YAML config, Nextcloud-hosted reports |
-| Config | YAML (profile, portals, states) |
+| Persistence | Postgres (Prisma `Application` table) + MinIO, or S3 in production (`Reports/<userId>/`) |
+| Data Layer | Postgres rows (applications, scan targets), DynamoDB (CV, profile), reports in MinIO |
+| Config | YAML profile, loaded into DynamoDB with `npm run dynamo:init` |
 
 ### GitHub Copilot Compatibility Layer
 
@@ -67,9 +69,9 @@ Copilot uses the same `modes/*.md`, `cv.md`, `config/profile.yml`, and pipeline 
 ┌────────────────────────────▼────────────────────────────────────┐
 │                     DATA LAYER                                  │
 │   cv.md (canonical CV)          config/profile.yml (identity)   │
-│   article-digest.md (proofs)    portals.yml (scanner config)    │
+│   article-digest.md (proofs)    Postgres (Portal table)         │
 │   Postgres (Application table)  data/pipeline.md (inbox)        │
-│   data/scan-history.tsv         Nextcloud (CareerOps-Reports/)  │
+│   data/scan-history.tsv         MinIO (Reports/<userId>/)       │
 │   output/*.pdf (generated CVs)  interview-prep/story-bank.md   │
 │   templates/states.yml          templates/cv-template.html      │
 │   batch/batch-state.tsv         (tracker CLI: npm run tracker)  │
@@ -80,7 +82,7 @@ Copilot uses the same `modes/*.md`, `cv.md`, `config/profile.yml`, and pipeline 
 
 | Layer | Files | Rule |
 |-------|-------|------|
-| **User Layer** | cv.md, config/profile.yml, modes/_profile.md, article-digest.md, portals.yml, data/*, Postgres (Application table), Nextcloud (CareerOps-Reports/), output/*, interview-prep/* | NEVER auto-updated; personalization goes here |
+| **User Layer** | cv.md, config/profile.yml, modes/_profile.md, article-digest.md, data/*, Postgres (Application and Portal tables), DynamoDB (CV, profile), MinIO (reports), output/*, interview-prep/* | NEVER auto-updated; personalization goes here |
 | **System Layer** | modes/_shared.md, all mode files, CLAUDE.md, *.mjs scripts, templates/*, batch/*, docs/* | Safe to auto-update; DON'T put user data here |
 
 ---
@@ -158,7 +160,7 @@ Every offer evaluation produces exactly 6 blocks:
 
 **Flow:** Execute all 3 levels → merge → dedup against scan-history.tsv + Postgres (`npm run tracker -- list --json`) + pipeline.md → filter by title keywords → add new offers to pipeline.md.
 
-**Configuration:** `portals.yml` (45+ pre-configured companies: Anthropic, OpenAI, Mistral, ElevenLabs, Retool, Vercel, etc.)
+**Configuration:** the Postgres `Portal` table, managed with `npm run portals` and seeded from `scripts/portals.json` (780 companies). Job titles and locations come from the profile's Job preferences.
 
 ---
 
@@ -190,12 +192,12 @@ Claude Conductor (claude --chrome)
   ├─ Chrome: navigate portals, read DOM live
   │
   ├─ Offer 1 → claude -p worker (batch-prompt.md)
-  │              → Nextcloud report + PDF + Postgres row (tracker -- save)
+  │              → MinIO report + PDF + Postgres row (tracker -- save)
   │
   ├─ Offer 2 → claude -p worker
-  │              → Nextcloud report + PDF + Postgres row (tracker -- save)
+  │              → MinIO report + PDF + Postgres row (tracker -- save)
   │
-  └─ Finish: npm run tracker -- save per offer → Postgres + Nextcloud
+  └─ Finish: npm run tracker -- save per offer → Postgres + MinIO
 ```
 
 - **Conductor:** Uses `claude --chrome` to navigate portals and extract JDs in real-time
@@ -211,8 +213,8 @@ Claude Conductor (claude --chrome)
 | Script | Purpose | Key Logic |
 |--------|---------|-----------|
 | `generate-pdf.mjs` | HTML → PDF via Chromium | Playwright headless, font resolution, page counting |
-| `npm run tracker -- save` | Report → Nextcloud + Postgres row | Uploads to `CareerOps-Reports/`, inserts `Application` row, status validation |
-| `npm run tracker -- update` | Status change on existing row | Updates Postgres `Application` status/notes |
+| `npm run tracker -- save` | Report → MinIO + Postgres row | Uploads to `Reports/<userId>/`, inserts `Application` row, status validation |
+| `npm run tracker -- update` | Status change on existing row | Updates Postgres `Application` status, score or PDF flag |
 | `npm run tracker -- list` | List tracked applications | Reads Postgres (`--json` for machine output) |
 | `dedup-tracker.mjs` | Remove duplicates | Group by normalized company+role, keep highest score |
 | `verify-pipeline.mjs` | Health check (7 checks) | Status validation, report links, score format |
@@ -223,16 +225,16 @@ Claude Conductor (claude --chrome)
 
 ## 9. Tracker CLI (Pipeline Browser)
 
-Applications live in Postgres (Prisma `Application` table) and reports live in Nextcloud (`CareerOps-Reports/`). The tracker CLI (`src/cli/tracker.ts`) is the single interface for persisting and browsing the pipeline.
+Applications live in Postgres (Prisma `Application` table) and reports live in MinIO (`Reports/<userId>/`). The tracker CLI (`src/cli/tracker.ts`) is the single interface for persisting and browsing the pipeline.
 
 | Command | Purpose |
 |---------|---------|
-| `npm run tracker -- save` | Upload the report to Nextcloud and insert the Postgres `Application` row |
+| `npm run tracker -- save` | Upload the report to MinIO and insert the Postgres `Application` row |
 | `npm run tracker -- add` | Insert a new Postgres `Application` row (no report upload) |
-| `npm run tracker -- update` | Update status/notes on an existing Postgres row |
+| `npm run tracker -- update` | Update status, score or PDF flag on an existing Postgres row |
 | `npm run tracker -- list` | List tracked applications from Postgres (`--json` for machine output) |
 
-**Features:** Filter by status, sort by score/date/company, and query report links directly from Postgres; reports are fetched from Nextcloud on demand.
+**Features:** Filter by status, sort by score/date/company, and query report links directly from Postgres; reports are fetched from MinIO on demand.
 
 ---
 
@@ -259,8 +261,8 @@ Source: `templates/states.yml`
 
 1. **CV** — Create `cv.md` (paste, LinkedIn URL, or tell experience)
 2. **Profile** — Fill `config/profile.yml` (name, email, location, target roles, salary)
-3. **Portals** — Copy `portals.yml` from template, customize keywords
-4. **Tracker** — Provision Postgres (Prisma `Application` table) and Nextcloud (`CareerOps-Reports/`) credentials
+3. **Portals** — Run `npm run portals -- import scripts/portals.json`; set job titles on the dashboard's Profile page
+4. **Tracker** — Provision Postgres (Prisma `Application` table) and MinIO (reports) credentials
 5. **Deep Learning** — Proactive questions about superpowers, deal-breakers, achievements
 6. **Ready** — Confirm setup, suggest automation (recurring scans)
 
@@ -295,7 +297,6 @@ Career-ops/
 ├── package.json                       # Node deps (playwright)
 ├── cv.md                              # [USER] Canonical CV
 ├── article-digest.md                  # [USER] Proof points (optional)
-├── portals.yml                        # [USER] Scanner config
 │
 ├── config/
 │   ├── profile.example.yml            # Template for profile
@@ -325,7 +326,8 @@ Career-ops/
 │   └── scan-history.tsv               # [USER] Scanner dedup
 │
 │   # Applications → Postgres (Prisma Application table)
-│   # Reports      → Nextcloud (WebDAV CareerOps-Reports/)
+│   # Scan targets → Postgres (Prisma Portal table)
+│   # Reports      → MinIO / S3 (Reports/<userId>/)
 ├── output/                            # [USER] Generated PDFs
 ├── jds/                               # [USER] Saved JD texts
 ├── interview-prep/
@@ -333,8 +335,7 @@ Career-ops/
 │
 ├── templates/
 │   ├── cv-template.html               # PDF HTML template (23 placeholders)
-│   ├── states.yml                     # Canonical status definitions
-│   └── portals.example.yml            # Portal config template (45+ companies)
+│   └── states.yml                     # Canonical status definitions
 │
 ├── batch/
 │   ├── batch-prompt.md                # Self-contained worker prompt

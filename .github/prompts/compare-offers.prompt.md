@@ -23,4 +23,4 @@ Read the full comparison instructions from `modes/ofertas.md` and execute them.
 | Time to offer | 5% |
 | Culture signals | 5% |
 
-Read existing evaluation reports from Nextcloud (`CareerOps-Reports/`) for the offers being compared. Output a ranked comparison with recommendation.
+Find the offers with `npm run tracker -- list --json` and read each report from its `reportUrl`. If a report can't be opened (the production S3 bucket is private), ask the user to paste it from the dashboard. Output a ranked comparison with recommendation.

@@ -11,17 +11,19 @@ Claude Conductor (claude --chrome --dangerously-skip-permissions)
   │  Reads the DOM directly — the user sees everything in real time
   │
   ├─ Role 1: reads JD from the DOM + URL
-  │    └─► claude -p worker → report→Nextcloud + row→Postgres (npm run tracker -- save) + PDF
+  │    └─► claude -p worker → report→MinIO + row→Postgres (npm run tracker -- save) + PDF
   │
   ├─ Role 2: click next, reads JD + URL
-  │    └─► claude -p worker → report→Nextcloud + row→Postgres (npm run tracker -- save) + PDF
+  │    └─► claude -p worker → report→MinIO + row→Postgres (npm run tracker -- save) + PDF
   │
-  └─ End: summary (each worker already persisted to Postgres + Nextcloud)
+  └─ End: summary (each worker already persisted to Postgres + MinIO)
 ```
 
 Each worker is a child `claude -p` with a clean 200K-token context. The conductor only orchestrates.
 
 ## Files
+
+The `batch/` scripts and prompt below aren't in this repository. Without them, process the roles one at a time.
 
 ```
 batch/
@@ -32,7 +34,7 @@ batch/
   logs/                         # One log per role (gitignored)
 ```
 
-Each worker persists directly to Postgres + Nextcloud via `npm run tracker -- save` (no TSV merge).
+Each worker persists directly to Postgres + MinIO via `npm run tracker -- save` (no TSV merge).
 
 ## Mode A: Conductor --chrome
 
@@ -42,18 +44,18 @@ Each worker persists directly to Postgres + Nextcloud via `npm run tracker -- sa
 4. **For each pending URL**:
    a. Chrome: click the role → read the JD text from the DOM
    b. Save the JD to `/tmp/batch-jd-{id}.txt`
-   c. Compute the next sequential REPORT_NUM
+   c. Leave the report number to `npm run tracker -- save`, which assigns the next one
    d. Run via Bash:
       ```bash
       claude -p --dangerously-skip-permissions \
         --append-system-prompt-file batch/batch-prompt.md \
-        "Process this role. URL: {url}. JD: /tmp/batch-jd-{id}.txt. Report: {num}. ID: {id}"
+        "Process this role. URL: {url}. JD: /tmp/batch-jd-{id}.txt. ID: {id}"
       ```
-   e. Update `batch-state.tsv` (completed/failed + score + report_num)
-   f. Log to `logs/{report_num}-{id}.log`
+   e. Update `batch-state.tsv` (completed/failed + score + the report number `save` printed)
+   f. Log to `logs/{id}.log`
    g. Chrome: go back → next role
 5. **Pagination**: If there are no more roles → click "Next" → repeat
-6. **End**: summary. Each worker already persisted its report to Nextcloud and its row to Postgres via `npm run tracker -- save` (no merge to `applications.md`).
+6. **End**: summary. Each worker already persisted its report to MinIO and its row to Postgres via `npm run tracker -- save` (no merge to `applications.md`).
 
 ## Mode B: Standalone script
 
@@ -88,7 +90,7 @@ id	url	status	started_at	completed_at	report_num	score	error	retries
 Each worker receives `batch-prompt.md` as the system prompt. It is self-contained.
 
 The worker produces:
-1. Report → Nextcloud + row → Postgres via `npm run tracker -- save --company X --role Y --url U --score N --file /tmp/eval-{id}.md`
+1. Report → MinIO + row → Postgres via `npm run tracker -- save --company X --role Y --url U --score N --status Evaluated --file /tmp/eval-{id}.md`
 2. PDF in `output/`
 3. Result JSON on stdout
 
@@ -101,4 +103,4 @@ The worker produces:
 | Portal changes layout | Conductor reasons over the HTML, adapts |
 | Worker crashes | Conductor marks `failed`, next. Retry with `--retry-failed` |
 | Conductor dies | Re-run → reads state → skip completed |
-| PDF fails | Report is already in Nextcloud + row in Postgres. PDF stays pending (`--pdf ❌`) |
+| PDF fails | Report is already in MinIO + row in Postgres. PDF stays pending (`--pdf ❌`) |

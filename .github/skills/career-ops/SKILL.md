@@ -58,7 +58,8 @@ Before executing any command, verify these files exist:
 1. `cv.md` — if missing, guide user to create it
 2. `config/profile.yml` — if missing, copy from `config/profile.example.yml` and guide user
 3. `modes/_profile.md` — if missing, copy from `modes/_profile.template.md`
-4. `portals.yml` — if missing, copy from `templates/portals.example.yml`
-5. Postgres (`Application` table) + Nextcloud (`CareerOps-Reports/`) — verify connectivity via `npm run tracker -- list`
+4. Scan targets — run `npm run portals -- count`; if there are none, run `npm run portals -- import scripts/portals.json`
+5. Postgres (`Application` table) — verify connectivity via `npm run tracker -- list`
+6. MinIO (reports) — check the `MINIO_*` values in `.env` and that `docker compose ps minio` shows it healthy
 
 If any are missing, enter onboarding mode (see `CLAUDE.md` onboarding section).

@@ -22,20 +22,20 @@ Use the CLI commands below to fetch the live data before every evaluation.
 
 > To update CV or profile data: use `patchCV()` / `patchProfile()` in `src/lib/cv-store.ts` and `src/lib/profile-store.ts`, or re-seed with `npm run dynamo:init`.
 
-## Persistence (Postgres + Nextcloud)
+## Persistence (Postgres + MinIO)
 
-**Applications live in Postgres. Reports live in Nextcloud.** NEVER write `data/applications.md` or files under `reports/`.
+**Applications live in Postgres. Reports live in MinIO (S3 in production).** NEVER write `data/applications.md` or files under `reports/`.
 
-Persist everything through the `tracker` CLI (it talks to Postgres + Nextcloud for you):
+Persist everything through the `tracker` CLI (it talks to Postgres and MinIO for you):
 
 | Action | Command |
 |--------|---------|
 | List/read applications | `npm run tracker -- list` (add `--json` for machine-readable) |
-| Save an evaluation (report → Nextcloud + row → Postgres) | `npm run tracker -- save --company "X" --role "Y" --url "U" --score 4.5 --file /tmp/eval.md` |
+| Save an evaluation (report → MinIO + row → Postgres) | `npm run tracker -- save --company "X" --role "Y" --url "U" --score 4.5 --status Evaluated --file /tmp/eval.md` |
 | Add a row only | `npm run tracker -- add --company "X" --role "Y" [--score --status --pdf]` |
-| Update a row | `npm run tracker -- update --id N [--status Aplicado --score 4.5/5 --pdf ✅]` |
+| Update a row | `npm run tracker -- update --id <uuid> [--status Applied --score 4.5/5 --pdf ✅]` |
 
-`save` is the post-evaluation one-shot: write the A–F report body to a temp file (e.g. `/tmp/eval.md`) and pass it via `--file` (or pipe it via stdin). The CLI adds the canonical header, uploads to Nextcloud, inserts the Postgres row, and links them. Requires `DATABASE_URL`, `NEXTCLOUD_URL`, `NEXTCLOUD_USER`, `NEXTCLOUD_PASSWORD` in `.env`.
+`save` is the post-evaluation one-shot: write the A–F report body to a temp file (e.g. `/tmp/eval.md`) and pass it via `--file` (or pipe it via stdin). The CLI adds the canonical header, uploads to MinIO, inserts the Postgres row, and links them. Always pass `--status`, with a value from `AppStatus` in `prisma/schema.prisma`. The `<uuid>` for `update` is the `num` field in `list --json`. Requires `DATABASE_URL`, `CAREER_OPS_USER_EMAIL`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` and `MINIO_BUCKET` in `.env`.
 
 **RULE: NEVER hardcode metrics from proof points.** Fetch them from DynamoDB (`npm run dynamo:cv`) + article-digest.md at evaluation time.
 **RULE: For article/project metrics, article-digest.md takes precedence over DynamoDB CV.**
@@ -89,7 +89,7 @@ After detecting archetype, read `modes/_profile.md` for the user's specific fram
 6. Generate a PDF without reading the JD first
 7. Use corporate-speak
 8. Ignore the tracker (every evaluated offer gets registered)
-9. Write `data/applications.md` or files in `reports/` — applications go to Postgres and reports go to Nextcloud, both via the `tracker` CLI
+9. Write `data/applications.md` or files in `reports/` — applications go to Postgres and reports go to MinIO, both via the `tracker` CLI
 
 ### ALWAYS
 
@@ -103,7 +103,7 @@ After detecting archetype, read `modes/_profile.md` for the user's specific fram
 7. Be direct and actionable -- no fluff
 8. Native tech English for generated text. Short sentences, action verbs, no passive voice.
 8b. Case study URLs in PDF Professional Summary (recruiter may only read this).
-9. **Persist via the `tracker` CLI** -- NEVER edit `applications.md` or write into `reports/`. Use `npm run tracker -- save|add|update` (Postgres + Nextcloud).
+9. **Persist via the `tracker` CLI** -- NEVER edit `applications.md` or write into `reports/`. Use `npm run tracker -- save|add|update` (Postgres + MinIO).
 10. **Include `**URL:**` in every report header.**
 
 ### Tools
@@ -116,7 +116,7 @@ After detecting archetype, read `modes/_profile.md` for the user's specific fram
 | Bash | `npm run dynamo:cv` → CV markdown; `npm run dynamo:profile` → profile YAML |
 | Read | _profile.md, article-digest.md, cv-template.html |
 | Write | Temporary HTML for PDF, temp report body (e.g. `/tmp/eval.md`) — NEVER applications.md or reports/*.md |
-| Bash | `npm run tracker -- save\|add\|update\|list` (Postgres + Nextcloud); `npm run pdf -- <input.html> <output.pdf> --format={a4\|letter}` |
+| Bash | `npm run tracker -- save\|add\|update\|list` (Postgres + MinIO); `npm run pdf -- <input.html> <output.pdf> --format={a4\|letter}` |
 
 ### Time-to-offer priority
 - Working demo + metrics > perfection
