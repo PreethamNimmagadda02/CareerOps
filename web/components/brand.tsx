@@ -63,8 +63,8 @@ export function Logo({ className, title = "CareerOps" }: { className?: string; t
 }
 
 /**
- * Full wordmark: logo mark + "CareerOps" set in the display face (with a
- * gradient "Ops"), and an optional one-line subtitle underneath.
+ * Full wordmark: logo mark + "CareerOps" set in the display face (with "Ops"
+ * in the signal colour), and an optional one-line subtitle underneath.
  */
 export function Wordmark({
   className,
@@ -83,7 +83,7 @@ export function Wordmark({
     <div className={cn("flex items-center gap-2.5", className)}>
       <Logo className={cn(mark, markClassName)} />
       <div className="leading-tight">
-        <span className={cn("font-display font-bold tracking-tight", text)}>
+        <span className={cn("font-display font-semibold tracking-[-0.03em]", text)}>
           Career<span className="brand-text">Ops</span>
         </span>
         {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}

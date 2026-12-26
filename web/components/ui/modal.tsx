@@ -79,23 +79,25 @@ export function Modal({ open, onClose, title, subtitle, children, className }: M
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      // !m-0: a dialog rendered inside a `space-y-*` parent would take that rule's top margin
+      // and sit below the top of the window, leaving a strip of the page uncovered.
+      className="fixed inset-0 z-50 !m-0 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
     >
       <div
-        className="absolute inset-0 animate-fade-in bg-background/70 backdrop-blur-sm"
+        className="absolute inset-0 animate-fade-in bg-foreground/25 backdrop-blur-[3px] dark:bg-background/70"
         onClick={onClose}
       />
       <div
         ref={panelRef}
         className={cn(
-          "relative z-10 flex max-h-[88vh] w-full max-w-3xl animate-scale-in flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl",
+          "relative z-10 flex max-h-[88dvh] w-full max-w-3xl animate-scale-in flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-pop",
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border p-4">
+        <div className="flex items-start justify-between gap-4 border-b border-border/70 px-5 py-4">
           <div className="min-w-0">
             {title && (
               <div id={titleId} dir="auto" className="truncate text-lg font-semibold">
@@ -108,13 +110,13 @@ export function Modal({ open, onClose, title, subtitle, children, className }: M
           </div>
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="-mr-1.5 -mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[transform,background-color,color] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.94]"
             aria-label="Close"
           >
-            <X className="h-5 w-5" />
+            <X className="h-[1.125rem] w-[1.125rem]" />
           </button>
         </div>
-        <div className="overflow-y-auto p-4">{children}</div>
+        <div className="overflow-y-auto px-5 py-4">{children}</div>
       </div>
     </div>
   );

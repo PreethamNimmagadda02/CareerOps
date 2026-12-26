@@ -28,13 +28,20 @@ export function NewForYou() {
       id="new-for-you"
       role="region"
       aria-labelledby={headingId}
-      className="scroll-mt-20 p-4 sm:p-5"
+      className="enter scroll-mt-20 p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id={headingId} className="font-display text-base font-semibold">
-            New for you
-          </h2>
+          <div className="flex items-center gap-2">
+            {/* The radar's blip: something turned up since the last look. */}
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              <span className="absolute inset-0 animate-ring-pulse rounded-full bg-primary" />
+              <span className="relative h-2 w-2 rounded-full bg-primary" />
+            </span>
+            <h2 id={headingId} className="h-section">
+              New for you
+            </h2>
+          </div>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {stripSummary(count, items.length)}
           </p>
@@ -57,10 +64,10 @@ export function NewForYou() {
         </Button>
       </div>
 
-      <ul className="mt-3 divide-y divide-border/60">
+      <ul className="mt-4 divide-y divide-border/70">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-3 py-2.5">
-            <div className="flex shrink-0 items-center gap-1.5">
+          <li key={item.id} className="flex items-center gap-3 py-3">
+            <div className="flex shrink-0 items-center gap-2.5">
               <RecommendationBadge recommendation={item.recommendation} />
               <ScoreBadge score={item.score} />
             </div>
@@ -86,7 +93,7 @@ export function NewForYou() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open the ${item.role} posting at ${item.company}`}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.97]"
             >
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
             </a>

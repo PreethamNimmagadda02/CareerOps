@@ -3,18 +3,16 @@
 import * as React from "react";
 import {
   ArrowUpDown,
+  Check,
   ChevronRight,
   Download,
   ExternalLink,
-  EyeOff,
   FileText,
-  Inbox,
-  Layers,
   MapPin,
   Plus,
+  Radar,
   RefreshCw,
   Search,
-  ShieldX,
   Sparkles,
   X,
 } from "lucide-react";
@@ -24,6 +22,7 @@ import { ApplicationInsights } from "@/components/application-detail";
 import { ApplicationNotes } from "@/components/application-notes";
 import { AddJobDialog } from "@/components/add-job-dialog";
 import { useAlerts } from "@/components/alerts-provider";
+import { Momentum } from "@/components/momentum";
 import { NewForYou } from "@/components/new-for-you";
 import { PasteJobDescription } from "@/components/paste-job-description";
 import { ReferralDraft } from "@/components/referral-draft";
@@ -31,12 +30,13 @@ import { RowSignal, TrackerActions } from "@/components/tracker-signals";
 import { TrustLabel } from "@/components/trust-label";
 
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { MetricsCards } from "@/components/metrics-cards";
+import { PipelineFunnel } from "@/components/pipeline-funnel";
 import { usePipelineStatus } from "@/components/pipeline-provider";
-import { LaunchPad } from "@/components/launch-pad";
+import { useProgress } from "@/components/progress-provider";
+import { LaunchPad, PipelineActions } from "@/components/launch-pad";
 import { ReportModal } from "@/components/report-modal";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
@@ -44,15 +44,37 @@ import { TailoredResumeModal } from "@/components/tailored-resume-modal";
 import { useToast } from "@/components/ui/toast";
 import { searchFilter } from "@/lib/app-search";
 import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
+import { nextSteps, type NextStep } from "@/lib/next-steps";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
 import { retryAfterMs, rowPdfLabel, tailorButtonLabel } from "@/lib/tailored-resume";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { cn } from "@/lib/utils";
+import { followUpState } from "../../src/lib/follow-up";
 import { TAILOR_ERRORS } from "../../src/lib/tailor";
 
 type SortMode = "score" | "date" | "company" | "status";
+
+const SORT_LABELS: Record<SortMode, string> = {
+  score: "Score",
+  date: "Newest",
+  company: "Company",
+  status: "Status",
+};
+
+/** How long a row opened from "Next up" stays tinted, so the eye finds it. */
+const FLASH_MS = 1600;
+
+/** The one line under the greeting: what is waiting, in the candidate's own numbers. */
+function summaryLine(toApply: number | null, followUps: number): string {
+  if (toApply === null) return "Find, score and track every role in one place.";
+  const parts: string[] = [];
+  if (toApply > 0) parts.push(`${toApply} ${toApply === 1 ? "role is" : "roles are"} worth applying to`);
+  if (followUps > 0) parts.push(`${followUps} ${followUps === 1 ? "follow-up is" : "follow-ups are"} due`);
+  if (parts.length === 0) return "Nothing is waiting on you. Your pipeline is up to date.";
+  return `${parts.join(", and ")}.`;
+}
 
 /** How stale the loaded data must be before a window refocus refetches it. */
 const REFRESH_STALE_MS = 30_000;
@@ -85,15 +107,16 @@ function inTab(app: Application, key: TabKey): boolean {
   return norm === key;
 }
 
-export function Dashboard() {
-  return <DashboardInner />;
+export function Dashboard({ firstName }: { firstName?: string | null }) {
+  return <DashboardInner firstName={firstName ?? null} />;
 }
 
-function DashboardInner() {
+function DashboardInner({ firstName }: { firstName: string | null }) {
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
   const { run, running, percent, progressLabel } = usePipelineStatus();
   const { count: alertCount, refresh: refreshAlerts } = useAlerts();
+  const { refresh: refreshProgress } = useProgress();
   const toast = useToast();
   const senderName = useSession().data?.user?.name ?? null;
 
@@ -120,6 +143,9 @@ function DashboardInner() {
   const [tailorWaitNum, setTailorWaitNum] = React.useState<string | null>(null);
   const [expandedNum, setExpandedNum] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
+  /** The row "Next up" just opened: scrolled to once, and tinted for a moment. */
+  const [focusNum, setFocusNum] = React.useState<string | null>(null);
+  const [flashNum, setFlashNum] = React.useState<string | null>(null);
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
   const lastLoadedAtRef = React.useRef(0);
 
@@ -299,13 +325,15 @@ function DashboardInner() {
         // A job that is no longer "Evaluated" stops being a new match: drop it
         // from the strip and the badge now, not at the next poll.
         void refreshAlerts();
+        // An application sent, a reply, an interview: each moves the level.
+        void refreshProgress();
       } catch (err) {
         toast.error("Couldn't update status", (err as Error).message);
       } finally {
         setSavingNum(null);
       }
     },
-    [toast, refreshMetrics, refreshAlerts],
+    [toast, refreshMetrics, refreshAlerts, refreshProgress],
   );
 
   // "I followed up" / "Not now" on a follow-up nudge. The server stamps the
@@ -326,11 +354,12 @@ function DashboardInner() {
         const lastFollowUpAt = data.lastFollowUpAt as string | undefined;
         if (!lastFollowUpAt) throw new Error("Failed to save");
         setApps((prev) => prev.map((a) => (a.num === app.num ? { ...a, lastFollowUpAt } : a)));
+        if (action === "done") void refreshProgress();
       } catch (err) {
         toast.error("Couldn't save that", (err as Error).message);
       }
     },
-    [toast],
+    [toast, refreshProgress],
   );
 
   // Records that a referral request was copied. The copy already happened, so
@@ -346,10 +375,11 @@ function DashboardInner() {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || "Failed to record the copy");
       }
+      void refreshProgress();
     } catch (err) {
       console.error("Couldn't record the referral request", err);
     }
-  }, []);
+  }, [refreshProgress]);
 
   const saveNotes = React.useCallback(
     async (num: string, notes: string) => {
@@ -471,10 +501,13 @@ function DashboardInner() {
   const closeTailor = React.useCallback(
     (changed: boolean) => {
       setOpenTailor(null);
-      // `load` refreshes the metrics too, so the "With PDF" count follows the row's download icon.
-      if (changed) void load({ background: true });
+      // The row's download icon follows the review; a résumé made into a PDF earns points.
+      if (changed) {
+        void load({ background: true });
+        void refreshProgress();
+      }
     },
-    [load],
+    [load, refreshProgress],
   );
 
   const toggleExpanded = React.useCallback(
@@ -487,35 +520,78 @@ function DashboardInner() {
     setSort((s) => order[(order.indexOf(s) + 1) % order.length]);
   };
 
+  // "Next up" and the line under the greeting, from the jobs loaded so far.
+  const { steps, followUpsDue } = React.useMemo(() => {
+    const now = new Date();
+    return {
+      steps: nextSteps(apps, now),
+      followUpsDue: apps.filter((a) => followUpState(a, now).due).length,
+    };
+  }, [apps]);
+
+  // A step names one job: clear whatever could hide its row, open it, and bring it into view.
+  const openStep = React.useCallback((step: NextStep) => {
+    setTab("all");
+    setSearch("");
+    setHideStale(false);
+    setHideBlocked(false);
+    setExpandedNum(step.app);
+    setFocusNum(step.app);
+  }, []);
+
+  React.useEffect(() => {
+    if (!focusNum) return;
+    const row = document.getElementById(`app-${focusNum}`);
+    setFocusNum(null);
+    if (!row) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    row.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+    setFlashNum(focusNum);
+    const timer = window.setTimeout(() => setFlashNum(null), FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [focusNum]);
+
   const hasApps = apps.length > 0;
   const staleNote = hiddenStaleNote(hiddenStale);
+  const setupDone = onboarding?.complete === true;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
       {/* Page heading */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Command center</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Discover, score, and track every role — all in one place.
+      <div className="enter flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <h1 className="h-page">
+            Welcome back{firstName ? <>, <span dir="auto">{firstName}</span></> : null}
+          </h1>
+          <p className="mt-1.5 text-[0.9375rem] text-muted-foreground">
+            {summaryLine(loading && !tabCounts ? null : (tabCounts?.apply ?? null), followUpsDue)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+        <div className="flex flex-wrap items-start gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)}>
             <Plus className="h-4 w-4" /> Add a job
           </Button>
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            {loading ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
-            Refresh
-          </Button>
+          {setupDone && (
+            <PipelineActions
+              running={running}
+              percent={percent}
+              progressLabel={progressLabel}
+              onRun={launchRun}
+            />
+          )}
         </div>
+      </div>
+
+      <div className="enter" style={{ "--i": 1 } as React.CSSProperties}>
+        <Momentum steps={steps} stepsLoading={loading && !hasApps} onOpenStep={openStep} />
       </div>
 
       <NewForYou />
 
       <AddJobDialog open={addOpen} onClose={() => setAddOpen(false)} onAdded={onJobAdded} />
 
-      {/* Guided activation — the single focal point that tells the user what's next. */}
+      {/* Guided activation: shown until setup is done, and for a first result worth marking. */}
       <LaunchPad
         onboarding={onboarding}
         loading={loading && onboarding === null}
@@ -526,148 +602,155 @@ function DashboardInner() {
       />
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
           {error}
         </div>
       )}
 
       {hasApps ? (
-        <>
-          {metrics && <MetricsCards metrics={metrics} />}
+        <section
+          aria-labelledby="pipeline-heading"
+          className="enter space-y-5"
+          style={{ "--i": 2 } as React.CSSProperties}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="pipeline-heading" className="font-display text-xl font-semibold tracking-[-0.02em]">
+              Your pipeline
+            </h2>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => void load()}
+              disabled={loading}
+              aria-label="Refresh"
+              title="Refresh"
+            >
+              {loading ? (
+                <Spinner className="h-4 w-4" decorative />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
+
+          {metrics && <PipelineFunnel metrics={metrics} />}
 
           {/* Controls */}
-          <div className="flex flex-col gap-3">
-            {/* Search bar */}
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                id="app-search"
-                type="search"
-                dir="auto"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by company, role, location, status, or notes…"
-                aria-label="Search applications"
-                className="h-9 w-full rounded-lg border border-border/70 bg-card/60 pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Segmented
+                label="Filter applications"
+                value={tab}
+                onChange={setTab}
+                items={TABS.map((t) => ({ ...t, count: tabCounts ? tabCounts[t.key] : null }))}
               />
-              {search && (
-                <button
-                  onClick={() => setSearch("")}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="app-search"
+                  type="search"
+                  dir="auto"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search company, role, place, notes"
+                  aria-label="Search applications"
+                  className="field h-10 pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Tab filters + sort/group */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div
-                className="flex flex-wrap gap-1 rounded-lg border border-border/70 bg-card/60 p-1"
-                role="tablist"
-                aria-label="Filter applications"
-              >
-                {TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    role="tab"
-                    aria-selected={tab === t.key}
-                    onClick={() => setTab(t.key)}
-                    className={cn(
-                      "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                      tab === t.key
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                    )}
-                  >
-                    {t.label}{" "}
-                    <span className="text-xs tabular-nums opacity-70">
-                      {tabCounts ? tabCounts[t.key] : ""}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" onClick={cycleSort}>
-                  <ArrowUpDown className="h-4 w-4" /> Sort: {sort}
-                </Button>
-                <Button
-                  variant={grouped ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setGrouped((g) => !g)}
-                >
-                  <Layers className="h-4 w-4" /> Group
-                </Button>
-                <Button
-                  variant={hideStale ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={hideStale}
-                  onClick={() => setHideStale((h) => !h)}
-                >
-                  <EyeOff className="h-4 w-4" /> Hide likely-stale listings
-                </Button>
-                <Button
-                  variant={hideBlocked ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={hideBlocked}
-                  onClick={() => setHideBlocked((h) => !h)}
-                >
-                  <ShieldX className="h-4 w-4" /> Hide jobs I can&apos;t get
-                </Button>
-              </div>
+            {/* How the list is ordered and what it leaves out */}
+            <div className="-mx-1 flex flex-wrap items-center gap-x-1 gap-y-1">
+              <ViewToggle onClick={cycleSort} label={`Sort: ${SORT_LABELS[sort]}`}>
+                <ArrowUpDown className="h-3.5 w-3.5" />
+              </ViewToggle>
+              <ViewToggle pressed={grouped} onClick={() => setGrouped((g) => !g)} label="Group by status" />
+              <ViewToggle
+                pressed={hideStale}
+                onClick={() => setHideStale((h) => !h)}
+                label="Hide likely-stale listings"
+              />
+              <ViewToggle
+                pressed={hideBlocked}
+                onClick={() => setHideBlocked((h) => !h)}
+                label="Hide jobs I can't get"
+              />
             </div>
           </div>
 
           {/* Table */}
-          <div className="overflow-hidden rounded-xl border border-border/80 bg-card/40">
-            <div className="max-h-[70vh] overflow-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10 bg-card text-xs uppercase tracking-wide text-muted-foreground">
-                  <tr className="border-b border-border">
-                    <th className="w-8 px-2 py-2.5" aria-label="Expand" />
-                    <th className="px-3 py-2.5 text-left font-semibold">Score</th>
-                    <th className="px-3 py-2.5 text-left font-semibold">Company</th>
-                    <th className="px-3 py-2.5 text-left font-semibold">Role</th>
-                    <th className="px-3 py-2.5 text-left font-semibold">Verdict</th>
-                    <th className="px-3 py-2.5 text-left font-semibold">Status</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Actions</th>
+          <div className="surface overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th className="w-10 py-2.5 pl-3 sm:pl-4">
+                    <span className="sr-only">Details</span>
+                  </th>
+                  <th scope="col" className="px-2 py-2.5 font-medium">
+                    Score
+                  </th>
+                  <th scope="col" className="w-full px-2 py-2.5 font-medium">
+                    Role
+                  </th>
+                  <th scope="col" className="hidden px-3 py-2.5 font-medium md:table-cell">
+                    Verdict
+                  </th>
+                  <th scope="col" className="hidden px-3 py-2.5 font-medium sm:table-cell">
+                    Status
+                  </th>
+                  <th scope="col" className="hidden py-2.5 pl-2 pr-4 text-right font-medium lg:table-cell">
+                    <span className="sr-only">Links</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <Rows
+                  apps={filtered}
+                  grouped={grouped}
+                  savingNum={savingNum}
+                  expandedNum={expandedNum}
+                  flashNum={flashNum}
+                  onToggleExpanded={toggleExpanded}
+                  senderName={senderName}
+                  onChangeStatus={changeStatus}
+                  onFollowUp={followUp}
+                  onOpenReport={openReportFor}
+                  onReferralCopied={referralCopied}
+                  onSaveNotes={saveNotes}
+                  onSaveJd={saveJobDescription}
+                  tailoringNum={tailoringNum}
+                  tailorWaitNum={tailorWaitNum}
+                  onTailor={startTailor}
+                />
+                {filtered.length === 0 && (
+                  <tr className="border-t border-border/60">
+                    <td colSpan={COLUMNS} className="px-4 py-14 text-center text-muted-foreground">
+                      {hiddenStale > 0
+                        ? "Only likely-stale listings match. Turn off “Hide likely-stale listings” to see them."
+                        : hiddenBlocked > 0
+                          ? "Only jobs you can't get match. Turn off “Hide jobs I can't get” to see them."
+                          : search.trim()
+                            ? `No applications match "${search.trim()}".`
+                            : "No applications match this filter."}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  <Rows
-                    apps={filtered}
-                    grouped={grouped}
-                    savingNum={savingNum}
-                    expandedNum={expandedNum}
-                    onToggleExpanded={toggleExpanded}
-                    senderName={senderName}
-                    onChangeStatus={changeStatus}
-                    onFollowUp={followUp}
-                    onOpenReport={openReportFor}
-                    onReferralCopied={referralCopied}
-                    onSaveNotes={saveNotes}
-                    onSaveJd={saveJobDescription}
-                    tailoringNum={tailoringNum}
-                    tailorWaitNum={tailorWaitNum}
-                    onTailor={startTailor}
-                  />
-                  {filtered.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">
-                        {hiddenStale > 0
-                          ? "Only likely-stale listings match. Turn off “Hide likely-stale listings” to see them."
-                          : hiddenBlocked > 0
-                            ? "Only jobs you can't get match. Turn off “Hide jobs I can't get” to see them."
-                            : search.trim()
-                              ? `No applications match "${search.trim()}".`
-                              : "No applications match this filter."}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                )}
+              </tbody>
+            </table>
           </div>
 
           {staleNote && <p className="text-xs text-muted-foreground">{staleNote}</p>}
@@ -678,25 +761,23 @@ function DashboardInner() {
           {nextCursor && !search.trim() && (
             <div className="flex justify-center">
               <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
-                {loadingMore ? (
-                  <Spinner className="h-4 w-4" />
-                ) : (
-                  <ChevronRight className="h-4 w-4" />
-                )}
+                {loadingMore && <Spinner className="h-4 w-4" decorative />}
                 Load more
               </Button>
             </div>
           )}
-        </>
+        </section>
       ) : loading ? (
-        <div className="overflow-hidden rounded-xl border border-border/80 bg-card/40 p-3 space-y-2">
+        <div className="surface divide-y divide-border/60">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 px-2 py-2">
-              <Skeleton className="h-4 w-8 rounded-full" />
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-4 flex-1" />
+            <div key={i} className="flex items-center gap-4 px-4 py-4">
+              <Skeleton className="h-7 w-10 rounded-lg" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-4 w-2/5" />
+                <Skeleton className="h-3 w-1/4" />
+              </div>
+              <Skeleton className="hidden h-4 w-20 sm:block" />
               <Skeleton className="h-4 w-16" />
-              <Skeleton className="h-6 w-20 rounded-md" />
             </div>
           ))}
         </div>
@@ -718,6 +799,51 @@ function DashboardInner() {
   );
 }
 
+/** The table's columns: details, score, role, verdict, status, links. */
+const COLUMNS = 6;
+
+/**
+ * One quiet control above the table. With `pressed` it is an on/off switch that shows a
+ * tick while on; without, a plain action (the sort order, which steps through its options).
+ */
+function ViewToggle({
+  label,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  pressed?: boolean;
+  onClick: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent active:scale-[0.97]",
+        pressed ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+      {pressed !== undefined && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex h-3.5 w-3.5 items-center justify-center rounded border transition-colors duration-150",
+            pressed ? "border-primary bg-primary text-primary-foreground" : "border-input",
+          )}
+        >
+          {pressed && <Check className="h-2.5 w-2.5" strokeWidth={3.5} />}
+        </span>
+      )}
+      {label}
+    </button>
+  );
+}
+
 /** Friendly placeholder shown until the first roles are discovered. */
 function EmptyRoles({
   onboarding,
@@ -730,29 +856,34 @@ function EmptyRoles({
 }) {
   const ready = onboarding?.nextStep === "scan";
   const message = ready
-    ? "You're ready — run a scan to discover roles that match your keywords."
-    : "Finish the steps above, then run a scan to discover matching roles.";
+    ? "You're ready. Run a scan to find roles that match your keywords."
+    : "Finish the steps above, then run a scan to find matching roles.";
 
   return (
-    <Card className="bg-grid relative flex flex-col items-center gap-3 px-6 py-16 text-center">
-      <span className="brand-gradient flex h-12 w-12 items-center justify-center rounded-2xl opacity-90">
-        <Inbox className="h-6 w-6 text-white" />
-      </span>
-      <div>
-        <p className="font-display text-base font-semibold">No roles yet</p>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">{message}</p>
+    <div className="surface relative overflow-hidden px-6 py-20 text-center">
+      <div
+        aria-hidden="true"
+        className="bg-rings pointer-events-none absolute inset-0"
+        style={{ "--rings-y": "38%" } as React.CSSProperties}
+      />
+      <div className="relative flex flex-col items-center">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-foreground text-background">
+          <Radar className="h-5 w-5" />
+        </span>
+        <h2 className="mt-5 font-display text-xl font-semibold tracking-[-0.02em]">No roles yet</h2>
+        <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{message}</p>
+        {ready && (
+          <Button className="mt-5" onClick={() => onRun("scan:fallback")} disabled={running !== null}>
+            {running === "scan" || running === "scan:fallback" ? (
+              <Spinner className="h-4 w-4" decorative />
+            ) : (
+              <Radar className="h-4 w-4" />
+            )}
+            Run scan
+          </Button>
+        )}
       </div>
-      {ready && (
-        <Button size="sm" onClick={() => onRun("scan:fallback")} disabled={running !== null}>
-          {running === "scan" || running === "scan:fallback" ? (
-            <Spinner className="h-4 w-4" />
-          ) : (
-            <RefreshCw className="h-4 w-4" />
-          )}
-          Run scan
-        </Button>
-      )}
-    </Card>
+    </div>
   );
 }
 
@@ -771,15 +902,75 @@ interface RowHandlers {
   onTailor: (app: Application) => void;
 }
 
+/** The report, the tailored PDF and the posting: icons in the table, named links in the panel. */
+function RowLinks({
+  app,
+  onOpenReport,
+  named = false,
+}: {
+  app: Application;
+  onOpenReport: RowHandlers["onOpenReport"];
+  named?: boolean;
+}) {
+  const link = named
+    ? "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[0.8125rem] font-medium shadow-soft transition-[background-color,transform] duration-150 ease-out hover:bg-accent/60 active:scale-[0.97]"
+    : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.94]";
+  return (
+    <>
+      {app.reportNumber && (
+        <button
+          type="button"
+          className={link}
+          onClick={() =>
+            onOpenReport({ num: app.reportNumber!, title: `${app.company} — ${app.role}` })
+          }
+          title={named ? undefined : `Open report #${app.reportNumber}`}
+          aria-label={named ? undefined : `Open report ${app.reportNumber}`}
+        >
+          <FileText className="h-4 w-4" />
+          {named && "Report"}
+        </button>
+      )}
+      {app.tailoredPdf && (
+        <a
+          href={`/api/applications/${app.num}/tailored-resume/pdf`}
+          download
+          className={link}
+          title={named ? undefined : rowPdfLabel(app.tailorStatus)}
+          aria-label={rowPdfLabel(app.tailorStatus)}
+        >
+          <Download className="h-4 w-4" />
+          {named && "Résumé PDF"}
+        </a>
+      )}
+      {app.jobUrl && (
+        <a
+          href={app.jobUrl}
+          target="_blank"
+          rel="noreferrer"
+          className={link}
+          title={named ? undefined : "Open job posting"}
+          aria-label="Open job posting (opens in a new tab)"
+        >
+          <ExternalLink className="h-4 w-4" />
+          {named && "Posting"}
+        </a>
+      )}
+    </>
+  );
+}
+
 /**
  * One application row. Memoized so status updates / row expansion / console
  * streams only re-render the rows whose props actually changed. Clicking the
- * row toggles the insights drawer; interactive children stop propagation.
+ * row toggles the insights drawer; its first cell holds a real button that does
+ * the same for the keyboard. Interactive children stop propagation.
  */
 const AppRow = React.memo(function AppRow({
   app,
   saving,
   expanded,
+  flash,
   onToggleExpanded,
   onChangeStatus,
   onOpenReport,
@@ -787,6 +978,7 @@ const AppRow = React.memo(function AppRow({
   app: Application;
   saving: boolean;
   expanded: boolean;
+  flash: boolean;
   onToggleExpanded: RowHandlers["onToggleExpanded"];
   onChangeStatus: RowHandlers["onChangeStatus"];
   onOpenReport: RowHandlers["onOpenReport"];
@@ -796,37 +988,48 @@ const AppRow = React.memo(function AppRow({
     : undefined;
   return (
     <tr
+      id={`app-${app.num}`}
       className={cn(
-        "cursor-pointer border-t border-border/60 transition-colors hover:bg-accent/40",
+        "cursor-pointer border-t border-border/60 align-top transition-colors duration-150 hover:bg-accent/40",
         expanded && "bg-accent/30",
+        flash && "bg-primary/10 duration-700",
       )}
       onClick={() => onToggleExpanded(app.num)}
-      aria-expanded={expanded}
     >
-      <td className="px-2 py-2 text-center">
-        <ChevronRight
-          className={cn(
-            "h-4 w-4 text-muted-foreground/50 transition-transform",
-            expanded && "rotate-90 text-muted-foreground",
-          )}
-        />
+      <td className="py-2.5 pl-3 sm:pl-4">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={`Details for ${app.role} at ${app.company}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleExpanded(app.num);
+          }}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+        >
+          <ChevronRight
+            className={cn("h-4 w-4 transition-transform duration-200 ease-out", expanded && "rotate-90")}
+          />
+        </button>
       </td>
-      <td className="whitespace-nowrap px-3 py-2">
+      <td className="whitespace-nowrap px-2 py-2.5">
         <ScoreBadge score={app.score} />
       </td>
-      <td className="px-3 py-2 font-medium">
-        <span dir="auto">{app.company}</span>
-      </td>
-      <td className="max-w-[24rem] px-3 py-2 text-muted-foreground">
-        {/* dir on the clipped element itself, so a right-to-left title loses its end, not its start. */}
-        <span dir="auto" className="line-clamp-1 text-left" title={app.role}>
-          {app.role}
-        </span>
+      <td className="max-w-0 py-3 pl-2 pr-4 sm:pr-2">
+        <p className="flex flex-col gap-x-2 sm:flex-row sm:items-baseline">
+          <span dir="auto" className="shrink-0 font-medium">
+            {app.company}
+          </span>
+          {/* dir on the clipped element itself, so a right-to-left title loses its end, not its start. */}
+          <span dir="auto" className="line-clamp-1 min-w-0 text-left text-muted-foreground" title={app.role}>
+            {app.role}
+          </span>
+        </p>
         {(app.location || app.trustLevel != null) && (
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {app.location && (
               <span
-                className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground/80"
+                className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
                 title={app.location}
               >
                 <MapPin className="h-3 w-3 shrink-0" />
@@ -842,61 +1045,40 @@ const AppRow = React.memo(function AppRow({
             Couldn&apos;t read the job description. Open to paste it.
           </span>
         )}
+        {/* Below md the verdict has no column of its own; on a phone the status has none either. */}
+        <span className="mt-1 flex items-center justify-between gap-3 md:hidden">
+          <span className="min-w-0">
+            {app.recommendation && <RecommendationBadge recommendation={app.recommendation} />}
+            {blockedReason && (
+              <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
+            )}
+          </span>
+          <span className="-mr-2 shrink-0 sm:hidden" onClick={(e) => e.stopPropagation()}>
+            <StatusSelect
+              status={app.status}
+              saving={saving}
+              onChange={(s) => onChangeStatus(app, s)}
+              align="end"
+            />
+          </span>
+        </span>
       </td>
-      <td className="whitespace-nowrap px-3 py-2">
+      <td className="hidden max-w-[14rem] px-3 py-3 md:table-cell">
         <RecommendationBadge recommendation={app.recommendation} />
         {blockedReason && (
-          <span className="mt-0.5 block whitespace-normal text-xs text-ctp-red">
-            {blockedReason.text}
-          </span>
+          <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
         )}
       </td>
-      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+      <td className="hidden px-3 py-2 sm:table-cell" onClick={(e) => e.stopPropagation()}>
         <StatusSelect
           status={app.status}
           saving={saving}
           onChange={(s) => onChangeStatus(app, s)}
         />
       </td>
-      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-end gap-1">
-          {app.reportNumber && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                onOpenReport({
-                  num: app.reportNumber!,
-                  title: `${app.company} — ${app.role}`,
-                })
-              }
-              title={`Open report #${app.reportNumber}`}
-            >
-              <FileText className="h-4 w-4" /> #{app.reportNumber}
-            </Button>
-          )}
-          {app.tailoredPdf && (
-            <a
-              href={`/api/applications/${app.num}/tailored-resume/pdf`}
-              download
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title={rowPdfLabel(app.tailorStatus)}
-              aria-label={rowPdfLabel(app.tailorStatus)}
-            >
-              <Download className="h-4 w-4" />
-            </a>
-          )}
-          {app.jobUrl && (
-            <a
-              href={app.jobUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-              title="Open job posting"
-            >
-              <ExternalLink className="h-4 w-4" />
-            </a>
-          )}
+      <td className="hidden py-2 pl-2 pr-3 lg:table-cell" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-0.5">
+          <RowLinks app={app} onOpenReport={onOpenReport} />
         </div>
       </td>
     </tr>
@@ -908,6 +1090,7 @@ function Rows({
   grouped,
   savingNum,
   expandedNum,
+  flashNum,
   onToggleExpanded,
   senderName,
   onChangeStatus,
@@ -919,7 +1102,12 @@ function Rows({
   tailoringNum,
   tailorWaitNum,
   onTailor,
-}: RowHandlers & { apps: Application[]; grouped: boolean; senderName: string | null }) {
+}: RowHandlers & {
+  apps: Application[];
+  grouped: boolean;
+  senderName: string | null;
+  flashNum: string | null;
+}) {
   const rows: React.ReactNode[] = [];
   let prevStatus = "";
 
@@ -928,13 +1116,14 @@ function Rows({
     if (grouped && norm !== prevStatus) {
       prevStatus = norm;
       rows.push(
-        <tr key={`group-${norm}`} className="bg-background/60">
-          <td
-            colSpan={7}
-            className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        <tr key={`group-${norm}`} className="border-t border-border/60 bg-muted/50">
+          <th
+            scope="colgroup"
+            colSpan={COLUMNS}
+            className="px-4 py-1.5 text-left text-xs font-medium text-muted-foreground"
           >
             {statusLabel(norm)}
-          </td>
+          </th>
         </tr>,
       );
     }
@@ -947,6 +1136,7 @@ function Rows({
         app={app}
         saving={savingNum === app.num}
         expanded={expanded}
+        flash={flashNum === app.num}
         onToggleExpanded={onToggleExpanded}
         onChangeStatus={onChangeStatus}
         onOpenReport={onOpenReport}
@@ -955,57 +1145,66 @@ function Rows({
 
     if (expanded) {
       rows.push(
-        <tr key={`${app.num}-detail`} className="border-t border-border/40 bg-accent/15">
-          <td />
-          <td colSpan={6} className="animate-fade-in px-3 pb-4 pt-2">
-            <ApplicationInsights app={app} />
-            {app.score !== null && (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {/* aria-disabled, not disabled: the button keeps keyboard focus while its
-                    request runs, and the review hands focus back to it when it closes. */}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-disabled={tailorHeld}
-                  onClick={() => {
-                    if (!tailorHeld) onTailor(app);
-                  }}
-                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                >
-                  {tailoringNum === app.num ? (
-                    <Spinner className="h-3.5 w-3.5" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+        <tr key={`${app.num}-detail`} className="bg-accent/20">
+          <td colSpan={COLUMNS} className="p-0">
+            <div className="expand">
+              <div>
+                <div className="px-4 pb-6 pt-2 sm:pl-[3.75rem] sm:pr-6">
+                  {/* What needs an answer comes first: a follow-up due, a posting taken down. */}
+                  <TrackerActions app={app} onChangeStatus={onChangeStatus} onFollowUp={onFollowUp} />
+                  <ApplicationInsights app={app} />
+                  <div className="mt-5 flex flex-wrap items-center gap-2">
+                    {app.score !== null && (
+                      // aria-disabled, not disabled: the button keeps keyboard focus while its
+                      // request runs, and the review hands focus back to it when it closes.
+                      <Button
+                        type="button"
+                        size="sm"
+                        aria-disabled={tailorHeld}
+                        onClick={() => {
+                          if (!tailorHeld) onTailor(app);
+                        }}
+                        className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                      >
+                        {tailoringNum === app.num ? (
+                          <Spinner className="h-3.5 w-3.5" decorative />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        {tailorButtonLabel(app.tailorStatus)}
+                      </Button>
+                    )}
+                    <ReferralDraft
+                      key={`referral-${app.num}`}
+                      app={app}
+                      senderName={senderName}
+                      onCopied={onReferralCopied}
+                    />
+                    {/* Below lg the table has no links column, so the panel carries them. */}
+                    <span className="contents lg:hidden">
+                      <RowLinks app={app} onOpenReport={onOpenReport} named />
+                    </span>
+                    {tailorWaitNum === app.num && (
+                      <span className="text-xs text-muted-foreground">
+                        Wait a few seconds, then try again.
+                      </span>
+                    )}
+                  </div>
+                  {app.score === null && app.jdError && (
+                    <PasteJobDescription
+                      key={`jd-${app.num}`}
+                      reason={app.jdError}
+                      onSave={(jdText) => onSaveJd(app.num, jdText)}
+                    />
                   )}
-                  {tailorButtonLabel(app.tailorStatus)}
-                </Button>
-                {tailorWaitNum === app.num && (
-                  <span className="text-xs text-muted-foreground">
-                    Wait a few seconds, then try again.
-                  </span>
-                )}
+                  <ApplicationNotes
+                    key={app.num}
+                    initial={app.notes}
+                    onSave={(notes) => onSaveNotes(app.num, notes)}
+                  />
+                </div>
               </div>
-            )}
-            {app.score === null && app.jdError && (
-              <PasteJobDescription
-                key={`jd-${app.num}`}
-                reason={app.jdError}
-                onSave={(jdText) => onSaveJd(app.num, jdText)}
-              />
-            )}
-            <TrackerActions app={app} onChangeStatus={onChangeStatus} onFollowUp={onFollowUp} />
-            <ReferralDraft
-              key={`referral-${app.num}`}
-              app={app}
-              senderName={senderName}
-              onCopied={onReferralCopied}
-            />
-            <ApplicationNotes
-              key={app.num}
-              initial={app.notes}
-              onSave={(notes) => onSaveNotes(app.num, notes)}
-            />
+            </div>
           </td>
         </tr>,
       );

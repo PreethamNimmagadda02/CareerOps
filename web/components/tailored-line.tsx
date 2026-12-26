@@ -130,11 +130,9 @@ export function TailoredLine({
   const tooLong = ownWords && trimmed.length > TAILOR_LINE_MAX_CHARS;
 
   return (
-    <div className="grid gap-x-6 gap-y-3 rounded-lg border border-border/70 bg-background/40 p-3 md:grid-cols-2">
+    <div className="grid gap-x-8 gap-y-3 py-4 md:grid-cols-2">
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Your CV
-        </p>
+        <p className="label">Your CV</p>
         <p dir="auto" className="mt-1 break-words text-sm text-muted-foreground">
           {original || <span className="italic">No matching line in your CV</span>}
         </p>
@@ -142,9 +140,7 @@ export function TailoredLine({
 
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Tailored
-          </p>
+          <p className="label">Tailored</p>
           {badges.map((badge, i) => (
             <span
               key={i}
@@ -182,7 +178,7 @@ export function TailoredLine({
               readOnly={saving}
               rows={3}
               aria-describedby={`${id}-count`}
-              className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className="field resize-y"
             />
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Button

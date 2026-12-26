@@ -32,8 +32,12 @@ export const metadata: Metadata = {
   keywords: ["job search", "career", "applications", "CV", "AI", "job tracker"],
 };
 
+/** The browser's own chrome takes the page's surface colour in each theme. */
 export const viewport: Viewport = {
-  themeColor: "#0b1417",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f9fbfb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c1113" },
+  ],
 };
 
 export default function RootLayout({
@@ -47,7 +51,7 @@ export default function RootLayout({
       className={`${dmSans.variable} ${spaceGrotesk.variable}`}
       suppressHydrationWarning
     >
-      <body className="min-h-screen font-sans antialiased">
+      <body className="min-h-dvh font-sans antialiased">
         <Providers>{children}</Providers>
         <TimeZoneCookie />
       </body>

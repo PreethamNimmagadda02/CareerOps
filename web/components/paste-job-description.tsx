@@ -37,8 +37,8 @@ export function PasteJobDescription({
   }
 
   return (
-    <div className="mt-4 rounded-md border border-ctp-yellow/40 bg-ctp-yellow/5 p-3">
-      <p className="text-sm text-foreground">
+    <div className="notice-warn mt-4">
+      <p>
         We couldn&apos;t read this job&apos;s description: {reason}. Paste it here and we&apos;ll
         score the job from it.
       </p>
@@ -50,9 +50,9 @@ export function PasteJobDescription({
         rows={6}
         aria-label="Job description"
         placeholder="Paste the whole job description: what you'd do, requirements, location…"
-        className="mt-2 w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+        className="field mt-3 resize-y"
       />
-      <div className="mt-1.5 flex items-center gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-3">
         <Button size="sm" onClick={save} disabled={missing > 0 || saving}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
           Save and score

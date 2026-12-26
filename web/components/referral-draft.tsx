@@ -12,6 +12,8 @@ import type { Application } from "@/lib/types";
 /**
  * A referral request the candidate edits and copies to send themselves; nothing
  * is sent from here. Copy stays off until every [placeholder] is replaced.
+ * Closed, it is one button that sits among a row's actions; open, it takes the
+ * full width under them, so render it inside a wrapping flex row.
  */
 export function ReferralDraft({
   app,
@@ -56,49 +58,47 @@ export function ReferralDraft({
 
   if (!open) {
     return (
-      <div className="mt-4">
-        <Button size="sm" variant="outline" onClick={show}>
-          <Handshake className="h-3.5 w-3.5" /> Ask for a referral
-        </Button>
-      </div>
+      <Button size="sm" variant="outline" onClick={show}>
+        <Handshake className="h-3.5 w-3.5" /> Ask for a referral
+      </Button>
     );
   }
 
   return (
-    <div className="mt-4 rounded-md border border-border bg-card/40 p-3">
-      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        <Handshake className="h-3.5 w-3.5" /> Ask for a referral
-      </p>
-      {hints.length > 0 && (
-        <div className="mt-2">
-          <p className="text-xs font-medium text-muted-foreground">From your report</p>
-          <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-sm text-foreground">
-            {hints.map((hint, i) => (
-              <li key={`${i}-${hint}`}>{hint}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <textarea
-        dir="auto"
-        value={draft}
-        onChange={(e) => setText(e.target.value)}
-        rows={10}
-        aria-label="Referral request"
-        className="mt-2 w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-      />
-      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => void copy()} disabled={!copyable}>
-          <Copy className="h-3.5 w-3.5" /> Copy
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-          Close
-        </Button>
-        {!copyable && (
-          <span className="text-xs text-muted-foreground">
-            Replace the [bracketed] parts with your own words to copy it.
-          </span>
+    <div className="expand order-last mt-3 basis-full">
+      <div>
+        <p className="h-section">Ask for a referral</p>
+        {hints.length > 0 && (
+          <div className="mt-2">
+            <p className="label">From your report</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-sm text-foreground marker:text-muted-foreground">
+              {hints.map((hint, i) => (
+                <li key={`${i}-${hint}`}>{hint}</li>
+              ))}
+            </ul>
+          </div>
         )}
+        <textarea
+          dir="auto"
+          value={draft}
+          onChange={(e) => setText(e.target.value)}
+          rows={10}
+          aria-label="Referral request"
+          className="field mt-3 resize-y leading-relaxed"
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => void copy()} disabled={!copyable}>
+            <Copy className="h-3.5 w-3.5" /> Copy
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            Close
+          </Button>
+          {!copyable && (
+            <span className="text-xs text-muted-foreground">
+              Replace the [bracketed] parts with your own words to copy it.
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

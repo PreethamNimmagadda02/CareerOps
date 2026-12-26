@@ -42,11 +42,16 @@ export function RowSignal({ app }: { app: Application }) {
     );
   }
   if (followUpState(app, new Date()).due) {
-    return <span className="mt-0.5 block text-xs font-medium text-foreground">Follow-up due</span>;
+    return (
+      <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-foreground">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+        Follow-up due
+      </span>
+    );
   }
   const applied = showsAppliedLine(app) ? day(app.appliedAt) : "";
   if (applied) {
-    return <span className="mt-0.5 block text-xs text-muted-foreground/80">Applied {applied}</span>;
+    return <span className="mt-0.5 block text-xs text-muted-foreground">Applied {applied}</span>;
   }
   return null;
 }
@@ -81,27 +86,25 @@ export function TrackerActions({
   }
 
   return (
-    <div className="mt-4 space-y-2">
+    <div className="mb-5 space-y-2">
       {showClosed && (
-        <div className="rounded-md border border-ctp-yellow/40 bg-ctp-yellow/5 p-3">
-          <p className="flex items-center gap-2 text-sm text-foreground">
+        <div className="notice-warn flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="flex items-center gap-2">
             <TriangleAlert className="h-4 w-4 shrink-0 text-ctp-yellow" />
             {closedNotice(app.postingClosedAt)}
           </p>
-          <div className="mt-2">
-            <Button size="sm" variant="outline" onClick={() => onChangeStatus(app, "Discarded")}>
-              Mark as closed
-            </Button>
-          </div>
+          <Button size="sm" variant="outline" onClick={() => onChangeStatus(app, "Discarded")}>
+            Mark as closed
+          </Button>
         </div>
       )}
       {followUp.due && (
-        <div className="rounded-md border border-border bg-card/40 p-3">
-          <p className="flex items-center gap-2 text-sm text-foreground">
-            <BellRing className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <div className="notice flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="flex items-center gap-2">
+            <BellRing className="h-4 w-4 shrink-0 text-primary" />
             {followUp.message}
           </p>
-          <div className="mt-2 flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <Button size="sm" onClick={() => void answer("done")} disabled={busy}>
               I followed up
             </Button>

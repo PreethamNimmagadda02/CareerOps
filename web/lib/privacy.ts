@@ -78,6 +78,10 @@ export const BROWSER_STORAGE: readonly { name: string; purpose: string }[] = [
     name: "careerops:reveal-topscore",
     purpose: "Your best score so far, so its celebration shows once.",
   },
+  {
+    name: "careerops:weekly-goal",
+    purpose: "How many applications you aim to send each week.",
+  },
 ];
 
 // TODO(owner): put the address people should write to about their data (an email or a contact page URL).

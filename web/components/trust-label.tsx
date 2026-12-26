@@ -26,7 +26,7 @@ export function TrustLabel({ app, variant }: { app: Application; variant: "row" 
       className={cn(
         "flex gap-1 text-xs",
         row ? "min-w-0 items-center" : "items-start",
-        label.tone === "caution" ? "text-ctp-yellow" : "text-muted-foreground/80",
+        label.tone === "caution" ? "text-ctp-yellow" : "text-muted-foreground",
       )}
       title={row ? label.text : undefined}
     >

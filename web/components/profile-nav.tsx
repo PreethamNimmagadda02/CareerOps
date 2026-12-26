@@ -14,15 +14,17 @@ export function showTab(bar: HTMLElement, tab: HTMLElement, behavior: ScrollBeha
 }
 
 /**
- * The profile page's section tabs. They wrap from `sm` up, where one row can't hold them all; on
- * a phone they stay in one row that scrolls sideways, with the open tab kept in view.
+ * The profile page's section tabs: a quiet row of names under the header, the open one
+ * underlined. They wrap from `sm` up, where one row can't hold them all; on a phone they stay in
+ * one row that scrolls sideways, with the open tab kept in view.
  */
 export function ProfileNav({
   tabs,
   active,
   onSelect,
 }: {
-  tabs: ReadonlyArray<{ id: string; label: string; icon: React.ReactNode }>;
+  /** `icon` is accepted for callers that have one, and not drawn: the row is names only. */
+  tabs: ReadonlyArray<{ id: string; label: string; icon?: React.ReactNode }>;
   /** The open section's id. */
   active: string;
   onSelect: (id: string) => void;
@@ -42,7 +44,7 @@ export function ProfileNav({
     <nav
       aria-label="Profile sections"
       ref={barRef}
-      className="sticky top-14 z-20 -mx-4 flex gap-1 overflow-x-auto border-b border-border bg-card/95 px-4 py-2 shadow-sm backdrop-blur-sm sm:-mx-0 sm:flex-wrap sm:rounded-lg sm:border sm:px-2"
+      className="sticky top-14 z-20 -mx-4 flex overflow-x-auto border-b border-border/70 bg-background/85 px-1.5 backdrop-blur-md [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab) => (
         <button
@@ -51,16 +53,15 @@ export function ProfileNav({
           onClick={() => onSelect(tab.id)}
           aria-current={active === tab.id ? "true" : undefined}
           className={cn(
-            "flex flex-1 shrink-0 justify-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors sm:flex-none",
+            "relative flex h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 text-[0.8125rem] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            // The open tab is underlined on the row's own edge, as the header marks the page.
+            "after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2px] after:origin-left after:rounded-full after:bg-primary after:transition-transform after:duration-300 after:ease-out",
             active === tab.id
-              ? "bg-primary text-primary-foreground shadow-md"
-              : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              ? "text-foreground after:scale-x-100"
+              : "text-muted-foreground after:scale-x-0 hover:text-foreground",
           )}
         >
-          <span className="flex items-center gap-1">
-            {tab.icon}
-            {tab.label}
-          </span>
+          {tab.label}
         </button>
       ))}
     </nav>

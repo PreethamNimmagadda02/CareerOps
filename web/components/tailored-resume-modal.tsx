@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CircleCheck, Download, FileCheck, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import { Check, Download, FileCheck, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 
 import { TailoredLine, type OpenEdit } from "@/components/tailored-line";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -305,8 +305,8 @@ function Review({
           {announcement}
         </div>
         {loadError ? (
-          <div className="flex flex-col items-start gap-3 py-6">
-            <p className="text-sm text-ctp-red">{loadError}</p>
+          <div className="flex flex-col items-start gap-3 py-4">
+            <p className="notice-error w-full">{loadError}</p>
             <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
               <RotateCcw className="h-3.5 w-3.5" />
               Try again
@@ -393,10 +393,7 @@ function Review({
       </div>
 
       {showCvChanged && (
-        <div
-          id={`${id}-cv`}
-          className="flex items-start gap-2 rounded-md border border-ctp-yellow/40 bg-ctp-yellow/5 p-3 text-sm text-foreground"
-        >
+        <div id={`${id}-cv`} className="notice-warn flex items-start gap-2">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-ctp-yellow" aria-hidden />
           {TAILOR_ERRORS.cvChanged}
         </div>
@@ -408,9 +405,9 @@ function Review({
         </p>
       )}
       {view.status === "drafting" && (
-        <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+        <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
           <Spinner decorative className="h-6 w-6 text-primary" />
-          <p className="font-medium text-foreground">Tailoring your résumé…</p>
+          <p className="h-section">Tailoring your résumé…</p>
           <p className="max-w-md text-sm text-muted-foreground">
             We&apos;re picking and rewording lines from your CV to fit this job. It usually takes
             about a minute. You can close this window; it keeps going.
@@ -430,13 +427,15 @@ function Review({
         </p>
       )}
       {view.status === "ready" && (
-        <p className="flex items-center gap-2 text-sm font-medium text-ctp-green">
-          <CircleCheck className="h-4 w-4" aria-hidden />
+        <p className="flex items-center gap-2.5 text-sm font-medium text-foreground">
+          <span className="flex h-5 w-5 shrink-0 animate-pop items-center justify-center rounded-full bg-foreground text-background">
+            <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+          </span>
           Your PDF is ready.
         </p>
       )}
       {showError && (
-        <p className="flex items-start gap-2 text-sm text-ctp-red">
+        <p className="notice-error flex items-start gap-2">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {view.error ?? TAILOR_ERRORS.unknown}
         </p>
@@ -453,7 +452,7 @@ function Review({
       )}
 
       {hasFooter && (
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">
           {hint && (
             <p id={`${id}-hint`} className="mr-auto text-xs text-muted-foreground">
               {hint}
@@ -562,9 +561,9 @@ function DraftLines({
 }) {
   const original = (line: Line) => view.originals[line.source] ?? "";
   return (
-    <div className="space-y-6">
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">Summary</h3>
+    <div className="space-y-7">
+      <section>
+        <h3 className="h-section">Summary</h3>
         <TailoredLine
           original={original(draft.summary)}
           line={draft.summary}
@@ -578,9 +577,9 @@ function DraftLines({
         const job = view.jobs[e];
         const header = [job?.role, job?.company, job?.period].filter(Boolean);
         return (
-          <section key={e} className="space-y-2">
+          <section key={e}>
             <div>
-              <h3 className="text-sm font-semibold text-foreground">
+              <h3 className="h-section">
                 {/* Each part on its own, so an Arabic role beside a Latin company keeps its place. */}
                 {header.length === 0
                   ? "A job no longer in your CV"
@@ -593,7 +592,7 @@ function DraftLines({
               </h3>
               <p className="text-xs text-muted-foreground">From your CV</p>
             </div>
-            <ul className="space-y-2">
+            <ul className="divide-y divide-border/70">
               {entry.highlights.map((line, index) => (
                 <li key={index}>
                   <TailoredLine
@@ -611,14 +610,14 @@ function DraftLines({
       })}
 
       {draft.skills.length > 0 && (
-        <section className="space-y-2">
+        <section className="space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Skills</h3>
+            <h3 className="h-section">Skills</h3>
             <p className="text-xs text-muted-foreground">Only skills already in your CV.</p>
           </div>
           <ul className="flex flex-wrap gap-1.5">
             {draft.skills.map((skill, i) => (
-              <li key={i} className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-foreground">
+              <li key={i} className="chip">
                 {skill}
               </li>
             ))}

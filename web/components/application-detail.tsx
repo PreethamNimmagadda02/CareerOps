@@ -15,29 +15,29 @@ import { TrustLabel } from "@/components/trust-label";
 import type { Application, EligibilityView, ScoreDimensionView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+/** Strong is the signal colour, middling is ink, weak is the one that warns. */
 function barTone(score: number): string {
-  if (score >= 4) return "bg-ctp-green";
-  if (score >= 3) return "bg-ctp-yellow";
+  if (score >= 4) return "bg-primary";
+  if (score >= 3) return "bg-foreground/45";
   return "bg-ctp-red";
 }
 
 /** Horizontal 1–5 bars for the five scored dimensions behind the overall score. */
 function ScoreBreakdown({ dimensions }: { dimensions: ScoreDimensionView[] }) {
   return (
-    <div className="space-y-2">
-      {dimensions.map((d) => (
+    <div className="space-y-3">
+      {dimensions.map((d, i) => (
         <div key={d.key} title={d.reason}>
-          <div className="mb-0.5 flex items-baseline justify-between gap-2 text-xs">
-            <span className="text-muted-foreground">
-              {d.label}{" "}
-              <span className="text-muted-foreground/50">{Math.round(d.weight * 100)}%</span>
+          <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
+            <span className="text-foreground">
+              {d.label} <span className="text-muted-foreground">{Math.round(d.weight * 100)}%</span>
             </span>
-            <span className="font-semibold tabular-nums">{d.score}/5</span>
+            <span className="num font-semibold">{d.score}/5</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="h-1 overflow-hidden rounded-full bg-muted">
             <div
-              className={cn("h-full rounded-full transition-all", barTone(d.score))}
-              style={{ width: `${(d.score / 5) * 100}%` }}
+              className={cn("h-full origin-left animate-grow-x rounded-full", barTone(d.score))}
+              style={{ transform: `scaleX(${d.score / 5})`, animationDelay: `${i * 45}ms` }}
             />
           </div>
         </div>
@@ -46,6 +46,7 @@ function ScoreBreakdown({ dimensions }: { dimensions: ScoreDimensionView[] }) {
   );
 }
 
+/** One plain fact about the role: its kind, where it is done, what it pays. */
 function MetaChip({
   icon: Icon,
   children,
@@ -58,9 +59,9 @@ function MetaChip({
   return (
     <span
       title={title}
-      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs text-muted-foreground"
+      className="inline-flex max-w-full items-center gap-1.5 text-xs text-muted-foreground"
     >
-      <Icon className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+      <Icon className="h-3.5 w-3.5 shrink-0" />
       <span className="truncate">{children}</span>
     </span>
   );
@@ -142,7 +143,7 @@ export function ApplicationInsights({ app }: { app: Application }) {
 
   if (!hasAnything) {
     return (
-      <div className="flex flex-col gap-1.5 py-1">
+      <div className="flex flex-col gap-2">
         <p className="text-sm text-muted-foreground">
           {app.score === null
             ? app.jdError
@@ -157,8 +158,8 @@ export function ApplicationInsights({ app }: { app: Application }) {
   }
 
   return (
-    <div className="grid gap-x-8 gap-y-4 py-1 md:grid-cols-[1.2fr_1fr]">
-      <div className="min-w-0 space-y-3.5">
+    <div className="grid gap-x-10 gap-y-5 md:grid-cols-[1.2fr_1fr]">
+      <div className="min-w-0 space-y-4">
         {/* Verdict + rationale */}
         {app.recommendation && (
           <div className="flex flex-wrap items-center gap-2">
@@ -175,8 +176,8 @@ export function ApplicationInsights({ app }: { app: Application }) {
         {/* TL;DR */}
         {app.tldr && (
           <div className="flex gap-2">
-            <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
-            <p className="text-sm leading-relaxed text-foreground/90">{app.tldr}</p>
+            <Quote className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <p className="max-w-[68ch] text-sm leading-relaxed text-foreground">{app.tldr}</p>
           </div>
         )}
 
@@ -187,7 +188,7 @@ export function ApplicationInsights({ app }: { app: Application }) {
         <TrustLabel app={app} variant="detail" />
 
         {/* Meta chips */}
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {app.archetype && <MetaChip icon={Tag}>{app.archetype}</MetaChip>}
           {app.remote && (
             <MetaChip icon={Globe2} title={app.remote}>
@@ -205,9 +206,7 @@ export function ApplicationInsights({ app }: { app: Application }) {
       {/* Score breakdown */}
       {hasDims && (
         <div className="min-w-0">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Why this score
-          </p>
+          <p className="label mb-3">Why this score</p>
           <ScoreBreakdown dimensions={app.dimensions!} />
         </div>
       )}

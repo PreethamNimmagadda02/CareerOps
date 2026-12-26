@@ -8,8 +8,8 @@ import { PAY_PERIOD_LABELS, PAY_PERIODS, type PayPeriod } from "../../src/lib/mo
 /** One control under its own visible label. */
 function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs text-muted-foreground">{label}</span>
+    <label className="block min-w-0">
+      <span className="label mb-1.5 block">{label}</span>
       {children}
     </label>
   );
@@ -86,7 +86,7 @@ export function SalaryFields({
         </Labelled>
       </div>
       {wrong && (
-        <p id={errorId} role="alert" className="mt-1.5 text-xs text-destructive">
+        <p id={errorId} role="alert" className="mt-2 text-xs font-medium text-destructive">
           {problem?.error}
         </p>
       )}

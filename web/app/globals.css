@@ -4,108 +4,92 @@
 
 @layer base {
   :root {
-    /* CarrerOps "command center" — light.
-       Cool teal-slate neutrals (biased toward the signal-teal accent, not a
-       neutral grey) on near-white, with a single bold signal-teal primary. */
-    --background: 180 20% 99%;
-    --foreground: 200 28% 10%;
+    /* CareerOps, light. A quiet instrument: near-white surfaces with a faint
+       cool tint, ink text, and one signal colour (teal) kept for the primary
+       action, the current selection and the user's own progress. Every text
+       colour here reads at 4.5:1 or better on every surface below. */
+    --background: 180 14% 98%;
+    --foreground: 195 32% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 200 28% 10%;
-    --primary: 174 84% 32%;
+    --card-foreground: 195 32% 9%;
+    --primary: 174 72% 25%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 185 16% 94%;
-    --secondary-foreground: 200 28% 12%;
-    --muted: 185 16% 94%;
-    --muted-foreground: 197 13% 42%;
-    --accent: 185 16% 93%;
-    --accent-foreground: 200 28% 12%;
-    --destructive: 350 84% 50%;
+    --secondary: 180 10% 95%;
+    --secondary-foreground: 195 32% 11%;
+    --muted: 180 10% 95%;
+    --muted-foreground: 195 9% 37%;
+    --accent: 180 10% 92.5%;
+    --accent-foreground: 195 32% 11%;
+    --destructive: 352 68% 42%;
     --destructive-foreground: 0 0% 100%;
-    --border: 186 16% 89%;
-    --input: 186 16% 89%;
-    --ring: 174 84% 32%;
+    --border: 186 12% 89%;
+    --input: 186 12% 82%;
+    --ring: 174 72% 25%;
     --radius: 0.75rem;
 
-    /* Brand identity gradient: signal teal → cyan. */
-    --brand-from: 174 80% 40%;
-    --brand-to: 190 82% 44%;
+    /* The logo tile's two stops. Nothing else is a gradient. */
+    --brand-from: 174 70% 30%;
+    --brand-to: 186 72% 34%;
 
-    /* Semantic accent palette (verdicts, scores, console) — kept distinct
-       from the teal accent so state reads on its own. */
-    --ctp-green: 152 62% 40%;
-    --ctp-yellow: 40 92% 40%;
-    --ctp-red: 350 84% 50%;
-    --ctp-blue: 217 82% 52%;
-    --ctp-sky: 190 82% 40%;
-    --ctp-mauve: 265 78% 56%;
+    /* What a state means (a verdict, a score, a warning), never decoration.
+       Each is dark enough to be text on the page, a card, or its own 15% tint. */
+    --ctp-green: 152 60% 26%;
+    --ctp-yellow: 36 90% 28%;
+    --ctp-red: 352 68% 42%;
+    --ctp-blue: 217 70% 44%;
+    --ctp-sky: 195 80% 29%;
+    --ctp-mauve: 265 50% 48%;
+
+    /* Shadows take the ink's hue, so depth never reads as grey smoke. */
+    --shadow: 195 40% 12%;
+    --shadow-soft: 0 1px 2px hsl(var(--shadow) / 0.05), 0 1px 1px hsl(var(--shadow) / 0.03);
+    --shadow-lift:
+      0 6px 16px -6px hsl(var(--shadow) / 0.12), 0 2px 4px -2px hsl(var(--shadow) / 0.06);
+    --shadow-pop:
+      0 24px 48px -16px hsl(var(--shadow) / 0.22), 0 6px 14px -6px hsl(var(--shadow) / 0.1);
+
+    /* One deceleration curve for arrivals, one for things that move across the screen. */
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   }
 
   .dark {
-    /* CarrerOps "command center" — dark.
-       Deep teal-charcoal surfaces (hue-shifted toward the accent, not indigo),
-       a luminous signal-teal primary, and a teal→cyan brand gradient. */
-    --background: 200 28% 6%;
-    --foreground: 168 22% 92%;
-    --card: 200 24% 10%;
-    --card-foreground: 168 22% 92%;
-    --primary: 173 79% 47%;
-    --primary-foreground: 174 80% 7%;
-    --secondary: 200 18% 16%;
-    --secondary-foreground: 168 22% 92%;
-    --muted: 200 18% 13%;
-    --muted-foreground: 185 12% 64%;
-    --accent: 200 16% 18%;
-    --accent-foreground: 168 22% 92%;
-    --destructive: 350 84% 68%;
-    --destructive-foreground: 200 28% 7%;
-    --border: 200 16% 17%;
-    --input: 200 16% 20%;
-    --ring: 173 79% 47%;
+    /* CareerOps, dark. The same instrument at night: deep ink surfaces that
+       lean toward the signal colour, and a brighter teal that carries dark text. */
+    --background: 195 24% 6%;
+    --foreground: 170 14% 93%;
+    --card: 195 20% 8.5%;
+    --card-foreground: 170 14% 93%;
+    --primary: 172 60% 48%;
+    --primary-foreground: 174 60% 6%;
+    --secondary: 195 15% 12%;
+    --secondary-foreground: 170 14% 93%;
+    --muted: 195 15% 12%;
+    --muted-foreground: 185 8% 65%;
+    --accent: 195 13% 15.5%;
+    --accent-foreground: 170 14% 93%;
+    --destructive: 352 80% 70%;
+    --destructive-foreground: 195 24% 6%;
+    --border: 195 12% 15%;
+    --input: 195 12% 22%;
+    --ring: 172 60% 48%;
 
-    /* Brand identity gradient: signal teal → cyan. */
-    --brand-from: 173 78% 46%;
-    --brand-to: 189 80% 46%;
+    --brand-from: 173 62% 40%;
+    --brand-to: 187 66% 42%;
 
-    /* Semantic accent palette (verdicts, scores, console). */
-    --ctp-green: 152 62% 62%;
-    --ctp-yellow: 40 92% 66%;
-    --ctp-red: 350 84% 70%;
-    --ctp-blue: 217 88% 72%;
-    --ctp-sky: 190 82% 60%;
-    --ctp-mauve: 265 84% 78%;
-  }
-}
+    --ctp-green: 152 52% 60%;
+    --ctp-yellow: 40 80% 62%;
+    --ctp-red: 352 80% 72%;
+    --ctp-blue: 217 80% 74%;
+    --ctp-sky: 192 65% 60%;
+    --ctp-mauve: 265 70% 78%;
 
-@layer components {
-  /* Brand gradient fill — logo tile, progress bars, hero accents. */
-  .brand-gradient {
-    background-image: linear-gradient(135deg, hsl(var(--brand-from)), hsl(var(--brand-to)));
-  }
-  /* Gradient text — the "Ops" in the wordmark and headline accents. */
-  .brand-text {
-    background-image: linear-gradient(120deg, hsl(var(--brand-from)), hsl(var(--brand-to)));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  /* Soft ambient glow behind brand surfaces (login card, launch pad). */
-  .brand-glow {
-    box-shadow:
-      0 0 0 1px hsl(var(--brand-to) / 0.14),
-      0 18px 60px -28px hsl(var(--brand-to) / 0.5);
-  }
-  /* Frosted surface — sticky chrome, floating panels. */
-  .glass {
-    background-color: hsl(var(--background) / 0.72);
-    backdrop-filter: blur(12px) saturate(1.4);
-    -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  }
-  /* Subtle dot grid for hero/empty areas. */
-  .bg-grid {
-    background-image: radial-gradient(hsl(var(--border)) 1px, transparent 1px);
-    background-size: 22px 22px;
-    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 100%);
-    -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 100%);
+    --shadow: 195 60% 2%;
+    --shadow-soft: 0 1px 2px hsl(var(--shadow) / 0.4);
+    --shadow-lift:
+      0 8px 20px -8px hsl(var(--shadow) / 0.7), 0 2px 4px -2px hsl(var(--shadow) / 0.5);
+    --shadow-pop:
+      0 28px 56px -16px hsl(var(--shadow) / 0.85), 0 8px 16px -8px hsl(var(--shadow) / 0.6);
   }
 }
 
@@ -115,21 +99,42 @@
   }
   html {
     scrollbar-gutter: stable;
+    scroll-behavior: smooth;
+    /* Keeps the sticky header off a heading that a link jumps to. */
+    scroll-padding-top: 5rem;
   }
   body {
     @apply bg-background text-foreground;
+    min-height: 100dvh;
     font-feature-settings:
       "rlig" 1,
       "calt" 1;
     text-rendering: optimizeLegibility;
+    caret-color: hsl(var(--primary));
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
   }
   ::selection {
-    background: hsl(var(--brand-to) / 0.35);
+    background: hsl(var(--primary) / 0.22);
+  }
+  /* The ring every focusable thing gets from the keyboard, unless it draws its own. */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  a {
+    text-underline-offset: 3px;
   }
   /* Slim, theme-aware scrollbars for panels and the console. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--accent)) transparent;
+    scrollbar-color: hsl(var(--input)) transparent;
   }
   *::-webkit-scrollbar {
     width: 8px;
@@ -137,25 +142,182 @@
   }
   *::-webkit-scrollbar-thumb {
     border-radius: 9999px;
-    background: hsl(var(--accent));
+    background: hsl(var(--input));
   }
   *::-webkit-scrollbar-track {
     background: transparent;
   }
 }
 
+@layer components {
+  /* ── Type ─────────────────────────────────────────────────────────────── */
+  /* The one title a page has. */
+  .h-page {
+    @apply font-display text-[1.75rem] font-semibold leading-9 tracking-[-0.025em];
+  }
+  /* The title of a part of a page. */
+  .h-section {
+    @apply text-[0.9375rem] font-semibold leading-6 tracking-[-0.01em];
+  }
+  /* A small name for a value or a control: sentence case, never capitals. */
+  .label {
+    @apply text-xs font-medium text-muted-foreground;
+  }
+  /* A number that is read as a figure: the display face, digits of equal width. */
+  .num {
+    @apply font-display tabular-nums tracking-[-0.02em];
+  }
+
+  /* ── Surfaces ─────────────────────────────────────────────────────────── */
+  /* A quiet panel: one hairline, no stacked borders inside it. */
+  .surface {
+    @apply rounded-2xl border border-border/70 bg-card;
+    box-shadow: var(--shadow-soft);
+  }
+  /* A text box, a select or a textarea. */
+  .field {
+    @apply w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  /* A small tag: a skill, a keyword, a place. */
+  .chip {
+    @apply inline-flex min-h-7 items-center gap-1 rounded-lg bg-muted px-2.5 py-0.5 text-[0.8125rem] font-medium text-foreground;
+  }
+  /* A message set into the page: plain, a caution, or something that went wrong. */
+  .notice {
+    @apply rounded-xl bg-muted px-4 py-3 text-sm text-foreground;
+  }
+  .notice-warn {
+    @apply rounded-xl border border-ctp-yellow/30 bg-ctp-yellow/10 px-4 py-3 text-sm text-foreground;
+  }
+  .notice-error {
+    @apply rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive;
+  }
+
+  /* The accent word of the wordmark and a headline: colour only. */
+  .brand-text {
+    color: hsl(var(--primary));
+  }
+  /* Frosted chrome: the sticky header, which the page scrolls under. */
+  .glass {
+    background-color: hsl(var(--background) / 0.8);
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  }
+  /* The logo's radar rings, drawn large and faint behind a hero or an empty state. */
+  .bg-rings {
+    background-image: repeating-radial-gradient(
+      circle at var(--rings-x, 50%) var(--rings-y, 50%),
+      transparent 0,
+      transparent 71px,
+      hsl(var(--foreground) / 0.07) 71px,
+      hsl(var(--foreground) / 0.07) 72px
+    );
+    mask-image: radial-gradient(
+      circle at var(--rings-x, 50%) var(--rings-y, 50%),
+      black 0,
+      transparent 68%
+    );
+    -webkit-mask-image: radial-gradient(
+      circle at var(--rings-x, 50%) var(--rings-y, 50%),
+      black 0,
+      transparent 68%
+    );
+  }
+
+  /* ── Motion ───────────────────────────────────────────────────────────── */
+  /* A part of a page arriving. Siblings set --i (0, 1, 2…) to follow one another.
+     "backwards", not "both": once it has arrived it must hold no transform or filter, or a
+     dialog inside it would be positioned against it instead of the window. */
+  .enter {
+    animation: enter 520ms var(--ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 55ms);
+  }
+  /* Opens a panel's height without measuring it: the child must have min-height 0.
+     "backwards" here too: a finished animation that still holds an opacity keeps the panel a
+     layer of its own, and a dialog opened from inside it would be painted under what follows. */
+  .expand {
+    display: grid;
+    animation: expand 260ms var(--ease-out) backwards;
+  }
+  .expand > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+@keyframes expand {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+/* Someone who asked for less motion keeps every state change, as a short fade,
+   and loses the movement: nothing slides, grows, falls or loops. The fade fills
+   "backwards" for the same reason as above: held, it would paint a dialog under later parts. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .enter,
+  .expand,
+  .animate-fade-in-up,
+  .animate-slide-up,
+  .animate-scale-in,
+  .animate-toast-in,
+  .animate-ticker-in,
+  .animate-blip-in,
+  .animate-pop,
+  .animate-rise-out {
+    animation: fade-in 200ms ease-out backwards !important;
+  }
+  .animate-float,
+  .animate-pulse-dot,
+  .animate-sweep,
+  .animate-ring-pulse,
+  .animate-attention,
+  .animate-shimmer,
+  .animate-sheen,
+  .animate-grow-x,
+  .animate-count-flash {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Markdown report rendering */
 .markdown-body h1 {
-  @apply mb-3 mt-6 font-display text-2xl font-bold text-primary;
+  @apply mb-3 mt-6 font-display text-2xl font-semibold tracking-[-0.02em] text-foreground;
 }
 .markdown-body h2 {
-  @apply mb-2 mt-5 font-display text-xl font-semibold text-ctp-mauve;
+  @apply mb-2 mt-6 border-b border-border/70 pb-1.5 text-lg font-semibold tracking-[-0.01em] text-foreground;
 }
 .markdown-body h3 {
-  @apply mb-2 mt-4 font-display text-lg font-semibold text-ctp-sky;
+  @apply mb-1.5 mt-4 text-[0.9375rem] font-semibold text-foreground;
 }
 .markdown-body p {
-  @apply my-2 leading-relaxed text-foreground/90;
+  @apply my-2 max-w-[72ch] leading-relaxed text-foreground/90;
 }
 .markdown-body ul {
   @apply my-2 list-disc space-y-1 pl-6;
@@ -164,7 +326,7 @@
   @apply my-2 list-decimal space-y-1 pl-6;
 }
 .markdown-body a {
-  @apply text-ctp-blue underline underline-offset-2 hover:text-ctp-sky;
+  @apply text-primary underline hover:text-foreground;
 }
 .markdown-body strong {
   @apply font-semibold text-foreground;
@@ -173,17 +335,17 @@
   @apply my-5 border-border;
 }
 .markdown-body code {
-  @apply rounded bg-muted px-1.5 py-0.5 text-sm text-ctp-yellow;
+  @apply rounded bg-muted px-1.5 py-0.5 text-[0.8125rem] text-foreground;
 }
 .markdown-body table {
-  @apply my-4 w-full border-collapse overflow-hidden rounded-md text-sm;
+  @apply my-4 w-full border-collapse text-sm;
 }
 .markdown-body th {
-  @apply border border-border bg-muted px-3 py-2 text-left font-semibold;
+  @apply border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground;
 }
 .markdown-body td {
-  @apply border border-border px-3 py-2 align-top;
+  @apply border-b border-border/60 px-3 py-2 align-top;
 }
 .markdown-body blockquote {
-  @apply my-3 border-l-2 border-primary pl-4 italic text-muted-foreground;
+  @apply my-3 rounded-lg bg-muted px-4 py-2 text-muted-foreground;
 }

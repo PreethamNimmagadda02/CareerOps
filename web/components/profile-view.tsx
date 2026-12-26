@@ -4,24 +4,17 @@ import * as React from "react";
 import {
   AlertCircle,
   ArrowLeft,
-  Briefcase,
   Check,
   Download,
   ExternalLink,
   FileText,
-  FolderGit2,
-  GraduationCap,
-  MapPin,
   Pencil,
   Plus,
-  ShieldCheck,
   Sparkles,
-  Target,
   Trash2,
   Upload,
   User as UserIcon,
   X,
-  Zap,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -30,7 +23,7 @@ import { AlertsSwitch } from "@/components/alerts-switch";
 import { ProfileNav } from "@/components/profile-nav";
 import { SalaryFields } from "@/components/salary-fields";
 import { SavingFieldset } from "@/components/saving-fieldset";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
@@ -155,20 +148,6 @@ const SECTION_NAV: { id: string; label: string }[] = [
   { id: "section-data", label: "Your data" },
 ];
 
-// Icons for the quick nav – matches the Section icons used below.
-const SECTION_ICONS: Record<string, React.ReactNode> = {
-  "section-basics": <UserIcon className="h-4 w-4" />,
-  "section-career": <Briefcase className="h-4 w-4" />,
-  "section-work": <MapPin className="h-4 w-4" />,
-  "section-matching": <Target className="h-4 w-4" />,
-  "section-experience": <Briefcase className="h-4 w-4" />,
-  "section-skills": <Zap className="h-4 w-4" />,
-  "section-education": <GraduationCap className="h-4 w-4" />,
-  "section-projects": <FolderGit2 className="h-4 w-4" />,
-  "section-data": <ShieldCheck className="h-4 w-4" />,
-};
-const TABS = SECTION_NAV.map(s => ({ ...s, icon: SECTION_ICONS[s.id] }));
-
 // ── Primitives ─────────────────────────────────────────────────────────────────
 
 function fmt(d: string | null | undefined) {
@@ -176,7 +155,14 @@ function fmt(d: string | null | undefined) {
   return formatDay(new Date(d), localTimeZone()) || "—";
 }
 
-const inputCls = "w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent placeholder:text-muted-foreground/50 disabled:opacity-50 disabled:cursor-not-allowed";
+/** Every single-line box on the page, and the salary boxes. */
+const inputCls = "field h-10";
+/** A box for a few lines of text. */
+const areaCls = "field min-h-[4.5rem] resize-y leading-relaxed";
+/** A panel arriving (`.enter` holds nothing once it has landed, so lists inside still stack). */
+const arriveCls = "enter";
+/** The place of an arriving part among its siblings. */
+const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
 
 function Field({ label, value, editing, onChange, placeholder, multiline = false, type = "text", helpText }: {
   label: string; value: string; editing: boolean;
@@ -184,35 +170,35 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
 }) {
   const id = React.useId();
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={editing ? id : undefined} className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={editing ? id : undefined} className="label flex flex-wrap items-baseline gap-x-1.5">
         {label}
-        {helpText && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground/70 font-normal">
-            {helpText}
-          </span>
-        )}
+        {helpText && <span className="font-normal">{helpText}</span>}
       </label>
       {editing ? (
-        <div className="relative">
-          {multiline
-            ? <textarea id={id} rows={4} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={cn(inputCls, "resize-y min-h-[100px]")} />
-            : <input id={id} type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={inputCls} autoComplete="off" />}
-          {value && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground/40 text-xs">{value.length} chars</span>}
-        </div>
+        multiline ? (
+          <>
+            <textarea id={id} rows={5} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={cn(areaCls, "min-h-[7.5rem]")} />
+            {/* The count has a row of its own under the box, so it never sits on the text. The
+                row is always there, so the first letter typed moves nothing. */}
+            <p className="h-4 text-right text-xs leading-4 text-muted-foreground">
+              {value ? <><span className="num">{value.length}</span> chars</> : null}
+            </p>
+          </>
+        ) : (
+          <input id={id} type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={inputCls} autoComplete="off" />
+        )
       ) : (
-        <div className="p-3 rounded-md bg-muted/30 border border-border min-h-[44px]">
-          <p className="text-sm leading-relaxed text-foreground">
-            {value
-              ? value.startsWith("http")
-                ? <a href={value} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline flex items-center gap-1">
-                  {value}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                : value
-              : <span className="text-muted-foreground italic">Not set — click Edit to add</span>}
-          </p>
-        </div>
+        <p className={cn("break-words text-sm leading-6 text-foreground", multiline && "whitespace-pre-line")}>
+          {value
+            ? value.startsWith("http")
+              ? <a href={value} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-primary hover:underline">
+                <span className="min-w-0 break-all">{value}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" />
+              </a>
+              : value
+            : <span className="text-muted-foreground">Not set — click Edit to add</span>}
+        </p>
       )}
     </div>
   );
@@ -253,6 +239,7 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
   const isAtMax = Boolean(maxItems && values.length >= maxItems);
 
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const inputId = React.useId();
   const hintId = React.useId();
   const errorId = React.useId();
 
@@ -340,31 +327,34 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
   }
 
   return (
-    <div className="space-y-1.5">
-      <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+    <div className="min-w-0 space-y-2">
+      <label htmlFor={editing ? inputId : undefined} className="label flex items-baseline gap-1.5">
         {label}
-        {maxItems && <span className="text-xs text-muted-foreground/60">{values.length}/{maxItems}</span>}
+        {maxItems && <span className="num">{values.length}/{maxItems}</span>}
       </label>
-      <div className="flex flex-wrap gap-1.5 min-h-[44px]">
-        {values.length === 0 && !editing && (
-          <span className="text-sm text-muted-foreground italic flex items-center h-full">No entries yet — click Edit to add</span>
-        )}
-        {values.map(v => (
-          <span key={v} className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium transition-colors hover:bg-accent/50">
-            {v}
-            {editing && (
-              <button type="button" onClick={() => onChange(values.filter(x => x !== v))} className="hover:text-destructive hover:bg-destructive/10 rounded-full p-0.5" aria-label={`Remove ${v}`}>
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </span>
-        ))}
-      </div>
+      {(values.length > 0 || !editing) && (
+        <div className="flex flex-wrap gap-1.5">
+          {values.length === 0 && !editing && (
+            <span className="text-sm leading-6 text-muted-foreground">No entries yet — click Edit to add</span>
+          )}
+          {values.map(v => (
+            <span key={v} className="chip max-w-full">
+              <span className="min-w-0 break-words">{v}</span>
+              {editing && (
+                <button type="button" onClick={() => onChange(values.filter(x => x !== v))} className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive" aria-label={`Remove ${v}`}>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {editing && (
         <div className="relative">
           <form onSubmit={add} className="flex gap-2">
             <input
               ref={inputRef}
+              id={inputId}
               value={draft}
               onChange={e => { setDraft(e.target.value); setAutoIdx(-1); }}
               onKeyDown={handleKeyDown}
@@ -379,20 +369,20 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
               aria-controls={autocomplete ? `${label}-autocomplete-list` : undefined}
               aria-describedby={[hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined}
               aria-invalid={error ? true : undefined}
-              className="h-8 flex-1 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 aria-[invalid=true]:border-destructive"
+              className="field h-10 min-w-0 flex-1 aria-[invalid=true]:border-destructive"
             />
-            <button type="submit" disabled={!draft.trim() || isAtMax} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-accent hover:text-foreground disabled:opacity-40 transition-colors">
+            <Button type="submit" variant="outline" disabled={!draft.trim() || isAtMax} className="h-10">
               <Plus className="h-4 w-4" /> Add
-            </button>
+            </Button>
           </form>
-          {error && <p id={errorId} role="alert" className="mt-1.5 text-xs text-destructive">{error}</p>}
-          {hint && <p id={hintId} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
+          {error && <p id={errorId} role="alert" className="mt-2 text-xs font-medium text-destructive">{error}</p>}
+          {hint && <p id={hintId} className="mt-2 max-w-prose text-xs leading-relaxed text-muted-foreground">{hint}</p>}
 
           {autocompleteOpen && autoList.length > 0 && (
             <ul
               id={`${label}-autocomplete-list`}
               role="listbox"
-              className="absolute bottom-full left-0 z-50 mb-1 max-h-[240px] w-[min(calc(100vw-3rem),420px)] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-xl ring-1 ring-black/5"
+              className="absolute bottom-full left-0 z-50 mb-1.5 max-h-[240px] w-[min(calc(100vw-3rem),420px)] origin-bottom-left animate-scale-in overflow-y-auto rounded-xl border border-border/70 bg-card p-1 shadow-pop"
             >
               {autoList.map((item, idx) => (
                 <li
@@ -402,10 +392,8 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
                   onMouseDown={() => selectSuggestion(item)}
                   onMouseEnter={() => setAutoIdx(idx)}
                   className={cn(
-                    "rounded-md px-3 py-2 text-sm cursor-pointer transition-colors break-words",
-                    autoIdx === idx
-                      ? "bg-accent text-foreground font-medium"
-                      : "text-foreground hover:bg-accent/70",
+                    "cursor-pointer break-words rounded-lg px-3 py-2 text-sm text-foreground transition-colors duration-100",
+                    autoIdx === idx ? "bg-accent" : "hover:bg-accent/70",
                   )}
                 >
                   {item}
@@ -419,58 +407,86 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
   );
 }
 
-function Section({ id, title, icon, badge, editing, saving, onEdit, onSave, onCancel, error, children, description }: {
-  id?: string; title: string; icon: React.ReactNode; badge?: React.ReactNode; editing: boolean; saving: boolean;
+/**
+ * One part of the profile: a panel with its title, its Edit or Save and Cancel, and its fields.
+ * Nothing in it is boxed again; groups and repeated entries are parted by space or a hairline.
+ */
+function Section({ id, title, badge, editing, saving, onEdit, onSave, onCancel, error, children, description }: {
+  id?: string; title: string; badge?: React.ReactNode; editing: boolean; saving: boolean;
   onEdit: () => void; onSave: () => void; onCancel: () => void; error?: string | null; children: React.ReactNode; description?: string;
 }) {
+  const headingId = React.useId();
   return (
-    <div id={id} className="scroll-mt-28 rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-sm hover:shadow-md transition-shadow">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 text-primary">
-            {icon}
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-foreground">{title}</h2>
-            {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-            {badge && <span className="inline-block mt-1">{badge}</span>}
-          </div>
+    <section id={id} aria-labelledby={headingId} className={cn("surface scroll-mt-28 p-5 sm:p-6", arriveCls)} style={step(1)}>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 py-1">
+          <h2 id={headingId} className="h-section">{title}</h2>
+          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+          {badge && <div className="mt-1">{badge}</div>}
         </div>
         {!editing ? (
-          <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors whitespace-nowrap">
-            <Pencil className="h-4 w-4" /> Edit
-          </button>
+          <Button type="button" variant="outline" size="sm" onClick={onEdit}>
+            <Pencil className="h-3.5 w-3.5" /> Edit
+          </Button>
         ) : (
           <div className="flex items-center gap-2">
-            <Button size="sm" onClick={onSave} disabled={saving} className="min-w-[80px]">
-              {saving ? <Spinner className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+            <Button type="button" size="sm" onClick={onSave} disabled={saving} className="min-w-[5rem]">
+              {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
               {saving ? "Saving…" : "Save"}
             </Button>
-            <Button size="sm" variant="ghost" onClick={onCancel} disabled={saving} className="min-w-[80px]">
-              <X className="h-4 w-4" /> Cancel
+            <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={saving}>
+              Cancel
             </Button>
           </div>
         )}
       </div>
-      {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
-      <SavingFieldset saving={saving} className="pt-1">{children}</SavingFieldset>
+      {error && (
+        <div role="alert" className="notice-error mt-4 flex items-start gap-2">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      )}
+      <SavingFieldset saving={saving} className="mt-5">{children}</SavingFieldset>
+    </section>
+  );
+}
+
+/** A group of fields inside a section, under its own small title. */
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {children}
     </div>
   );
 }
 
-// ── Array entry card (wraps an editable row in edit mode) ──────────────────────
+// ── Repeated entries (a job, a degree, a project) ──────────────────────────────
+
+/**
+ * The entries of one list, parted by hairlines, or by space alone when `plain` (short entries
+ * that a rule between each would stripe). Draws nothing for an empty list.
+ */
+function Entries({ plain = false, children }: { plain?: boolean; children: React.ReactNode }) {
+  if (React.Children.count(children) === 0) return null;
+  return (
+    <div className={plain ? "space-y-5" : "divide-y divide-border/70 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0 [&>*]:py-5"}>
+      {children}
+    </div>
+  );
+}
 
 function EntryCard({ editing, onRemove, children }: {
   editing: boolean; onRemove: () => void; children: React.ReactNode;
 }) {
   return (
-    <div className={cn("rounded-md border border-border p-3", editing && "bg-background/50")}>
+    <div>
       {children}
       {editing && (
-        <div className="mt-2 flex justify-end">
-          <button onClick={onRemove} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive">
-            <Trash2 className="h-3 w-3" /> Remove
-          </button>
+        <div className="mt-3 flex justify-end">
+          <Button type="button" variant="ghost" size="sm" onClick={onRemove} className="hover:bg-destructive/10 hover:text-destructive">
+            <Trash2 className="h-3.5 w-3.5" /> Remove
+          </Button>
         </div>
       )}
     </div>
@@ -479,11 +495,16 @@ function EntryCard({ editing, onRemove, children }: {
 
 function AddButton({ onClick, label }: { onClick: () => void; label: string }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border py-2 text-xs text-muted-foreground hover:border-primary/50 hover:bg-accent/30 hover:text-foreground">
-      <Plus className="h-3 w-3" /> {label}
-    </button>
+    <Button type="button" variant="outline" size="sm" onClick={onClick}>
+      <Plus className="h-3.5 w-3.5" /> {label}
+    </Button>
   );
 }
+
+/** The two lines under an entry's name, and its bullet points. */
+const entryTitle = "text-sm font-semibold";
+const entryMeta = "text-sm text-muted-foreground";
+const entryBullets = "mt-2.5 list-disc space-y-1 pl-4 text-sm leading-relaxed marker:text-muted-foreground";
 
 // ── Resume card ────────────────────────────────────────────────────────────────
 
@@ -499,6 +520,7 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
   const [notice, setNotice] = React.useState<string | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const headingId = React.useId();
 
   async function runExtract(auto: boolean) {
     setExtracting(true);
@@ -548,20 +570,15 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
   const busy = uploading || extracting;
 
   return (
-    <div id="section-resume" className="scroll-mt-28 rounded-lg border border-border bg-card p-5 space-y-3">
-      <div className="flex items-center gap-2">
-        <FileText className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Resume / CV File</h2>
-        {!resumeKey && (
-          <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-            Start here
-          </span>
-        )}
+    <section id="section-resume" aria-labelledby={headingId} className={cn("surface scroll-mt-28 space-y-4 p-5 sm:p-6", arriveCls)} style={step(2)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id={headingId} className="h-section">Resume / CV file</h2>
+        {!resumeKey && <span className="chip">Start here</span>}
       </div>
-      {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="notice-error">{error}</p>}
       {notice && (
-        <p className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-foreground">
-          {extracting && <Spinner className="h-3 w-3 shrink-0 text-primary" />}
+        <p className="notice flex items-center gap-2.5">
+          {extracting && <Spinner className="h-3.5 w-3.5 shrink-0" />}
           {notice}
         </p>
       )}
@@ -570,49 +587,50 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
         onDragLeave={() => setDragOver(false)}
         onDrop={e => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) void handleFile(f); }}
         onClick={() => inputRef.current?.click()}
-        className={cn("relative flex cursor-pointer flex-col items-center gap-2 overflow-hidden rounded-lg border-2 border-dashed p-6 text-center transition-colors",
-          dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50 hover:bg-accent/30")}
+        className={cn("relative flex cursor-pointer flex-col items-center gap-3 overflow-hidden rounded-xl border border-dashed px-6 py-8 text-center transition-[border-color,background-color] duration-150 ease-out",
+          dragOver ? "border-primary bg-primary/5" : "border-input hover:border-primary/60 hover:bg-accent/40")}
       >
         {busy && (
           <div className="pointer-events-none absolute inset-0 animate-shimmer bg-[linear-gradient(115deg,transparent_30%,hsl(var(--primary)/0.14)_50%,transparent_70%)] bg-[length:220%_100%]" />
         )}
         <input ref={inputRef} type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden"
           onChange={e => { const f = e.target.files?.[0]; if (f) void handleFile(f); e.target.value = ""; }} />
-        {uploading ? <Spinner className="h-7 w-7 text-primary" /> : <Upload className="h-7 w-7 text-muted-foreground" />}
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          {uploading ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
+        </span>
         <div>
           <p className="text-sm font-medium">{uploading ? "Uploading…" : "Click or drag to upload"}</p>
-          <p className="text-xs text-muted-foreground">PDF · DOC · DOCX · Max 8 MB · auto-fills your profile</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">PDF · DOC · DOCX · Max 8 MB · auto-fills your profile</p>
         </div>
       </div>
       <AiNote />
       {resumeKey && (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-background px-3 py-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <FileText className="h-4 w-4 shrink-0 text-ctp-blue" />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-border/70 pt-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">resume.{ext}</p>
               <p className="text-xs text-muted-foreground">Uploaded {fmt(resumeUpdatedAt)}</p>
             </div>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button onClick={() => void runExtract(false)} disabled={busy}
-              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+          <div className="flex shrink-0 items-center gap-1">
+            <Button type="button" variant="outline" size="sm" onClick={() => void runExtract(false)} disabled={busy}
               title="Re-read the résumé and fill in any empty fields">
               {extracting ? <Spinner className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
               Auto-fill
-            </button>
+            </Button>
             <a href="/api/profile/resume" download={`resume.${ext}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" title="Download">
+              className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-8 w-8")} title="Download" aria-label="Download">
               <Download className="h-4 w-4" />
             </a>
-            <button onClick={handleDelete} disabled={deleting || extracting}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50" title="Remove">
+            <Button type="button" variant="ghost" size="icon" onClick={handleDelete} disabled={deleting || extracting}
+              className="h-8 w-8 hover:bg-destructive/10 hover:text-destructive" title="Remove" aria-label="Remove">
               {deleting ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
-            </button>
+            </Button>
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -735,7 +753,8 @@ export function ProfileView() {
 
   // ── save helper ────────────────────────────────────────────────────────────
 
-  async function save(section: SectionKey, body: Record<string, unknown>) {
+  /** `quiet` leaves out the "Saved" toast, for a save that is one half of a form's save. */
+  async function save(section: SectionKey, body: Record<string, unknown>, quiet = false) {
     setSaving(s => ({ ...s, [section]: true }));
     setErrors(e => ({ ...e, [section]: null }));
     try {
@@ -750,7 +769,7 @@ export function ProfileView() {
       setProfile((data.profile as ProfileData | null) ?? null);
       setCv((data.cv as CvData | null) ?? null);
       setEditing(e => ({ ...e, [section]: false }));
-      toast.success("Saved", `${SECTION_LABEL[section]} updated.`);
+      if (!quiet) toast.success("Saved", `${SECTION_LABEL[section]} updated.`);
     } catch (err) {
       setErrors(e => ({ ...e, [section]: (err as Error).message }));
       toast.error("Couldn't save", (err as Error).message);
@@ -852,39 +871,38 @@ export function ProfileView() {
   const matchingComplete = checklist.find(i => i.id === "section-matching")?.done ?? false;
 
   if (loading) return (
-    <div className="mx-auto max-w-3xl animate-fade-in space-y-5 p-4 sm:p-6">
-      <Skeleton className="h-4 w-36" />
-      <div className="space-y-2">
-        <Skeleton className="h-7 w-48" />
+    <div className="mx-auto max-w-3xl animate-fade-in space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+      <div className="space-y-3">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-8 w-44" />
         <Skeleton className="h-4 w-72 max-w-full" />
       </div>
-      <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-4 w-16" />
-        </div>
-        <Skeleton className="h-1.5 w-full" />
-      </div>
-      <div className="flex gap-1.5">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-7 flex-1 rounded-full" />
+      <div className="flex gap-5 border-b border-border/70 pb-3.5">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} className="h-4 w-16" />
         ))}
       </div>
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="space-y-3 rounded-lg border border-border bg-card p-5">
-          <div className="flex items-center gap-3">
-            <Skeleton className="h-8 w-8 rounded-lg" />
-            <Skeleton className="h-4 w-40" />
+      {Array.from({ length: 2 }).map((_, i) => (
+        <div key={i} className="surface space-y-5 p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
           </div>
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-5/6" />
+          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, j) => (
+              <div key={j} className="space-y-2">
+                <Skeleton className="h-3 w-20" />
+                <Skeleton className="h-4 w-4/5" />
+              </div>
+            ))}
+          </div>
         </div>
       ))}
     </div>
   );
   if (pageError) return (
-    <div className="mx-auto max-w-3xl p-6">
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">{pageError}</div>
+    <div className="mx-auto max-w-3xl px-4 pt-8 sm:px-6 sm:pt-10">
+      <div role="alert" className="notice-error">{pageError}</div>
     </div>
   );
 
@@ -900,39 +918,59 @@ export function ProfileView() {
     ? { ...p, location: { ...p.location, country: draftCountry, visa_status: draftVisaStatus } }
     : p) as Profile);
 
+  const remoteOption = (on: boolean) => cn(
+    "flex min-h-10 flex-1 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97]",
+    on ? "border-primary bg-primary/5 text-foreground" : "border-input text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+  );
+  const remoteMark = (on: boolean) => (
+    <span aria-hidden="true" className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150", on ? "border-primary" : "border-input")}>
+      <span className={cn("h-2 w-2 rounded-full bg-primary transition-transform duration-150 ease-out", on ? "scale-100" : "scale-0")} />
+    </span>
+  );
+
   return (
-    <div ref={pageRef} className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
-      <Link
-        href="/"
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" /> Back to dashboard
-      </Link>
-      <div className="space-y-1">
-        <h1 className="font-display text-2xl font-bold tracking-tight">Your profile</h1>
-        <p className="text-sm text-muted-foreground">
+    <div ref={pageRef} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+      <div className="enter">
+        <Link
+          href="/"
+          className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.97]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to your pipeline
+        </Link>
+        <h1 className="h-page mt-3">Your profile</h1>
+        <p className="mt-1.5 text-[0.9375rem] text-muted-foreground">
           {user?.name ? `Hi ${user.name.split(" ")[0]} — keep this current so we can match and score roles for you.` : "Keep this current so we can match and score roles for you."}
         </p>
       </div>
 
-      {/* ── Profile completeness ── */}
+      {/* ── Profile completeness: a thin bar and what is still missing, each a way to its tab ── */}
       {completionPct < 100 && (
-        <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <div className="enter space-y-3" style={step(1)}>
+          <div className="flex items-baseline justify-between gap-3">
             <p className="text-sm font-medium">Profile completeness</p>
-            <p className="text-sm text-muted-foreground">{completedCount}/{checklist.length} · {completionPct}%</p>
+            <p className="num text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">{completedCount}/{checklist.length}</span> · {completionPct}%
+            </p>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-label="Profile completeness"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={completionPct}
+          >
             <div
-              className="h-full rounded-full bg-primary transition-all duration-300"
-              style={{ width: `${completionPct}%` }}
+              className="h-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
+              style={{ transform: `scaleX(${completionPct / 100})` }}
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
             {checklist.filter(i => !i.done).map(i => (
-              <button key={i.id} type="button" onClick={() => setActiveSection(i.id)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-accent">
-                <AlertCircle className="h-3 w-3 text-muted-foreground" /> {i.label}
+              <button key={i.label} type="button" onClick={() => setActiveSection(i.id)}
+                className="chip gap-2 transition-[background-color,transform] duration-150 ease-out hover:bg-accent active:scale-[0.97]">
+                <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full border-[1.5px] border-muted-foreground" />
+                {i.label}
               </button>
             ))}
           </div>
@@ -940,27 +978,27 @@ export function ProfileView() {
       )}
 
       {/* ── Quick section nav ── */}
-      <ProfileNav tabs={TABS} active={activeSection} onSelect={setActiveSection} />
+      <ProfileNav tabs={SECTION_NAV} active={activeSection} onSelect={setActiveSection} />
 
       {/* ── Basics: account, personal info, then résumé ── */}
       {activeSection === "section-basics" && (
-        <div className="space-y-5">
-          <Section id="section-account" title="Personal Info" icon={<UserIcon className="h-4 w-4" />}
+        <div className="space-y-6">
+          <Section id="section-account" title="Personal info"
             editing={isEditing("account") || isEditing("personal")} saving={isSaving("account") || isSaving("personal")} error={sectionError("account") || sectionError("personal")}
             onEdit={() => { startAccount(); startPersonal(); }}
-            onSave={() => { save("account", { name: draftFullName }); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail } } }); }}
+            onSave={() => { save("account", { name: draftFullName }, true); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail } } }); }}
             onCancel={() => { cancelEdit("account"); cancelEdit("personal"); }}>
-            <div className="space-y-5">
-              <div className="flex items-start gap-4">
+            <div className="space-y-6">
+              <div className="flex items-center gap-4">
                 {user?.image
-                  ? <img src={user.image} alt={user.name ? `${user.name}'s avatar` : "Profile avatar"} className="h-16 w-16 shrink-0 rounded-full border border-border" />
-                  : <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-border bg-muted"><UserIcon className="h-8 w-8 text-muted-foreground" /></span>}
-                <dl className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                  ? <img src={user.image} alt={user.name ? `${user.name}'s avatar` : "Profile avatar"} className="h-12 w-12 shrink-0 rounded-full" />
+                  : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted"><UserIcon className="h-5 w-5 text-muted-foreground" /></span>}
+                <dl className="min-w-0 flex-1">
                   <Field label="Email" value={user?.email ?? "—"} editing={false} onChange={() => { }} />
                 </dl>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                 <Field label="Full name" value={isEditing("personal") ? draftFullName : (p.candidate?.full_name ?? "")} editing={isEditing("personal")} onChange={setDraftFullName} placeholder="Your full name" />
                 <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="Phone, with country code" type="tel" />
                 <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" />
@@ -984,7 +1022,7 @@ export function ProfileView() {
 
       {/* ── Career Profile ── */}
       {activeSection === "section-career" && (
-        <Section id="section-career" title="Career Profile" icon={<Briefcase className="h-4 w-4" />}
+        <Section id="section-career" title="Career profile"
           editing={isEditing("career")} saving={isSaving("career")} error={sectionError("career")}
           onEdit={startCareer}
           onSave={() => save("career", {
@@ -996,7 +1034,7 @@ export function ProfileView() {
             cv: { summary: draftExitStory },
           })}
           onCancel={() => cancelEdit("career")}>
-          <div className="space-y-4">
+          <div className="space-y-5">
             <Field label="Headline" value={isEditing("career") ? draftHeadline : (p.narrative?.headline ?? "")} editing={isEditing("career")} onChange={setDraftHeadline} placeholder="e.g. Senior Software Engineer · AI/ML" />
             <Field label="Professional summary" value={isEditing("career") ? draftExitStory : (p.narrative?.exit_story ?? "")} editing={isEditing("career")} onChange={setDraftExitStory} placeholder="Your background, motivations, and what you're looking for…" multiline />
           </div>
@@ -1006,12 +1044,14 @@ export function ProfileView() {
       {/* ── Work Preferences ── */}
       {activeSection === "section-work" && (
         <>
-        <AlertsSwitch
-          enabled={user?.alertsEnabled ?? true}
-          saving={isSaving("alerts")}
-          onChange={(next) => save("alerts", { alertsEnabled: next })}
-        />
-        <Section id="section-work" title="Work Preferences" icon={<MapPin className="h-4 w-4" />}
+        <div className="enter" style={step(1)}>
+          <AlertsSwitch
+            enabled={user?.alertsEnabled ?? true}
+            saving={isSaving("alerts")}
+            onChange={(next) => save("alerts", { alertsEnabled: next })}
+          />
+        </div>
+        <Section id="section-work" title="Work preferences"
           editing={isEditing("work")} saving={isSaving("work")} error={sectionError("work")}
           onEdit={startWork}
           onSave={() => {
@@ -1026,18 +1066,15 @@ export function ProfileView() {
             void save("work", { profile: work.profile });
           }}
           onCancel={() => cancelEdit("work")}>
-          <div className="space-y-5">
-            <div>
-              <p className="mb-2 text-xs font-semibold text-muted-foreground">Compensation</p>
+          <div className="space-y-6">
+            <Group title="Compensation">
               {isEditing("work")
                 ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
                 : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
-              <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            </Group>
+            <WorkCountriesField value={isEditing("work") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("work")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
+            <WorkLanguagesField value={isEditing("work") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("work")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
+            <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-3">
               <Field label="Timezone" value={isEditing("work") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("work")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
               <Field label="Country" value={isEditing("work") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("work")} onChange={setDraftCountry} placeholder="Country you live in" />
               <Field label="Visa status" value={isEditing("work") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("work")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" />
@@ -1050,9 +1087,10 @@ export function ProfileView() {
 
       {/* ── Job Matching ── */}
       {activeSection === "section-matching" && (
-        <Section id="section-matching" title="Job Matching" icon={<Target className="h-4 w-4" />}
+        <Section id="section-matching" title="Job matching"
           badge={!matchingComplete && (
-            <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium">
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-ctp-yellow" />
               Required for scans
             </span>
           )}
@@ -1072,74 +1110,59 @@ export function ProfileView() {
           onCancel={() => cancelEdit("matching")}>
           <div className="space-y-6">
             {!matchingComplete && !isEditing("matching") && (
-              <div className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs text-foreground">
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <div className="notice-warn flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ctp-yellow" />
                 <span>Scans are blocked until you&apos;ve added at least one job title and one location — or allowed remote roles.</span>
               </div>
             )}
 
             {/* ── Roles ── */}
-            <div>
-              <p className="mb-2 text-xs font-semibold text-muted-foreground">Roles</p>
-              <div className="space-y-3">
-                <ChipsField label="Job titles you want" values={isEditing("matching") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("matching")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" hint={TITLES_HINT} />
-                <ChipsField label="Avoid these roles" values={isEditing("matching") ? draftAvoid : [...new Set([...(p.matching?.exclude_titles ?? []), ...(p.matching?.seniority_exclusions ?? [])])]} editing={isEditing("matching")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" autocomplete="job-titles" />
-                {!isEditing("matching") && (p.matching?.include_titles?.length ?? 0) > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    Both lists are inferred from your résumé — edit them to add anything we missed.
-                  </p>
-                )}
-              </div>
-            </div>
+            <Group title="Roles">
+              <ChipsField label="Job titles you want" values={isEditing("matching") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("matching")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" hint={TITLES_HINT} />
+              <ChipsField label="Avoid these roles" values={isEditing("matching") ? draftAvoid : [...new Set([...(p.matching?.exclude_titles ?? []), ...(p.matching?.seniority_exclusions ?? [])])]} editing={isEditing("matching")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" autocomplete="job-titles" />
+              {!isEditing("matching") && (p.matching?.include_titles?.length ?? 0) > 0 && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Both lists are inferred from your résumé — edit them to add anything we missed.
+                </p>
+              )}
+            </Group>
 
             {/* ── Location ── */}
-            <div>
-              <p className="mb-2 text-xs font-semibold text-muted-foreground">Location</p>
-              <div className="space-y-3">
+            <div className="border-t border-border/70 pt-6">
+              <Group title="Location">
                 <ChipsField label="Preferred locations" values={isEditing("matching") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("matching")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
 
-                {/* Remote toggle — styled as a toggle chip */}
-                <div>
-                  <span className="text-xs font-medium text-muted-foreground mb-1.5 block">Remote work</span>
+                {/* Remote: one of two choices while editing, a plain value otherwise */}
+                <div className="space-y-2">
+                  <span className="label block">Remote work</span>
                   {isEditing("matching") ? (
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <button
                         type="button"
+                        aria-pressed={draftRemoteOk}
                         onClick={() => setDraftRemoteOk(true)}
-                        className={cn(
-                          "flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-all",
-                          draftRemoteOk
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/20"
-                            : "border-border text-muted-foreground hover:bg-accent/50",
-                        )}
+                        className={remoteOption(draftRemoteOk)}
                       >
+                        {remoteMark(draftRemoteOk)}
                         Yes — include remote roles
                       </button>
                       <button
                         type="button"
+                        aria-pressed={!draftRemoteOk}
                         onClick={() => setDraftRemoteOk(false)}
-                        className={cn(
-                          "flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-all",
-                          !draftRemoteOk
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/20"
-                            : "border-border text-muted-foreground hover:bg-accent/50",
-                        )}
+                        className={remoteOption(!draftRemoteOk)}
                       >
+                        {remoteMark(!draftRemoteOk)}
                         No — only my locations
                       </button>
                     </div>
                   ) : (
-                    <div className="flex gap-2 text-sm">
-                      <span className={cn(
-                        "rounded-full px-3 py-1 text-xs font-medium",
-                        (p.matching?.remote_ok ?? true) ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
-                      )}>
-                        {(p.matching?.remote_ok ?? true) ? "Remote OK" : "Locations only"}
-                      </span>
-                    </div>
+                    <p className="text-sm leading-6">
+                      {(p.matching?.remote_ok ?? true) ? "Remote OK" : "Locations only"}
+                    </p>
                   )}
                 </div>
-              </div>
+              </Group>
             </div>
           </div>
         </Section>
@@ -1147,40 +1170,42 @@ export function ProfileView() {
 
       {/* ── CV: Experience ── */}
       {activeSection === "section-experience" && (
-        <Section id="section-experience" title="Work Experience" icon={<Briefcase className="h-4 w-4" />}
+        <Section id="section-experience" title="Work experience"
           editing={isEditing("experience")} saving={isSaving("experience")} error={sectionError("experience")}
           onEdit={startExperience}
           onSave={() => save("experience", { cv: { experience: draftExperience } })}
           onCancel={() => cancelEdit("experience")}>
-          <div className="space-y-3">
-            {(isEditing("experience") ? draftExperience : (c.experience ?? [])).map((exp, i) => (
-              <EntryCard key={i} editing={isEditing("experience")} onRemove={() => setDraftExperience(d => d.filter((_, j) => j !== i))}>
-                {isEditing("experience") ? (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <input value={exp.company} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, company: e.target.value } : x))} placeholder="Company" className={inputCls} />
-                      <input value={exp.role} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, role: e.target.value } : x))} placeholder="Role / Title" className={inputCls} />
-                      <input value={exp.location} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, location: e.target.value } : x))} placeholder="Location" className={inputCls} />
-                      <input value={exp.period} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. Jan 2022 – Present)" className={inputCls} />
+          <div className="space-y-5">
+            <Entries>
+              {(isEditing("experience") ? draftExperience : (c.experience ?? [])).map((exp, i) => (
+                <EntryCard key={i} editing={isEditing("experience")} onRemove={() => setDraftExperience(d => d.filter((_, j) => j !== i))}>
+                  {isEditing("experience") ? (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <input value={exp.company} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, company: e.target.value } : x))} placeholder="Company" aria-label="Company" className={inputCls} />
+                        <input value={exp.role} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, role: e.target.value } : x))} placeholder="Role / Title" aria-label="Role / Title" className={inputCls} />
+                        <input value={exp.location} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, location: e.target.value } : x))} placeholder="Location" aria-label="Location" className={inputCls} />
+                        <input value={exp.period} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. Jan 2022 – Present)" aria-label="Period" className={inputCls} />
+                      </div>
+                      <ChipsField label="Highlights" values={exp.highlights} editing onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" />
                     </div>
-                    <ChipsField label="Highlights" values={exp.highlights} editing onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" />
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <p className="font-medium">{exp.company}</p>
-                      <p className="text-xs text-muted-foreground">{exp.period}</p>
+                  ) : (
+                    <div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                        <p className={entryTitle}>{exp.company}</p>
+                        <p className="text-xs tabular-nums text-muted-foreground">{exp.period}</p>
+                      </div>
+                      <p className={cn(entryMeta, "mt-0.5")}>{exp.role}{exp.location ? ` · ${exp.location}` : ""}</p>
+                      {exp.highlights.length > 0 && (
+                        <ul className={entryBullets}>
+                          {exp.highlights.map((h, hi) => <li key={hi}>{h}</li>)}
+                        </ul>
+                      )}
                     </div>
-                    <p className="text-sm text-muted-foreground">{exp.role}{exp.location ? ` · ${exp.location}` : ""}</p>
-                    {exp.highlights.length > 0 && (
-                      <ul className="mt-1 space-y-0.5 pl-4">
-                        {exp.highlights.map((h, hi) => <li key={hi} className="list-disc text-sm">{h}</li>)}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </EntryCard>
-            ))}
+                  )}
+                </EntryCard>
+              ))}
+            </Entries>
             {isEditing("experience") && <AddButton onClick={() => setDraftExperience(d => [...d, { company: "", role: "", location: "", period: "", highlights: [] }])} label="Add experience" />}
             {!isEditing("experience") && (c.experience ?? []).length === 0 && <p className="text-sm text-muted-foreground">No experience added yet.</p>}
           </div>
@@ -1189,92 +1214,99 @@ export function ProfileView() {
 
       {/* ── CV: Skills ── */}
       {activeSection === "section-skills" && (
-        <Section id="section-skills" title="Skills" icon={<Zap className="h-4 w-4" />}
+        <Section id="section-skills" title="Skills"
           editing={isEditing("skills")} saving={isSaving("skills")} error={sectionError("skills")}
           onEdit={startSkills}
           onSave={() => save("skills", { cv: { skills: draftSkills } })}
           onCancel={() => cancelEdit("skills")}>
-          <div className="space-y-3">
-            {(isEditing("skills") ? draftSkills : (c.skills ?? [])).map((sg, i) => (
-              <EntryCard key={i} editing={isEditing("skills")} onRemove={() => setDraftSkills(d => d.filter((_, j) => j !== i))}>
-                {isEditing("skills") ? (
-                  <div className="space-y-2">
-                    <input value={sg.category} onChange={e => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} placeholder="Category (e.g. Languages, Frameworks)" className={inputCls} />
-                    <ChipsField label="Items" values={sg.items} editing onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, items: v } : x))} placeholder="Add a skill…" />
-                  </div>
-                ) : (
-                  <div className="text-sm">
-                    <span className="font-medium">{sg.category}:</span>{" "}
-                    <span className="text-muted-foreground">{sg.items.join(", ")}</span>
-                  </div>
-                )}
-              </EntryCard>
-            ))}
+          <div className="space-y-5">
+            <Entries plain={!isEditing("skills")}>
+              {(isEditing("skills") ? draftSkills : (c.skills ?? [])).map((sg, i) => (
+                <EntryCard key={i} editing={isEditing("skills")} onRemove={() => setDraftSkills(d => d.filter((_, j) => j !== i))}>
+                  {isEditing("skills") ? (
+                    <div className="space-y-4">
+                      <input value={sg.category} onChange={e => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} placeholder="Category (e.g. Languages, Frameworks)" aria-label="Category" className={inputCls} />
+                      <ChipsField label="Items" values={sg.items} editing onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, items: v } : x))} placeholder="Add a skill…" />
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="label">{sg.category}</p>
+                      <ul className="flex flex-wrap gap-1.5">
+                        {sg.items.map((item, ii) => <li key={ii} className="chip">{item}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </EntryCard>
+              ))}
+            </Entries>
             {isEditing("skills") && <AddButton onClick={() => setDraftSkills(d => [...d, { category: "", items: [] }])} label="Add skill group" />}
             {!isEditing("skills") && (c.skills ?? []).length === 0 && <p className="text-sm text-muted-foreground">No skills added yet.</p>}
-
           </div>
         </Section>
       )}
 
       {/* ── CV: Education & certifications ── */}
       {activeSection === "section-education" && (
-        <Section id="section-education" title="Education & Certifications" icon={<GraduationCap className="h-4 w-4" />}
+        <Section id="section-education" title="Education & certifications"
           editing={isEditing("education")} saving={isSaving("education")} error={sectionError("education")}
           onEdit={startEducation}
           onSave={() => save("education", { cv: { education: draftEducation, certifications: draftCertifications } })}
           onCancel={() => cancelEdit("education")}>
-          <div className="space-y-5">
-            <div className="space-y-3">
-              <p className="text-xs font-semibold text-muted-foreground">Education</p>
-              {(isEditing("education") ? draftEducation : (c.education ?? [])).map((ed, i) => (
-                <EntryCard key={i} editing={isEditing("education")} onRemove={() => setDraftEducation(d => d.filter((_, j) => j !== i))}>
-                  {isEditing("education") ? (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <input value={ed.institution} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, institution: e.target.value } : x))} placeholder="Institution" className={inputCls} />
-                        <input value={ed.degree} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, degree: e.target.value } : x))} placeholder="Degree" className={inputCls} />
-                        <input value={ed.field} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, field: e.target.value } : x))} placeholder="Field of study" className={inputCls} />
-                        <input value={ed.period} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. 2018 – 2022)" className={inputCls} />
+          <div className="space-y-6">
+            <Group title="Education">
+              <Entries>
+                {(isEditing("education") ? draftEducation : (c.education ?? [])).map((ed, i) => (
+                  <EntryCard key={i} editing={isEditing("education")} onRemove={() => setDraftEducation(d => d.filter((_, j) => j !== i))}>
+                    {isEditing("education") ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <input value={ed.institution} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, institution: e.target.value } : x))} placeholder="Institution" aria-label="Institution" className={inputCls} />
+                          <input value={ed.degree} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, degree: e.target.value } : x))} placeholder="Degree" aria-label="Degree" className={inputCls} />
+                          <input value={ed.field} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, field: e.target.value } : x))} placeholder="Field of study" aria-label="Field of study" className={inputCls} />
+                          <input value={ed.period} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. 2018 – 2022)" aria-label="Period" className={inputCls} />
+                        </div>
+                        <textarea value={ed.details} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, details: e.target.value } : x))} placeholder="Details (GPA, honours, coursework…)" aria-label="Details" rows={2} className={areaCls} />
                       </div>
-                      <textarea value={ed.details} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, details: e.target.value } : x))} placeholder="Details (GPA, honours, coursework…)" rows={2} className={cn(inputCls, "h-auto py-1.5")} />
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <p className="font-medium">{ed.institution}</p>
-                        <p className="text-xs text-muted-foreground">{ed.period}</p>
+                    ) : (
+                      <div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                          <p className={entryTitle}>{ed.institution}</p>
+                          <p className="text-xs tabular-nums text-muted-foreground">{ed.period}</p>
+                        </div>
+                        <p className={cn(entryMeta, "mt-0.5")}>{[ed.degree, ed.field].filter(Boolean).join(", ")}</p>
+                        {ed.details ? <p className={cn(entryMeta, "mt-1.5 leading-relaxed")}>{ed.details}</p> : null}
                       </div>
-                      <p className="text-sm text-muted-foreground">{[ed.degree, ed.field].filter(Boolean).join(", ")}</p>
-                      {ed.details ? <p className="text-sm text-muted-foreground">{ed.details}</p> : null}
-                    </div>
-                  )}
-                </EntryCard>
-              ))}
+                    )}
+                  </EntryCard>
+                ))}
+              </Entries>
               {isEditing("education") && <AddButton onClick={() => setDraftEducation(d => [...d, { institution: "", degree: "", field: "", period: "", details: "" }])} label="Add education" />}
               {!isEditing("education") && (c.education ?? []).length === 0 && <p className="text-sm text-muted-foreground">No education added yet.</p>}
-            </div>
+            </Group>
 
-            <div className="space-y-3">
-              <p className="text-xs font-semibold text-muted-foreground">Certifications</p>
-              {(isEditing("education") ? draftCertifications : (c.certifications ?? [])).map((ct, i) => (
-                <EntryCard key={i} editing={isEditing("education")} onRemove={() => setDraftCertifications(d => d.filter((_, j) => j !== i))}>
-                  {isEditing("education") ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <input value={ct.name} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Name" className={inputCls} />
-                      <input value={ct.issuer} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, issuer: e.target.value } : x))} placeholder="Issuer" className={inputCls} />
-                      <input value={ct.year} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, year: e.target.value } : x))} placeholder="Year" className={inputCls} />
-                    </div>
-                  ) : (
-                    <p className="text-sm">
-                      <span className="font-medium">{ct.name}</span>
-                      <span className="text-muted-foreground">{[ct.issuer, ct.year].filter(Boolean).map(v => ` · ${v}`).join("")}</span>
-                    </p>
-                  )}
-                </EntryCard>
-              ))}
-              {isEditing("education") && <AddButton onClick={() => setDraftCertifications(d => [...d, { name: "", issuer: "", year: "" }])} label="Add certification" />}
-              {!isEditing("education") && (c.certifications ?? []).length === 0 && <p className="text-sm text-muted-foreground">No certifications added yet.</p>}
+            <div className="border-t border-border/70 pt-6">
+              <Group title="Certifications">
+                <Entries>
+                  {(isEditing("education") ? draftCertifications : (c.certifications ?? [])).map((ct, i) => (
+                    <EntryCard key={i} editing={isEditing("education")} onRemove={() => setDraftCertifications(d => d.filter((_, j) => j !== i))}>
+                      {isEditing("education") ? (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <input value={ct.name} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Name" aria-label="Name" className={inputCls} />
+                          <input value={ct.issuer} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, issuer: e.target.value } : x))} placeholder="Issuer" aria-label="Issuer" className={inputCls} />
+                          <input value={ct.year} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, year: e.target.value } : x))} placeholder="Year" aria-label="Year" className={inputCls} />
+                        </div>
+                      ) : (
+                        <p className="text-sm">
+                          <span className="font-semibold">{ct.name}</span>
+                          <span className="text-muted-foreground">{[ct.issuer, ct.year].filter(Boolean).map(v => ` · ${v}`).join("")}</span>
+                        </p>
+                      )}
+                    </EntryCard>
+                  ))}
+                </Entries>
+                {isEditing("education") && <AddButton onClick={() => setDraftCertifications(d => [...d, { name: "", issuer: "", year: "" }])} label="Add certification" />}
+                {!isEditing("education") && (c.certifications ?? []).length === 0 && <p className="text-sm text-muted-foreground">No certifications added yet.</p>}
+              </Group>
             </div>
           </div>
         </Section>
@@ -1282,46 +1314,52 @@ export function ProfileView() {
 
       {/* ── CV: Projects ── */}
       {activeSection === "section-projects" && (
-        <Section id="section-projects" title="Projects" icon={<FolderGit2 className="h-4 w-4" />}
+        <Section id="section-projects" title="Projects"
           editing={isEditing("projects")} saving={isSaving("projects")} error={sectionError("projects")}
           onEdit={startProjects}
           onSave={() => save("projects", { cv: { projects: draftProjects } })}
           onCancel={() => cancelEdit("projects")}>
-          <div className="space-y-3">
-            {(isEditing("projects") ? draftProjects : (c.projects ?? [])).map((pr, i) => (
-              <EntryCard key={i} editing={isEditing("projects")} onRemove={() => setDraftProjects(d => d.filter((_, j) => j !== i))}>
-                {isEditing("projects") ? (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <input value={pr.name} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Project name" className={inputCls} />
-                      <input value={pr.url} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} placeholder="URL (optional)" type="url" className={inputCls} />
+          <div className="space-y-5">
+            <Entries>
+              {(isEditing("projects") ? draftProjects : (c.projects ?? [])).map((pr, i) => (
+                <EntryCard key={i} editing={isEditing("projects")} onRemove={() => setDraftProjects(d => d.filter((_, j) => j !== i))}>
+                  {isEditing("projects") ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <input value={pr.name} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Project name" aria-label="Project name" className={inputCls} />
+                        <input value={pr.url} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} placeholder="URL (optional)" aria-label="URL (optional)" type="url" className={inputCls} />
+                      </div>
+                      <textarea value={pr.description} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} placeholder="Short description" aria-label="Short description" rows={2} className={areaCls} />
+                      <ChipsField label="Highlights" values={pr.highlights} editing onChange={v => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" />
                     </div>
-                    <textarea value={pr.description} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} placeholder="Short description" rows={2} className={cn(inputCls, "h-auto py-1.5")} />
-                    <ChipsField label="Highlights" values={pr.highlights} editing onChange={v => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" />
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <p className="font-medium">{pr.name}</p>
-                      {pr.url ? <a href={pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">Link <ExternalLink className="h-3 w-3" /></a> : null}
+                  ) : (
+                    <div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                        <p className={entryTitle}>{pr.name}</p>
+                        {pr.url ? <a href={pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">Link <ExternalLink className="h-3 w-3" /></a> : null}
+                      </div>
+                      {pr.description ? <p className={cn(entryMeta, "mt-0.5 leading-relaxed")}>{pr.description}</p> : null}
+                      {pr.highlights.length > 0 && (
+                        <ul className={entryBullets}>
+                          {pr.highlights.map((h, hi) => <li key={hi}>{h}</li>)}
+                        </ul>
+                      )}
                     </div>
-                    {pr.description ? <p className="text-sm text-muted-foreground">{pr.description}</p> : null}
-                    {pr.highlights.length > 0 && (
-                      <ul className="mt-1 space-y-0.5 pl-4">
-                        {pr.highlights.map((h, hi) => <li key={hi} className="list-disc text-sm">{h}</li>)}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </EntryCard>
-            ))}
+                  )}
+                </EntryCard>
+              ))}
+            </Entries>
             {isEditing("projects") && <AddButton onClick={() => setDraftProjects(d => [...d, { name: "", description: "", url: "", highlights: [] }])} label="Add project" />}
             {!isEditing("projects") && (c.projects ?? []).length === 0 && <p className="text-sm text-muted-foreground">No projects added yet.</p>}
           </div>
         </Section>
       )}
 
-      {activeSection === "section-data" && <YourData />}
+      {activeSection === "section-data" && (
+        <div className="enter" style={step(1)}>
+          <YourData />
+        </div>
+      )}
     </div>
   );
 }

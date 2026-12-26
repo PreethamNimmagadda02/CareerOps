@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Plus, X } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/ime";
 import { languageOptions } from "../../src/lib/geo/languages";
 import {
@@ -44,12 +45,12 @@ interface HostProps {
 
 /** A dashed button that suggests something to add. It grows with its text, which can wrap. */
 const SUGGESTION =
-  "inline-flex min-h-8 items-center gap-1.5 rounded-md border border-dashed border-border px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/30 hover:text-foreground disabled:opacity-40";
+  "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-dashed border-input px-3 py-1.5 text-left text-[0.8125rem] font-medium text-muted-foreground transition-[border-color,background-color,color,transform] duration-150 ease-out hover:border-primary/60 hover:bg-accent/40 hover:text-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
 
 /**
  * A labelled list of chips with an input to add one more, typed or picked from `options`. Enter
  * or "Add" calls `onAdd`, which returns the error to show, if any. Read-only mode shows the chips,
- * or "Not set". Chip styling follows the profile page's `ChipsField`.
+ * or "Not set". The chips are the shared `.chip`, as in the profile page's `ChipsField`.
  */
 function ChipPicker({
   label,
@@ -130,32 +131,25 @@ function ChipPicker({
     .join(" ");
 
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-2">
       {editing ? (
-        <label
-          id={labelId}
-          htmlFor={inputId}
-          className="block text-xs font-medium text-muted-foreground"
-        >
+        <label id={labelId} htmlFor={inputId} className="label block">
           {label}
         </label>
       ) : (
-        <p id={labelId} className="text-xs font-medium text-muted-foreground">
+        <p id={labelId} className="label">
           {label}
         </p>
       )}
       {editing && help && (
-        <p id={helpId} className="text-xs text-muted-foreground">
+        <p id={helpId} className="max-w-prose text-xs leading-relaxed text-muted-foreground">
           {help}
         </p>
       )}
       {chips.length > 0 ? (
         <ul aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
           {chips.map((chip) => (
-            <li
-              key={chip.key}
-              className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium transition-colors hover:bg-accent/50"
-            >
+            <li key={chip.key} className="chip">
               {chip.label}
               {chip.detail && (
                 <span className="font-normal text-muted-foreground">· {chip.detail}</span>
@@ -164,7 +158,7 @@ function ChipPicker({
                 <button
                   type="button"
                   onClick={() => remove(chip.key)}
-                  className="rounded-full p-0.5 hover:bg-destructive/10 hover:text-destructive"
+                  className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
                   aria-label={`Remove ${chip.label}`}
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
@@ -174,10 +168,10 @@ function ChipPicker({
           ))}
         </ul>
       ) : (
-        !editing && <p className="text-sm italic text-muted-foreground">Not set</p>
+        !editing && <p className="text-sm leading-6 text-muted-foreground">Not set</p>
       )}
       {note && (
-        <p id={noteId} className="break-words text-xs text-muted-foreground">
+        <p id={noteId} className="break-words text-xs leading-relaxed text-muted-foreground">
           {note}
         </p>
       )}
@@ -203,25 +197,26 @@ function ChipPicker({
               autoComplete="off"
               aria-describedby={describedBy || undefined}
               aria-invalid={error ? true : undefined}
-              className="h-8 min-w-[10rem] flex-1 rounded-md border border-border bg-background px-3 text-sm placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-ring aria-[invalid=true]:border-destructive"
+              className="field h-10 min-w-[10rem] flex-1 aria-[invalid=true]:border-destructive"
             />
             <datalist id={listId}>
               {options.map((option) => (
                 <option key={option} value={option} />
               ))}
             </datalist>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={add}
               disabled={!text.trim()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+              className="h-10"
             >
               <Plus className="h-4 w-4" aria-hidden="true" /> Add
-            </button>
+            </Button>
             {extra}
           </div>
           {error && (
-            <p id={errorId} role="alert" className="text-xs text-destructive">
+            <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
               {error}
             </p>
           )}
@@ -348,8 +343,8 @@ function SuggestedCountries({
   buttons: Array<{ key: string; label: string; onClick: (e: React.MouseEvent) => void }>;
 }) {
   return (
-    <div className="space-y-1.5 [&+&]:mt-3">
-      <p className="text-xs text-muted-foreground">{text}</p>
+    <div className="space-y-2 [&+&]:mt-3">
+      <p className="text-xs leading-relaxed text-muted-foreground">{text}</p>
       <div className="flex flex-wrap gap-2">
         {buttons.map((button) => (
           <button key={button.key} type="button" onClick={button.onClick} className={SUGGESTION}>

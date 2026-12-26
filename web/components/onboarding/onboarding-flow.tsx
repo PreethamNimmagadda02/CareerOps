@@ -8,15 +8,12 @@ import {
   Check,
   FileText,
   MapPin,
-  PartyPopper,
   Pencil,
   Radar,
   RotateCw,
   Search,
   Sparkles,
-  Tags,
   UploadCloud,
-  UserRound,
   X,
 } from "lucide-react";
 
@@ -72,12 +69,11 @@ function chainState(s: OnboardingState): ChainState {
  */
 const DIMENSIONS = DIMENSION_WEIGHT_PCT.map((d) => ({ label: d.label, weight: d.pct }));
 
-/** The four onboarding steps shown in the progress rail. */
-const RAIL_STEPS: { name: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { name: "Profile", icon: UserRound },
-  { name: "Find", icon: Radar },
-  { name: "Score", icon: Sparkles },
-  { name: "Matches", icon: PartyPopper },
+/** The flow's three steps, one per phase, in the order they are done. */
+const STEPS: { phase: Phase; name: string }[] = [
+  { phase: "profile", name: "Profile" },
+  { phase: "scan", name: "Find and score" },
+  { phase: "reveal", name: "Matches" },
 ];
 
 /** Up to three missing profile details, then how many more: "A; B; C; 2 more". */
@@ -147,11 +143,42 @@ function blipPos(i: number): { top: string; left: string } {
 
 // ── small presentational atoms ───────────────────────────────────────────────
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
+/**
+ * Where the person is in the flow: "Step 2 of 3" over a three-part bar, read off the phase
+ * and nothing else. A step that is behind is ink, the current one is the signal colour, and
+ * one still ahead is empty.
+ */
+function StepIndicator({ phase }: { phase: Phase }) {
+  const current = STEPS.findIndex((s) => s.phase === phase);
   return (
-    <span className="font-mono text-[0.62rem] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-      {children}
-    </span>
+    <div className="mb-8 sm:mb-10">
+      <p className="label" aria-live="polite">
+        Step <span className="num">{current + 1}</span> of <span className="num">{STEPS.length}</span>
+      </p>
+      <ol className="mt-2.5 grid grid-cols-3 gap-1.5">
+        {STEPS.map((s, i) => (
+          <li key={s.phase} className="min-w-0" aria-current={i === current ? "step" : undefined}>
+            <span className="block h-1 overflow-hidden rounded-full bg-muted">
+              <span
+                className={cn(
+                  "block h-full origin-left rounded-full transition-[transform,background-color] duration-500 ease-out",
+                  i < current ? "bg-foreground" : "bg-primary",
+                )}
+                style={{ transform: `scaleX(${i <= current ? 1 : 0})` }}
+              />
+            </span>
+            <span
+              className={cn(
+                "mt-2 block truncate text-xs font-medium transition-colors duration-300",
+                i === current ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {s.name}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -160,23 +187,80 @@ function Counter({ label, value, accent }: { label: string; value: number | null
   // `count-flash` animation each time the live figure ticks up — the increment
   // becomes something you *feel*, not just read.
   return (
-    <div
-      className={cn(
-        "rounded-lg border bg-card px-3 py-2.5 transition-colors",
-        value !== null && value > 0 ? "border-primary/25" : "border-border",
+    <div className="min-w-0 animate-fade-in-up">
+      <div className="label">{label}</div>
+      <div className="mt-1.5">
+        <span
+          key={value ?? "empty"}
+          className={cn(
+            "num inline-block origin-left text-[2rem] font-semibold leading-none",
+            value !== null && value > 0 && "animate-count-flash",
+            accent ? "text-primary" : "text-foreground",
+            value === null && "text-muted-foreground",
+          )}
+        >
+          {value === null ? "—" : value}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The scan's radar, drawn like the logo: hairline rings, a centre node and one sweep line.
+ * It is ink until a run is live; then the sweep turns to the signal colour and goes round,
+ * and a blip lights up for each role scored. When the run is done the sweep stops and the
+ * centre shows the done mark.
+ */
+function ScanRadar({ stage, blips }: { stage: ScanStage; blips: number }) {
+  const live = stage === "scanning" || stage === "scoring";
+  return (
+    <div className="relative mx-auto h-36 w-36" aria-hidden="true">
+      <svg viewBox="0 0 144 144" className="absolute inset-0 h-full w-full" fill="none">
+        <circle cx="72" cy="72" r="71.5" className="stroke-border" />
+        <circle cx="72" cy="72" r="47.5" className="stroke-border" />
+        <circle cx="72" cy="72" r="23.5" className="stroke-border" />
+      </svg>
+      {stage !== "done" && (
+        // At rest the line points up and to the right, as in the logo; a sweep starts from there.
+        <div className="absolute inset-0 rotate-45">
+          <div
+            className={cn(
+              "absolute inset-0 rounded-full",
+              live &&
+                "animate-sweep bg-[conic-gradient(from_-70deg,transparent_0deg,hsl(var(--primary)/0.16)_70deg,transparent_70deg)]",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute left-1/2 top-0 -ml-px h-1/2 w-0.5 rounded-full transition-colors duration-300",
+                live ? "bg-primary" : "bg-foreground/25",
+              )}
+            />
+          </div>
+        </div>
       )}
-    >
-      <div className="font-mono text-[0.58rem] uppercase tracking-[0.1em] text-muted-foreground">{label}</div>
-      <div
-        key={value ?? "empty"}
-        className={cn(
-          "mt-1 text-2xl font-bold tabular-nums",
-          value !== null && value > 0 && "animate-count-flash",
-          accent ? "text-primary" : "text-foreground",
-          value === null && "text-muted-foreground/40",
+      {/* Detected-role blips — one lights up per scored role, capped so
+          the radar stays legible. Turns an abstract count into motion. */}
+      {stage !== "idle" &&
+        Array.from({ length: blips }).map((_, i) => {
+          const pos = blipPos(i);
+          return (
+            <span
+              key={i}
+              className="absolute -ml-[3px] -mt-[3px] h-1.5 w-1.5 animate-blip-in rounded-full bg-primary"
+              style={{ top: pos.top, left: pos.left, animationDelay: `${(i % 6) * 60}ms` }}
+            />
+          );
+        })}
+      <div className="absolute inset-0 flex items-center justify-center">
+        {stage === "done" ? (
+          <span className="flex h-9 w-9 animate-scale-in items-center justify-center rounded-full bg-foreground text-background">
+            <Check className="h-4 w-4" strokeWidth={3} />
+          </span>
+        ) : (
+          <span className="h-2 w-2 rounded-full bg-foreground" />
         )}
-      >
-        {value === null ? "—" : value}
       </div>
     </div>
   );
@@ -192,31 +276,27 @@ function ActivityFeed({ roles, active }: { roles: FoundRole[]; active: boolean }
   const shown = [...roles].reverse();
 
   return (
-    <div className="mt-4 overflow-hidden rounded-lg border border-border bg-background/60">
-      <div className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5">
+    <div className="pb-3">
+      <div className="flex items-center gap-2 px-5 pt-4 sm:px-6">
         <span className="relative flex h-2 w-2">
           {active && (
-            <span className="absolute inline-flex h-full w-full animate-ring-pulse rounded-full bg-ctp-green" />
+            <span className="absolute inline-flex h-full w-full animate-ring-pulse rounded-full bg-primary" />
           )}
-          <span className={cn("relative inline-flex h-2 w-2 rounded-full", active ? "bg-ctp-green" : "bg-muted-foreground/40")} />
+          <span className={cn("relative inline-flex h-2 w-2 rounded-full", active ? "bg-primary" : "bg-muted-foreground/40")} />
         </span>
-        <span className="font-mono text-[0.6rem] uppercase tracking-[0.12em] text-muted-foreground">
-          {active ? "Live activity" : "Found roles"}
-        </span>
+        <h2 className="label">{active ? "Live activity" : "Found roles"}</h2>
         {shown.length > 0 && (
-          <span className="ml-auto font-mono text-[0.6rem] tabular-nums text-muted-foreground/70">
-            {shown.length}
-          </span>
+          <span className="num ml-auto text-xs text-muted-foreground">{shown.length}</span>
         )}
       </div>
-      <div className="max-h-64 space-y-1 overflow-y-auto px-3 py-2">
+      <div className="max-h-64 overflow-y-auto px-5 pb-1 pt-2 sm:px-6">
         {shown.length === 0 ? (
-          <p className="font-mono text-[0.68rem] text-muted-foreground/50">Warming up the scanners…</p>
+          <p className="py-1 text-sm text-muted-foreground">Warming up the scanners…</p>
         ) : (
           shown.map((r) => (
-            <div key={r.num} className="animate-ticker-in flex items-baseline gap-1.5 text-sm">
-              <span dir="auto" className="truncate font-medium">{r.role}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">· <span dir="auto">{r.company}</span></span>
+            <div key={r.num} className="flex animate-ticker-in items-baseline gap-1.5 py-1 text-sm">
+              <span dir="auto" className="min-w-0 truncate font-medium">{r.role}</span>
+              <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">· <span dir="auto">{r.company}</span></span>
             </div>
           ))
         )}
@@ -248,9 +328,9 @@ function SearchTicker({ active }: { active: boolean }) {
   if (!active) return null;
 
   return (
-    <div className="mt-4 flex items-center gap-2 rounded-lg border border-border bg-background/60 px-3 py-2">
-      <Search className="h-3.5 w-3.5 shrink-0 animate-pulse-dot text-primary" />
-      <span key={i} className="animate-fade-in truncate font-mono text-xs text-muted-foreground">
+    <div className="flex min-w-0 items-center gap-2">
+      <Search className="h-3.5 w-3.5 shrink-0 animate-pulse-dot text-muted-foreground" />
+      <span key={i} className="min-w-0 animate-ticker-in truncate text-sm text-muted-foreground">
         {SEARCH_STEPS[i]}
       </span>
     </div>
@@ -528,16 +608,8 @@ export function OnboardingFlow({
 
   const profileReady = onboarding.profile.done && onboarding.keywords.done;
   const tel = parseScanTelemetry(log);
-  // Which of the four rail steps is active. The single scan screen advances the
-  // rail from "Find" to "Score" as the run moves from scanning into evaluation.
-  const stepIndex =
-    phase === "profile"
-      ? 0
-      : phase === "reveal"
-        ? 3
-        : scanStage === "scoring" || scanStage === "done"
-          ? 2
-          : 1;
+  // The résumé is on its way to us or being read.
+  const reading = resumeState === "uploading" || resumeState === "extracting";
 
   // Pull the concrete matched roles (role + company) for the live feed, polling
   // while the scan/scoring runs and fetching once when done.
@@ -601,99 +673,28 @@ export function OnboardingFlow({
     { label: "Top score", value: scanStage === "done" ? topScored : null, accent: true },
   ].filter((c) => c.value !== null);
 
-  // ── Goal-gradient effect ──────────────────────────────────────────────────
-  // Motivation to finish rises the closer the goal looks, so (1) we bank an
-  // ENDOWED 20% just for signing in — the bar never starts empty (Nunes &
-  // Drèze: endowed progress accelerates completion) — and (2) milestones are
-  // weighted so each later step covers less ground, making the final push feel
-  // short. The value still tracks real gate completion, so it's never a lie.
-  let goalPct = 20; // endowed baseline
-  if (resumeState === "done") goalPct = 40;
-  if (profileReady) goalPct = 62;
-  if (onboarding.scan.done) goalPct = 84;
-  if (onboarding.evaluate.done || phase === "reveal") goalPct = 100;
-  const remaining = 100 - goalPct;
-
-  // Proximity copy intensifies as the goal nears (the gradient made explicit).
-  const proximity =
-    goalPct >= 100
-      ? "Done — your matches are ready."
-      : goalPct >= 80
-        ? `So close — just ${remaining}% left.`
-        : goalPct >= 55
-          ? "Over halfway. You're a couple of clicks from your matches."
-          : `You're already ${goalPct}% set up — we did the first part for you.`;
-
-  const railNodes: { name: string; icon: React.ComponentType<{ className?: string }>; state: "done" | "current" | "todo" }[] =
-    RAIL_STEPS.map((s, i) => ({
-      name: s.name,
-      icon: s.icon,
-      state: (i < stepIndex ? "done" : i === stepIndex ? "current" : "todo") as "done" | "current" | "todo",
-    }));
-
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
-      {/* progress rail — endowed goal-gradient */}
-      <div className="mb-4 flex items-center gap-4">
-        <div className="flex flex-1 items-center gap-2">
-          {railNodes.map((n, i) => {
-            const Icon = n.icon;
-            return (
-              <React.Fragment key={n.name}>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "flex h-8 w-8 items-center justify-center rounded-full border text-sm transition-colors",
-                      n.state === "done" && "border-transparent bg-primary/15 text-primary",
-                      n.state === "current" && "brand-gradient border-transparent text-white",
-                      n.state === "todo" && "border-border text-muted-foreground",
-                    )}
-                  >
-                    {n.state === "done" ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
-                  </span>
-                  <span
-                    className={cn(
-                      "hidden text-sm font-medium sm:block",
-                      n.state === "todo" ? "text-muted-foreground" : "text-foreground",
-                    )}
-                  >
-                    {n.name}
-                  </span>
-                </div>
-                {i < railNodes.length - 1 && <div className="h-px flex-1 bg-border" aria-hidden="true" />}
-              </React.Fragment>
-            );
-          })}
-        </div>
-      </div>
-      <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
-        <div
-          className="brand-gradient h-full rounded-full transition-all duration-700 ease-out"
-          style={{ width: `${goalPct}%` }}
-        />
-      </div>
-      <p className="mb-8 flex items-center justify-between gap-2 font-mono text-[0.68rem] text-muted-foreground">
-        <span className={cn(goalPct >= 80 && goalPct < 100 && "font-semibold text-primary")}>{proximity}</span>
-        <span className="tabular-nums">{goalPct}%</span>
-      </p>
+    <div className="mx-auto max-w-3xl px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+      <StepIndicator phase={phase} />
 
       {/* ── PHASE: PROFILE (résumé-first, reciprocity) ── */}
       {phase === "profile" && (
-        <div className="animate-fade-in-up">
-          <Eyebrow>Step 1 of 4 · give us nothing but your résumé</Eyebrow>
-          <h1 className="mt-2 font-display text-3xl font-bold tracking-tight">We fill in the rest.</h1>
-          <p className="mt-2 max-w-prose text-muted-foreground">
-            No twelve-field form. Drop a PDF and watch your profile build itself — we do the work before we
-            ask you for any.
-          </p>
+        <div>
+          <div className="enter">
+            <h1 className="h-page">We fill in the rest.</h1>
+            <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
+              No twelve-field form. Drop a PDF and watch your profile build itself — we do the work before we
+              ask you for any.
+            </p>
+          </div>
 
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
+          <div className="enter mt-7 grid gap-5 md:grid-cols-2" style={{ "--i": 1 } as React.CSSProperties}>
             {/* dropzone */}
-            <Card
+            <div
               className={cn(
-                "relative flex min-h-[260px] flex-col items-center justify-center gap-3 border-2 border-dashed p-8 text-center transition-colors",
-                dragOver ? "border-primary bg-primary/5" : "border-border",
-                (resumeState === "uploading" || resumeState === "extracting") && "overflow-hidden",
+                "relative flex min-h-[260px] min-w-0 flex-col items-center justify-center gap-4 rounded-2xl border border-dashed p-6 text-center transition-[border-color,background-color] duration-150 ease-out sm:p-8",
+                dragOver ? "border-primary bg-primary/5" : "border-input",
+                reading && "overflow-hidden",
               )}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -707,28 +708,37 @@ export function OnboardingFlow({
                 if (f) void handleFile(f);
               }}
             >
-              {(resumeState === "uploading" || resumeState === "extracting") && (
-                <div className="pointer-events-none absolute inset-0 animate-shimmer bg-[linear-gradient(115deg,transparent_30%,hsl(var(--brand-to)/0.18)_50%,transparent_70%)] bg-[length:220%_100%]" />
+              {reading && (
+                <div className="pointer-events-none absolute inset-0 animate-shimmer bg-[linear-gradient(115deg,transparent_30%,hsl(var(--foreground)/0.06)_50%,transparent_70%)] bg-[length:220%_100%]" />
               )}
-              <span className="flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-card shadow-sm">
+              <span
+                className={cn(
+                  "flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-300",
+                  resumeState === "done"
+                    ? "bg-foreground text-background"
+                    : reading
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted text-muted-foreground",
+                )}
+              >
                 {resumeState === "done" ? (
-                  <Check className="h-6 w-6 text-ctp-green" />
-                ) : resumeState === "uploading" || resumeState === "extracting" ? (
-                  <Spinner className="h-6 w-6 text-primary" />
+                  <Check className="h-5 w-5" strokeWidth={3} />
+                ) : reading ? (
+                  <Spinner className="h-5 w-5" />
                 ) : (
-                  <UploadCloud className="h-6 w-6 text-muted-foreground" />
+                  <UploadCloud className="h-5 w-5" />
                 )}
               </span>
               <div>
-                <p className="font-semibold">
+                <p className="text-[0.9375rem] font-semibold">
                   {resumeState === "idle" && "Drop your résumé here"}
                   {resumeState === "uploading" && "Uploading…"}
                   {resumeState === "extracting" && "Reading your résumé…"}
                   {resumeState === "done" && "Profile built"}
                   {resumeState === "error" && "That didn't work"}
                 </p>
-                <p className="text-sm text-muted-foreground">PDF or DOCX · we never make you type it again</p>
-                <AiNote className="mt-1" />
+                <p className="mt-0.5 text-sm text-muted-foreground">PDF or DOCX · we never make you type it again</p>
+                <AiNote className="mt-1.5" />
               </div>
               <input
                 ref={fileInput}
@@ -737,27 +747,34 @@ export function OnboardingFlow({
                 className="hidden"
                 onChange={onPickFile}
               />
+              {/* The phase's one primary action is this until the profile is ready, then "Find my roles". */}
               <Button
-                variant={resumeState === "done" ? "outline" : "default"}
+                variant={resumeState === "done" || profileReady ? "outline" : "default"}
                 onClick={() => fileInput.current?.click()}
-                disabled={resumeState === "uploading" || resumeState === "extracting"}
+                disabled={reading}
               >
                 <FileText className="h-4 w-4" />
                 {resumeState === "done" || resumeState === "error" ? "Choose another file" : "Choose file"}
               </Button>
-            </Card>
+            </div>
 
             {/* auto-filled profile */}
-            <Card className="p-5">
-              <div className="mb-2 flex items-center justify-between">
-                <Eyebrow>Extracted profile</Eyebrow>
-                <span
-                  className={cn(
-                    "font-mono text-[0.68rem]",
-                    resumeState === "done" ? "text-ctp-green" : "text-muted-foreground",
-                  )}
-                >
-                  {resumeState === "done" ? "✓ built" : resumeState === "extracting" ? "extracting…" : "idle"}
+            <Card className="flex min-w-0 flex-col p-5 sm:p-6">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="h-section">Extracted profile</h2>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full",
+                      resumeState === "done"
+                        ? "bg-ctp-green"
+                        : resumeState === "extracting"
+                          ? "animate-pulse-dot bg-primary"
+                          : "bg-muted-foreground/40",
+                    )}
+                  />
+                  {resumeState === "done" ? "Built" : resumeState === "extracting" ? "Extracting…" : "Idle"}
                 </span>
               </div>
               <ExtractedFields extracted={extracted} visible={resumeState === "done"} onSave={saveExtracted} busy={savingFields} />
@@ -768,12 +785,15 @@ export function OnboardingFlow({
             <WorkPrefsCard extracted={extracted} onSave={saveExtracted} busy={savingFields} />
           )}
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div
+            className="enter mt-7 flex flex-wrap items-center gap-x-4 gap-y-3"
+            style={{ "--i": 2 } as React.CSSProperties}
+          >
             <Button
               size="lg"
+              variant={profileReady ? "default" : "secondary"}
               disabled={!profileReady}
               onClick={() => setPhase("scan")}
-              className={cn(profileReady && "animate-attention")}
             >
               Find my roles <ArrowRight className="h-4 w-4" />
             </Button>
@@ -783,19 +803,19 @@ export function OnboardingFlow({
               </p>
             )}
             {!profileReady && !onboarding.profile.done && (
-              <p className="text-sm text-muted-foreground">
+              <p className="min-w-0 text-sm text-muted-foreground">
                 {onboarding.profile.started ? (
                   <>
                     {resumeState === "done" && "Almost there. "}
                     Still missing: {missingSummary(onboarding.profile.missing)}.{" "}
-                    <Link href="/profile" className="font-medium text-primary underline underline-offset-2">
+                    <Link href="/profile" className="font-medium text-primary underline underline-offset-2 hover:text-foreground">
                       Finish your profile →
                     </Link>
                   </>
                 ) : (
                   <>
                     Upload your résumé above, or{" "}
-                    <Link href="/profile" className="font-medium text-primary underline underline-offset-2">
+                    <Link href="/profile" className="font-medium text-primary underline underline-offset-2 hover:text-foreground">
                       fill in your profile yourself →
                     </Link>
                   </>
@@ -808,82 +828,68 @@ export function OnboardingFlow({
 
       {/* ── PHASE: SCAN (authority + variable-reward anticipation) ── */}
       {phase === "scan" && (
-        <div className="animate-fade-in-up">
-          <Eyebrow>
-            Step {scanStage === "scoring" || scanStage === "done" ? 3 : 2} of 4 · we go to work
-          </Eyebrow>
-          <h1 className="mt-2 font-display text-3xl font-bold tracking-tight">
-            {scanStage === "idle"
-              ? "Ready to scan the boards."
-              : scanStage === "scanning"
-                ? "Scanning the boards, live."
-                : scanStage === "scoring"
-                  ? "Scoring every match against your CV."
-                  : "Done — here's what we found."}
-          </h1>
-          <p className="mt-2 max-w-prose text-muted-foreground">
-            We search openings from company job boards and score the best matches on a weighted rubric — you
-            watch it happen, so the result is earned, not arbitrary.
-          </p>
+        <div>
+          <div className="enter">
+            <h1 className="h-page">
+              {scanStage === "idle"
+                ? "Ready to scan the boards."
+                : scanStage === "scanning"
+                  ? "Scanning the boards, live."
+                  : scanStage === "scoring"
+                    ? "Scoring every match against your CV."
+                    : "Done — here's what we found."}
+            </h1>
+            <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
+              We search openings from company job boards and score the best matches on a weighted rubric — you
+              watch it happen, so the result is earned, not arbitrary.
+            </p>
+          </div>
 
-          <Card className="mt-6 grid items-center gap-6 p-6 sm:grid-cols-[200px_1fr]">
-            <div className="relative mx-auto aspect-square w-44">
-              <div className="absolute inset-0 rounded-full border border-border bg-[radial-gradient(circle,hsl(var(--primary)/0.12)_0%,transparent_70%)]" />
-              <div className="absolute inset-[18%] rounded-full border border-border" />
-              <div className="absolute inset-[36%] rounded-full border border-border" />
-              {scanStage !== "idle" && scanStage !== "done" && (
-                <div className="absolute inset-0 animate-sweep rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,hsl(var(--primary)/0.35)_40deg,transparent_90deg)]" />
-              )}
-              {/* Detected-role blips — one lights up per scored role, capped so
-                  the radar stays legible. Turns an abstract count into motion. */}
-              {scanStage !== "idle" &&
-                Array.from({ length: Math.min(scoredCount, 14) }).map((_, i) => {
-                  const pos = blipPos(i);
-                  return (
-                    <span
-                      key={i}
-                      className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 animate-blip-in rounded-full bg-primary shadow-[0_0_6px_1px_hsl(var(--primary)/0.7)]"
-                      style={{ top: pos.top, left: pos.left, animationDelay: `${(i % 6) * 60}ms` }}
-                    />
-                  );
-                })}
-              <div className="absolute inset-0 flex items-center justify-center">
-                {scanStage === "done" ? (
-                  <Check className="h-10 w-10 animate-scale-in text-ctp-green" />
+          {/* One panel: the radar and its figures over the logo's rings, then what was found. */}
+          <Card
+            className="enter mt-7 divide-y divide-border/70 overflow-hidden"
+            style={{ "--i": 1 } as React.CSSProperties}
+          >
+            {/* The rings are centred on the radar: the middle of the panel on a phone, its left on a wider screen. */}
+            <div className="relative grid items-center gap-x-8 gap-y-6 p-6 [--rings-x:50%] [--rings-y:6rem] sm:grid-cols-[9rem_minmax(0,1fr)] sm:[--rings-x:6rem]">
+              <div aria-hidden="true" className="bg-rings pointer-events-none absolute inset-0" />
+              <ScanRadar stage={scanStage} blips={Math.min(scoredCount, 14)} />
+
+              <div className="relative min-w-0">
+                {scanCounters.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-4">
+                    {scanCounters.map((c) => (
+                      <Counter key={c.label} label={c.label} value={c.value} accent={c.accent} />
+                    ))}
+                  </div>
                 ) : (
-                  <Radar className={cn("h-10 w-10 text-primary", scanStage !== "idle" && "animate-pulse-dot")} />
+                  <p className="text-sm text-muted-foreground">
+                    {scanStage === "idle"
+                      ? "Your results will appear here as the scan runs."
+                      : "Working…"}
+                  </p>
                 )}
+                {/* On a wider screen the line hangs under the figures, so they don't move when a search starts. */}
+                <div className="mt-4 empty:hidden sm:absolute sm:inset-x-0 sm:top-full sm:mt-3">
+                  <SearchTicker active={scanStage === "scanning"} />
+                </div>
               </div>
             </div>
 
-            {scanCounters.length > 0 ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {scanCounters.map((c) => (
-                  <Counter key={c.label} label={c.label} value={c.value} accent={c.accent} />
-                ))}
-              </div>
-            ) : (
-              <p className="flex items-center text-sm text-muted-foreground">
-                {scanStage === "idle"
-                  ? "Your results will appear here as the scan runs."
-                  : "Working…"}
-              </p>
-            )}
-
-            <div className="sm:col-span-2">
-              <SearchTicker active={scanStage === "scanning"} />
-              <ActivityFeed roles={foundRoles} active={scanStage === "scanning" || scanStage === "scoring"} />
-            </div>
+            <ActivityFeed roles={foundRoles} active={scanStage === "scanning" || scanStage === "scoring"} />
           </Card>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div
+            className="enter mt-7 flex flex-wrap items-center gap-x-4 gap-y-3"
+            style={{ "--i": 2 } as React.CSSProperties}
+          >
             {scanStage === "idle" &&
               (onboarding.scan.done ? (
                 <Button size="lg" onClick={startScoreOnly}>
                   <Sparkles className="h-4 w-4" /> Score my roles
                 </Button>
               ) : (
-                <Button size="lg" onClick={startScan} className="animate-attention">
+                <Button size="lg" onClick={startScan}>
                   <Radar className="h-4 w-4" /> Start the scan
                 </Button>
               ))}
@@ -899,8 +905,8 @@ export function OnboardingFlow({
               </Button>
             )}
             {running && (
-              <span className="font-mono text-xs text-muted-foreground">
-                this runs on our servers — you can leave and come back
+              <span className="min-w-0 text-sm text-muted-foreground">
+                This runs on our servers — you can leave and come back
               </span>
             )}
           </div>
@@ -917,17 +923,11 @@ export function OnboardingFlow({
 
 // ── extracted-field list with staggered reveal ────────────────────────────────
 
-function Chips({ items, tone = "muted" }: { items: string[]; tone?: "primary" | "muted" }) {
+function Chips({ items }: { items: string[] }) {
   return (
-    <span className="flex flex-wrap justify-end gap-1.5">
+    <span className="flex flex-wrap gap-1.5">
       {items.map((t) => (
-        <span
-          key={t}
-          className={cn(
-            "rounded-full px-2 py-0.5 text-xs",
-            tone === "primary" ? "bg-primary/10 font-medium text-primary" : "bg-muted",
-          )}
-        >
+        <span key={t} className="chip max-w-full [overflow-wrap:anywhere]">
           {t}
         </span>
       ))}
@@ -935,8 +935,7 @@ function Chips({ items, tone = "muted" }: { items: string[]; tone?: "primary" | 
   );
 }
 
-const inputCls =
-  "h-8 w-full rounded-md border border-border bg-card px-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50";
+const inputCls = "field h-10";
 
 function EditRow({
   label,
@@ -950,11 +949,9 @@ function EditRow({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block font-mono text-[0.6rem] uppercase tracking-[0.06em] text-muted-foreground">
-        {label}
-      </span>
+      <span className="label mb-1.5 block">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-xs text-muted-foreground">{hint}</span>}
     </label>
   );
 }
@@ -1014,7 +1011,7 @@ function ExtractedFields({
 
   if (nonEmpty(name)) add("Name", name);
   if (nonEmpty(headline)) add("Headline", headline);
-  if (titles.length) add("Target titles", <Chips items={titles.slice(0, 4)} tone="primary" />);
+  if (titles.length) add("Target titles", <Chips items={titles.slice(0, 4)} />);
   if (avoid.length) add("Not matching", <Chips items={avoid.slice(0, 6)} />);
   if (skills.length) add("Skills", <Chips items={skills.slice(0, 8)} />);
   if (experience.length) {
@@ -1120,7 +1117,7 @@ function ExtractedFields({
 
   if (!visible) {
     return (
-      <p className="py-8 text-center text-sm text-muted-foreground">
+      <p className="my-auto py-8 text-center text-sm text-muted-foreground">
         Your name, roles, skills, experience, education and more will appear here — pulled straight from your
         résumé.
       </p>
@@ -1129,9 +1126,9 @@ function ExtractedFields({
 
   if (editing) {
     return (
-      <div className="space-y-3">
-        <SavingFieldset saving={busy} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
+        <SavingFieldset saving={busy} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1">
           <EditRow label="Name">
             <input className={inputCls} value={dName} onChange={(e) => setDName(e.target.value)} placeholder="Full name" />
           </EditRow>
@@ -1142,7 +1139,7 @@ function ExtractedFields({
         <EditRow label="Target titles (comma-separated)" hint={TITLES_HINT}>
           <input className={inputCls} value={dTitles} onChange={(e) => setDTitles(e.target.value)} placeholder="Backend Engineer, Platform Engineer" />
         </EditRow>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1">
           <EditRow label="Location">
             <input className={inputCls} value={dCity} onChange={(e) => setDCity(e.target.value)} placeholder="City / region" />
           </EditRow>
@@ -1152,7 +1149,7 @@ function ExtractedFields({
         </div>
         <EditRow label="Professional summary">
           <textarea
-            className={cn(inputCls, "h-auto min-h-[72px] resize-y py-1.5")}
+            className="field min-h-[5.5rem] resize-y"
             value={dSummary}
             onChange={(e) => setDSummary(e.target.value)}
             placeholder="A short summary of your background and what you're looking for…"
@@ -1160,10 +1157,10 @@ function ExtractedFields({
         </EditRow>
         </SavingFieldset>
 
-        {err && <p className="text-xs text-destructive">{err}</p>}
+        {err && <p role="alert" className="notice-error">{err}</p>}
 
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={handleSave} disabled={saving || busy}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={handleSave} disabled={saving || busy}>
             {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
             Save changes
           </Button>
@@ -1171,9 +1168,9 @@ function ExtractedFields({
             <X className="h-3.5 w-3.5" /> Cancel
           </Button>
         </div>
-        <p className="text-[0.68rem] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Skills, experience &amp; education parsed from your résumé are saved — fine-tune them anytime in{" "}
-          <Link href="/profile" className="text-primary underline underline-offset-2">
+          <Link href="/profile" className="font-medium text-primary underline underline-offset-2 hover:text-foreground">
             your full profile
           </Link>
           .
@@ -1184,7 +1181,7 @@ function ExtractedFields({
 
   if (rows.length === 0) {
     return (
-      <div className="py-6 text-center">
+      <div className="my-auto py-6 text-center">
         <p className="text-sm text-muted-foreground">
           We read your résumé but couldn&apos;t pull structured fields from it.
         </p>
@@ -1197,22 +1194,20 @@ function ExtractedFields({
 
   return (
     <div>
-      <div className="max-h-[380px] overflow-y-auto pr-1">
+      <dl className="max-h-[380px] divide-y divide-border/70 overflow-y-auto pb-5 pr-1 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]">
         {rows.map((r, i) => (
           <div
             key={r.label}
-            className="flex animate-fade-in-up items-start justify-between gap-3 border-b border-dashed border-border py-2 last:border-0"
-            style={{ animationDelay: `${Math.min(i, 8) * 70}ms` }}
+            className="enter grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-3 py-2.5"
+            style={{ "--i": Math.min(i, 4) } as React.CSSProperties}
           >
-            <span className="whitespace-nowrap pt-0.5 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-muted-foreground">
-              {r.label}
-            </span>
-            <span className="text-right text-sm font-medium">{r.value}</span>
+            <dt className="label">{r.label}</dt>
+            <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">{r.value}</dd>
           </div>
         ))}
-      </div>
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <p className="text-[0.68rem] text-muted-foreground">Parsed from your résumé — correct anything that&apos;s off.</p>
+      </dl>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">Parsed from your résumé — correct anything that&apos;s off.</p>
         <Button size="sm" variant="outline" onClick={beginEdit}>
           <Pencil className="h-3.5 w-3.5" /> Edit
         </Button>
@@ -1237,8 +1232,6 @@ function RevealStep({
   const top = onboarding.topScore ?? telTop ?? 0;
   const strong = onboarding.evaluate.strong;
   const shown = useCountUp(top, true);
-  const C = 326.7;
-  const offset = C * (1 - shown / 5);
   const [barsIn, setBarsIn] = React.useState(false);
   const [celebrate, setCelebrate] = React.useState(false);
   React.useEffect(() => {
@@ -1260,103 +1253,85 @@ function RevealStep({
   // Honest weak-scan branch: setup done, nothing cleared the bar.
   if (strong === 0) {
     return (
-      <div className="animate-fade-in-up">
-        <Card className="p-6">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ctp-yellow/20">
-              <Radar className="h-5 w-5 text-ctp-yellow" />
-            </span>
-            <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight">
-                Nothing cleared your bar yet — and that&apos;s the point.
-              </h1>
-              <p className="mt-2 max-w-prose text-muted-foreground">
-                We screened {onboarding.scan.count} role{onboarding.scan.count === 1 ? "" : "s"}; none were
-                strong matches. We&apos;d rather show you zero great roles than a pile of mediocre ones — widen
-                the net and we&apos;ll keep looking.
-              </p>
-            </div>
-          </div>
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Link href="/profile" className="inline-flex">
-              <Button>
-                <MapPin className="h-4 w-4" /> Widen locations
-              </Button>
-            </Link>
-            <Button variant="outline" onClick={onRescan}>
-              <RotateCw className="h-4 w-4" /> Scan again
+      <div>
+        <div className="enter">
+          <h1 className="h-page">Nothing cleared your bar yet — and that&apos;s the point.</h1>
+          <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
+            We screened {onboarding.scan.count} role{onboarding.scan.count === 1 ? "" : "s"}; none were
+            strong matches. We&apos;d rather show you zero great roles than a pile of mediocre ones — widen
+            the net and we&apos;ll keep looking.
+          </p>
+        </div>
+        <div className="enter mt-7 flex flex-wrap gap-2" style={{ "--i": 1 } as React.CSSProperties}>
+          <Link href="/profile" className="inline-flex">
+            <Button>
+              <MapPin className="h-4 w-4" /> Widen locations
             </Button>
-            <Button variant="ghost" onClick={onFinish}>
-              Go to dashboard
-            </Button>
-          </div>
-        </Card>
+          </Link>
+          <Button variant="outline" onClick={onRescan}>
+            <RotateCw className="h-4 w-4" /> Scan again
+          </Button>
+          <Button variant="ghost" onClick={onFinish}>
+            Go to dashboard
+          </Button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="animate-fade-in-up">
+    <div>
       <Confetti fire={celebrate} onDone={() => setCelebrate(false)} />
-      <Eyebrow>Step 4 of 4 · the payoff</Eyebrow>
-      <div className="mt-4 grid items-center gap-8 sm:grid-cols-[220px_1fr]">
-        <div className="relative mx-auto h-52 w-52">
-          <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-            <circle cx="60" cy="60" r="52" fill="none" stroke="hsl(var(--muted))" strokeWidth="12" />
-            <circle
-              cx="60"
-              cy="60"
-              r="52"
-              fill="none"
-              stroke="hsl(var(--primary))"
-              strokeWidth="12"
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={offset}
-              style={{ filter: "drop-shadow(0 0 8px hsl(var(--primary)/0.4))" }}
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-5xl font-extrabold tabular-nums tracking-tight">
-              {shown.toFixed(1)}
-              <span className="text-xl text-muted-foreground">/5</span>
-            </span>
-            <span className="mt-1 font-mono text-[0.6rem] uppercase tracking-[0.14em] text-muted-foreground">
-              Top match
-            </span>
-          </div>
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-7">
+        {/* The one reward in the flow: the top score lands on an ink tile, with one pass of light. */}
+        <div className="relative flex h-28 w-28 shrink-0 animate-pop flex-col items-center justify-center overflow-hidden rounded-2xl bg-foreground text-background shadow-lift">
+          <span aria-hidden="true" className="absolute inset-1 rounded-xl border border-background/20" />
+          <span className="num text-[2.5rem] font-semibold leading-none">
+            <span aria-hidden="true">{shown.toFixed(1)}</span>
+            <span className="sr-only">{top.toFixed(1)}</span>
+            <span className="text-base font-medium opacity-70">/5</span>
+          </span>
+          <span className="mt-2 text-xs font-medium opacity-70">Top match</span>
+          {/* The light is a band inside a tile-wide carrier, so it starts and ends fully off the tile. */}
+          <span aria-hidden="true" className="absolute inset-0 animate-sheen motion-reduce:hidden">
+            <span className="absolute inset-y-0 left-1/3 w-1/3 bg-background/30 blur-[2px]" />
+          </span>
         </div>
 
-        <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight">
-            We found <span className="text-primary">{strong}</span> role{strong === 1 ? "" : "s"} that fit you.
+        <div className="enter min-w-0" style={{ "--i": 1 } as React.CSSProperties}>
+          <h1 className="h-page">
+            We found {strong} role{strong === 1 ? "" : "s"} that fit you.
           </h1>
-          <p className="mt-2 text-muted-foreground">
+          <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
             Your best scores {top.toFixed(1)}/5. Every match is graded on the same weighted rubric — here&apos;s
             what we measured:
           </p>
-          <div className="mt-4 grid gap-2.5">
-            {DIMENSIONS.map((d, i) => (
-              <div key={d.label}>
-                <div className="mb-1 flex justify-between text-sm">
-                  <span>{d.label}</span>
-                  <span className="font-mono text-xs text-muted-foreground">{d.weight}%</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out"
-                    style={{ width: barsIn ? `${d.weight * 2.4}%` : 0, transitionDelay: `${i * 90}ms` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-6">
-            <Button size="lg" onClick={onFinish}>
-              <PartyPopper className="h-4 w-4" /> Go to my command center <ArrowRight className="h-4 w-4" />
-            </Button>
-          </div>
         </div>
+      </div>
+
+      {/* What the score is made of. Each bar is as long as its share of the score. */}
+      <Card className="enter mt-7 divide-y divide-border/70" style={{ "--i": 2 } as React.CSSProperties}>
+        {DIMENSIONS.map((d, i) => (
+          <div
+            key={d.label}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)_2.5rem] sm:px-6"
+          >
+            <span className="text-sm font-medium">{d.label}</span>
+            <span className="num text-right text-sm text-muted-foreground sm:order-last">{d.weight}%</span>
+            <div className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted sm:col-span-1">
+              <div
+                className="h-full origin-left rounded-full bg-foreground/70 transition-transform duration-700 ease-out"
+                style={{ transform: `scaleX(${barsIn ? d.weight / 100 : 0})`, transitionDelay: `${i * 90}ms` }}
+              />
+            </div>
+          </div>
+        ))}
+      </Card>
+
+      <div className="enter mt-7" style={{ "--i": 3 } as React.CSSProperties}>
+        <Button size="lg" onClick={onFinish}>
+          Go to my command center <ArrowRight className="h-4 w-4" />
+        </Button>
       </div>
     </div>
   );
@@ -1488,14 +1463,17 @@ export function WorkPrefsCard({
   }
 
   return (
-    <Card ref={cardRef} className="mt-5 p-5">
-      <Eyebrow>Optional · what résumés rarely say</Eyebrow>
-      <p className="mt-1 text-sm text-muted-foreground">
+    <Card ref={cardRef} className="enter mt-5 p-5 sm:p-6">
+      <h2 className="h-section">
+        What résumés rarely say{" "}
+        <span className="ml-1 text-xs font-medium text-muted-foreground">Optional</span>
+      </h2>
+      <p className="mt-1 max-w-prose text-sm text-muted-foreground">
         These decide whether a role is even possible for you. Leave them blank and we&apos;ll skip most jobs
         abroad, and may skip on-site jobs in your own country too.
       </p>
       <SavingFieldset saving={saving || busy}>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <WorkCountriesField
           value={countries}
           sources={countrySources}
@@ -1514,7 +1492,7 @@ export function WorkPrefsCard({
           editing
         />
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-5 grid gap-x-5 gap-y-4 sm:grid-cols-2">
         <EditRow label="Work authorization / visa">
           <input
             className={inputCls}
@@ -1532,10 +1510,8 @@ export function WorkPrefsCard({
           />
         </EditRow>
       </div>
-      <div className="mt-3">
-        <span className="mb-1 block font-mono text-[0.6rem] uppercase tracking-[0.06em] text-muted-foreground">
-          Target salary
-        </span>
+      <div className="mt-5">
+        <span className="label mb-1.5 block">Target salary</span>
         <SalaryFields
           draft={salary}
           onChange={(next) => { setSalary(next); setSalaryChanged(true); edited("from", "to", "currency"); }}
@@ -1545,13 +1521,13 @@ export function WorkPrefsCard({
         />
       </div>
       </SavingFieldset>
-      {err && <p role="alert" className="mt-2 text-xs text-destructive">{err}</p>}
-      <div className="mt-3 flex items-center gap-2">
+      {err && <p role="alert" className="notice-error mt-4">{err}</p>}
+      <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button size="sm" variant="outline" onClick={save} disabled={saving || busy}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
           Save preferences
         </Button>
-        {saved && <span className="text-xs text-ctp-green">Saved — your next scan and fit check will use these.</span>}
+        {saved && <span className="text-xs font-medium text-ctp-green">Saved — your next scan and fit check will use these.</span>}
       </div>
     </Card>
   );

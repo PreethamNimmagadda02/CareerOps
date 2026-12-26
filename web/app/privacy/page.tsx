@@ -31,13 +31,16 @@ const DATA_LINK = "/profile#section-data";
  */
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto max-w-2xl space-y-8 px-4 py-10 sm:px-6">
-      <Link href="/" className="inline-flex min-h-11 items-center">
+    <main className="mx-auto min-h-dvh max-w-2xl space-y-10 px-5 pb-20 pt-6 sm:px-6">
+      <Link
+        href="/"
+        className="inline-flex min-h-11 items-center rounded-lg transition-opacity duration-150 hover:opacity-80"
+      >
         <Wordmark size="sm" />
       </Link>
 
-      <header className="space-y-2">
-        <h1 className="font-display text-3xl font-bold tracking-tight">Privacy</h1>
+      <header className="enter space-y-3 pt-4">
+        <h1 className="font-display text-4xl font-semibold tracking-[-0.03em]">Privacy</h1>
         <p className="text-muted-foreground">
           {`How CareerOps handles your data. Updated ${PRIVACY_UPDATED}.`}
         </p>
@@ -172,14 +175,14 @@ export default function PrivacyPage() {
   );
 }
 
-const LIST = "list-disc space-y-2 pl-5";
-const LINK = "font-medium underline underline-offset-4 hover:text-primary";
-const CODE = "rounded bg-muted px-1 py-0.5 font-mono text-sm";
+const LIST = "list-disc space-y-2 pl-5 marker:text-muted-foreground";
+const LINK = "font-medium text-primary underline-offset-4 hover:underline";
+const CODE = "rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.8125rem]";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-3 leading-relaxed">
-      <h2 className="font-display text-xl font-semibold tracking-tight">{title}</h2>
+    <section className="space-y-3 border-t border-border/70 pt-8 text-[0.9375rem] leading-relaxed">
+      <h2 className="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
       {children}
     </section>
   );

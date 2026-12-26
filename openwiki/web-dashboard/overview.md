@@ -49,7 +49,7 @@ web/
 │   ├── pipeline-provider.tsx  Real-time pipeline execution
 │   ├── keywords-manager.tsx   Keywords UI
 │   ├── profile-view.tsx       Profile editor + resume upload
-│   ├── metrics-cards.tsx      Metric cards (totals, scores, etc.)
+│   ├── pipeline-funnel.tsx    The pipeline as a funnel (found → offers)
 │   ├── status-badge.tsx       Status display component
 │   ├── status-menu.tsx        Status selector dropdown
 │   └── ui/                    Primitives (modal, button, table, etc.)

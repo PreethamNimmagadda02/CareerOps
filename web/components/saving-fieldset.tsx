@@ -17,7 +17,7 @@ export function SavingFieldset({
     <fieldset
       disabled={saving}
       // `disabled` only covers form controls; a suggestion in a list is clickable without this.
-      className={`min-w-0 transition-opacity disabled:pointer-events-none disabled:opacity-60 ${className}`}
+      className={`min-w-0 transition-opacity duration-200 ease-out disabled:pointer-events-none disabled:opacity-60 ${className}`}
     >
       {children}
     </fieldset>

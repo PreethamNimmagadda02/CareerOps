@@ -23,7 +23,8 @@ export function Spinner({
     <span
       {...(decorative ? { "aria-hidden": true } : { role: "status", "aria-label": "Loading" })}
       className={cn(
-        "inline-block shrink-0 animate-spin rounded-full border-2 border-current/20 border-t-current",
+        // A little quicker than the default turn: a wait reads as shorter when the ring moves briskly.
+        "inline-block shrink-0 animate-spin rounded-full border-2 border-current/20 border-t-current [animation-duration:700ms]",
         className,
       )}
     />

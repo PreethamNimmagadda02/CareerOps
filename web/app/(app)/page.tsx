@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { auth } from "@/auth";
 import { requireUserId } from "@/lib/session";
 import { hasCompletedOnboarding } from "@/lib/onboarding";
 import { Dashboard } from "@/components/dashboard";
@@ -22,5 +23,8 @@ export default async function Home() {
 
   if (!(await hasCompletedOnboarding(userId))) redirect("/onboarding");
 
-  return <Dashboard />;
+  // The greeting's name comes with the page, so it never pops in after the heading.
+  const firstName = (await auth())?.user?.name?.trim().split(/\s+/)[0] || null;
+
+  return <Dashboard firstName={firstName} />;
 }
