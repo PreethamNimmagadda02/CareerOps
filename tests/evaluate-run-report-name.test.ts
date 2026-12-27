@@ -39,6 +39,7 @@ vi.mock("../src/lib/llm.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/postings.js", () => ({
   getPostingJDs: async () => new Map(),
+  getPostingSources: async () => new Map(),
   setPostingJD: vi.fn(),
 }));
 // The real `writeReport`, `updateTracker` and `reportFilename`; only what touches a store is stood in.

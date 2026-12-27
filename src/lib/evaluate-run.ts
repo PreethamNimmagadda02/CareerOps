@@ -17,7 +17,8 @@ import { chromium } from "playwright";
 
 import { loadCandidateContext } from "./candidate-loader.js";
 import { createSemaphore } from "./concurrency.js";
-import { checkJdReadable, fetchJD, MAX_JD_CHARS } from "./jd.js";
+import { checkJdReadable, MAX_JD_CHARS } from "./jd.js";
+import { readJobDescription } from "./job-description.js";
 import { callLLM, resolveProvider } from "./llm.js";
 import { log } from "./logger.js";
 import { buildPrompt } from "./prompt.js";
@@ -30,7 +31,7 @@ import {
 } from "./eligibility.js";
 import { parseEvaluation } from "./evaluation.js";
 import { bestFitFirst, candidateFrom } from "./job-fit.js";
-import { getPostingJDs, setPostingJD } from "./postings.js";
+import { getPostingJDs, getPostingSources, setPostingJD } from "./postings.js";
 import { removeMisfits } from "./preference-fit.js";
 import {
   nextReportNumber,
@@ -170,10 +171,24 @@ export async function evaluatePending(
     );
   }
 
+  // What each row's description says: pasted by the candidate, or cached on its
+  // posting by the shared scan or a scan's link check. A cached sign-in wall
+  // (cached before that was checked) counts as missing.
+  const cached = await getPostingJDs(
+    targets.flatMap((job) => (job.url && !job.jdText ? [job.url] : [])),
+  );
+  const descriptions = new Map<string, string>();
+  for (const job of targets) {
+    // Pasted text is usually there because the link needs a login.
+    const text = job.jdText ? job.jdText.slice(0, MAX_JD_CHARS) : cached.get(job.url ?? "");
+    if (text && (job.jdText || checkJdReadable(text).ok)) descriptions.set(job.num, text);
+  }
+
   // A page that couldn't be read last time is most likely still a sign-in
-  // wall: background runs leave it until the candidate pastes the description.
+  // wall: background runs leave it until the candidate pastes the description,
+  // or the shared scan reads it another way (from the posting's board).
   if (opts.skipUnreadable) {
-    const readable = targets.filter((j) => !(j.jdError && !j.jdText));
+    const readable = targets.filter((j) => !j.jdError || descriptions.has(j.num));
     const dropped = targets.length - readable.length;
     targets = readable;
     if (dropped > 0) {
@@ -205,19 +220,6 @@ export async function evaluatePending(
     }
   }
 
-  // What each row's description says: pasted by the candidate, or cached on its
-  // posting by the shared scan or a scan's link check. A cached sign-in wall
-  // (cached before that was checked) counts as missing.
-  const cached = await getPostingJDs(
-    targets.flatMap((job) => (job.url && !job.jdText ? [job.url] : [])),
-  );
-  const descriptions = new Map<string, string>();
-  for (const job of targets) {
-    // Pasted text is usually there because the link needs a login.
-    const text = job.jdText ? job.jdText.slice(0, MAX_JD_CHARS) : cached.get(job.url ?? "");
-    if (text && (job.jdText || checkJdReadable(text).ok)) descriptions.set(job.num, text);
-  }
-
   // The best fits first, so a limited run spends its calls on them, and a long
   // one shows them early. Sorted before the limit, and again below once the
   // missing descriptions of the chosen rows are read.
@@ -243,6 +245,8 @@ export async function evaluatePending(
     if (targets.length > 1) {
       log.info(`📄 Reading ${missing.length} missing job description(s) first:`);
     }
+    // Where each posting was found: a board that gives the text is asked before the page is opened.
+    const sources = await getPostingSources(missing.map((job) => job.url as string));
     const browser = await chromium.launch({ headless: true });
     let read = 0;
     try {
@@ -252,7 +256,7 @@ export async function evaluatePending(
             const tag = `[#${job.num}]`;
             const url = job.url as string;
             log.info(`${tag} 📄 Fetching JD...`);
-            const text = await fetchJD(browser, url);
+            const text = await readJobDescription(browser, { url, source: sources.get(url) });
             const readable = checkJdReadable(text).ok;
             log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
             // Kept either way: what couldn't be read is reported when its turn comes.

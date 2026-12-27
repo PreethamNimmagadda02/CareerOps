@@ -1,4 +1,5 @@
 import type { Company } from "../../types.js";
+import { decodeEntities, htmlToText } from "../html-text.js";
 import { fetchJson } from "./http.js";
 import { parsePublishDate, plainText, postingReader, slugMatch } from "./shared.js";
 import type { BoardJobs, JobSource } from "./types.js";
@@ -31,6 +32,56 @@ export async function fetchGreenhouseJobs(apiUrl: string, company: Company): Pro
     }));
   }
   return read.done();
+}
+
+/** A Greenhouse board's API address, as a posting keeps it in `source`. */
+const BOARD_API = /^https:\/\/boards-api\.greenhouse\.io\/v1\/boards\/([A-Za-z0-9_-]+)\/jobs$/;
+
+/**
+ * Where Greenhouse's API gives one job's details, or null when the posting didn't come from a
+ * Greenhouse board or its link doesn't hold the job's id. The id is the `gh_jid` every link to an
+ * employer's own careers page carries, or the number after `/jobs/` on Greenhouse's own pages.
+ */
+export function greenhouseJobApiUrl(source: string, jobUrl: string): string | null {
+  const board = BOARD_API.exec(source)?.[1];
+  if (!board) return null;
+  let link: URL;
+  try {
+    link = new URL(jobUrl);
+  } catch {
+    return null;
+  }
+  const fromQuery = link.searchParams.get("gh_jid") ?? "";
+  const onGreenhouse = /(?:^|\.)greenhouse\.io$/i.test(link.hostname)
+    ? /\/jobs\/(\d+)(?:\/|$)/.exec(link.pathname)?.[1]
+    : undefined;
+  const id = /^\d+$/.test(fromQuery) ? fromQuery : onGreenhouse;
+  return id ? `https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}` : null;
+}
+
+/**
+ * A job's description as Greenhouse's API gives it: the title, the place, then the text. Many
+ * employers link a Greenhouse job to their own careers site, which shows a browser without a
+ * person behind it a robot check, or an empty page that fills in later. The API has the same text
+ * and asks nothing.
+ *
+ * Null when the posting can't be asked for (`greenhouseJobApiUrl`) or the answer holds no text.
+ * Throws what `fetchJson` throws: a job that was taken down answers 404.
+ */
+export async function fetchGreenhouseDescription(
+  source: string,
+  jobUrl: string,
+): Promise<string | null> {
+  const apiUrl = greenhouseJobApiUrl(source, jobUrl);
+  if (!apiUrl) return null;
+  // The shape varies per provider; we defensively access optional fields.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const job = (await fetchJson(apiUrl)) as any;
+  // The API gives the HTML with its own markup escaped: "&lt;p&gt;".
+  const body = htmlToText(decodeEntities(plainText(job?.content)));
+  if (!body) return null;
+  const heading = [plainText(job.title), plainText(job.location?.name)].filter(Boolean);
+  return [...heading, "", body].join("\n").trim();
 }
 
 export const greenhouse: JobSource = {

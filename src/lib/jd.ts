@@ -186,6 +186,14 @@ export function describeJdFailure(jdText: string): string {
 
 /** Below this many characters a page can't hold a real job description. */
 const MIN_JD_CHARS = 200;
+/**
+ * A page this long or longer is never refused for what it says: a posting can carry a "Sign in to
+ * apply" button or a cookie notice, and one this long has a description beside it. So this is
+ * also the length under which a cached page is worth checking again.
+ */
+export const JD_CHECK_CHARS = 3000;
+/** Under this many characters a page has room for a notice or for a description, not both. */
+const THIN_JD_CHARS = 1500;
 
 /** Phrases from sign-in walls and bot checks. */
 const WALL_PATTERNS = [
@@ -202,6 +210,51 @@ const WALL_PATTERNS = [
   /\bchecking your browser\b/i,
   /\benable (?:javascript|cookies)\b/i,
   /\baccess denied\b/i,
+  // Robot checks and refusals that never say "captcha": Cloudflare's "Performing security
+  // verification … verifies you are not a bot", CloudFront's "403 ERROR The request could not
+  // be satisfied. Request blocked."
+  /\bsecurity verification\b/i,
+  /\bmalicious bots\b/i,
+  /\bnot a (?:ro)?bot\b/i,
+  /\bverifying (?:that )?you(?:'re| are) (?:a )?human\b/i,
+  /\brequest (?:could not be satisfied|blocked)\b/i,
+  /\b403 (?:error|forbidden)\b/i,
+  /\babusive automated request\b/i,
+];
+
+/**
+ * What a short page is when it isn't the job: each kind by the wording that gives it away, and
+ * what to tell the reader. Only a page under `THIN_JD_CHARS` that says fewer than two of the
+ * things a description says is held to these, so a posting under a cookie notice, or above its
+ * own application form, still reads.
+ */
+const THIN_PAGE_KINDS: readonly { patterns: readonly RegExp[]; reason: string }[] = [
+  {
+    // A job that was taken down, or an address with no page.
+    patterns: [
+      /\berror[ :]*404\b/i,
+      /\b404[ :-]*(?:error|not found)\b/i,
+      /\bpage (?:not found|could not be found|can['’]?t be found|doesn['’]?t exist)\b/i,
+      /\bcan(?:['’]?t|not) find (?:what|the page) you(?:['’]?re| are| have) (?:looking for|requested)\b/i,
+      /\bcannot find the page\b/i,
+      /\bno longer (?:available|open|accepting applications)\b/i,
+    ],
+    reason: "the page said the job is no longer there",
+  },
+  {
+    // The word is the same in nearly every language a cookie notice is written in.
+    patterns: [/\bcookies?\b/i],
+    reason: "the page showed a cookie notice and almost nothing about the job",
+  },
+  {
+    // The form under a posting whose own text didn't load, or a sign-up for job alerts.
+    patterns: [
+      /\bindicates a required field\b/i,
+      /\brequired fields are (?:indicated|marked)\b/i,
+      /\bcreate a job alert\b/i,
+    ],
+    reason: "the page showed an application form and almost nothing about the job",
+  },
 ];
 
 /** Words nearly every job description uses, one pattern for each thing a description says. */
@@ -241,6 +294,18 @@ function otherLanguages(): WorldPatterns {
 export type JdReadability = { ok: true } | { ok: false; reason: string };
 
 /**
+ * How many of the things a job description says (its duties, what it asks for, what it offers…)
+ * this text says. Each counts once, in whichever language the page says it.
+ */
+function countJobTextSignals(text: string): number {
+  const folded = foldText(text);
+  const world = otherLanguages();
+  return JOB_TEXT_SIGNALS.filter(
+    (signal) => JD_PATTERNS[signal].test(text) || world.jobText[signal].test(folded),
+  ).length;
+}
+
+/**
  * Whether text is worth scoring as a job description. A fetch error, an empty
  * page, a sign-in wall or a bot check would otherwise get a confident score
  * for a job nobody read, so callers skip those and ask for the text instead.
@@ -261,13 +326,14 @@ export function checkJdReadable(text: string): JdReadability {
   const folded = foldText(body);
   const world = otherLanguages();
   const walled = WALL_PATTERNS.some((re) => re.test(body)) || world.wall.test(folded);
-  // Each thing counts once, in whichever language the page says it.
-  const jdSignals = JOB_TEXT_SIGNALS.filter(
-    (signal) => JD_PATTERNS[signal].test(body) || world.jobText[signal].test(folded),
-  ).length;
+  const jdSignals = countJobTextSignals(body);
   // A real posting can carry a "Sign in to apply" button; a wall has no job text.
-  if (walled && jdSignals < 2 && body.length < 3000) {
+  if (walled && jdSignals < 2 && body.length < JD_CHECK_CHARS) {
     return { ok: false, reason: "the site asked for a sign-in or a robot check" };
+  }
+  if (jdSignals < 2 && body.length < THIN_JD_CHARS) {
+    const kind = THIN_PAGE_KINDS.find(({ patterns }) => patterns.some((re) => re.test(body)));
+    if (kind) return { ok: false, reason: kind.reason };
   }
   return { ok: true };
 }

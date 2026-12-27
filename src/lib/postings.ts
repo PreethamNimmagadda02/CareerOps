@@ -155,17 +155,56 @@ export async function postingCorpusStatus(): Promise<{ active: number; lastSeenA
 }
 
 /**
- * Active postings still missing a cached JD, oldest-discovered first — so a
- * capped prefetch pass drains the backlog in FIFO order across runs instead
- * of always refetching the same recent postings.
+ * Active postings still missing a cached JD: the ones never tried first, oldest-discovered first,
+ * then the ones tried, the longest ago first (`markPostingJDTried`). So a capped prefetch pass
+ * works through the backlog across runs, and a page that can't be read goes to the back of the
+ * queue instead of holding its place in every run.
  */
-export async function getPostingsNeedingJD(limit: number): Promise<{ url: string }[]> {
+export async function getPostingsNeedingJD(
+  limit: number,
+): Promise<{ url: string; source: string }[]> {
   return db.posting.findMany({
     where: { active: true, jd: null },
-    orderBy: { firstSeenAt: "asc" },
+    orderBy: [{ jdFetchedAt: { sort: "asc", nulls: "first" } }, { firstSeenAt: "asc" }],
     take: limit,
-    select: { url: true },
+    select: { url: true, source: true },
   });
+}
+
+/** Note that a posting's description was looked for just now and couldn't be read. */
+export async function markPostingJDTried(url: string): Promise<void> {
+  await db.posting.updateMany({ where: { url, jd: null }, data: { jdFetchedAt: new Date() } });
+}
+
+/** The board address each of `urls` was found on, by URL; a link no posting has isn't in it. */
+export async function getPostingSources(urls: string[]): Promise<Map<string, string>> {
+  if (urls.length === 0) return new Map();
+  const rows = await db.posting.findMany({
+    where: { url: { in: urls } },
+    select: { url: true, source: true },
+  });
+  return new Map(rows.map(({ url, source }) => [url, source]));
+}
+
+/**
+ * Forget the cached JD of the active postings where it is shorter than `maxChars` and `keep` says
+ * it isn't a description: a robot check, an error page or a cookie banner cached before the check
+ * knew them. They are then read again, with the postings never tried. Returns how many were
+ * forgotten.
+ */
+export async function dropCachedJDs(
+  maxChars: number,
+  keep: (jd: string) => boolean,
+): Promise<number> {
+  const short = await db.$queryRaw<{ url: string; jd: string }[]>`
+    SELECT url, jd FROM "Posting" WHERE active AND jd IS NOT NULL AND length(jd) < ${maxChars}`;
+  const urls = short.filter((row) => !keep(row.jd)).map((row) => row.url);
+  if (urls.length === 0) return 0;
+  const { count } = await db.posting.updateMany({
+    where: { url: { in: urls } },
+    data: { jd: null, jdFetchedAt: null },
+  });
+  return count;
 }
 
 /**

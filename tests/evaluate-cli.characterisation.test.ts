@@ -25,6 +25,7 @@ const m = vi.hoisted(() => ({
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
   getPostingJDs: vi.fn(),
+  getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
   getApplications: vi.fn(),
   updateTracker: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/postings.js", () => ({
   getPostingJDs: m.getPostingJDs,
+  getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
 }));
 vi.mock("../src/lib/tracker.js", () => ({
@@ -176,6 +178,7 @@ beforeEach(() => {
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
+  m.getPostingSources.mockResolvedValue(new Map()); // no row came from a board that gives the text
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
   // Each job gets the next number, in the order the CLI asks: 7, then 8, and so on.

@@ -10,12 +10,15 @@
 import { chromium } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
-import { checkJdReadable, fetchJD } from "./jd.js";
+import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
+import { readJobDescription } from "./job-description.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
   deactivatePostingsNotSeenSince,
+  dropCachedJDs,
   getPostingsNeedingJD,
+  markPostingJDTried,
   refreshPostingTrust,
   setPostingJD,
   upsertPostings,
@@ -113,19 +116,31 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   let jdFetched = 0;
   let jdFailed = 0;
   if (opts.fetchJD ?? true) {
+    // A robot check or an error page cached before the check knew it is read again.
+    try {
+      const forgotten = await dropCachedJDs(JD_CHECK_CHARS, (jd) => checkJdReadable(jd).ok);
+      if (forgotten > 0) {
+        log.info(`   🧹 Dropped ${forgotten} cached page(s) that weren't job descriptions.`);
+      }
+    } catch (err) {
+      log.warn(`⚠️  Checking the cached job descriptions failed: ${(err as Error).message}`);
+    }
     try {
       const toFetch = await getPostingsNeedingJD(opts.jdLimit ?? 300);
       if (toFetch.length) {
         const jdConcurrency = opts.jdConcurrency ?? 6;
         const browser = await chromium.launch({ headless: true });
         try {
-          await mapLimit(toFetch, jdConcurrency, async ({ url }) => {
-            const jd = await fetchJD(browser, url);
+          await mapLimit(toFetch, jdConcurrency, async (posting) => {
+            // From the posting's board when it gives the text, else from the job's page.
+            const jd = await readJobDescription(browser, posting);
             // Cache only real job text — never a sign-in wall or bot check.
             if (checkJdReadable(jd).ok) {
-              await setPostingJD(url, jd);
+              await setPostingJD(posting.url, jd);
               jdFetched += 1;
             } else {
+              // To the back of the queue, so the next run tries others first.
+              await markPostingJDTried(posting.url);
               jdFailed += 1;
             }
           });

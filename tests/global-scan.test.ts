@@ -1,12 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { chromium } from "playwright";
+
 import { runGlobalScan } from "../src/lib/global-scan.js";
+import { checkJdReadable } from "../src/lib/jd.js";
+import { readJobDescription } from "../src/lib/job-description.js";
 import { log } from "../src/lib/logger.js";
 import { loadPortals } from "../src/lib/portals-db.js";
 import {
   deactivatePostingsNotSeenSince,
+  dropCachedJDs,
   getPostingsNeedingJD,
+  markPostingJDTried,
   refreshPostingTrust,
+  setPostingJD,
   upsertPostings,
 } from "../src/lib/postings.js";
 import { hasStructuredApi, scanCompany } from "../src/lib/scanner.js";
@@ -18,7 +25,12 @@ vi.mock("../src/lib/scanner.js", async (importOriginal) => ({
   hasStructuredApi: vi.fn(),
   scanCompany: vi.fn(),
 }));
-vi.mock("../src/lib/jd.js", () => ({ fetchJD: vi.fn(), checkJdReadable: vi.fn() }));
+vi.mock("../src/lib/jd.js", () => ({
+  fetchJD: vi.fn(),
+  checkJdReadable: vi.fn(),
+  JD_CHECK_CHARS: 3000,
+}));
+vi.mock("../src/lib/job-description.js", () => ({ readJobDescription: vi.fn() }));
 vi.mock("../src/lib/logger.js", () => ({
   log: { info: vi.fn(), step: vi.fn(), warn: vi.fn(), error: vi.fn(), rule: vi.fn() },
 }));
@@ -29,6 +41,8 @@ vi.mock("../src/lib/postings.js", () => ({
   getActivePostings: vi.fn(),
   postingCorpusStatus: vi.fn(),
   getPostingsNeedingJD: vi.fn(),
+  dropCachedJDs: vi.fn(),
+  markPostingJDTried: vi.fn(),
   setPostingJD: vi.fn(),
   getPostingJD: vi.fn(),
   backfillGroupKeys: vi.fn(),
@@ -61,6 +75,7 @@ describe("runGlobalScan trust pass", () => {
     vi.mocked(upsertPostings).mockResolvedValue(1);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
+    vi.mocked(dropCachedJDs).mockResolvedValue(0);
     vi.mocked(refreshPostingTrust).mockResolvedValue({
       assessed: 7,
       changed: 2,
@@ -101,5 +116,95 @@ describe("runGlobalScan trust pass", () => {
     });
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("trust"));
     expect(log.step).toHaveBeenCalledWith(expect.stringMatching(/0 listing\(s\) rated$/));
+  });
+});
+
+describe("runGlobalScan description pass", () => {
+  const BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+  const READ = { url: "https://www.acme.test/careers?gh_jid=1", source: BOARD };
+  const WALLED = { url: "https://jobs.test/walled", source: "" };
+  const browser = { close: vi.fn() };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(loadPortals).mockResolvedValue([]);
+    vi.mocked(upsertPostings).mockResolvedValue(0);
+    vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
+    vi.mocked(refreshPostingTrust).mockResolvedValue({
+      assessed: 0,
+      changed: 0,
+      backfilled: 0,
+      levels: { high: 0, medium: 0, low: 0 },
+    });
+    vi.mocked(dropCachedJDs).mockResolvedValue(0);
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, WALLED]);
+    vi.mocked(chromium.launch).mockResolvedValue(browser as never);
+    vi.mocked(readJobDescription).mockImplementation(async (_browser, posting) =>
+      posting.url === READ.url ? "a description" : "a robot check",
+    );
+    vi.mocked(checkJdReadable).mockImplementation((text) =>
+      text === "a description" ? { ok: true } : { ok: false, reason: "a robot check" },
+    );
+  });
+
+  it("reads each posting through its board, keeps what reads and notes what doesn't", async () => {
+    const stats = await runGlobalScan();
+    // The posting goes whole, so the reader knows which board to ask before opening the page.
+    expect(vi.mocked(readJobDescription).mock.calls).toEqual([
+      [browser, READ],
+      [browser, WALLED],
+    ]);
+    expect(vi.mocked(setPostingJD).mock.calls).toEqual([[READ.url, "a description"]]);
+    // To the back of the queue, so the next scan reads others first.
+    expect(vi.mocked(markPostingJDTried).mock.calls).toEqual([[WALLED.url]]);
+    expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
+    expect(browser.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("first forgets the cached pages that aren't descriptions", async () => {
+    vi.mocked(dropCachedJDs).mockResolvedValue(4);
+    await runGlobalScan();
+    expect(first(vi.mocked(dropCachedJDs))).toBeLessThan(first(vi.mocked(getPostingsNeedingJD)));
+    const [maxChars, keep] = vi.mocked(dropCachedJDs).mock.calls[0]!;
+    // Every page the check can refuse for what it says is short enough to be looked at.
+    expect(maxChars).toBe(3000);
+    expect(keep("a description")).toBe(true);
+    expect(keep("a robot check")).toBe(false);
+    expect(log.info).toHaveBeenCalledWith(
+      "   🧹 Dropped 4 cached page(s) that weren't job descriptions.",
+    );
+  });
+
+  it("says nothing about cached pages when none was dropped", async () => {
+    await runGlobalScan();
+    expect(vi.mocked(log.info).mock.calls.flat().join("\n")).not.toContain("Dropped");
+  });
+
+  it("still reads descriptions when the check of the cached ones fails", async () => {
+    vi.mocked(dropCachedJDs).mockRejectedValue(new Error("statement timeout"));
+    const stats = await runGlobalScan();
+    expect(log.warn).toHaveBeenCalledWith(
+      "⚠️  Checking the cached job descriptions failed: statement timeout",
+    );
+    expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
+  });
+
+  it("starts no browser when every posting has its description", async () => {
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
+    await runGlobalScan();
+    expect(chromium.launch).not.toHaveBeenCalled();
+  });
+
+  it("touches nothing when asked not to read descriptions", async () => {
+    await runGlobalScan({ fetchJD: false });
+    expect(dropCachedJDs).not.toHaveBeenCalled();
+    expect(getPostingsNeedingJD).not.toHaveBeenCalled();
+  });
+
+  it("closes the browser and finishes the scan when a read throws", async () => {
+    vi.mocked(readJobDescription).mockRejectedValue(new Error("browser crashed"));
+    await expect(runGlobalScan()).resolves.toMatchObject({ jdFetched: 0 });
+    expect(browser.close).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith("⚠️  JD prefetch pass failed: browser crashed");
   });
 });

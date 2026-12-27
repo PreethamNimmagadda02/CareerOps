@@ -20,7 +20,9 @@ const m = vi.hoisted(() => ({
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
   getPostingJDs: vi.fn(),
+  getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
+  fetchGreenhouseDescription: vi.fn(),
   getApplications: vi.fn(),
   updateTracker: vi.fn(),
   writeReport: vi.fn(),
@@ -50,7 +52,13 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/postings.js", () => ({
   getPostingJDs: m.getPostingJDs,
+  getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
+}));
+// What a posting's board answers when asked for its description; the page fetch is `fetchJD`.
+vi.mock("../src/lib/sources/greenhouse.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/sources/greenhouse.js")>()),
+  fetchGreenhouseDescription: m.fetchGreenhouseDescription,
 }));
 vi.mock("../src/lib/tracker.js", () => ({
   getApplications: m.getApplications,
@@ -169,6 +177,9 @@ beforeEach(() => {
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
+  // No row came from a board that gives the text, unless a test says so.
+  m.getPostingSources.mockResolvedValue(new Map());
+  m.fetchGreenhouseDescription.mockResolvedValue(null);
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
   let reportSeq = 6;
@@ -311,8 +322,10 @@ describe("which rows it scores", () => {
       row("wallPasted", { jdError: CANT_READ, jdText: JD }),
     ]);
     const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
-    expect(m.getPostingJDs.mock.calls.flat(2)).not.toContain(WALL_URL);
+    // The cache is asked about it (the shared scan may have read it since); its page isn't opened.
+    expect(m.getPostingJDs.mock.calls.flat(2)).toContain(WALL_URL);
     expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.fetchGreenhouseDescription).not.toHaveBeenCalled();
     expect(m.launch).not.toHaveBeenCalled();
     expect(updatedIds()).toContain("wallPasted");
     expect(updatedIds()).toEqual(["cached", "pasted", "wallPasted"]);
@@ -334,6 +347,52 @@ describe("which rows it scores", () => {
     expect(updatedIds()).toEqual(["cached"]);
     expect(m.fetchJD).not.toHaveBeenCalled();
     expect(result).toEqual({ status: "done", evaluated: 1, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("scores a row whose page couldn't be read once its description is cached", async () => {
+    // The shared scan has since read it another way: from the posting's board.
+    m.getPostingJDs.mockImplementation(async (urls: string[]) => new Map(urls.map((u) => [u, JD])));
+    const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["cached", "pasted", "wall"]);
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.launch).not.toHaveBeenCalled();
+    expect(lines.some((l) => l.includes("whose page couldn't be read"))).toBe(false);
+    expect(result).toEqual({ status: "done", evaluated: 3, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("still skips such a row when what is cached for it is no description", async () => {
+    m.getPostingJDs.mockImplementation(
+      async (urls: string[]) => new Map(urls.map((u) => [u, u === WALL_URL ? SIGN_IN_WALL : JD])),
+    );
+    await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["cached", "pasted"]);
+    expect(lines).toContain(
+      "⏭️  Skipping 1 job(s) whose page couldn't be read — paste the description to score them.",
+    );
+  });
+
+  it("asks the posting's board for a missing description before opening its page", async () => {
+    const BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+    m.getPostingSources.mockResolvedValue(new Map([[WALL_URL, BOARD]]));
+    m.fetchGreenhouseDescription.mockResolvedValue(JD);
+    const result = await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.getPostingSources).toHaveBeenCalledWith([WALL_URL]);
+    expect(m.fetchGreenhouseDescription.mock.calls).toEqual([[BOARD, WALL_URL]]);
+    // The employer's own page, the one that shows a robot check, is never opened.
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.setPostingJD).toHaveBeenCalledWith(WALL_URL, JD);
+    expect(updatedIds()).toEqual(["cached", "pasted", "wall"]);
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+    expect(result).toEqual({ status: "done", evaluated: 3, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("opens the page when the board has no description to give", async () => {
+    m.getPostingSources.mockResolvedValue(
+      new Map([[WALL_URL, "https://boards-api.greenhouse.io/v1/boards/acme/jobs"]]),
+    );
+    m.fetchGreenhouseDescription.mockRejectedValue(new Error("404 Not Found"));
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.fetchJD.mock.calls.map(([, url]) => url)).toEqual([WALL_URL]);
   });
 
   it("still tries unreadable rows by default", async () => {

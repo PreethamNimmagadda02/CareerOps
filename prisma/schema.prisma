@@ -278,6 +278,7 @@ model Posting {
   /// Cached job-description text, fetched once globally so per-user evaluation
   /// doesn't re-scrape the same posting N times.
   jd          String?   @db.Text
+  /// When `jd` was read; while there is none, when reading it was last tried.
   jdFetchedAt DateTime?
 
   firstSeenAt DateTime  @default(now())
