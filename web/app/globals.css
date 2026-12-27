@@ -64,47 +64,52 @@
   }
 
   .dark {
-    /* CareerOps, dark. Black, with panels a step lighter the nearer they are: there is little
-       for a shadow to fall on here, so lightness says what is in front. */
-    --background: 0 0% 0%;
-    --foreground: 240 11% 96%;
-    --card: 240 3% 11%;
-    --card-foreground: 240 11% 96%;
-    --primary: 172 60% 48%;
-    --primary-foreground: 174 60% 6%;
-    --secondary: 240 3% 17%;
-    --secondary-foreground: 240 11% 96%;
-    --muted: 240 3% 17%;
-    --muted-foreground: 240 4% 66%;
-    --accent: 240 3% 22%;
-    --accent-foreground: 240 11% 96%;
-    --destructive: 352 80% 70%;
-    --destructive-foreground: 0 0% 4%;
-    --border: 240 3% 19%;
-    --input: 240 3% 29%;
-    --ring: 172 60% 48%;
+    /* CareerOps, dark. A blue graphite, never black: panels are a clear step lighter the nearer
+       they are, so what is in front shows by its lightness, and shadows still have something to
+       fall on. Text is a soft white, which glares less than a pure one. */
+    --background: 225 9% 13%;
+    --foreground: 220 14% 94%;
+    --card: 225 8% 17.5%;
+    --card-foreground: 220 14% 94%;
+    --primary: 172 54% 54%;
+    --primary-foreground: 174 60% 7%;
+    --secondary: 225 7% 23%;
+    --secondary-foreground: 220 14% 94%;
+    --muted: 225 7% 23%;
+    --muted-foreground: 220 9% 74%;
+    --accent: 225 7% 28%;
+    --accent-foreground: 220 14% 94%;
+    --destructive: 352 86% 76%;
+    --destructive-foreground: 352 40% 8%;
+    --border: 225 7% 27%;
+    --input: 225 6% 40%;
+    --ring: 172 54% 54%;
 
-    --popover: 240 3% 15%;
-    --popover-alpha: 0.86;
-    --thumb: 240 3% 27%;
-    --chrome-alpha: 0.7;
+    --popover: 225 8% 21.5%;
+    --popover-alpha: 0.88;
+    --thumb: 225 6% 36%;
+    --chrome-alpha: 0.76;
 
-    --brand-to: 187 66% 42%;
+    --brand-to: 187 62% 50%;
 
-    --ctp-green: 152 52% 60%;
-    --ctp-yellow: 40 80% 62%;
-    --ctp-red: 352 80% 72%;
-    --ctp-blue: 217 80% 74%;
-    --ctp-sky: 192 65% 60%;
-    --ctp-mauve: 265 70% 78%;
+    --ctp-green: 152 52% 64%;
+    --ctp-yellow: 40 82% 66%;
+    --ctp-red: 352 86% 77%;
+    --ctp-blue: 217 86% 78%;
+    --ctp-sky: 192 66% 64%;
+    --ctp-mauve: 265 76% 82%;
 
-    /* The inset line is light catching the top edge of whatever floats. */
-    --shadow-soft: 0 1px 2px hsl(0 0% 0% / 0.5);
-    --shadow-lift: 0 14px 32px -12px hsl(0 0% 0% / 0.8), 0 2px 6px -2px hsl(0 0% 0% / 0.6);
+    /* The inset line is light catching the top edge: faint on a panel, brighter on what floats. */
+    --shadow-soft:
+      inset 0 1px 0 hsl(0 0% 100% / 0.045), 0 1px 2px hsl(225 20% 4% / 0.24),
+      0 10px 28px -18px hsl(225 20% 4% / 0.5);
+    --shadow-lift:
+      inset 0 0.5px 0 hsl(0 0% 100% / 0.1), 0 14px 32px -12px hsl(225 20% 4% / 0.6),
+      0 2px 6px -2px hsl(225 20% 4% / 0.4);
     --shadow-pop:
-      0 28px 72px -16px hsl(0 0% 0% / 0.9), 0 8px 20px -8px hsl(0 0% 0% / 0.7),
-      inset 0 0.5px 0 hsl(0 0% 100% / 0.1);
-    --shadow-thumb: 0 3px 8px hsl(0 0% 0% / 0.4), inset 0 0.5px 0 hsl(0 0% 100% / 0.14);
+      inset 0 0.5px 0 hsl(0 0% 100% / 0.14), 0 28px 72px -16px hsl(225 20% 4% / 0.75),
+      0 8px 20px -8px hsl(225 20% 4% / 0.5);
+    --shadow-thumb: 0 3px 8px hsl(225 20% 4% / 0.35), inset 0 0.5px 0 hsl(0 0% 100% / 0.14);
   }
 
   /* On a sharp screen a line is half a point wide, and a little darker so it still shows. */
@@ -115,8 +120,8 @@
       --input: 240 4% 69%;
     }
     .dark {
-      --border: 240 3% 25%;
-      --input: 240 3% 36%;
+      --border: 225 7% 32%;
+      --input: 225 6% 46%;
     }
   }
 
@@ -166,7 +171,7 @@
     background-color: color-mix(in srgb, black 30%, hsl(var(--background)));
   }
   html.dark[data-dimmed] {
-    background-color: color-mix(in srgb, black 60%, hsl(var(--background)));
+    background-color: color-mix(in srgb, black 50%, hsl(var(--background)));
   }
   body {
     @apply bg-background text-foreground;
@@ -179,6 +184,15 @@
     /* The system face draws its own bold and italic; a faked one is never used. */
     font-synthesis: none;
     -webkit-tap-highlight-color: transparent;
+  }
+  /* A dark page is lit a little from above, so that it reads as a surface and not as a hole. */
+  .dark body {
+    background-image: radial-gradient(
+      90rem 34rem at 50% -14rem,
+      hsl(172 40% 62% / 0.075),
+      transparent 70%
+    );
+    background-repeat: no-repeat;
   }
   h1,
   h2,
@@ -255,6 +269,11 @@
   /* A text box, a select or a textarea. */
   .field {
     @apply w-full rounded-md border border-input bg-card px-3 py-2 text-sm text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  /* On a dark panel a box is set into it, a shade below, where a light one stays white. */
+  .dark .field {
+    background-color: hsl(var(--background) / 0.6);
   }
 
   /* A small tag: a skill, a keyword, a place. */
@@ -338,8 +357,7 @@
     box-shadow: var(--shadow-pop);
   }
 
-  /* Radar rings, drawn large and faint behind a hero or an empty state: the field the logo's
-     points are seen in. */
+  /* Radar rings, drawn large and faint behind a hero or an empty state: the market being scanned. */
   .bg-rings {
     background-image: repeating-radial-gradient(
       circle at var(--rings-x, 50%) var(--rings-y, 50%),
@@ -368,13 +386,11 @@
     animation: enter 560ms var(--spring) backwards;
     animation-delay: calc(var(--i, 0) * 50ms);
   }
-  /* The logo's points arriving one after another along their line, on the sign-in page only.
-     They start after the header that holds them has begun to arrive. */
-  .logo-point {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: logo-point 520ms var(--spring) backwards;
-    animation-delay: calc(140ms + var(--i, 0) * 90ms);
+  /* The logo's arrow rising into its case, on the sign-in page only. It starts after the header
+     that holds it has begun to arrive. */
+  .logo-arrow {
+    animation: logo-arrow 640ms var(--spring) backwards;
+    animation-delay: 220ms;
   }
   /* Opens a panel's height without measuring it: the child must have min-height 0.
      "backwards" here too: a finished animation that still holds an opacity keeps the panel a
@@ -425,9 +441,9 @@
     --muted-foreground: 240 3% 26%;
   }
   .dark {
-    --border: 240 3% 62%;
-    --input: 240 3% 72%;
-    --muted-foreground: 240 4% 84%;
+    --border: 225 6% 66%;
+    --input: 225 6% 76%;
+    --muted-foreground: 220 9% 88%;
   }
   .glass,
   .chrome,
@@ -461,10 +477,10 @@
     filter: blur(0);
   }
 }
-@keyframes logo-point {
+@keyframes logo-arrow {
   from {
     opacity: 0;
-    transform: scale(0.6);
+    transform: translateY(4px);
   }
 }
 @keyframes expand {
@@ -486,7 +502,7 @@
     scroll-behavior: auto;
   }
   .enter,
-  .logo-point,
+  .logo-arrow,
   .expand,
   .animate-fade-in-up,
   .animate-slide-up,

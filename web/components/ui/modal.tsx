@@ -140,7 +140,7 @@ export function Modal(props: ModalProps) {
       {/* The page steps back: dimmed, not blurred, so the dialog is the one thing in focus. */}
       <div
         className={cn(
-          "absolute inset-0 bg-black/30 dark:bg-black/60",
+          "absolute inset-0 bg-black/30 dark:bg-black/50",
           leaving ? "animate-fade-out" : "animate-fade-in",
         )}
         onClick={leaving ? undefined : onClose}
