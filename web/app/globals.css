@@ -36,8 +36,7 @@
     /* The width of a separating line: one device pixel, set below for sharp screens. */
     --hairline: 1px;
 
-    /* The logo tile's two stops. Nothing else is a gradient. */
-    --brand-from: 174 70% 30%;
+    /* A second, bluer teal, for the confetti only. */
     --brand-to: 186 72% 34%;
 
     /* What a state means (a verdict, a score, a warning), never decoration.
@@ -90,7 +89,6 @@
     --thumb: 240 3% 27%;
     --chrome-alpha: 0.7;
 
-    --brand-from: 173 62% 40%;
     --brand-to: 187 66% 42%;
 
     --ctp-green: 152 52% 60%;
@@ -340,7 +338,8 @@
     box-shadow: var(--shadow-pop);
   }
 
-  /* The logo's radar rings, drawn large and faint behind a hero or an empty state. */
+  /* Radar rings, drawn large and faint behind a hero or an empty state: the field the logo's
+     points are seen in. */
   .bg-rings {
     background-image: repeating-radial-gradient(
       circle at var(--rings-x, 50%) var(--rings-y, 50%),
@@ -368,6 +367,14 @@
   .enter {
     animation: enter 560ms var(--spring) backwards;
     animation-delay: calc(var(--i, 0) * 50ms);
+  }
+  /* The logo's points arriving one after another along their line, on the sign-in page only.
+     They start after the header that holds them has begun to arrive. */
+  .logo-point {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: logo-point 520ms var(--spring) backwards;
+    animation-delay: calc(140ms + var(--i, 0) * 90ms);
   }
   /* Opens a panel's height without measuring it: the child must have min-height 0.
      "backwards" here too: a finished animation that still holds an opacity keeps the panel a
@@ -454,6 +461,12 @@
     filter: blur(0);
   }
 }
+@keyframes logo-point {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
 @keyframes expand {
   from {
     grid-template-rows: 0fr;
@@ -473,6 +486,7 @@
     scroll-behavior: auto;
   }
   .enter,
+  .logo-point,
   .expand,
   .animate-fade-in-up,
   .animate-slide-up,

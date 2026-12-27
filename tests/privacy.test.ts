@@ -29,6 +29,7 @@ vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));
 
+import { BRAND } from "../src/lib/brand.js";
 import { timeZoneCookie } from "../src/lib/dates.js";
 import { BUILTIN_PROVIDER_IDS } from "../src/lib/llm.js";
 import PrivacyPage from "../web/app/privacy/page.tsx";
@@ -138,7 +139,7 @@ describe("the privacy notice", () => {
     const html = renderToStaticMarkup(createElement(PrivacyPage));
     // web/app/api/options/route.ts answers from files inside the app.
     expect(html).toContain(
-      "come from lists inside CareerOps, so what you type there stays with us.",
+      `come from lists inside ${BRAND.name}, so what you type there stays with us.`,
     );
     expect(html).not.toContain("OpenStreetMap");
     expect(html).toContain("The AI services have their own rules");
@@ -154,7 +155,7 @@ describe("the privacy notice", () => {
     expect(html).toContain(
       "This page includes information from the O*NET 31.1 Database by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA)",
     );
-    expect(html).toContain("CareerOps has modified all or some of this information.");
+    expect(html).toContain(`${BRAND.name} has modified all or some of this information.`);
     expect(html).toContain("USDOL/ETA has not approved, endorsed, or tested these modifications.");
     expect(html).toContain("This service uses the ESCO classification of the European Commission.");
   });
@@ -191,7 +192,7 @@ describe("the privacy notice", () => {
       "Your time zone, sent with each request so a job you add by hand is dated with your day. Kept for a year.";
     expect(COOKIES).toContainEqual({ name: "tz", purpose });
     const html = renderToStaticMarkup(createElement(PrivacyPage));
-    expect(html).toContain("CareerOps sets sign-in cookies and one cookie for your time zone.");
+    expect(html).toContain(`${BRAND.name} sets sign-in cookies and one cookie for your time zone.`);
     expect(html).not.toContain("sets only sign-in cookies");
     expect(html).toContain(purpose);
     expect(html).not.toContain("so dates show in your local time");

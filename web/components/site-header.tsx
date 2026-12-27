@@ -11,6 +11,7 @@ import { UserMenu } from "@/components/user-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { badgeText } from "@/lib/alerts-view";
 import { useScrollEdge } from "../lib/use-scroll-edge";
+import { BRAND } from "../../src/lib/brand";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -39,7 +40,7 @@ export function SiteHeader() {
           <Link
             href={onboarding ? "/onboarding" : "/"}
             className="rounded-md transition-opacity duration-150 hover:opacity-80"
-            aria-label="CareerOps home"
+            aria-label={`${BRAND.name} home`}
           >
             <Wordmark size="sm" />
           </Link>

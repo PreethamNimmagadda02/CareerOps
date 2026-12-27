@@ -12,8 +12,8 @@ const INNER_C = 2 * Math.PI * INNER_R;
 const clamp = (n: number) => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
 
 /**
- * The level dial: the logo's radar, used as a meter. The outer ring fills as the level's
- * points are earned, with the logo's blip riding its end; the inner ring is this week's
+ * The level dial: the scan's radar, used as a meter. The outer ring fills as the level's
+ * points are earned, with a blip riding its end; the inner ring is this week's
  * goal. Both draw from empty when the dial first shows, which is the one authored moment
  * on the page, and move on from where they stand whenever points are added.
  *
@@ -80,7 +80,7 @@ export function SignalDial({
           transform="rotate(-90 60 60)"
           className={cn("stroke-primary", draw)}
         />
-        {/* The blip at the ring's end, as in the logo */}
+        {/* The blip at the ring's end */}
         <g
           className={draw}
           style={{ transform: `rotate(${outer * 360}deg)`, transformOrigin: "60px 60px" }}

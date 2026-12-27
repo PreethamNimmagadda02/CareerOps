@@ -14,6 +14,7 @@
 import type { Application, ApplicationEvent, Job, TailoredResume, User } from "@prisma/client";
 
 import { setAlertsEnabled } from "./alerts.js";
+import { BRAND } from "./brand.js";
 import { type CV, deleteCV, getCV } from "./cv-store.js";
 import { db } from "./db.js";
 import { hasLiveJob, stopUserJobs } from "./jobs.js";
@@ -104,8 +105,7 @@ export async function deleteAccount(
 }
 
 /** The export's `about` line: what is in the file and what is left out. */
-export const EXPORT_ABOUT =
-  "Everything CareerOps keeps about you. Your résumé, AI reports and tailored résumé PDFs are listed under storedFiles by name, not included: download them in CareerOps. Sign-in tokens and run logs are left out.";
+export const EXPORT_ABOUT = `Everything ${BRAND.name} keeps about you. Your résumé, AI reports and tailored résumé PDFs are listed under storedFiles by name, not included: download them in ${BRAND.name}. Sign-in tokens and run logs are left out.`;
 
 export interface AccountExport {
   format: "careerops-export";
@@ -189,7 +189,7 @@ export async function exportAccount(userId: string, now: Date): Promise<AccountE
   };
 }
 
-/** "careerops-data-2026-12-23.json": the UTC date of `now`. */
+/** "sightline-data-2026-12-23.json": the product's name and the UTC date of `now`. */
 export function exportFilename(now: Date): string {
-  return `careerops-data-${now.toISOString().slice(0, 10)}.json`;
+  return `${BRAND.slug}-data-${now.toISOString().slice(0, 10)}.json`;
 }

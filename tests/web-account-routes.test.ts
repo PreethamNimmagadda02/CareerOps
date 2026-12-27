@@ -34,7 +34,7 @@ const EXPORT = {
   format: "careerops-export",
   version: 1,
   exportedAt: NOW.toISOString(),
-  about: "Everything CareerOps keeps about you.",
+  about: "Everything Sightline keeps about you.",
   account: { id: USER, name: "Ada", email: "ada@example.com", createdAt: new Date("2026-01-02") },
   signInMethods: [{ provider: "google", type: "oidc", providerAccountId: "g-1" }],
   profile: { fullName: "Ada Lovelace" },
@@ -87,7 +87,7 @@ describe("GET /api/account/export", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(res.headers.get("content-disposition")).toBe(
-      'attachment; filename="careerops-data-2026-12-23.json"',
+      'attachment; filename="sightline-data-2026-12-23.json"',
     );
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await res.json()).toEqual(JSON.parse(JSON.stringify(EXPORT)));

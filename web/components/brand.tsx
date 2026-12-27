@@ -1,90 +1,104 @@
-import { cn } from "@/lib/utils";
+import { useId, type CSSProperties } from "react";
 
-/** Brand voice — single source of truth for product messaging. */
-export const BRAND = {
-  name: "CareerOps",
-  tagline: "The modern way to land your next role",
-  mission:
-    "Job hunting and career building, modernized — discover roles that fit, score them against your CV with AI, and run your whole pipeline from one command center.",
-} as const;
+import { cn } from "@/lib/utils";
+import { BRAND } from "../../src/lib/brand";
+
+export { BRAND };
 
 /**
- * CareerOps logo mark — a "radar lock".
+ * The mark, on a 32 grid: three points on one rising line, each larger than the last. A sightline
+ * is what you get when things line up: where you stand, what you can take, and the role itself,
+ * growing as it comes into view. The line is never drawn; the alignment says it.
  *
- * A gradient app-tile carrying a radar (concentric rings + centre node) whose
- * sweep line locks onto a glowing matched-role blip, placed up-and-to-the-right
- * to read as career growth. It captures the product's core loop in one glyph:
- * scan the market → find & score the best-fit role → move up. Mirrors the radar
- * used in the onboarding scan step, and matches `app/icon.svg`.
+ * The radii grow by about one and a half each step and so do the gaps between the edges, as they
+ * would for equal things seen down a line. `app/icon.svg` carries the same figures, which a test
+ * holds it to.
  */
-export function Logo({ className, title = "CareerOps" }: { className?: string; title?: string }) {
+export const LOGO_POINTS = [
+  { cx: 7.67, cy: 24.33, r: 2.1 },
+  { cx: 13.26, cy: 18.74, r: 3.2 },
+  { cx: 21.53, cy: 10.47, r: 4.9 },
+] as const;
+
+/** The tile: a square whose corners ease into the sides, where a plain rounded corner starts abruptly. */
+export const LOGO_TILE =
+  "M9 0H23C29.3 0 32 2.7 32 9V23C32 29.3 29.3 32 23 32H9C2.7 32 0 29.3 0 23V9C0 2.7 2.7 0 9 0Z";
+
+/** The tile's colours, top to bottom: lit from above. A logo keeps its colours in both themes. */
+export const LOGO_STOPS = ["#25AE9D", "#0F6F66"] as const;
+
+/**
+ * The logo mark. Beside the written name it is decoration, so pass `title={null}`; alone it is
+ * an image named for the product.
+ *
+ * `animated` brings the points in one after another along their line. For the one place the mark
+ * is met for the first time (the sign-in page): everywhere else it is simply there.
+ */
+export function Logo({
+  className,
+  title = BRAND.name,
+  animated = false,
+}: {
+  className?: string;
+  title?: string | null;
+  animated?: boolean;
+}) {
+  // Several marks can share a page; each needs its own gradient, or hiding one would blank the rest.
+  const gradient = `logo-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <svg
       viewBox="0 0 32 32"
-      role="img"
-      aria-label={title}
-      className={cn("h-8 w-8", className)}
+      {...(title ? { role: "img", "aria-label": title } : { "aria-hidden": true })}
+      className={cn("h-8 w-8 shrink-0", className)}
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        <linearGradient id="careerops-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="hsl(var(--brand-from))" />
-          <stop offset="100%" stopColor="hsl(var(--brand-to))" />
+        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={LOGO_STOPS[0]} />
+          <stop offset="1" stopColor={LOGO_STOPS[1]} />
         </linearGradient>
-        {/* Soft neon glow for the locked blip. */}
-        <filter id="careerops-glow" x="-60%" y="-60%" width="220%" height="220%">
-          <feGaussianBlur stdDeviation="1.1" result="b" />
-          <feMerge>
-            <feMergeNode in="b" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
       </defs>
-
-      {/* App tile */}
-      <rect width="32" height="32" rx="9" fill="url(#careerops-mark)" />
-
-      {/* Radar: rings + sweep line locking onto the match */}
-      <g fill="none" stroke="#ffffff" strokeLinecap="round">
-        <circle cx="13" cy="19" r="8.5" strokeOpacity="0.22" strokeWidth="1.5" />
-        <circle cx="13" cy="19" r="4.6" strokeOpacity="0.34" strokeWidth="1.5" />
-        <line x1="13" y1="19" x2="21.5" y2="10.5" strokeOpacity="0.78" strokeWidth="1.8" />
-      </g>
-      {/* Radar centre */}
-      <circle cx="13" cy="19" r="1.7" fill="#ffffff" />
-
-      {/* Locked matched-role blip (glows) */}
-      <g filter="url(#careerops-glow)">
-        <circle cx="21.5" cy="10.5" r="3.4" fill="#ffffff" fillOpacity="0.28" />
-        <circle cx="21.5" cy="10.5" r="2" fill="#ffffff" />
-      </g>
+      <path d={LOGO_TILE} fill={`url(#${gradient})`} />
+      {LOGO_POINTS.map((point, i) => (
+        <circle
+          key={point.r}
+          cx={point.cx}
+          cy={point.cy}
+          r={point.r}
+          fill="#fff"
+          className={animated ? "logo-point" : undefined}
+          style={animated ? ({ "--i": i } as CSSProperties) : undefined}
+        />
+      ))}
     </svg>
   );
 }
 
 /**
- * Full wordmark: logo mark + "CareerOps" set in the display face (with "Ops"
- * in the signal colour), and an optional one-line subtitle underneath.
+ * The mark beside the name, set in the display face in one colour, with an optional line under
+ * it. The name is read from the text, so the mark here is decoration.
  */
 export function Wordmark({
   className,
   markClassName,
   size = "md",
   subtitle,
+  animated,
 }: {
   className?: string;
   markClassName?: string;
   size?: "sm" | "md" | "lg";
   subtitle?: string;
+  animated?: boolean;
 }) {
   const text = size === "lg" ? "text-2xl" : size === "sm" ? "text-base" : "text-xl";
   const mark = size === "lg" ? "h-9 w-9" : size === "sm" ? "h-6 w-6" : "h-8 w-8";
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
-      <Logo className={cn(mark, markClassName)} />
+      <Logo title={null} animated={animated} className={cn(mark, markClassName)} />
       <div className="leading-tight">
         <span className={cn("font-display font-semibold tracking-[-0.022em]", text)}>
-          Career<span className="brand-text">Ops</span>
+          {BRAND.name}
         </span>
         {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
       </div>

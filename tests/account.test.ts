@@ -373,6 +373,6 @@ describe("exportAccount", () => {
 describe("exportFilename", () => {
   it("names the file after the UTC date", () => {
     // 23:30 UTC on the 23rd is already the 24th east of UTC (Sydney, India).
-    expect(exportFilename(new Date("2026-12-23T23:30:00Z"))).toBe("careerops-data-2026-12-23.json");
+    expect(exportFilename(new Date("2026-12-23T23:30:00Z"))).toBe("sightline-data-2026-12-23.json");
   });
 });

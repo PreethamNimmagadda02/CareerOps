@@ -207,7 +207,7 @@ function Counter({ label, value, accent }: { label: string; value: number | null
 }
 
 /**
- * The scan's radar, drawn like the logo: hairline rings, a centre node and one sweep line.
+ * The scan's radar: hairline rings, a centre node and one sweep line.
  * It is ink until a run is live; then the sweep turns to the signal colour and goes round,
  * and a blip lights up for each role scored. When the run is done the sweep stops and the
  * centre shows the done mark.
@@ -222,7 +222,7 @@ function ScanRadar({ stage, blips }: { stage: ScanStage; blips: number }) {
         <circle cx="72" cy="72" r="23.5" className="stroke-border" />
       </svg>
       {stage !== "done" && (
-        // At rest the line points up and to the right, as in the logo; a sweep starts from there.
+        // At rest the line points up and to the right, the way the logo's points rise; a sweep starts from there.
         <div className="absolute inset-0 rotate-45">
           <div
             className={cn(
@@ -845,7 +845,7 @@ export function OnboardingFlow({
             </p>
           </div>
 
-          {/* One panel: the radar and its figures over the logo's rings, then what was found. */}
+          {/* One panel: the radar and its figures over faint rings, then what was found. */}
           <Card
             className="enter mt-7 divide-y divide-border/70 overflow-hidden"
             style={{ "--i": 1 } as React.CSSProperties}

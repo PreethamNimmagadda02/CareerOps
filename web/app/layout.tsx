@@ -2,16 +2,16 @@ import type { Metadata, Viewport } from "next";
 
 import { Providers } from "@/components/providers";
 import { TimeZoneCookie } from "@/components/time-zone-cookie";
+import { BRAND } from "../../src/lib/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "CareerOps — The modern way to land your next role",
-    template: "%s · CareerOps",
+    default: `${BRAND.name}: ${BRAND.tagline}`,
+    template: `%s · ${BRAND.name}`,
   },
-  description:
-    "CareerOps is the modern solution for job hunting and career building — it discovers roles that fit you, scores every match against your CV with AI, and tracks your whole pipeline in one command center.",
-  applicationName: "CareerOps",
+  description: BRAND.description,
+  applicationName: BRAND.name,
   keywords: ["job search", "career", "applications", "CV", "AI", "job tracker"],
 };
 

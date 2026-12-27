@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { BRAND } from "../../src/lib/brand";
 
 /**
  * The profile card for "Find and score new matches for me automatically".
@@ -35,8 +36,7 @@ export function AlertsSwitch({
           Find and score new matches for me automatically
         </h2>
         <p id={helpId} className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-          When new jobs are posted, CareerOps adds the ones that fit you and scores up to 20 a day.
-          It pauses if you haven&apos;t opened CareerOps for 14 days.
+          {`When new jobs are posted, ${BRAND.name} adds the ones that fit you and scores up to 20 a day. It pauses if you haven't opened ${BRAND.name} for 14 days.`}
         </p>
       </div>
       <button
