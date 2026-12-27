@@ -222,7 +222,7 @@ function ScanRadar({ stage, blips }: { stage: ScanStage; blips: number }) {
         <circle cx="72" cy="72" r="23.5" className="stroke-border" />
       </svg>
       {stage !== "done" && (
-        // At rest the line points up and to the right, the way the logo's points rise; a sweep starts from there.
+        // At rest the line points up and to the right; a sweep starts from there.
         <div className="absolute inset-0 rotate-45">
           <div
             className={cn(

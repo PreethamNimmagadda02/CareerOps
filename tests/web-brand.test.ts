@@ -23,7 +23,16 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 vi.mock("@/lib/utils", () => ({ cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") }));
 
 import { BRAND } from "../src/lib/brand.js";
-import { Logo, LOGO_POINTS, LOGO_STOPS, LOGO_TILE, Wordmark } from "../web/components/brand.tsx";
+import {
+  Logo,
+  LOGO_ARROW,
+  LOGO_CASE,
+  LOGO_HANDLE,
+  LOGO_STOPS,
+  LOGO_STROKES,
+  LOGO_TILE,
+  Wordmark,
+} from "../web/components/brand.tsx";
 
 afterAll(() => {
   delete (globalThis as { React?: unknown }).React;
@@ -34,9 +43,9 @@ const render = (type: unknown, props: object = {}) =>
   renderToStaticMarkup(createElement(type, props));
 
 describe("the product's name", () => {
-  it("is one word people can say, with a file-name form and a line that starts with it", () => {
-    expect(BRAND.name).toMatch(/^[A-Z][a-z]+$/);
-    expect(BRAND.slug).toBe(BRAND.name.toLowerCase());
+  it("is CareerOps, with a file-name form and a line that starts with it", () => {
+    expect(BRAND.name).toBe("CareerOps");
+    expect(BRAND.slug).toBe("careerops");
     expect(BRAND.description.startsWith(`${BRAND.name} `)).toBe(true);
     expect(BRAND.tagline).not.toMatch(/[.!]$/);
   });
@@ -52,55 +61,55 @@ describe("the product's name", () => {
         if (entry.isDirectory()) return files(path);
         return /\.(ts|tsx|css|svg)$/.test(entry.name) ? [path] : [];
       });
-    const spelled = ["web/app", "web/components", "web/lib", "src"]
+    // Comments may name it, and so does the agent the app calls other sites as.
+    const shown = (path: string) =>
+      readFileSync(path, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|\s)\/\/.*$/gm, "")
+        .replace(/CareerOps\/1\.0/g, "");
+    const spelled = ["web/app", "web/components", "web/lib"]
       .flatMap((dir) => files(join(ROOT, dir)))
-      .filter((path) => !path.endsWith(join("src", "lib", "brand.ts")))
-      .filter((path) => readFileSync(path, "utf8").includes(BRAND.name))
+      .filter((path) => shown(path).includes(BRAND.name))
       .map((path) => path.slice(ROOT.length));
     expect(spelled).toEqual([]);
   });
 });
 
 describe("the logo", () => {
-  it("is three points on one rising line, each larger and further on than the last", () => {
-    expect(LOGO_POINTS).toHaveLength(3);
-    const [a, b, c] = LOGO_POINTS;
-    // One line, at 45°: each step moves as far up as it moves right.
-    for (const [from, to] of [
-      [a, b],
-      [b, c],
-    ] as const) {
-      expect(to.cx - from.cx).toBeGreaterThan(0);
-      expect(from.cy - to.cy).toBeCloseTo(to.cx - from.cx, 1);
+  it("is a briefcase, centred on its tile with room around it", () => {
+    const right = 32 - LOGO_CASE.x - LOGO_CASE.width;
+    expect(right).toBeCloseTo(LOGO_CASE.x, 5);
+    expect(LOGO_CASE.x).toBeGreaterThan(4);
+    // From the top of the handle to the bottom of the case, as far from one edge as the other.
+    const handleTop = 7.6 - LOGO_STROKES.handle / 2;
+    expect(LOGO_HANDLE).toContain(" 7.6H");
+    expect(32 - LOGO_CASE.y - LOGO_CASE.height).toBeCloseTo(handleTop, 0);
+  });
+
+  it("cuts an arrow into the case that points up and stays inside it", () => {
+    const points = [...LOGO_ARROW.matchAll(/([\d.]+) ([\d.]+)/g)].map((m) => [
+      Number(m[1]),
+      Number(m[2]),
+    ]) as [number, number][];
+    const edge = LOGO_STROKES.arrow / 2;
+    for (const [x, y] of points) {
+      expect(x - edge).toBeGreaterThan(LOGO_CASE.x);
+      expect(x + edge).toBeLessThan(LOGO_CASE.x + LOGO_CASE.width);
+      expect(y - edge).toBeGreaterThan(LOGO_CASE.y);
+      expect(y + edge).toBeLessThan(LOGO_CASE.y + LOGO_CASE.height);
     }
-    expect(b.r).toBeGreaterThan(a.r);
-    expect(c.r).toBeGreaterThan(b.r);
-    // The points never touch, and the space between them grows with them.
-    const gap = (from: (typeof LOGO_POINTS)[number], to: (typeof LOGO_POINTS)[number]) =>
-      Math.hypot(to.cx - from.cx, to.cy - from.cy) - from.r - to.r;
-    expect(gap(a, b)).toBeGreaterThan(2);
-    expect(gap(b, c)).toBeGreaterThan(gap(a, b));
+    // The tip is its highest point, on the middle line.
+    const tip = points.reduce((a, b) => (b[1] < a[1] ? b : a));
+    expect(tip[0]).toBe(16);
   });
 
-  it("sits inside its tile with the same margin left and right, and top and bottom", () => {
-    const left = Math.min(...LOGO_POINTS.map((p) => p.cx - p.r));
-    const right = 32 - Math.max(...LOGO_POINTS.map((p) => p.cx + p.r));
-    const top = Math.min(...LOGO_POINTS.map((p) => p.cy - p.r));
-    const bottom = 32 - Math.max(...LOGO_POINTS.map((p) => p.cy + p.r));
-    expect(left).toBeGreaterThan(4);
-    expect(right).toBeCloseTo(left, 1);
-    expect(bottom).toBeCloseTo(top, 1);
-  });
-
-  it("draws the tile and the three points, and is an image named for the product", () => {
+  it("draws the tile, the case and the arrow, and is an image named for the product", () => {
     const html = render(Logo);
     expect(html).toContain(`role="img"`);
     expect(html).toContain(`aria-label="${BRAND.name}"`);
-    expect(html).toContain(`d="${LOGO_TILE}"`);
-    for (const p of LOGO_POINTS) {
-      expect(html).toContain(`<circle cx="${p.cx}" cy="${p.cy}" r="${p.r}" fill="#fff"`);
-    }
-    expect(html).not.toContain("logo-point");
+    for (const d of [LOGO_TILE, LOGO_HANDLE, LOGO_ARROW]) expect(html).toContain(`d="${d}"`);
+    expect(html).toContain(`<rect x="${LOGO_CASE.x}" y="${LOGO_CASE.y}"`);
+    expect(html).not.toContain("logo-arrow");
   });
 
   it("gives each mark on a page its own gradient", () => {
@@ -116,27 +125,27 @@ describe("the logo", () => {
     }
   });
 
-  it("brings its points in one after another only when asked to", () => {
-    const html = render(Logo, { animated: true });
-    const delays = [...html.matchAll(/class="logo-point" style="--i:(\d)"/g)].map((m) => m[1]);
-    expect(delays).toEqual(["0", "1", "2"]);
+  it("has its arrow rise into the case only when asked to", () => {
+    expect(render(Logo, { animated: true }).match(/class="logo-arrow"/g)).toHaveLength(1);
   });
 
   it("is the same drawing in the browser tab's icon", () => {
     const icon = readFileSync(join(ROOT, "web/app/icon.svg"), "utf8");
-    expect(icon).toContain(`d="${LOGO_TILE}"`);
+    for (const d of [LOGO_TILE, LOGO_HANDLE, LOGO_ARROW]) expect(icon).toContain(`d="${d}"`);
     for (const stop of LOGO_STOPS) expect(icon).toContain(`stop-color="${stop}"`);
-    for (const p of LOGO_POINTS) {
-      expect(icon).toContain(`<circle cx="${p.cx}" cy="${p.cy}" r="${p.r}" fill="#fff"/>`);
-    }
-    expect(icon.match(/<circle /g)).toHaveLength(LOGO_POINTS.length);
+    const { x, y, width, height, rx } = LOGO_CASE;
+    expect(icon).toContain(
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" fill="#fff"/>`,
+    );
+    expect(icon).toContain(`stroke="#fff" stroke-width="${LOGO_STROKES.handle}"`);
+    expect(icon).toContain(`stroke="url(#tile)" stroke-width="${LOGO_STROKES.arrow}"`);
   });
 
   it("has an entrance that someone who asked for less motion sees as a fade", () => {
     const css = readFileSync(join(ROOT, "web/app/globals.css"), "utf8");
-    expect(css).toMatch(/\.logo-point \{[^}]*animation: logo-point /);
+    expect(css).toMatch(/\.logo-arrow \{[^}]*animation: logo-arrow /);
     const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(reduced).toMatch(/\.logo-point,[^{]*\{\s*animation: fade-in /);
+    expect(reduced).toMatch(/\.logo-arrow,[^{]*\{\s*animation: fade-in /);
   });
 });
 

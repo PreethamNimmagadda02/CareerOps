@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useId } from "react";
 
 import { cn } from "@/lib/utils";
 import { BRAND } from "../../src/lib/brand";
@@ -6,19 +6,16 @@ import { BRAND } from "../../src/lib/brand";
 export { BRAND };
 
 /**
- * The mark, on a 32 grid: three points on one rising line, each larger than the last. A sightline
- * is what you get when things line up: where you stand, what you can take, and the role itself,
- * growing as it comes into view. The line is never drawn; the alignment says it.
+ * The mark, on a 32 grid: a briefcase, for the career, with an arrow cut out of it pointing up,
+ * for where it is going. Solid shapes and one cut, so it still reads in a browser tab.
  *
- * The radii grow by about one and a half each step and so do the gaps between the edges, as they
- * would for equal things seen down a line. `app/icon.svg` carries the same figures, which a test
- * holds it to.
+ * The arrow is drawn in the tile's own gradient, on the tile's own scale, so it looks cut through
+ * the case. `app/icon.svg` carries the same figures, which a test holds it to.
  */
-export const LOGO_POINTS = [
-  { cx: 7.67, cy: 24.33, r: 2.1 },
-  { cx: 13.26, cy: 18.74, r: 3.2 },
-  { cx: 21.53, cy: 10.47, r: 4.9 },
-] as const;
+export const LOGO_CASE = { x: 5.4, y: 11.1, width: 21.2, height: 14.3, rx: 3.4 } as const;
+export const LOGO_HANDLE = "M12.1 11.6V9.9A2.3 2.3 0 0 1 14.4 7.6H17.6A2.3 2.3 0 0 1 19.9 9.9V11.6";
+export const LOGO_ARROW = "M16 22.2V14.9M12.5 18.2L16 14.7L19.5 18.2";
+export const LOGO_STROKES = { handle: 2.4, arrow: 2.4 } as const;
 
 /** The tile: a square whose corners ease into the sides, where a plain rounded corner starts abruptly. */
 export const LOGO_TILE =
@@ -31,8 +28,8 @@ export const LOGO_STOPS = ["#25AE9D", "#0F6F66"] as const;
  * The logo mark. Beside the written name it is decoration, so pass `title={null}`; alone it is
  * an image named for the product.
  *
- * `animated` brings the points in one after another along their line. For the one place the mark
- * is met for the first time (the sign-in page): everywhere else it is simply there.
+ * `animated` has the arrow rise into the case. For the one place the mark is met for the first
+ * time (the sign-in page): everywhere else it is simply there.
  */
 export function Logo({
   className,
@@ -53,23 +50,30 @@ export function Logo({
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="32">
           <stop offset="0" stopColor={LOGO_STOPS[0]} />
           <stop offset="1" stopColor={LOGO_STOPS[1]} />
         </linearGradient>
       </defs>
       <path d={LOGO_TILE} fill={`url(#${gradient})`} />
-      {LOGO_POINTS.map((point, i) => (
-        <circle
-          key={point.r}
-          cx={point.cx}
-          cy={point.cy}
-          r={point.r}
-          fill="#fff"
-          className={animated ? "logo-point" : undefined}
-          style={animated ? ({ "--i": i } as CSSProperties) : undefined}
-        />
-      ))}
+      <rect {...LOGO_CASE} fill="#fff" />
+      <path
+        d={LOGO_HANDLE}
+        fill="none"
+        stroke="#fff"
+        strokeWidth={LOGO_STROKES.handle}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={LOGO_ARROW}
+        fill="none"
+        stroke={`url(#${gradient})`}
+        strokeWidth={LOGO_STROKES.arrow}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={animated ? "logo-arrow" : undefined}
+      />
     </svg>
   );
 }

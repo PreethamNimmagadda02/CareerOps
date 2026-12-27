@@ -7,12 +7,12 @@
  *
  * No imports: the browser, the server and the worker all load this file.
  */
-const NAME = "Sightline";
+const NAME = "CareerOps";
 
 export const BRAND = {
   name: NAME,
   /** The name as it goes into a file name, such as the data export's. */
   slug: NAME.toLowerCase(),
-  tagline: "A clear line to your next role",
+  tagline: "The modern way to land your next role",
   description: `${NAME} finds the roles that fit you, grades each one against your CV with AI, and keeps your whole search in one place.`,
 } as const;

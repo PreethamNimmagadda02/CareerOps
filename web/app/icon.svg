@@ -1,13 +1,13 @@
 <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="32">
       <stop offset="0" stop-color="#25AE9D"/>
       <stop offset="1" stop-color="#0F6F66"/>
     </linearGradient>
   </defs>
   <path d="M9 0H23C29.3 0 32 2.7 32 9V23C32 29.3 29.3 32 23 32H9C2.7 32 0 29.3 0 23V9C0 2.7 2.7 0 9 0Z" fill="url(#tile)"/>
-  <!-- Three points on one rising line: the same figures as the Logo in components/brand.tsx. -->
-  <circle cx="7.67" cy="24.33" r="2.1" fill="#fff"/>
-  <circle cx="13.26" cy="18.74" r="3.2" fill="#fff"/>
-  <circle cx="21.53" cy="10.47" r="4.9" fill="#fff"/>
+  <!-- A briefcase with a rising arrow cut out of it: the same figures as the Logo in components/brand.tsx. -->
+  <rect x="5.4" y="11.1" width="21.2" height="14.3" rx="3.4" fill="#fff"/>
+  <path d="M12.1 11.6V9.9A2.3 2.3 0 0 1 14.4 7.6H17.6A2.3 2.3 0 0 1 19.9 9.9V11.6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16 22.2V14.9M12.5 18.2L16 14.7L19.5 18.2" stroke="url(#tile)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

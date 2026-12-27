@@ -26,7 +26,7 @@ export default function NotFound() {
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pb-24 text-center">
         <p className="enter num text-sm text-muted-foreground">404</p>
         <h1 className="enter h-page mt-2" style={{ "--i": 1 } as CSSProperties}>
-          Nothing in sight here
+          Nothing on the radar here
         </h1>
         <p
           className="enter mt-3 text-sm leading-relaxed text-muted-foreground"
