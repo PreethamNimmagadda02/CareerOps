@@ -4,15 +4,16 @@ import * as React from "react";
 import { Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { isComposing } from "@/lib/ime";
-import { languageOptions } from "../../src/lib/geo/languages";
+import { countryName } from "../../src/lib/geo/countries";
+import { EEA_SHORTCUT, languageList, workCountryList } from "../lib/options/built-in";
+import type { Option } from "../lib/options/match";
+import { Combobox } from "./ui/combobox";
 import {
   EEA_SHORTCUT_LABEL,
   addAllEea,
   addCountry,
   addLanguage,
   areaOffers,
-  countryOptions,
   homeOffer,
   keptAreas,
   onlyFromVisa,
@@ -48,15 +49,17 @@ const SUGGESTION =
   "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-dashed border-input px-3 py-1.5 text-left text-[0.8125rem] font-medium text-muted-foreground transition-[border-color,background-color,color,transform] duration-150 ease-out hover:border-primary/60 hover:bg-accent/40 hover:text-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
 
 /**
- * A labelled list of chips with an input to add one more, typed or picked from `options`. Enter
- * or "Add" calls `onAdd`, which returns the error to show, if any. Read-only mode shows the chips,
+ * A labelled list of chips with a box to add one more, typed or picked from its dropdown. Either
+ * calls `onAdd`, which returns the error to show, if any. Read-only mode shows the chips,
  * or "Not set". The chips are the shared `.chip`, as in the profile page's `ChipsField`.
  */
 function ChipPicker({
   label,
   help,
   placeholder,
-  options,
+  source,
+  chosen,
+  only,
   chips,
   note,
   editing,
@@ -71,7 +74,12 @@ function ChipPicker({
   label: string;
   help?: string;
   placeholder: string;
-  options: string[];
+  /** What the dropdown lists. */
+  source: () => readonly Option[];
+  /** The options the list has already. */
+  chosen: string[];
+  /** What to say when no option matches, for a box that takes nothing else. */
+  only?: string;
   chips: Chip[];
   /** Shown under the chips, editing or not. */
   note?: string | null;
@@ -93,7 +101,6 @@ function ChipPicker({
   const id = React.useId();
   const labelId = `${id}-label`;
   const inputId = `${id}-input`;
-  const listId = `${id}-options`;
   const helpId = `${id}-help`;
   const noteId = `${id}-note`;
   const errorId = `${id}-error`;
@@ -107,9 +114,9 @@ function ChipPicker({
     if (!editing) setRefused(null);
   }, [editing]);
 
-  function add() {
-    if (text.trim() === "") return;
-    const refusal = onAdd(text);
+  function add(input: string) {
+    if (input.trim() === "") return;
+    const refusal = onAdd(input);
     setRefused(refusal);
     if (refusal === null) onText("");
   }
@@ -178,36 +185,27 @@ function ChipPicker({
       {editing && (
         <>
           <div className="flex flex-wrap gap-2">
-            <input
-              ref={inputRef}
+            <Combobox
+              inputRef={inputRef}
               id={inputId}
-              list={listId}
+              source={source}
+              only={only}
               value={text}
-              onChange={(e) => {
-                onText(e.target.value);
+              onChange={(next) => {
+                onText(next);
                 setRefused(null);
               }}
-              onKeyDown={(e) => {
-                // Enter adds; it never submits a surrounding form, nor ends an IME composition early.
-                if (e.key !== "Enter" || isComposing(e)) return;
-                e.preventDefault();
-                add();
-              }}
+              adds={{ chosen, onAdd: add }}
               placeholder={placeholder}
-              autoComplete="off"
               aria-describedby={describedBy || undefined}
               aria-invalid={error ? true : undefined}
-              className="field h-10 min-w-[10rem] flex-1 aria-[invalid=true]:border-destructive"
+              boxClassName="min-w-[10rem]"
+              className="field h-10 aria-[invalid=true]:border-destructive"
             />
-            <datalist id={listId}>
-              {options.map((option) => (
-                <option key={option} value={option} />
-              ))}
-            </datalist>
             <Button
               type="button"
               variant="outline"
-              onClick={add}
+              onClick={() => add(text)}
               disabled={!text.trim()}
               className="h-10"
             >
@@ -249,7 +247,6 @@ export function WorkCountriesField({
   sources: WorkCountrySources;
   onChange: (codes: string[]) => void;
 }) {
-  const options = React.useMemo(() => countryOptions().map((country) => country.name), []);
   const shown = withCodes(value, sources.visa);
   const chips = workCountryChips(shown);
   const visaOnly = onlyFromVisa(value, sources);
@@ -270,7 +267,9 @@ export function WorkCountriesField({
       label="Where can you already work without a visa sponsor?"
       help="Every country you can work in without a sponsor: where you're a citizen or permanent resident, the countries your citizenship also covers (an EU passport covers the EU/EEA and Switzerland), and any work permit not tied to one employer."
       placeholder="Add a country"
-      options={options}
+      source={workCountryList}
+      only="No country matches"
+      chosen={[...shown.map((code) => countryName(code)), ...(wholeEea ? [EEA_SHORTCUT] : [])]}
       chips={chips.map((chip) => ({
         key: chip.key,
         label: chip.label,
@@ -368,7 +367,6 @@ export function WorkLanguagesField({
   value: WorkLanguage[];
   onChange: (languages: WorkLanguage[]) => void;
 }) {
-  const options = React.useMemo(() => languageOptions().map((language) => language.name), []);
   const chips = value.map((language) => ({
     key: language.name,
     label: language.name,
@@ -380,7 +378,9 @@ export function WorkLanguagesField({
       label="Languages you can work in"
       help="Include English if you work in it."
       placeholder="Add a language"
-      options={options}
+      source={languageList}
+      only="No language matches"
+      chosen={value.map((language) => language.name)}
       chips={chips}
       editing={editing}
       text={text}

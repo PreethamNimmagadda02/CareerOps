@@ -266,6 +266,26 @@ file: <pdf-file>
 { "error": "File too large (max 10MB)" }  // 413
 ```
 
+#### GET /api/options
+
+What a dropdown on the profile page lists (`web/app/api/options/route.ts`). Signed-in users only.
+
+```http
+GET /api/options?list=places&q=hyd&near=India
+```
+
+- `list`: `places`, `homes`, `workplaces`, `titles`, `avoid`, `zones`, `skills`, `skill-groups`, `fields`, `schools`, `companies`, `certificates`, `issuers` or `degrees`. Any other name is a 404.
+- `q`: what is typed; blank gives the likeliest entries.
+- `near`: where the user lives (a country, or "City, Country"), whose entries come first.
+
+Returns at most 60 entries, best first:
+
+```json
+[{ "value": "Hyderabad, India", "label": "Hyderabad", "detail": "Telangana, India" }]
+```
+
+`value` goes in the box, `label` and `detail` are shown, and `starts` marks an entry the text is the start of by another name ("k8" for Kubernetes). Every list is a file inside the app, so the text is sent nowhere else.
+
 ### Your data
 
 #### GET /api/account/export

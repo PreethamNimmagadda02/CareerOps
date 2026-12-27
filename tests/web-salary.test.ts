@@ -16,6 +16,11 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
   };
 });
 
+// The currency box is the shared dropdown, which takes these two from packages that are only
+// installed under web/.
+vi.mock("@/lib/utils", () => ({ cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") }));
+vi.mock("lucide-react", () => ({ Check: () => null, ChevronDown: () => null, Plus: () => null }));
+
 import { COUNTRY_CODES } from "../src/lib/geo/countries.js";
 import { PAY_PERIODS } from "../src/lib/money.js";
 import type { Compensation } from "../src/lib/profile-store.js";
@@ -485,7 +490,14 @@ describe("SalaryFields", () => {
     const html = render({ from: "", to: "", currency: "", period: "year" }, null);
     const labels = html.match(/<label.*?<\/label>/g) ?? [];
     expect(labels).toHaveLength(4);
-    for (const label of labels) expect(label).toMatch(/<span[^>]*>[^<]+<\/span><(?:input|select)/);
+    // A label holds its control, or names it by id: the currency box opens a list, which a
+    // label around it would read out as part of its name.
+    for (const label of labels) {
+      const id = /^<label[^>]*for="([^"]+)"/.exec(label)?.[1];
+      if (id) expect(html).toMatch(new RegExp(`<input[^>]* id="${id}"`));
+      else expect(label).toMatch(/<span[^>]*>[^<]+<\/span><(?:input|select)/);
+    }
+    expect(labels.filter((label) => label.includes(" for="))).toHaveLength(1);
     expect(html).toContain('role="group"');
     expect(html).toContain('aria-label="Target salary"');
     expect(html).toContain('placeholder="Currency"');
@@ -507,6 +519,16 @@ describe("SalaryFields", () => {
     expect(boxes.map((tag) => tag.includes(`aria-describedby="${id}"`))).toEqual(
       [0, 1, 2, 3].map((index) => index === at),
     );
+  });
+
+  it("makes the currency box a dropdown that takes more than three letters", () => {
+    const html = render({ from: "", to: "", currency: "", period: "year" }, "INR");
+    const box = /<input[^>]*placeholder="INR"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(box).toContain('role="combobox"');
+    expect(box).toContain('aria-expanded="false"');
+    // "rupee" can be typed to find INR.
+    expect(box).not.toContain("maxLength");
+    expect(html).not.toContain("<datalist");
   });
 
   it("shows no error that is about another part of the form", () => {

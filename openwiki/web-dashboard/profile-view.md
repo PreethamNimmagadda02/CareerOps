@@ -62,6 +62,25 @@ This document describes the **Profile View** page (`web/components/profile-view.
 - Guarantees deterministic output used by the scanner.
 - *Job preferences* sends `matching` only when a role or place box changed (`web/lib/preferences-save.ts`), so saving a new salary never rebuilds these lists.
 
+### Dropdowns
+
+Every box with a known set of answers opens a list as the user clicks or types (`web/components/ui/combobox.tsx`). The box still takes any text, except a country, a language, a currency and a time zone, where only the list's entries mean something. In a box of chips, Enter adds the entry the text is the start of; text left in the box is added when the form is saved (`web/lib/typed-chips.ts`).
+
+| Box | List | Where it comes from |
+|-----|------|---------------------|
+| Preferred locations; Location (Basics); a job's location | `places`, `homes`, `workplaces` | `web/lib/options/places.ts`: countries, regions, states and cities (GeoNames), each written the way `src/lib/matching.ts` reads it best |
+| Job titles you want; Avoid these roles; Headline; a job's role | `titles`, `avoid` | `web/lib/options/title-search.ts`: our common titles, O*NET and ESCO, then today's listings |
+| Skills; skill group | `skills`, `skill-groups` | `web/lib/options/lists.ts` and `common.ts` |
+| Institution; Degree; Field of study | `schools`, `degrees`, `fields` | ROR, our own list, CIP 2020 |
+| Company | `companies` (schools too) | Wikidata and our own list |
+| Certification; Issuer; Year | `certificates`, `issuers`, years | our own list and the Microsoft Learn catalog; picking a certificate fills its issuer |
+| Time zone | `zones` | `web/lib/options/zones.ts`, found by zone, country or city |
+| Country; Visa status; Currency; countries to work in; languages | made in the browser | `web/lib/options/built-in.ts`, from the app's own tables; every visa status is worded the way `src/lib/work-rights.ts` reads it |
+
+- The long lists are searched on the server by `GET /api/options?list=…&q=…&near=…` (at most 60 entries, the user's country first). They are files inside the app (`web/lib/options/*-data.json`), so nothing typed is sent to another service.
+- `scripts/build-place-options.ts` and `scripts/build-profile-options.ts` rebuild those files from the public sources, which `/privacy` credits (`LIST_SOURCES` in `web/lib/privacy.ts`).
+- Highlights, periods, project names and notes have no list: they are the user's own words.
+
 ### Removed / Consolidated Fields
 
 - **Work Preferences** and **Job Matching** are one section, *Job preferences*. Links to `#section-work` and `#section-matching` open it (`web/lib/profile-sections.ts`).

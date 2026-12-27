@@ -8,6 +8,7 @@ import {
   COOKIES,
   DB_BACKUP_DAYS,
   HOSTING,
+  LIST_SOURCES,
   LOG_RETENTION_DAYS,
   PRIVACY_CONTACT,
   PRIVACY_UPDATED,
@@ -100,8 +101,8 @@ export default function PrivacyPage() {
             browser contacts them when it shows the picture.
           </li>
           <li>
-            OpenStreetMap, which gets the letters you type in a location box so it can suggest place
-            names. It doesn&apos;t get your name or account.
+            Nobody, for the lists that open as you type: places, job titles, skills, schools and
+            companies come from lists inside CareerOps, so what you type there stays with us.
           </li>
           <li>No ads, analytics or tracking.</li>
         </ul>
@@ -133,8 +134,8 @@ export default function PrivacyPage() {
         </ul>
         <p>Job listings are public and shared by everyone, so they stay when you leave.</p>
         <p>
-          The AI services and OpenStreetMap have their own rules for how long they keep what they
-          get, which CareerOps doesn&apos;t control.
+          The AI services have their own rules for how long they keep what they get, which CareerOps
+          doesn&apos;t control.
         </p>
       </Section>
 
@@ -158,6 +159,29 @@ export default function PrivacyPage() {
             {`Database backups clear within ${days(DB_BACKUP_DAYS)}.`}
           </li>
         </ul>
+      </Section>
+
+      <Section title="Where our lists come from">
+        <p>
+          The lists that open as you type are made from this public information, which we changed:
+        </p>
+        <ul className={LIST}>
+          {LIST_SOURCES.map(({ name, url, what, licence }) => (
+            <li key={name}>
+              <a href={url} target="_blank" rel="noreferrer" className={LINK}>
+                {name}
+              </a>
+              {`: ${what}. ${licence}.`}
+            </li>
+          ))}
+        </ul>
+        <p>
+          This page includes information from the O*NET 31.1 Database by the U.S. Department of
+          Labor, Employment and Training Administration (USDOL/ETA), used under the CC BY 4.0
+          license. O*NET® is a trademark of USDOL/ETA. CareerOps has modified all or some of this
+          information. USDOL/ETA has not approved, endorsed, or tested these modifications. This
+          service uses the ESCO classification of the European Commission.
+        </p>
       </Section>
 
       <Section title="Contact">

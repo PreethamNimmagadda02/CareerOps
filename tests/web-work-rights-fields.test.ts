@@ -43,7 +43,17 @@ const plain = vi.hoisted(
 vi.mock("lucide-react", () =>
   Object.fromEntries(
     [
-      ...["ArrowRight", "Check", "FileText", "MapPin", "PartyPopper", "Pencil", "Plus", "Radar"],
+      ...[
+        "ArrowRight",
+        "Check",
+        "ChevronDown",
+        "FileText",
+        "MapPin",
+        "PartyPopper",
+        "Pencil",
+        "Plus",
+        "Radar",
+      ],
       ...["RotateCw", "Search", "Sparkles", "Tags", "UploadCloud", "UserRound", "X"],
     ].map((name) => [name, () => null]),
   ),
@@ -150,6 +160,30 @@ describe("WorkCountriesField", () => {
     const id = /<p id="([^"]+)"[^>]*>From your visa status/.exec(html)?.[1];
     expect(id).toBeDefined();
     expect(/<input[^>]*aria-describedby="([^"]+)"/.exec(html)?.[1]?.split(" ")).toContain(id);
+  });
+});
+
+describe("the boxes' dropdowns", () => {
+  it("are comboboxes of our own, closed until used, with no browser list", () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkLanguagesField, {
+        value: [],
+        onChange: () => {},
+        text: "",
+        onText: () => {},
+        editing: true,
+      }),
+    );
+    const input = /<input[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).toContain('role="combobox"');
+    expect(input).toContain('aria-expanded="false"');
+    expect(input).toContain('aria-autocomplete="list"');
+    expect(input).toContain('autoComplete="off"');
+    expect(html).not.toContain("<datalist");
+    expect(html).not.toContain('role="listbox"');
+    // The label still names the box.
+    const id = /<label[^>]*for="([^"]+)"/.exec(html)?.[1];
+    expect(input).toContain(`id="${id}"`);
   });
 });
 
