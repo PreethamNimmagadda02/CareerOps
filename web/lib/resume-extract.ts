@@ -4,8 +4,7 @@
  * 1. extractResumeText()  — pull plain text out of a PDF / DOCX buffer.
  * 2. structureResume()    — ask an LLM to map that text onto the Profile + CV
  *                           JSON shapes used by the app.
- * 3. fillEmpty()          — deep-merge that only fills missing / empty fields,
- *                           so extraction never clobbers data the user typed.
+ * Putting the result with what is already saved is `mergeResume()` in ./resume-merge.
  *
  * The route handler that uses this runs with `runtime = "nodejs"`.
  */
@@ -564,39 +563,4 @@ function withResumeLanguage(
     if (code !== null && !listed.includes(code)) added.add(code);
   }
   return [...languages, ...[...added].map((code) => ({ name: languageName(code), level: "" }))];
-}
-
-// ── Fill-empty merge ─────────────────────────────────────────────────────────
-
-function isEmptyVal(v: unknown): boolean {
-  if (v == null) return true;
-  if (typeof v === "string") return v.trim() === "";
-  if (Array.isArray(v)) return v.length === 0;
-  if (typeof v === "object") return Object.values(v as Record<string, unknown>).every(isEmptyVal);
-  return false;
-}
-
-/**
- * Deep-merge `source` into `target`, only filling values that are missing or
- * empty in `target`. Existing non-empty user data always wins.
- */
-export function fillEmpty<T>(target: T, source: T): T {
-  if (source == null) return target;
-  if (target == null) return source;
-
-  if (Array.isArray(target) || Array.isArray(source)) {
-    const t = target as unknown as unknown[];
-    return (Array.isArray(t) && t.length > 0 ? target : (source ?? target)) as T;
-  }
-
-  if (typeof target === "object" && typeof source === "object") {
-    const out: Record<string, unknown> = { ...(target as Record<string, unknown>) };
-    for (const k of Object.keys(source as Record<string, unknown>)) {
-      const sv = (source as Record<string, unknown>)[k];
-      out[k] = k in out ? fillEmpty(out[k], sv) : sv;
-    }
-    return out as T;
-  }
-
-  return (isEmptyVal(target) ? source : target) as T;
 }

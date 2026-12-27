@@ -17,8 +17,8 @@ vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
 vi.mock("@/lib/resume-extract", () => ({
   extractResumeText: vi.fn(),
   structureResume: vi.fn(),
-  fillEmpty: vi.fn(),
 }));
+vi.mock("@/lib/resume-merge", () => import("../web/lib/resume-merge.ts"));
 
 import { db } from "../src/lib/db.js";
 import { setAlertsEnabled } from "../src/lib/alerts.js";
@@ -33,17 +33,26 @@ import {
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
-import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
-import { fillEmpty as realFillEmpty, normalizeExtraction } from "../web/lib/resume-extract.ts";
+import { extractResumeText, structureResume } from "@/lib/resume-extract";
+import { normalizeExtraction } from "../web/lib/resume-extract.ts";
 import { onboardingWorkSave, profileWorkSave } from "../web/lib/work-save.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
-import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
+import { POST as postExtract } from "../web/app/api/profile/resume/extract/route.ts";
 
 const USER = "user-1";
 const NEEDS_SPONSORSHIP = {
   location: { visa_status: "H-1B, needs sponsorship", country: "United States" },
 };
 const US_CITIZEN = { location: { visa_status: "US citizen", country: "United States" } };
+
+/** Asks for the stored résumé to be read; with no body, as before there were modes. */
+const extractResume = (body?: unknown) =>
+  postExtract(
+    new Request("http://localhost/api/profile/resume/extract", {
+      method: "POST",
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
 
 function save(body: unknown) {
   return PATCH(
@@ -379,10 +388,6 @@ describe("POST /api/profile/resume/extract", () => {
     vi.mocked(downloadResume).mockResolvedValue({ buffer: Buffer.from("pdf") } as never);
     vi.mocked(extractResumeText).mockResolvedValue("x".repeat(100));
     vi.mocked(structureResume).mockResolvedValue({ profile: {}, cv: {} } as never);
-    vi.mocked(fillEmpty).mockImplementation(((target: object, source: object) => ({
-      ...source,
-      ...target,
-    })) as never);
   });
 
   it("cleans the résumé's languages before saving them", async () => {
@@ -430,11 +435,9 @@ describe("POST /api/profile/resume/extract", () => {
 
   describe("work countries the résumé adds", () => {
     /**
-     * What the model would read from a résumé that states this citizenship, as the route gets it,
-     * merged with the real fill-empty, so a list the résumé fills is the one the route sees.
+     * What the model would read from a résumé that states this citizenship, as the route gets it.
      */
     const resumeSays = (citizenship: string[], location: Record<string, string> = {}) => {
-      vi.mocked(fillEmpty).mockImplementation(realFillEmpty as never);
       vi.mocked(structureResume).mockResolvedValue(
         normalizeExtraction({ profile: { location: { ...location, citizenship } } }),
       );
@@ -669,6 +672,88 @@ describe("POST /api/profile/resume/extract", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, profile: NEEDS_SPONSORSHIP });
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a résumé uploaded over saved details", () => {
+    const SAVED_CV = {
+      summary: "Old summary",
+      skills: [{ category: "BI", items: ["Tableau"] }],
+      experience: [{ company: "Old Co", role: "Analyst" }],
+      projects: [{ name: "Old project" }],
+      certifications: [],
+    };
+    const SAVED_PROFILE = {
+      ...US_CITIZEN,
+      candidate: { full_name: "Old Name" },
+      matching: { include_titles: ["Analyst"], preferred_locations: ["Austin"] },
+    };
+    const NEW = normalizeExtraction({
+      profile: {
+        candidate: { full_name: "New Name" },
+        target_roles: { primary: ["Backend Engineer"] },
+      },
+      cv: {
+        summary: "New summary",
+        skills: [{ category: "Languages", items: ["Go"] }],
+        experience: [{ company: "New Co", role: "Engineer" }],
+        certifications: [{ name: "CKA" }],
+      },
+    });
+    const sent = () => ({
+      profile: vi.mocked(patchProfile).mock.calls[0]?.[1] as Record<string, unknown>,
+      cv: vi.mocked(patchCV).mock.calls[0]?.[1],
+    });
+    beforeEach(() => {
+      vi.mocked(getProfile).mockResolvedValue(SAVED_PROFILE as never);
+      vi.mocked(getCV).mockResolvedValue(SAVED_CV as never);
+      vi.mocked(structureResume).mockResolvedValue(NEW);
+    });
+
+    it("only fills what is empty when no mode is asked for", async () => {
+      expect((await extractResume()).status).toBe(200);
+      expect(sent().cv).toMatchObject({ ...SAVED_CV, certifications: NEW.cv.certifications });
+      expect(sent().profile).toMatchObject(SAVED_PROFILE);
+    });
+
+    it("saves the new résumé's details when asked to replace, and keeps the job preferences", async () => {
+      expect((await extractResume({ mode: "replace" })).status).toBe(200);
+      expect(sent().cv).toEqual(NEW.cv);
+      expect(sent().profile).toMatchObject({
+        candidate: { full_name: "New Name" },
+        matching: SAVED_PROFILE.matching,
+        location: US_CITIZEN.location,
+      });
+    });
+
+    it("replaces nothing with a résumé that no CV entry could be read from", async () => {
+      vi.mocked(structureResume).mockResolvedValue(
+        normalizeExtraction({ profile: { candidate: { full_name: "New Name" } }, cv: {} }),
+      );
+      for (const mode of ["replace", "restart"]) {
+        const res = await extractResume({ mode });
+        expect(res.status).toBe(422);
+        expect((await res.json()).error).toMatch(/nothing was replaced/);
+      }
+      expect(patchProfile).not.toHaveBeenCalled();
+      expect(patchCV).not.toHaveBeenCalled();
+    });
+
+    it("refuses a mode it doesn't know before it reads the résumé", async () => {
+      expect((await extractResume({ mode: "everything" })).status).toBe(400);
+      expect(structureResume).not.toHaveBeenCalled();
+    });
+
+    it("says whether anything changed", async () => {
+      expect(await (await extractResume({ mode: "fill" })).json()).toMatchObject({
+        changed: false,
+      });
+      vi.mocked(getCV)
+        .mockResolvedValueOnce({ ...SAVED_CV, updatedAt: "2026-12-27T10:00:00.000Z" } as never)
+        .mockResolvedValueOnce({ ...NEW.cv, updatedAt: "2026-12-27T11:00:00.000Z" } as never);
+      expect(await (await extractResume({ mode: "replace" })).json()).toMatchObject({
+        changed: true,
+      });
+    });
   });
 
   it("writes nothing when the account was deleted while the résumé was being read", async () => {

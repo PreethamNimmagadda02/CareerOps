@@ -507,7 +507,12 @@ export function OnboardingFlow({
         throw new Error(j.error || "Upload failed");
       }
       setResumeState("extracting");
-      const ex = await fetch("/api/profile/resume/extract", { method: "POST" });
+      // Another file replaces what the one before it filled in.
+      const ex = await fetch("/api/profile/resume/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "restart" }),
+      });
       if (!ex.ok) {
         const j = await ex.json().catch(() => ({}));
         throw new Error(

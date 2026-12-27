@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveMatchingDefaults,
-  fillEmpty,
   normalizeCv,
   normalizeExtraction,
   normalizeProfile,
   SCHEMA_HINT,
 } from "../web/lib/resume-extract.ts";
+import { fillEmpty } from "../web/lib/resume-merge.ts";
 import type { ExtractedProfile } from "../web/lib/resume-extract.ts";
 import { eligibilityContext, judgeEligibility } from "../src/lib/eligibility.ts";
 import type { Profile } from "../src/lib/profile-store.ts";

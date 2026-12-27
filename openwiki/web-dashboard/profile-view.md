@@ -48,12 +48,15 @@ This document describes the **Profile View** page (`web/components/profile-view.
 ### Auto‑Fill from Résumé
 
 1. User uploads a résumé file.
-2. Backend extracts profile + CV data (`/api/profile/resume/extract`).
-3. `onExtracted` updates UI state, populating fields such as:
+2. If a name or anything on the CV is saved, the page asks what the file should do. **Replace my details** makes the name, contact details, headline, summary and every CV section what the résumé says, and leaves the job preferences alone. **Only fill empty boxes** adds what is missing and keeps the rest.
+3. Backend extracts profile + CV data (`/api/profile/resume/extract`) and merges it (`web/lib/resume-merge.ts`).
+4. `onExtracted` updates UI state, populating fields such as:
    - `headline`
    - `professional summary` (`exit_story` ↔ `cv.summary`)
-   - Target roles, location, etc.
-4. Users can re‑run the extractor at any time via the **Auto‑fill** button.
+   - Target roles, location, etc. (only while they are empty)
+5. Users can re‑run the extractor at any time via the **Auto‑fill** button, which asks the same question.
+
+In onboarding, choosing another file always replaces what the one before it filled in, job titles and home included.
 
 ### Matching Defaults (`buildMatchingPrefs`)
 

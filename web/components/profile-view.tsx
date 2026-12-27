@@ -36,6 +36,7 @@ import { placeError } from "@/lib/matching-save";
 import { countryList, languageList, visaList, yearList } from "@/lib/options/built-in";
 import { searchKey } from "@/lib/options/match";
 import { skillGroupOf } from "@/lib/options/skill-headings";
+import { hasDetails, type ResumeMode } from "@/lib/resume-merge";
 import type { OptionSource } from "@/lib/options/use-options";
 import { openRolesAndPlaces, preferencesSave } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
@@ -424,10 +425,12 @@ const entryBullets = "mt-2.5 list-disc space-y-1 pl-4 text-sm leading-relaxed ma
 
 // ── Resume card ────────────────────────────────────────────────────────────────
 
-function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: {
+function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onExtracted }: {
   resumeKey: string | null; resumeUpdatedAt: string | null;
+  /** Something a résumé could replace is saved, so the user says whether it does. */
+  hasDetails: boolean;
   onUploaded: (key: string, updatedAt: string) => void;
-  onExtracted: (profile: ProfileData | null, cv: CvData | null) => void;
+  onExtracted: (profile: ProfileData | null, cv: CvData | null, mode: ResumeMode) => void;
 }) {
   const [uploading, setUploading] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -435,19 +438,44 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
+  // The uploaded file waits for the user to say whether it replaces their details.
+  const [choosing, setChoosing] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const choiceRef = React.useRef<HTMLDivElement>(null);
   const headingId = React.useId();
+  const choiceId = React.useId();
+  React.useEffect(() => {
+    if (choosing) choiceRef.current?.focus();
+  }, [choosing]);
 
-  async function runExtract(auto: boolean) {
+  /** Reads the stored résumé, asking first when there are details it could replace. */
+  function readResume(details: boolean) {
+    setError(null); setNotice(null);
+    if (details) setChoosing(true);
+    else void runExtract("fill");
+  }
+
+  async function runExtract(mode: ResumeMode) {
+    setChoosing(false);
     setExtracting(true);
     setError(null);
-    setNotice(auto ? "Reading your résumé and filling in your details…" : null);
+    setNotice("Reading your résumé…");
     try {
-      const res = await fetch("/api/profile/resume/extract", { method: "POST" });
+      const res = await fetch("/api/profile/resume/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Extraction failed");
-      onExtracted((data.profile ?? null) as ProfileData | null, (data.cv ?? null) as CvData | null);
-      setNotice("Filled in your profile from the résumé. Review and edit any section as needed.");
+      onExtracted((data.profile ?? null) as ProfileData | null, (data.cv ?? null) as CvData | null, mode);
+      setNotice(
+        !data.changed
+          ? "Nothing changed: your profile already has what this résumé says, or had no empty boxes for it."
+          : mode === "replace"
+            ? "Your details and CV now come from this résumé. Your job preferences are unchanged. Check each section."
+            : "Filled the empty boxes from your résumé. Check each section.",
+      );
     } catch (err) {
       setNotice(null);
       setError((err as Error).message);
@@ -457,22 +485,21 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
   }
 
   async function handleFile(file: File) {
-    setError(null); setNotice(null); setUploading(true);
+    setError(null); setNotice(null); setChoosing(false); setUploading(true);
     try {
       const form = new FormData(); form.append("file", file);
       const res = await fetch("/api/profile/resume", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       onUploaded(data.resumeKey as string, data.resumeUpdatedAt as string);
-      // Auto-extract right after a successful upload.
-      void runExtract(true);
+      readResume(hasDetails);
     } catch (err) { setError((err as Error).message); }
     finally { setUploading(false); }
   }
 
   async function handleDelete() {
     if (!confirm("Remove your uploaded resume?")) return;
-    setDeleting(true); setError(null); setNotice(null);
+    setDeleting(true); setError(null); setNotice(null); setChoosing(false);
     try {
       const res = await fetch("/api/profile/resume", { method: "DELETE" });
       const data = await res.json();
@@ -530,8 +557,8 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <Button type="button" variant="outline" size="sm" onClick={() => void runExtract(false)} disabled={busy}
-              title="Re-read the résumé and fill in any empty fields">
+            <Button type="button" variant="outline" size="sm" onClick={() => readResume(hasDetails)} disabled={busy || choosing}
+              title="Read the résumé and put its details in your profile">
               {extracting ? <Spinner className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
               Auto-fill
             </Button>
@@ -543,6 +570,21 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
               className="h-8 w-8 hover:bg-destructive/10 hover:text-destructive" title="Remove" aria-label="Remove">
               {deleting ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
             </Button>
+          </div>
+        </div>
+      )}
+      {resumeKey && choosing && (
+        <div ref={choiceRef} role="group" aria-labelledby={choiceId} tabIndex={-1} className="notice animate-fade-in space-y-3 outline-none">
+          <div className="space-y-1">
+            <p id={choiceId} className="font-medium">Replace your details with this résumé?</p>
+            <p className="text-muted-foreground">
+              Your name, contact details, headline, summary and every CV section will change to what it says. A section it doesn&apos;t have, such as projects, will be emptied. Your job preferences stay as they are.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => void runExtract("replace")}>Replace my details</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void runExtract("fill")}>Only fill empty boxes</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setChoosing(false)}>Not now</Button>
           </div>
         </div>
       )}
@@ -936,7 +978,12 @@ export function ProfileView() {
           <ResumeSection
             resumeKey={user?.resumeKey ?? null} resumeUpdatedAt={user?.resumeUpdatedAt ?? null}
             onUploaded={(key, updatedAt) => setUser(u => u ? { ...u, resumeKey: key || null, resumeUpdatedAt: updatedAt || null } : u)}
-            onExtracted={(newProfile, newCv) => { setProfile(newProfile); setCv(newCv); }}
+            hasDetails={hasDetails(profile, cv)}
+            onExtracted={(newProfile, newCv, mode) => {
+              setProfile(newProfile); setCv(newCv);
+              // An open form still holds the details from before: saving it would put them back.
+              if (mode === "replace") setEditing({});
+            }}
           />
         </div>
       )}
