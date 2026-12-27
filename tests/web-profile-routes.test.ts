@@ -9,9 +9,11 @@ vi.mock("../src/lib/jobs.js", () => ({ cancelBackgroundJobs: vi.fn() }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), patchProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), patchCV: vi.fn() }));
 vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
+vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: vi.fn() }));
 // The routes import these through the web app's "@/" alias, which vitest doesn't
 // resolve: the eligibility helper is the real one, the rest are stand-ins.
 vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudge.ts"));
+vi.mock("@/lib/misfit-removal", () => import("../web/lib/misfit-removal.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
 vi.mock("@/lib/resume-extract", () => ({
@@ -30,6 +32,7 @@ import {
   judgeEligibility,
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
+import { removeMisfits } from "../src/lib/preference-fit.js";
 import { rejudgeEligibility } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
@@ -70,6 +73,7 @@ beforeEach(() => {
   } as never);
   vi.mocked(getCV).mockResolvedValue(null);
   vi.mocked(rejudgeEligibility).mockResolvedValue(0);
+  vi.mocked(removeMisfits).mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.mocked(cancelBackgroundJobs).mockResolvedValue(0);
 });
 
@@ -145,6 +149,93 @@ describe("PATCH /api/profile", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).profile).toEqual(NEEDS_SPONSORSHIP);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PATCH /api/profile and the jobs that no longer fit", () => {
+  const MATCHING = { include_titles: ["backend engineer"], preferred_locations: ["Pune"] };
+
+  it("deletes them when the roles or places wanted are saved, and says how many", async () => {
+    const stored = { matching: MATCHING, location: { country: "India" } };
+    vi.mocked(getProfile).mockResolvedValue(stored as never);
+    vi.mocked(removeMisfits).mockResolvedValue({ status: "ok", removed: 12, ruledOut: 2 });
+
+    const res = await save({ profile: { matching: MATCHING } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).removedJobs).toBe(12);
+    // Judged with the profile read back after the save, not the one before it.
+    expect(removeMisfits).toHaveBeenCalledWith(USER, stored);
+    expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(removeMisfits).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("deletes them when where the user lives or may work is saved", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+    await save({ profile: { location: US_CITIZEN.location } });
+    expect(removeMisfits).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the list alone for a save of anything else", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+    for (const body of [
+      { name: "Sam" },
+      { profile: { candidate: { full_name: "Sam", phone: "1" } } },
+      { cv: { summary: "Engineer" } },
+      { alertsEnabled: true },
+    ]) {
+      const res = await save(body);
+      expect((await res.json()).removedJobs, JSON.stringify(body)).toBe(0);
+    }
+    expect(removeMisfits).not.toHaveBeenCalled();
+  });
+
+  it("answers 0 when the preferences aren't ready, as nothing was deleted", async () => {
+    vi.mocked(getProfile).mockResolvedValue({ matching: {} } as never);
+    vi.mocked(removeMisfits).mockResolvedValue({ status: "not_ready" });
+    const res = await save({ profile: { matching: {} } });
+    expect((await res.json()).removedJobs).toBe(0);
+  });
+
+  it("still saves when the delete fails, and logs no profile data", async () => {
+    vi.mocked(getProfile).mockResolvedValue({ matching: MATCHING } as never);
+    vi.mocked(removeMisfits).mockRejectedValue(new Error("connection lost"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await save({ profile: { matching: MATCHING } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).removedJobs).toBe(0);
+    expect(logged.mock.calls).toEqual([
+      [
+        `[preferences] could not remove the jobs that no longer fit for user ${USER}:`,
+        "connection lost",
+      ],
+    ]);
+  });
+
+  it("deletes nothing when the saved profile can't be read back", async () => {
+    vi.mocked(getProfile).mockRejectedValue(new Error("down"));
+    const res = await save({ profile: { matching: MATCHING } });
+    expect((await res.json()).removedJobs).toBe(0);
+    expect(removeMisfits).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/profile/resume/extract and the jobs that no longer fit", () => {
+  it("deletes none: what a résumé filled in hasn't been looked over yet", async () => {
+    vi.mocked(downloadResume).mockResolvedValue(Buffer.from("pdf") as never);
+    vi.mocked(extractResumeText).mockResolvedValue("Sam, Backend Engineer" as never);
+    vi.mocked(structureResume).mockResolvedValue({
+      profile: { candidate: { full_name: "Sam" }, target_roles: { primary: ["Backend Engineer"] } },
+      cv: {},
+    } as never);
+    vi.mocked(getProfile).mockResolvedValue(null);
+
+    await extractResume();
+
+    expect(removeMisfits).not.toHaveBeenCalled();
   });
 });
 

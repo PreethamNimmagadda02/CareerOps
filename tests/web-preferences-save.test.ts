@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { buildMatchingPrefs } from "../web/lib/matching-defaults.ts";
 import {
   openRolesAndPlaces,
-  preferencesSave,
   type PreferencesDraft,
+  preferencesSave,
+  removedJobsNote,
 } from "../web/lib/preferences-save.ts";
 import { sectionForHash, SECTION_NAV } from "../web/lib/profile-sections.ts";
 import { salaryDraft } from "../web/lib/salary.ts";
@@ -170,6 +171,19 @@ describe("links to a section", () => {
   it("opens nothing for any other link", () => {
     for (const hash of ["", "#", "#section-nope", "#constructor"]) {
       expect(sectionForHash(hash), hash).toBeNull();
+    }
+  });
+});
+
+describe("what the Saved message adds when jobs were removed", () => {
+  it("says how many scanned jobs went", () => {
+    expect(removedJobsNote(1)).toBe(" Removed 1 scanned job that no longer fits.");
+    expect(removedJobsNote(165)).toBe(" Removed 165 scanned jobs that no longer fit.");
+  });
+
+  it("adds nothing when none went, or the answer carries no count", () => {
+    for (const none of [0, -1, 1.5, undefined, null, "3", Number.NaN]) {
+      expect(removedJobsNote(none), String(none)).toBe("");
     }
   });
 });

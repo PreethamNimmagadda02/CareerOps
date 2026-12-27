@@ -25,6 +25,17 @@ export type PreferencesSave =
   | Extract<MatchingSave, { ok: false }>
   | WorkProblem;
 
+/**
+ * What the "Saved" message adds when the new preferences deleted scanned jobs that no longer fit
+ * them; "" when none went. It starts with a space, to follow the sentence before it.
+ */
+export function removedJobsNote(removed: unknown): string {
+  if (typeof removed !== "number" || !Number.isInteger(removed) || removed < 1) return "";
+  return removed === 1
+    ? " Removed 1 scanned job that no longer fits."
+    : ` Removed ${removed} scanned jobs that no longer fit.`;
+}
+
 /** The role and place boxes as they open for editing. */
 export function openRolesAndPlaces(stored: Partial<MatchingPrefs> | undefined): RolesAndPlaces {
   return {

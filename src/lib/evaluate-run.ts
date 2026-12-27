@@ -31,6 +31,7 @@ import {
 import { parseEvaluation } from "./evaluation.js";
 import { bestFitFirst, candidateFrom } from "./job-fit.js";
 import { getPostingJDs, setPostingJD } from "./postings.js";
+import { removeMisfits } from "./preference-fit.js";
 import {
   nextReportNumber,
   getApplications,
@@ -137,6 +138,16 @@ export async function evaluatePending(
   const candidateCurrency = profileCurrency(profileRec);
 
   const { cv, profileYml } = await loadCandidateContext(userId);
+
+  // Only scanned jobs that fit the job preferences are scored. The preferences may have changed
+  // since the last scan, so the ones that no longer fit are deleted first. A dry run deletes
+  // nothing.
+  if (!dryRun) {
+    const fit = await removeMisfits(userId, profileRec);
+    if (fit.status === "ok" && fit.removed > 0) {
+      log.info(`🧹 Removed ${fit.removed} job(s) that no longer fit your job preferences.`);
+    }
+  }
   const allJobs = await getApplications(userId);
 
   // Subsequent evaluations are idempotent: skip an application only when it
@@ -422,6 +433,24 @@ export async function evaluatePending(
   // Each job was judged against the profile read at the start. If the profile
   // was saved meanwhile, bring every stored status in line with it now.
   if (eligibilityStored > 0) await rejudgeAfterEvaluate(userId, cvRec);
+
+  // Scoring read each description, and some say what the board's label didn't: the remote work
+  // is limited to countries the candidate can't work in. Those jobs leave the list now, not at
+  // the next scan. The scores are saved by this point, so a failure here doesn't fail the run.
+  if (eligibilityStored > 0) {
+    try {
+      const fit = await removeMisfits(userId);
+      if (fit.status === "ok" && fit.ruledOut > 0) {
+        log.info(
+          `🧹 Removed ${fit.ruledOut} remote job(s) whose description limits them to countries you can't work in.`,
+        );
+      }
+    } catch (err) {
+      log.warn(
+        `⚠️  Could not remove the jobs that don't fit: ${err instanceof Error ? err.message : "unknown error"}`,
+      );
+    }
+  }
 
   // Every attempt failed (e.g. the model was retired and each call got a
   // 410): fail the run, so the job shows as failed instead of "checked".

@@ -32,6 +32,7 @@ const m = vi.hoisted(() => ({
   nextReportNumber: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
+  removeMisfits: vi.fn(),
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
@@ -66,6 +67,8 @@ vi.mock("../src/lib/tracker.js", () => ({
   markJdUnreadable: m.markJdUnreadable,
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
+// Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: m.removeMisfits }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
 const load = () => import("../src/cli/evaluate.ts");
@@ -144,6 +147,7 @@ const ROWS = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
   vi.stubGlobal("fetch", () => {
     throw new Error("network disabled in tests");

@@ -27,6 +27,7 @@ const m = vi.hoisted(() => ({
   nextReportNumber: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
+  removeMisfits: vi.fn(),
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
@@ -59,6 +60,8 @@ vi.mock("../src/lib/tracker.js", () => ({
   markJdUnreadable: m.markJdUnreadable,
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
+// Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: m.removeMisfits }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
 import { evaluatePending, resolveEvaluateProvider } from "../src/lib/evaluate-run.js";
@@ -134,6 +137,7 @@ const updatedIds = () => m.updateTracker.mock.calls.map((c) => c[0]);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.stubGlobal("fetch", () => {
     throw new Error("network disabled in tests");
   });
@@ -192,6 +196,88 @@ describe("what the model is told about the job", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).toContain("— Engineer\nLocation as listed: Lagos, Nigeria\n");
     expect(prompts[1]).not.toContain("Location as listed");
+  });
+});
+
+describe("jobs that no longer fit the preferences", () => {
+  it("are deleted before the list is read, so none of them is scored", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+
+    // With the profile the run read, so it judges with the same preferences.
+    expect(m.removeMisfits).toHaveBeenCalledWith("u1", await m.getProfile.mock.results[0].value);
+    expect(m.removeMisfits.mock.invocationCallOrder[0]).toBeLessThan(
+      m.getApplications.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("says how many went", async () => {
+    m.removeMisfits.mockResolvedValue({ status: "ok", removed: 4, ruledOut: 0 });
+    m.getApplications.mockResolvedValue([row("a")]);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(out).toContain("🧹 Removed 4 job(s) that no longer fit your job preferences.");
+  });
+
+  it("are left alone by a dry run", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1, dryRun: true });
+    expect(m.removeMisfits).not.toHaveBeenCalled();
+  });
+
+  it("are left alone when the profile isn't ready to evaluate", async () => {
+    m.validateCandidateReadiness.mockReturnValue({ ok: false, missing: ["Your résumé"] });
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.removeMisfits).not.toHaveBeenCalled();
+  });
+});
+
+// Scoring reads the description, and only then is it known that a "Remote" job is limited to
+// countries the user can't work in.
+describe("jobs their own description rules the user out of", () => {
+  it("are deleted once the run has scored, with the profile as it is by then", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+
+    expect(m.removeMisfits).toHaveBeenCalledTimes(2);
+    // No profile passed: it is read again, since it may have been saved during the run.
+    expect(m.removeMisfits).toHaveBeenLastCalledWith("u1");
+    expect(m.removeMisfits.mock.invocationCallOrder[1]).toBeGreaterThan(
+      m.updateTracker.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("says how many went", async () => {
+    m.removeMisfits
+      .mockResolvedValueOnce({ status: "ok", removed: 0, ruledOut: 0 })
+      .mockResolvedValueOnce({ status: "ok", removed: 2, ruledOut: 2 });
+    m.getApplications.mockResolvedValue([row("a")]);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(out).toContain(
+      "🧹 Removed 2 remote job(s) whose description limits them to countries you can't work in.",
+    );
+  });
+
+  it("aren't looked for when the run scored nothing", async () => {
+    m.callLLM.mockRejectedValue(new Error("model is down"));
+    m.getApplications.mockResolvedValue([row("a")]);
+    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow();
+    expect(m.removeMisfits).toHaveBeenCalledTimes(1);
+  });
+
+  it("don't fail the run when the delete fails: the scores are already saved", async () => {
+    m.removeMisfits
+      .mockResolvedValueOnce({ status: "ok", removed: 0, ruledOut: 0 })
+      .mockRejectedValueOnce(new Error("database is away"));
+    m.getApplications.mockResolvedValue([row("a")]);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const result = await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(result).toMatchObject({ status: "done", evaluated: 1 });
+    const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(out).toContain("Could not remove the jobs that don't fit: database is away");
   });
 });
 

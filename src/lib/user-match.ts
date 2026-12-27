@@ -5,8 +5,9 @@
  *   1. read the active corpus,
  *   2. run the user's title / engineering / location matchers over it,
  *   3. add the high-signal shortlist to their Applications, one row per job
- *      however many places it is posted in, and
- *   4. prune tracked rows whose postings are no longer active.
+ *      however many places it is posted in,
+ *   4. prune tracked rows whose postings are no longer active, and
+ *   5. delete the untouched rows that no longer fit the preferences (preference-fit.ts).
  *
  * It never scrapes job boards (the scheduled shared scan does that) and never
  * exits the process: a profile that isn't ready comes back as `not_ready`, and
@@ -14,7 +15,6 @@
  */
 import { AppStatus, Prisma } from "@prisma/client";
 
-import { countryName } from "./geo/countries.js";
 import { placeInfo } from "./geo/places.js";
 import {
   jobAndPlace,
@@ -28,13 +28,9 @@ import {
 } from "./job-copies.js";
 import { normalizeJobUrl } from "./job-url.js";
 import { log } from "./logger.js";
-import {
-  engineeringMatch,
-  isHighSignal,
-  locationMatch,
-  normalizeMatchingPrefs,
-} from "./matching.js";
+import { engineeringMatch, isHighSignal, locationMatch } from "./matching.js";
 import { getActivePostings, postingCorpusStatus } from "./postings.js";
+import { matchingPrefsFor, removeMisfits, ruledOutUrls } from "./preference-fit.js";
 import { pruneableApplicationsWhere } from "./prune.js";
 import { getProfile, type MatchingPrefs, type Profile } from "./profile-store.js";
 import { validateMatchingReadiness } from "./profile-validation.js";
@@ -61,24 +57,15 @@ export interface MatchOptions {
 
 export type MatchResult =
   | { status: "not_ready"; missing: string[] }
-  | { status: "ok"; shortlist: RelevantJob[]; added: number; pruned: number };
-
-/**
- * The preferences one user's jobs are matched with: the saved ones, with the countries the profile
- * says they can work in as the eligible locations. Those decide only whether a remote role's
- * country limit lets them in, so no on-site job starts matching. Nothing is stored, so a changed
- * visa or passport counts from the next scan.
- *
- * The box that once filled `eligible_locations` is gone, so a list saved from it can't be corrected
- * any more: it counts only while the profile names no country the user can work in (it says nothing,
- * or only a work visa).
- */
-function matchingPrefsFor(profile: Profile | null): MatchingPrefs {
-  const prefs = normalizeMatchingPrefs(profile?.matching);
-  const rights = workRights(profile);
-  if (!rights.known || rights.countries.length === 0) return prefs;
-  return { ...prefs, eligible_locations: rights.countries.map(countryName) };
-}
+  | {
+      status: "ok";
+      shortlist: RelevantJob[];
+      added: number;
+      /** Rows deleted because their posting closed. */
+      pruned: number;
+      /** Rows deleted because they no longer fit the preferences. */
+      misfits: number;
+    };
 
 /**
  * The same for two links to one job: they differ only in click tracking or a trailing slash. The
@@ -307,6 +294,17 @@ export async function matchNewPostingsForUser(
       `(skipped: ${skipped.nonEngineering} non-eng, ${skipped.location} location, ${skipped.duplicate} dup)`,
   );
 
+  // A board's "Remote" is taken as work from anywhere; the description may say otherwise. A job
+  // whose description already ruled this user out (step 3 below kept its facts) is left out,
+  // not added to be scored and deleted again.
+  const ruledOut = await ruledOutUrls(shortlist, matchingPrefs, profile);
+  if (ruledOut.size > 0) {
+    shortlist = shortlist.filter((job) => !ruledOut.has(job.url));
+    log.info(
+      `   ⏭️  Left out ${ruledOut.size} remote job(s) whose description limits them to countries you can't work in.`,
+    );
+  }
+
   // Some ATS platforms (e.g. Ashby) leave a filled/closed job in their API
   // feed while the page itself renders "no longer available" — the shared
   // corpus scan has no way to detect that (it only sees the feed). Validating
@@ -343,7 +341,7 @@ export async function matchNewPostingsForUser(
   // would delete every untouched row the user has.
   if (opts.skipPruneWhenEmpty && corpus.active === 0) {
     log.step("No active postings — keeping existing matches");
-    return { status: "ok", shortlist, added: 0, pruned: 0 };
+    return { status: "ok", shortlist, added: 0, pruned: 0, misfits: 0 };
   }
 
   // ── 1. Add the shortlist to the user's Applications, one row per job ──────
@@ -400,8 +398,10 @@ export async function matchNewPostingsForUser(
   // shortlist is recomputed from the user's CURRENT keyword/location prefs —
   // if those prefs are ever narrowed (or a source's postings just don't come
   // back within this run for an unrelated reason), a role that's already been
-  // delivered to the user must not vanish out from under them. It should only
-  // ever be removed once the underlying posting is genuinely gone.
+  // delivered to the user must not vanish for that. Here it is only removed
+  // once the underlying posting is genuinely gone. A row that no longer fits
+  // the preferences is another matter, judged on its own title and places in
+  // step 3 below.
   // Which rows are safe to delete is decided in `pruneableApplicationsWhere`.
   let pruned = 0;
   const pruneWhere = pruneableApplicationsWhere(userId);
@@ -427,5 +427,17 @@ export async function matchNewPostingsForUser(
     }
   }
 
-  return { status: "ok", shortlist, added, pruned };
+  // ── 3. Delete what no longer fits the preferences ───────────────────────
+  // The list holds only jobs that fit: one found under older preferences goes,
+  // and so does a remote one whose description, read at scoring, rules the
+  // candidate out, unless they have touched it. Last, so each row is judged as
+  // the steps above left it: a row that took over another place of its job
+  // fits if that place does.
+  const fit = await removeMisfits(userId, profile);
+  const misfits = fit.status === "ok" ? fit.removed : 0;
+  if (misfits > 0) {
+    log.step(`🧹 Removed ${misfits} job(s) that no longer fit your job preferences.`);
+  }
+
+  return { status: "ok", shortlist, added, pruned, misfits };
 }

@@ -297,6 +297,11 @@ model Posting {
   /// Plain-sentence reasons behind `trustLevel` (a string array). Recomputed
   /// after each shared scan.
   trustReasons Json?
+  /// What the posting's own description says about who can take the job
+  /// (EligibilityFacts). Kept when those facts ruled a user out of a job a
+  /// scan had added as remote, so no scan hands that user the job again
+  /// (src/lib/preference-fit.ts). Null until then.
+  eligibility  Json?
 
   // Per-user matching queries the active corpus.
   @@index([active])

@@ -198,3 +198,62 @@ describe("a job posted once per city", () => {
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 2 });
   });
 });
+
+describe("a card that no longer fits the preferences", () => {
+  // The user lives in India and can work there; a remote job limited to the US is out of reach.
+  const US_ONLY = { location: "Remote - US" };
+
+  it("is deleted by the scan, score and all, though its posting is still open", async () => {
+    m.postings = [post("Oslo, Norway", US_ONLY)];
+    m.rows = [card("Oslo, Norway", { ...US_ONLY, scoreNumeric: 4.1 })];
+    expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 0, pruned: 0, misfits: 1 });
+    expect(rows()).toEqual([]);
+  });
+
+  it("stays when the user applied to it, wrote on it or added it by hand", async () => {
+    m.postings = ["Paris, France", "Oslo, Norway", "Austin, TX, USA"].map((city) =>
+      post(city, { ...US_ONLY, title: `Engineer ${city}` }),
+    );
+    m.rows = [
+      card("Paris, France", {
+        ...US_ONLY,
+        role: "Engineer Paris, France",
+        status: AppStatus.Applied,
+      }),
+      card("Oslo, Norway", { ...US_ONLY, role: "Engineer Oslo, Norway", notes: "Ask Sam" }),
+      card("Austin, TX, USA", { ...US_ONLY, role: "Engineer Austin, TX, USA", manual: true }),
+    ];
+    expect(await matchNewPostingsForUser("u1")).toMatchObject({ misfits: 0 });
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("stays when the same job is open in a place that fits", async () => {
+    // Judged after the scan has listed the job's other places on the card.
+    m.postings = [
+      post("Austin, TX, USA", { location: "Austin, TX, USA" }),
+      post("Bengaluru, India", { location: "Bengaluru, India" }),
+    ];
+    m.rows = [card("Austin, TX, USA", { location: "Austin, TX, USA", scoreNumeric: 4.2 })];
+    expect(await matchNewPostingsForUser("u1")).toMatchObject({ misfits: 0 });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]?.scoreNumeric).toBe(4.2);
+  });
+
+  it("goes while the ones that fit stay, and a new match is still added", async () => {
+    m.postings = [
+      post("Oslo, Norway", { ...US_ONLY, title: "Platform Engineer" }),
+      post("Bengaluru, India", { title: "Data Engineer", location: "Bengaluru, India" }),
+      post("Paris, France", { title: "Search Engineer", location: "Remote" }),
+    ];
+    m.rows = [
+      card("Oslo, Norway", { ...US_ONLY, role: "Platform Engineer" }),
+      card("Bengaluru, India", { role: "Data Engineer", location: "Bengaluru, India" }),
+    ];
+    expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 1, misfits: 1 });
+    expect(
+      rows()
+        .map((row) => row.role)
+        .sort(),
+    ).toEqual(["Data Engineer", "Search Engineer"]);
+  });
+});

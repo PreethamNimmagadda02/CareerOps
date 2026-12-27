@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   nextReportNumber: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
+  removeMisfits: vi.fn(),
   uploadReport: vi.fn(),
   updateMany: vi.fn(),
 }));
@@ -53,6 +54,8 @@ vi.mock("../src/lib/minio.js", () => ({
   reportObjectUrl: (userId: string, filename: string) =>
     `https://minio.local/careerops/Reports/${userId}/${filename}`,
 }));
+// Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: m.removeMisfits }));
 vi.mock("../src/lib/db.js", () => ({
   closeDb: vi.fn(),
   db: { application: { updateMany: m.updateMany } },
@@ -76,6 +79,7 @@ const REPORT = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.stubGlobal("fetch", () => {
     throw new Error("network disabled in tests");
   });

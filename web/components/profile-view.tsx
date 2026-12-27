@@ -38,7 +38,7 @@ import { searchKey } from "@/lib/options/match";
 import { skillGroupOf } from "@/lib/options/skill-headings";
 import { hasDetails, type ResumeMode } from "@/lib/resume-merge";
 import type { OptionSource } from "@/lib/options/use-options";
-import { openRolesAndPlaces, preferencesSave } from "@/lib/preferences-save";
+import { openRolesAndPlaces, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { withTyped } from "@/lib/typed-chips";
@@ -730,7 +730,11 @@ export function ProfileView() {
       setProfile((data.profile as ProfileData | null) ?? null);
       setCv((data.cv as CvData | null) ?? null);
       setEditing(e => ({ ...e, [section]: false }));
-      if (!quiet) toast.success("Saved", `${SECTION_LABEL[section]} updated.`);
+      // New job preferences delete the scanned jobs that no longer fit, so the save says how many.
+      const removedNote = removedJobsNote(data.removedJobs);
+      if (!quiet || removedNote) {
+        toast.success("Saved", `${SECTION_LABEL[section]} updated.${removedNote}`);
+      }
     } catch (err) {
       setErrors(e => ({ ...e, [section]: (err as Error).message }));
       toast.error("Couldn't save", (err as Error).message);
@@ -1020,7 +1024,7 @@ export function ProfileView() {
           />
         </div>
         <Section id="section-preferences" title="Job preferences" long
-          description="What we search for, and what we check each job against."
+          description="What we search for, and what we check each job against. Saving removes scanned jobs that no longer fit."
           editing={isEditing("preferences")} saving={isSaving("preferences")} error={sectionError("preferences")}
           onEdit={startPreferences}
           onSave={() => {

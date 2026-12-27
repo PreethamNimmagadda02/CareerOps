@@ -21,6 +21,8 @@ const m = vi.hoisted(() => ({
   getActivePostings: vi.fn(),
   postingCorpusStatus: vi.fn(),
   validateJobUrls: vi.fn(),
+  removeMisfits: vi.fn(),
+  ruledOutUrls: vi.fn(),
 }));
 
 vi.mock("../src/lib/db.js", () => ({
@@ -40,6 +42,12 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: m.postingCorpusStatus,
 }));
 vi.mock("../src/lib/url-validator.js", () => ({ validateJobUrls: m.validateJobUrls }));
+// The scan's last step is its own module with its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+  ruledOutUrls: m.ruledOutUrls,
+}));
 // Plain stand-ins, so the fixture alone decides what matches.
 vi.mock("../src/lib/matching.js", () => ({
   engineeringMatch: (title: string) => ({ engineering: !title.includes("Sales"), excluded: false }),
@@ -81,6 +89,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
   m.resolveOwnerUserId.mockResolvedValue("u1");
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
+  m.ruledOutUrls.mockResolvedValue(new Set());
   m.getProfile.mockResolvedValue({ matching: { titles: ["Engineer"], locations: ["Remote"] } });
   m.validateMatchingReadiness.mockReturnValue({ ok: true, missing: [] });
   m.postingCorpusStatus.mockResolvedValue({

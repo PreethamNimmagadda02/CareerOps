@@ -789,7 +789,7 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
  * no excluded keywords, an eligible location, and not above the user's
  * seniority ceiling. All thresholds come from the user's profile.
  */
-export function isHighSignal(job: Job, prefs: MatchingPrefs): boolean {
+export function isHighSignal(job: Pick<Job, "title" | "location">, prefs: MatchingPrefs): boolean {
   const title = foldInput(job.title);
 
   const strongRe = keywordRegex(prefs.strong_titles);
