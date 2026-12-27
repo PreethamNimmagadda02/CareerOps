@@ -11,7 +11,7 @@ Fetch up to N pending jobs
     ↓
 For each job:
   1. Extract job description from URL (Playwright)
-  2. Load CV + profile from DynamoDB
+  2. Load CV + profile from Postgres
   3. Build evaluation prompt (A–F structure)
   4. Call LLM (NVIDIA, Zen, or custom)
   5. Parse score (weighted average 1–5)
@@ -255,24 +255,15 @@ Examples:
 
 ## Candidate Context
 
-The evaluation prompt includes your CV and profile. These are loaded from:
+The evaluation prompt includes your CV and profile. Both come from Postgres (see [Profiles and CVs](../storage/profiles-and-cvs.md)). A run stops with an error when either is missing.
 
-### CV (DynamoDB or Local File)
+### CV
 
-**Priority:**
-1. DynamoDB (`Profiles` table, key = userId, field = `cv`)
-2. Local file: `/cv.md` (fallback)
+The user's `UserCv` record, given to the AI as Markdown. `npm run candidate:cv` prints exactly that.
 
-**Upload CV to DynamoDB:**
-```bash
-npm run dynamo:cv  # Reads from /cv.md and uploads to DynamoDB
-```
+### Profile
 
-### Profile (DynamoDB or Config File)
-
-**Priority:**
-1. DynamoDB (`Profiles` table, field = `profile`)
-2. Local file: `/config/profile.yml` (fallback)
+The user's `UserProfile` record, given to the AI as YAML. `npm run candidate:profile` prints it.
 
 **Example profile (YAML):**
 ```yaml
@@ -300,11 +291,6 @@ matching:
 ```
 
 Skills and education are part of the CV, not the profile.
-
-**Upload profile to DynamoDB:**
-```bash
-npm run dynamo:profile  # Reads from /config/profile.yml and uploads
-```
 
 ## Performance & Cost
 

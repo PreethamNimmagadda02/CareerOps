@@ -9,7 +9,7 @@ import { runCli } from "./helpers/run-cli.js";
 // which is reading the target and wiring the real stores, the PDF maker and
 // object storage into `runRenderCv`.
 //
-// Nothing here reaches Postgres, DynamoDB, object storage or a browser: every
+// Nothing here reaches Postgres, object storage or a browser: every
 // one of them is a stand-in.
 
 const m = vi.hoisted(() => ({
@@ -111,7 +111,7 @@ it("renders the job the worker names in CAREER_OPS_TARGET, stores it and marks i
 
   expect(result.exitCode).toBe(0);
   expect(m.getTailoredResume).toHaveBeenCalledWith(USER, APP_ID);
-  expect(m.getCV).toHaveBeenCalledWith(USER, { consistent: true });
+  expect(m.getCV).toHaveBeenCalledWith(USER);
   expect(m.getProfile).toHaveBeenCalledWith(USER);
   expect(m.generatePdf).toHaveBeenCalledWith({
     html: expect.stringContaining("Initech"),

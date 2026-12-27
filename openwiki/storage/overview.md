@@ -1,12 +1,11 @@
 # Storage & Data Models Overview
 
-CareerOps uses three data stores, each optimized for its use case:
+CareerOps uses two data stores:
 
 | Store | Technology | Purpose | Scope |
 |-------|-----------|---------|-------|
-| **Applications & Config** | PostgreSQL (Prisma) | Applications, users, portals, sessions | Multi-user |
+| **Everything but files** | PostgreSQL (Prisma) | Applications, users, profiles, CVs, portals, jobs | Multi-user |
 | **Evaluation Reports** | MinIO (S3-compatible) | Full A–F evaluation reports (markdown) | Per-application |
-| **Candidate Context** | DynamoDB | CV and profile data (JSON) | Per-user |
 
 ## PostgreSQL (Prisma)
 
@@ -215,97 +214,22 @@ const url = getReportUrl("001-acme-2024-01-15.md");
 
 - [MinIO Integration](./minio.md) — Detailed guide
 
-## DynamoDB (Optional, Candidate Context)
+## Profiles and CVs (Postgres)
 
-DynamoDB stores CV and profile data (optional). Falls back to local files if not configured.
-
-### Tables
-
-#### CVs Table
-
-Stores candidate CV as JSON.
-
-```
-Partition Key: userId (String)
-Attributes:
-  cv (String): Full CV markdown
-  uploadedAt (Number): Unix timestamp
-```
-
-**Usage:**
-```typescript
-import { getCV, putCV } from "@/lib/cv-store";
-
-// Load CV
-const cv = await getCV(userId);
-
-// Update CV
-await putCV(userId, cvMarkdown);
-```
-
-#### Profiles Table
-
-Stores candidate profile (target roles, compensation, location, etc.) as JSON.
-
-```
-Partition Key: userId (String)
-Attributes:
-  profile (String): YAML or JSON profile data
-  updatedAt (Number): Unix timestamp
-```
-
-**Usage:**
-```typescript
-import { getProfile, putProfile } from "@/lib/profile-store";
-
-// Load profile
-const profile = await getProfile(userId);
-
-// Update profile
-await putProfile(userId, profileYaml);
-```
-
-### Configuration
-
-```bash
-# .env
-DYNAMODB_ENDPOINT=http://localhost:8000    # DynamoDB Local (dev)
-DYNAMODB_REGION=us-east-1
-DYNAMODB_TABLE_CV=CVs                      # Table name
-DYNAMODB_TABLE_PROFILE=Profiles            # Table name
-AWS_ACCESS_KEY_ID=local                    # Dummy for local dev
-AWS_SECRET_ACCESS_KEY=local                # Dummy for local dev
-```
-
-### Local Development
-
-DynamoDB Local is included in `docker-compose.yml`:
-
-```bash
-docker compose up dynamodb
-npm run dynamo:init  # Initialize tables
-npm run dynamo:cv    # Upload CV to DynamoDB
-npm run dynamo:profile  # Upload profile to DynamoDB
-```
-
-### See Also
-
-- [DynamoDB Integration](./dynamodb.md) — Detailed guide
+Each user's profile and CV are one JSON record each, in `UserProfile` and `UserCv`. A save sets only the sections it is given, in one statement. See [Profiles and CVs](./profiles-and-cvs.md).
 
 ## Data Flow Summary
 
 ```
 Scan Pipeline:
-  Postgres (Portal) + DynamoDB (profile)
+  Postgres (Portal, UserProfile)
     ↓
   Scanner finds jobs
     ↓
   Postgres (Application, status=N/A)
 
 Evaluate Pipeline:
-  Postgres (Application, N/A)
-    ↓
-  DynamoDB (CV, Profile)
+  Postgres (Application, N/A; UserCv, UserProfile)
     ↓
   LLM evaluation
     ↓
@@ -317,8 +241,6 @@ Web Dashboard:
   Postgres (Application) — list/update
     ↓
   MinIO (reports) — view
-    ↓
-  DynamoDB (CV, Profile) — optional enrichment
 ```
 
 ## Migration & Backup
@@ -340,17 +262,9 @@ psql -h localhost -U careerops careerops < backup.sql
 mc cp --recursive minio/careerops ./backup-reports/
 ```
 
-### Backup DynamoDB
-
-```bash
-# Export table (boto3 / AWS SDK)
-aws dynamodb scan --table-name CVs > cvs-backup.json
-aws dynamodb scan --table-name Profiles > profiles-backup.json
-```
-
 ## Related Documentation
 
 - [Schema Details](./schema.md) — Full Prisma schema
 - [MinIO Integration](./minio.md) — Report storage guide
-- [DynamoDB Integration](./dynamodb.md) — CV/profile storage
+- [Profiles and CVs](./profiles-and-cvs.md) — CV/profile storage
 - [Architecture Overview](../architecture/overview.md) — How storage fits in the system

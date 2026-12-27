@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // `enqueueBackgroundRefresh` is the queueing side the shared scan calls: who
 // gets a refresh, and that the worker is nudged once afterwards.
 //
-// Nothing here reaches Postgres, DynamoDB, Redis, ECS, a browser or an AI provider.
+// Nothing here reaches Postgres, Redis, ECS, a browser or an AI provider.
 
 const m = vi.hoisted(() => ({
   findUnique: vi.fn(),

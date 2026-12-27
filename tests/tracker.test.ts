@@ -277,12 +277,12 @@ describe("rejudgeAfterEvaluate", () => {
     });
   });
 
-  it("reads the profile with a consistent read by default", async () => {
+  it("reads the profile again by default", async () => {
     vi.mocked(getProfile).mockResolvedValue(needsSponsorship);
 
     await rejudgeAfterEvaluate("user-1", null);
 
-    expect(getProfile).toHaveBeenCalledWith("user-1", { consistent: true });
+    expect(getProfile).toHaveBeenCalledWith("user-1");
     expect(db.application.updateMany).toHaveBeenCalledOnce();
   });
 
@@ -319,11 +319,11 @@ describe("rejudgeAfterEvaluate", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      rejudgeAfterEvaluate("user-9", null, vi.fn().mockRejectedValue(new Error("dynamo down"))),
+      rejudgeAfterEvaluate("user-9", null, vi.fn().mockRejectedValue(new Error("database down"))),
     ).resolves.toBeUndefined();
 
     expect(db.application.findMany).not.toHaveBeenCalled();
-    expect(log.mock.calls[0]!.join(" ")).toContain("dynamo down");
+    expect(log.mock.calls[0]!.join(" ")).toContain("database down");
     log.mockRestore();
   });
 });

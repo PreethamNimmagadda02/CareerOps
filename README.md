@@ -184,8 +184,8 @@ docker run --rm --env-file .env -v "$PWD:/work" -w /work \
 
 Personal data is **git-ignored** by design (`cv.md`, `config/profile.yml`,
 `output/*`), and so are the visa sponsor lists you download to `data/uscis/` and
-`data/sponsors/`. Applications and scan targets live in Postgres, profiles and
-CVs in DynamoDB, and reports, uploaded résumés and PDFs in MinIO (S3 in
+`data/sponsors/`. Applications, scan targets, profiles and
+CVs live in Postgres, and reports, uploaded résumés and PDFs in MinIO (S3 in
 production) — none of this is in the repo. Secrets live only in `.env` (also
 git-ignored); never commit real API keys — see `.env.example`.
 

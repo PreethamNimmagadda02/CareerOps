@@ -5,7 +5,7 @@ The scan workflow discovers relevant jobs across configured company portals and 
 ## High-Level Flow
 
 ```
-Postgres (Portal) + DynamoDB (profile)
+Postgres (Portal, profile)
     ↓
 Load scan targets & job preferences
     ↓

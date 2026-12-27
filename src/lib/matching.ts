@@ -28,7 +28,7 @@ import { EXCLUSION_WORDS, HYPHENATED_WORK_WORDS } from "./world-words.js";
 
 /**
  * All matchers in this module are driven entirely by the per-user
- * `MatchingPrefs` stored in the candidate's profile (DynamoDB). No candidate
+ * `MatchingPrefs` stored in the candidate's profile. No candidate
  * detail is hardcoded here, so the same pipeline scales to any number of
  * users with different roles, seniorities, and locations.
  */

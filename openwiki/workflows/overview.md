@@ -6,7 +6,7 @@ This section documents the four core workflows that power CareerOps: scanning, e
 
 | Workflow | Command | Entry Point | Data Source | Output |
 |----------|---------|-------------|-------------|--------|
-| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal), DynamoDB (profile) | Postgres (Application, status=N/A) |
+| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal, profile) | Postgres (Application, status=N/A) |
 | **Evaluate** | `npm run evaluate` | `src/cli/evaluate.ts` | Postgres (Application, N/A) | MinIO (report), Postgres (score) |
 | **PDF** | `npm run pdf` | `src/cli/pdf.ts` | HTML template + resume file | PDF file |
 | **Track** | `npm run tracker` | `src/cli/tracker.ts` | Postgres (Application) | Console/JSON output |
@@ -63,7 +63,7 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 1. Fetch pending N/A jobs from Postgres
 2. For each job:
    a. Extract job description from URL (Playwright)
-   b. Load CV + profile from DynamoDB
+   b. Load CV + profile from Postgres
    c. Build evaluation prompt (src/lib/prompt.ts)
    d. Call LLM (OpenAI-compatible: NVIDIA, Zen, or custom)
    e. Parse score (A–F evaluation + weighted 1–5)
@@ -108,7 +108,7 @@ npm run pdf -- <input.html> <output.pdf> [--format=a4|letter]
 
 **Data Flow:**
 1. Load HTML template (default: `templates/cv-template.html`)
-2. Load CV data from DynamoDB (or local file fallback)
+2. Load CV data from Postgres
 3. Render HTML → PDF using Chromium
 4. Save PDF to output file
 
@@ -119,8 +119,7 @@ npm run pdf -- <input.html> <output.pdf> [--format=a4|letter]
 
 **Customization:**
 - Modify `templates/cv-template.html` to change layout/styling
-- Use DynamoDB to store candidate data (CV, profile)
-- Or edit `/cv.md` (legacy fallback, used if DynamoDB is unavailable)
+- Change the CV and profile on the dashboard's Profile page
 
 **See:** [Full PDF Workflow Guide](./pdf.md) (coming soon)
 
@@ -216,7 +215,7 @@ See `/modes/scan.md`, `/modes/batch.md`, etc. for Claude Code workflow guidance.
 - Check LLM API credentials (`NVIDIA_API_KEY` or `OPENCODE_API_KEY`)
 - Check MinIO connectivity: `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`
 - Check Playwright installation (for JD extraction)
-- Check DynamoDB connectivity for CV/profile loading
+- Check that the user has a CV and profile: `npm run candidate:cv`, `npm run candidate:profile`
 
 ### PDF Fails
 

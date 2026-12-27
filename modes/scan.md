@@ -29,7 +29,7 @@ Postgres is the **single source of truth** — there is no `portals.yml`. Manage
 The DB contains:
 - `Portal` table: name, `careersUrl` for direct navigation, optional `api` (Greenhouse), `scanMethod`, `scanQuery`, `notes`, `enabled`
 
-Which job titles count isn't in Postgres and has no command. The user sets it on the dashboard's Profile page, under **Job preferences** ("Job titles you want" and "Avoid these roles"). It is stored in their DynamoDB profile, as `matching`.
+Which job titles count has no command. The user sets it on the dashboard's Profile page, under **Job preferences** ("Job titles you want" and "Avoid these roles"). It is stored in their profile, as `matching`.
 
 ## Discovery strategy (4 levels)
 
@@ -85,7 +85,7 @@ The levels are additive — they all run, and the results are merged and dedupli
 
 ## Workflow
 
-1. **Read configuration**: the Postgres `Portal` table (`npm run portals -- list --json`) and `matching` in the DynamoDB profile.
+1. **Read configuration**: the Postgres `Portal` table (`npm run portals -- list --json`) and `matching` in the user's profile (`npm run candidate:profile`).
 2. **Read history**: `data/scan-history.tsv` → URLs already seen
 3. **Read dedup sources**: applications in Postgres (`npm run tracker -- list --json`) + `data/pipeline.md`
 

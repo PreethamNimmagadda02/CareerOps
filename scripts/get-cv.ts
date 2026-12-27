@@ -1,12 +1,12 @@
 /**
  * scripts/get-cv.ts
  *
- * Print the candidate CV from DynamoDB to stdout as Markdown.
+ * Print the candidate CV to stdout as Markdown.
  * Used by AI agents (opencode, Copilot) that need the CV text.
  *
  * Usage:
- *   npm run dynamo:cv
- *   npm run dynamo:cv > /tmp/cv.md
+ *   npm run candidate:cv
+ *   npm run candidate:cv > /tmp/cv.md
  */
 import "dotenv/config";
 import { getCV } from "../src/lib/cv-store.js";
@@ -19,8 +19,8 @@ const [cvRecord, profileRecord] = await Promise.all([getCV(userId), getProfile(u
 
 if (!cvRecord) {
   console.error(
-    "[dynamo:cv] ERROR: No CV found in DynamoDB.\n" +
-    "Run `npm run dynamo:init` to seed from cv.md.",
+    "[candidate:cv] ERROR: No CV saved for this user.\n" +
+    "Fill it in on the dashboard, or run `npm run candidate:seed` to load cv.md.",
   );
   process.exit(1);
 }

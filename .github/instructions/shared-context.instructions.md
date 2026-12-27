@@ -12,11 +12,11 @@ This instruction file provides the global context needed for all career-ops oper
 Before any evaluation or generation task:
 1. Read `modes/_shared.md` — Full scoring system, 6 archetypes, global rules, tool usage
 2. Read `modes/_profile.md` — User customizations that override _shared.md (if exists)
-3. Run `npm run dynamo:cv` — Canonical CV from DynamoDB (NEVER modify directly)
+3. Run `npm run candidate:cv` — Canonical CV from the database (NEVER modify directly)
 4. Read `article-digest.md` — Detailed proof points from portfolio (if exists)
-5. Run `npm run dynamo:profile` — Candidate identity, target roles, comp targets from DynamoDB
+5. Run `npm run candidate:profile` — Candidate identity, target roles, comp targets from the database
 
-> **DynamoDB is the source of truth.** `cv.md` and `config/profile.yml` are only used to seed DynamoDB via `npm run dynamo:init`. Do not read those files at evaluation time.
+> **The database is the source of truth.** `cv.md` and `config/profile.yml` are only used to fill it, via `npm run candidate:seed`. Do not read those files at evaluation time.
 
 ## Score Scale Quick Reference
 
@@ -39,7 +39,7 @@ Before any evaluation or generation task:
 ## Critical Rules
 
 - NEVER invent experience or metrics
-  - NEVER hardcode data — fetch from DynamoDB (`npm run dynamo:cv`) at evaluation time
+  - NEVER hardcode data — fetch it (`npm run candidate:cv`) at evaluation time
 - NEVER submit applications without user review
 - ALWAYS cite exact CV lines when matching
 - ALWAYS use web search for comp research

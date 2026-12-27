@@ -328,18 +328,20 @@ describe("loadCandidateContext", () => {
   it("throws naming the CV when it is missing", async () => {
     getCVMock.mockResolvedValueOnce(null);
     getProfileMock.mockResolvedValueOnce(profile);
-    await expect(loadCandidateContext("user-1")).rejects.toThrow(/missing: CV/);
+    await expect(loadCandidateContext("user-1")).rejects.toThrow(/^No CV saved/);
   });
 
   it("throws naming the Profile when it is missing", async () => {
     getCVMock.mockResolvedValueOnce(cv);
     getProfileMock.mockResolvedValueOnce(null);
-    await expect(loadCandidateContext("user-1")).rejects.toThrow(/missing: Profile/);
+    await expect(loadCandidateContext("user-1")).rejects.toThrow(/^No Profile saved/);
   });
 
   it("throws naming both when neither record exists", async () => {
     getCVMock.mockResolvedValueOnce(null);
     getProfileMock.mockResolvedValueOnce(null);
-    await expect(loadCandidateContext("user-1")).rejects.toThrow(/missing: CV and Profile/);
+    await expect(loadCandidateContext("user-1")).rejects.toThrow(
+      /^No CV and Profile saved .*candidate:seed/s,
+    );
   });
 });

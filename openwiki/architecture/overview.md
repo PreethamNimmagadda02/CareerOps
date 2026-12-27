@@ -42,14 +42,6 @@ This document explains how CareerOps is structured, how data flows through the s
 │ - Keywords   │          │ - Profiles       │
 │ - Sessions   │          └──────────────────┘
 └──────────────┘
-   │
-   ▼ (optional)
-┌──────────────┐
-│  DynamoDB    │
-│              │
-│ - CVs        │
-│ - Profiles   │
-└──────────────┘
 ```
 
 ## Data Flow
@@ -76,7 +68,7 @@ Postgres Application (status = "N/A")
     ↓
 fetchJD (extract job description from URL)
     ↓
-buildPrompt (src/lib/prompt.ts + CV/profile from DynamoDB)
+buildPrompt (src/lib/prompt.ts + CV/profile from Postgres)
     ↓
 callLLM (OpenAI-compatible: NVIDIA or Zen)
     ↓
@@ -136,9 +128,9 @@ Pure, testable building blocks. Each module has a single responsibility.
 |------|---------|---|
 | `db.ts` | Prisma client | Exports `db` instance |
 | `minio.ts` | MinIO S3 storage | `uploadReport()`, `downloadReport()`, `getReportUrl()` |
-| `dynamo.ts` | DynamoDB client | Exports initialized DynamoDB DocumentClient |
-| `cv-store.ts` | CV storage (DynamoDB) | `getCV()`, `putCV()` |
-| `profile-store.ts` | Profile storage (DynamoDB) | `getProfile()`, `putProfile()` |
+| `user-json.ts` | One JSON record per user | `saveUserJson()`: atomic replace or merge |
+| `cv-store.ts` | CV storage (Postgres) | `getCV()`, `putCV()`, `patchCV()` |
+| `profile-store.ts` | Profile storage (Postgres) | `getProfile()`, `putProfile()`, `patchProfile()` |
 | `owner.ts` | User resolution | `resolveOwnerUserId()` |
 | `portals-db.ts` | Portal + keyword loading | `loadConfigFromDb()` |
 
@@ -231,7 +223,7 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
 3. Fetch pending N/A applications from Postgres
 4. For each app:
    a. Fetch JD from URL (Playwright)
-   b. Load CV + profile from DynamoDB
+   b. Load CV + profile from Postgres
    c. Build evaluation prompt (src/lib/prompt.ts)
    d. Call LLM (OpenAI-compatible)
    e. Parse score (A–F + weighted 1–5)
@@ -258,12 +250,12 @@ Evaluation reports (markdown) are stored in MinIO S3, not Postgres. This allows:
 - Cost-effective storage (S3 is cheaper than Postgres for large text blobs)
 - Postgres just stores the reference (reportName, reportUrl)
 
-### 3. **DynamoDB for Candidate Context**
+### 3. **JSON Records for Profiles and CVs**
 
-CV and profile data live in DynamoDB, not Postgres. This allows:
-- Flexibility (JSON-like schema, easy schema evolution)
-- Quick iteration (no schema migrations for candidate data)
-- Future multi-region scaling (DynamoDB Global Tables)
+Each user's profile and CV are one `jsonb` record each in Postgres (`UserProfile`, `UserCv`), not a table per section. This gives:
+- New settings without a migration
+- One database to run, back up and restore, and one delete that removes a user
+- Saves of one section that can't undo another ([details](../storage/profiles-and-cvs.md))
 
 ### 4. **Library-First Architecture**
 
@@ -290,7 +282,7 @@ npm run dev (web)
 npm run scan (CLI)
 ↓
 localhost:3000 (web) + localhost:5432 (Postgres)
-+ localhost:9000 (MinIO) + localhost:8000 (DynamoDB)
++ localhost:9000 (MinIO)
 ```
 
 ### Production (Docker)
@@ -298,7 +290,6 @@ localhost:3000 (web) + localhost:5432 (Postgres)
 ```
 - Postgres: RDS or managed
 - MinIO: Hosted S3 or compatible
-- DynamoDB: AWS DynamoDB
 - Web: Next.js on container/serverless
 - CLI: Cron jobs or GitHub Actions
 ```
@@ -342,7 +333,7 @@ See [Operations & Maintenance](../operations/overview.md) for deployment details
 | Layer | Tool | Coverage |
 |-------|------|----------|
 | Libraries | Vitest | ~80% (unit tests in `/tests/*.test.ts`) |
-| E2E | Vitest + fixtures | Integration with real Postgres/DynamoDB |
+| E2E | Vitest + fixtures | Integration with real Postgres and MinIO |
 | Web | Manual (no automated frontend tests yet) | Ad-hoc in dev |
 
 Run tests with `npm run test`, `npm run test:watch`, or `npm run test:e2e`.

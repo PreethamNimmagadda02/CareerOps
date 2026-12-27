@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Importing the view module must not reach Postgres, DynamoDB or the object store.
+// Importing the view module must not reach Postgres or the object store.
 vi.mock("../src/lib/db.js", () => ({ db: {} }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn() }));
@@ -124,11 +124,11 @@ describe("loadEligibilityContext", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      loadEligibilityContext("u", () => Promise.reject(new Error("dynamo down"))),
+      loadEligibilityContext("u", () => Promise.reject(new Error("database down"))),
     ).resolves.toEqual(unknownEligibilityContext());
 
     expect(log).toHaveBeenCalledTimes(1);
-    expect(String(log.mock.calls[0]?.join(" "))).toContain("dynamo down");
+    expect(String(log.mock.calls[0]?.join(" "))).toContain("database down");
   });
 
   it("reads the visa need and country from the profile", async () => {
@@ -199,7 +199,7 @@ describe("loadEligibilityContext", () => {
       expect(await loadEligibilityContext("u")).toEqual(unknownEligibilityContext());
 
       vi.spyOn(console, "error").mockImplementation(() => {});
-      vi.mocked(getProfile).mockRejectedValue(new Error("dynamo down"));
+      vi.mocked(getProfile).mockRejectedValue(new Error("database down"));
       expect(await loadEligibilityContext("u")).toEqual(unknownEligibilityContext());
 
       expect(getCV).not.toHaveBeenCalled();
@@ -208,13 +208,13 @@ describe("loadEligibilityContext", () => {
     it("keeps the rest of the profile when the CV can't be read", async () => {
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       vi.mocked(getProfile).mockResolvedValue(profile() as never);
-      vi.mocked(getCV).mockRejectedValue(new Error("dynamo down"));
+      vi.mocked(getCV).mockRejectedValue(new Error("database down"));
 
       const context = await loadEligibilityContext("u");
 
       expect(context).toMatchObject({ languages: [], home: ["BR"] });
       expect(log).toHaveBeenCalledTimes(1);
-      expect(log.mock.calls[0]?.join(" ")).toContain("dynamo down");
+      expect(log.mock.calls[0]?.join(" ")).toContain("database down");
     });
   });
 });

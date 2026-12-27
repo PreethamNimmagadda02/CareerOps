@@ -6,7 +6,7 @@
 # whatever version matches the "playwright" package resolved from
 # package-lock.json, so there's no base-image tag to keep in sync by hand.
 # ─────────────────────────────────────────────────────────────────────────────
-# ── Init stage (dynamo-init service — no Playwright/Prisma needed) ───────────
+# ── Init stage (the one-shot migrate service — no Playwright needed) ─────────
 FROM node:22-alpine AS init
 
 WORKDIR /app
@@ -19,7 +19,7 @@ COPY src ./src
 COPY scripts ./scripts
 
 ENTRYPOINT ["npm"]
-CMD ["run", "dynamo:init"]
+CMD ["run", "db:migrate:deploy"]
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Build doesn't launch a browser, so it doesn't need Playwright at all.

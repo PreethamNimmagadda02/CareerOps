@@ -9,9 +9,6 @@ import {
   GetObjectCommand,
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
-import { DeleteCommand } from "@aws-sdk/lib-dynamodb";
-
-import { ddb, TABLE_CV, TABLE_PROFILE } from "../../../src/lib/dynamo.js";
 
 export const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 
@@ -47,20 +44,4 @@ export async function s3Delete(...keys: string[]): Promise<void> {
       client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key })).catch(() => undefined),
     ),
   );
-}
-
-/** Delete a CV record straight from DynamoDB (teardown helper). */
-export async function deleteCVItem(userId: string): Promise<void> {
-  await ddb
-    .send(new DeleteCommand({ TableName: TABLE_CV, Key: { PK: `CV#${userId}`, SK: "v1" } }))
-    .catch(() => undefined);
-}
-
-/** Delete a Profile record straight from DynamoDB (teardown helper). */
-export async function deleteProfileItem(userId: string): Promise<void> {
-  await ddb
-    .send(
-      new DeleteCommand({ TableName: TABLE_PROFILE, Key: { PK: `PROFILE#${userId}`, SK: "v1" } }),
-    )
-    .catch(() => undefined);
 }

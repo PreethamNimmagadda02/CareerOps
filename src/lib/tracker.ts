@@ -308,7 +308,7 @@ export async function rejudgeEligibility(userId: string, ctx: EligibilityContext
  * Re-judge every stored eligibility status at the end of an evaluate run. The
  * run judged each job against the profile it read when it started; a profile
  * saved during the run left the rows scored after it judged against the old
- * one. The profile is read again (by default with a consistent read); `cv` is
+ * one. The profile is read again; `cv` is
  * the one the run read, for its languages when the profile lists none. A
  * profile that can't be found skips the re-judge: judged as an unknown need,
  * every stored "blocked" would become "check". A failure is logged with the
@@ -317,8 +317,7 @@ export async function rejudgeEligibility(userId: string, ctx: EligibilityContext
 export async function rejudgeAfterEvaluate(
   userId: string,
   cv: CvLanguages | null,
-  readProfile: (userId: string) => Promise<Profile | null> = (id) =>
-    getProfile(id, { consistent: true }),
+  readProfile: (userId: string) => Promise<Profile | null> = getProfile,
 ): Promise<void> {
   try {
     const profile = await readProfile(userId);

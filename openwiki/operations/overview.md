@@ -10,9 +10,9 @@ This section covers operational tasks: managing the database, debugging issues, 
 | `npm run db:migrate-multitenant` | Initialize multi-user schema | First-time setup |
 | `npm run db:migrate-bucket` | Migrate reports to different MinIO bucket | Bucket consolidation |
 | `npm run db:restore` | Restore applications from backup | After accidental delete |
-| `npm run dynamo:init` | Initialize DynamoDB tables | First-time setup |
-| `npm run dynamo:cv` | Upload local CV to DynamoDB | Sync CV data |
-| `npm run dynamo:profile` | Upload local profile to DynamoDB | Sync profile data |
+| `npm run candidate:cv` | Print the stored CV | Check what the app scores against |
+| `npm run candidate:profile` | Print the stored profile | Check job preferences |
+| `npm run candidate:seed` | Load `cv.md` and `config/profile.yml`, replacing what is stored | Set up from files instead of the dashboard |
 | `npm run db:check` | Validate portal configurations | Pre-scan health check |
 
 ## Local Development Setup
@@ -26,20 +26,12 @@ docker compose up -d
 This starts:
 - **Postgres** — `localhost:5432` (careerops/careerops123)
 - **MinIO** — `localhost:9000` (admin/careerops123), UI: `localhost:9001`
-- **DynamoDB Local** — `localhost:8000`
 
 ### Initialize Database
 
 ```bash
 # Create tables (first time only)
-npm run db:migrate:multitenant
-
-# Initialize DynamoDB
-npm run dynamo:init
-
-# Upload sample CV and profile
-npm run dynamo:cv
-npm run dynamo:profile
+npm run db:migrate:deploy
 ```
 
 ### Verify Setup
@@ -50,9 +42,6 @@ npm run portals -- list
 
 # Test MinIO connectivity
 npm run evaluate:dry -- --limit 1
-
-# Test DynamoDB connectivity
-npm run dynamo:cv
 ```
 
 ## Database Maintenance
@@ -148,33 +137,9 @@ This:
 3. Creates default user (from `CAREER_OPS_USER_EMAIL`)
 4. Associates existing applications to that user
 
-## DynamoDB Management
+## Profiles and CVs
 
-### Initialize DynamoDB Tables
-
-```bash
-npm run dynamo:init    # Create tables in DynamoDB Local or AWS
-```
-
-Creates:
-- `CVs` table (partition key: userId)
-- `Profiles` table (partition key: userId)
-
-### Upload CV to DynamoDB
-
-```bash
-npm run dynamo:cv
-```
-
-Reads `/cv.md` and uploads to DynamoDB `CVs` table under the current user.
-
-### Upload Profile to DynamoDB
-
-```bash
-npm run dynamo:profile
-```
-
-Reads `/config/profile.yml` and uploads to DynamoDB `Profiles` table under the current user.
+They are in Postgres, so the Postgres backup below holds them too. See [Profiles and CVs](../storage/profiles-and-cvs.md) for the commands and for moving from DynamoDB.
 
 ## Troubleshooting
 
@@ -215,25 +180,6 @@ docker compose up -d minio minio-init
 # Verify bucket exists (UI)
 open http://localhost:9001
 # Login: admin / careerops123
-```
-
-### DynamoDB Connection Failed
-
-**Error:**
-```
-Could not connect to the endpoint URL: http://localhost:8000
-```
-
-**Fix:**
-```bash
-# Check if DynamoDB Local is running
-docker compose ps dynamodb
-
-# If not, start it
-docker compose up -d dynamodb dynamo-init
-
-# Verify tables exist
-npm run dynamo:init
 ```
 
 ### Out of Sync: CLI vs Web Dashboard
@@ -353,10 +299,6 @@ pg_dump -h localhost -U careerops careerops > backup-$(date +%Y%m%d).sql
 # 2. MinIO reports
 mc mirror minio/careerops ./backup-minio-$(date +%Y%m%d)/
 
-# 3. DynamoDB export (AWS SDK required)
-aws dynamodb scan --table-name CVs > backup-cvs-$(date +%Y%m%d).json
-aws dynamodb scan --table-name Profiles > backup-profiles-$(date +%Y%m%d).json
-
 echo "Backup complete: backup-$(date +%Y%m%d).*"
 ```
 
@@ -415,9 +357,9 @@ docker compose logs postgres | grep "duration:"
 | `scripts/restore-recovered.ts` | Restore applications from backup |
 | `scripts/migrate-bucket.ts` | Migrate MinIO buckets |
 | `scripts/migrate-to-multitenant.ts` | Initialize multi-user schema |
-| `scripts/init-dynamo.ts` | Initialize DynamoDB tables |
-| `scripts/get-cv.ts` | Upload CV to DynamoDB |
-| `scripts/get-profile.ts` | Upload profile to DynamoDB |
+| `scripts/seed-candidate.ts` | Load the CV and profile from files |
+| `scripts/get-cv.ts` | Print the stored CV |
+| `scripts/get-profile.ts` | Print the stored profile |
 
 ## See Also
 

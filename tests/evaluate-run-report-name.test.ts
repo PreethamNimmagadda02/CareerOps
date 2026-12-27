@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // report. This runs both for real, with only the object store and the database stood in, for a
 // user whose local day differs from the UTC day.
 //
-// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or the network.
+// Nothing here reaches Postgres, MinIO, a browser, an AI provider or the network.
 
 const m = vi.hoisted(() => ({
   getProfile: vi.fn(),

@@ -1,25 +1,24 @@
 /**
- * scripts/init-dynamo.ts
+ * scripts/seed-candidate.ts
  *
- * Creates two DynamoDB tables and seeds them:
- *   careerops-cv      ← from cv.md
- *   careerops-profile ← from config/profile.yml
+ * Load the owner's CV and profile from files instead of filling them in on the dashboard:
+ *   UserCv      ← from cv.md
+ *   UserProfile ← from config/profile.yml
+ *
+ * It replaces what they have saved. A file that isn't there leaves its record alone.
  *
  * Usage:
- *   npm run dynamo:init          # create tables + seed data
- *   npm run dynamo:init:dry      # print what would be written, no writes
- *
- * Idempotent: skips table creation if it already exists.
+ *   npm run candidate:seed       # save both
+ *   npm run candidate:seed:dry   # print what would be written, no writes
  */
 
-import { CreateTableCommand, ListTablesCommand } from "@aws-sdk/client-dynamodb";
 import * as fs from "fs";
 import * as path from "path";
 import * as url from "url";
 
 import "dotenv/config";
 
-import { ddb, TABLE_CV, TABLE_PROFILE } from "../src/lib/dynamo.js";
+import { closeDb } from "../src/lib/db.js";
 import { putProfile, type Profile } from "../src/lib/profile-store.js";
 import { putCV, type CV } from "../src/lib/cv-store.js";
 import { resolveOwnerUserId } from "../src/lib/owner.js";
@@ -29,55 +28,10 @@ const ROOT = path.resolve(__dirname, "..");
 const DRY = process.argv.includes("--dry");
 
 function log(msg: string) {
-  console.log(`[dynamo:init] ${msg}`);
+  console.log(`[candidate:seed] ${msg}`);
 }
 
-// ─── 0. Wait for DynamoDB to be ready ────────────────────────────────────────
-
-async function waitForDynamo(maxRetries = 30, delayMs = 2000): Promise<void> {
-  for (let i = 1; i <= maxRetries; i++) {
-    try {
-      await ddb.send(new ListTablesCommand({}));
-      log("DynamoDB is ready.");
-      return;
-    } catch {
-      log(`Waiting for DynamoDB... (${i}/${maxRetries})`);
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
-  }
-  throw new Error(`DynamoDB did not become ready after ${maxRetries} attempts.`);
-}
-
-// ─── 1. Create a table (idempotent) ──────────────────────────────────────────
-
-async function createTable(tableName: string) {
-  try {
-    await ddb.send(
-      new CreateTableCommand({
-        TableName: tableName,
-        KeySchema: [
-          { AttributeName: "PK", KeyType: "HASH" },
-          { AttributeName: "SK", KeyType: "RANGE" },
-        ],
-        AttributeDefinitions: [
-          { AttributeName: "PK", AttributeType: "S" },
-          { AttributeName: "SK", AttributeType: "S" },
-        ],
-        BillingMode: "PAY_PER_REQUEST",
-      }),
-    );
-    log(`Table "${tableName}" created.`);
-  } catch (err) {
-    const name = (err as { name?: string }).name ?? "";
-    if (name.includes("ResourceInUseException") || name.includes("ResourceInExistsException")) {
-      log(`Table "${tableName}" already exists — skipping.`);
-    } else {
-      throw err;
-    }
-  }
-}
-
-// ─── 2. Seed profile from profile.yml ────────────────────────────────────────
+// ─── 1. Seed profile from profile.yml ────────────────────────────────────────
 
 async function seedProfile(userId: string) {
   const ymlPath = path.join(ROOT, "config", "profile.yml");
@@ -99,13 +53,13 @@ async function seedProfile(userId: string) {
   }
 
   if (DRY) {
-    log(`DRY: would write to "${TABLE_PROFILE}" (userId=${userId}) —`);
+    log(`DRY: would save this profile (userId=${userId}) —`);
     console.log(JSON.stringify(profile, null, 2));
     return;
   }
 
   await putProfile(userId, profile);
-  log(`Profile seeded → "${TABLE_PROFILE}" (userId=${userId}).`);
+  log(`Profile saved (userId=${userId}).`);
 }
 
 function buildProfileFromYml(raw: string): Profile {
@@ -172,7 +126,7 @@ function buildProfileFromYml(raw: string): Profile {
   };
 }
 
-// ─── 3. Seed CV from cv.md ────────────────────────────────────────────────────
+// ─── 2. Seed CV from cv.md ────────────────────────────────────────────────────
 
 async function seedCV(userId: string) {
   const cvPath = path.join(ROOT, "cv.md");
@@ -185,13 +139,13 @@ async function seedCV(userId: string) {
   const cv = parseCvMarkdown(raw);
 
   if (DRY) {
-    log(`DRY: would write to "${TABLE_CV}" (userId=${userId}) —`);
+    log(`DRY: would save this CV (userId=${userId}) —`);
     console.log(JSON.stringify(cv, null, 2));
     return;
   }
 
   await putCV(userId, cv);
-  log(`CV seeded → "${TABLE_CV}" (userId=${userId}).`);
+  log(`CV saved (userId=${userId}).`);
 }
 
 function parseCvMarkdown(md: string): CV {
@@ -257,17 +211,7 @@ function parseExperience(lines: string[]) {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  log(`CV table      : "${TABLE_CV}"`);
-  log(`Profile table : "${TABLE_PROFILE}"`);
-  log(`Endpoint      : ${process.env.DYNAMODB_ENDPOINT ?? "real AWS"}`);
   if (DRY) log("DRY RUN — no writes will be performed.");
-
-  await waitForDynamo();
-
-  if (!DRY) {
-    await createTable(TABLE_CV);
-    await createTable(TABLE_PROFILE);
-  }
 
   const userId = await resolveOwnerUserId();
   log(`Owner userId  : "${userId}"`);
@@ -278,7 +222,10 @@ async function main() {
   log("Done.");
 }
 
-main().catch((err) => {
-  console.error("[dynamo:init] FATAL:", err);
-  process.exit(1);
-});
+main()
+  // Release DB connections so the process exits now (see closeDb).
+  .then(closeDb)
+  .catch((err) => {
+    console.error("[candidate:seed] FATAL:", err);
+    process.exit(1);
+  });

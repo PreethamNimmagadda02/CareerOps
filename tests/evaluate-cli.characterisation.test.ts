@@ -9,7 +9,7 @@ import { runCli } from "./helpers/run-cli.js";
 // change any of it. Never update these snapshots with `vitest -u`: a
 // difference means the CLI's behaviour changed.
 //
-// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or
+// Nothing here reaches Postgres, MinIO, a browser, an AI provider or
 // the network: `fetch` throws, so a missing mock can't reach a real model.
 
 const m = vi.hoisted(() => ({

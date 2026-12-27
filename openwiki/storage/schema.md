@@ -95,6 +95,19 @@ Title-filter keywords, scoped per user.
 - `(userId, kind, value)` — UNIQUE (prevent duplicate keywords per user)
 - `userId` — For efficient listing per user
 
+### UserProfile and UserCv
+
+One JSON record per user each, deleted with the user. See [Profiles and CVs](./profiles-and-cvs.md).
+
+```prisma
+model UserProfile {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+```
+
 ### Account (Auth.js)
 OAuth account linkage, managed by NextAuth.
 

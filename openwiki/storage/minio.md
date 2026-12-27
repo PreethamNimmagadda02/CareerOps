@@ -200,8 +200,6 @@ NoSuchBucket: The specified bucket does not exist
 ```bash
 # Initialize bucket
 docker compose up minio-init
-# or manually
-npm run dynamo:init  # Creates bucket as side effect
 ```
 
 ### Report Upload Fails

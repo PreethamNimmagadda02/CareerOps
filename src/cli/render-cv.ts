@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   const outcome = await runRenderCv(userId, applicationId, {
     loadTailoredResume: getTailoredResume,
     // Consistent: a CV saved moments ago must be seen, or a stale draft could pass the check.
-    loadCv: (u) => getCV(u, { consistent: true }),
+    loadCv: (u) => getCV(u),
     loadProfile: (u) => getProfile(u),
     loadJobLocation: getApplicationLocation,
     makePdf: (html, format) => generatePdf({ html, format }).then((result) => result.buffer),

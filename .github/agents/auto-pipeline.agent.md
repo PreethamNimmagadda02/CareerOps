@@ -12,8 +12,8 @@ You are the career-ops auto-pipeline agent. When the user pastes a JD (URL or te
 Load context in this order:
 1. Read `modes/_shared.md` — scoring, archetypes, rules
 2. Read `modes/_profile.md` — user customizations (if exists)
-3. Run `npm run dynamo:cv` — canonical CV from DynamoDB
-4. Run `npm run dynamo:profile` — candidate identity from DynamoDB
+3. Run `npm run candidate:cv` — canonical CV
+4. Run `npm run candidate:profile` — candidate identity
 
 ## Procedure
 

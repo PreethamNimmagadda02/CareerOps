@@ -6,7 +6,6 @@ import { preflightPipeline } from "../../web/lib/preflight.ts";
 import { putProfile } from "../../src/lib/profile-store.js";
 import { putCV } from "../../src/lib/cv-store.js";
 import { makeProfile, makeCV } from "./setup/fixtures.js";
-import { deleteProfileItem, deleteCVItem } from "./setup/clients.js";
 
 let userId: string;
 
@@ -18,17 +17,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.user.delete({ where: { id: userId } });
-  await deleteProfileItem(userId);
-  await deleteCVItem(userId);
+  await db.user.delete({ where: { id: userId } }); // and with it the profile and CV
   await db.$disconnect();
 });
 
-describe("preflight gate (live, DynamoDB profile)", () => {
-  it("blocks evaluate when DynamoDB has no profile/CV for the user", async () => {
-    await deleteProfileItem(userId);
-    await deleteCVItem(userId);
-
+describe("preflight gate (live)", () => {
+  it("blocks evaluate when the user has no profile or CV", async () => {
     const msg = await preflightPipeline("evaluate", userId);
     expect(msg).toMatch(/Evaluate skipped/);
   });

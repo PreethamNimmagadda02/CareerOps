@@ -8,7 +8,7 @@ import { runRenderCv, runTailor, type RenderDeps, type TailorDeps } from "../src
 import type { OwnedApplication } from "../src/lib/tailored-resume-store.js";
 import { APP_ID, CV_FIXTURE, line, PROFILE_FIXTURE, USER_ID, VERIFIED } from "./fixtures/tailor.js";
 
-// Every dependency is a stand-in: nothing here reaches Postgres, DynamoDB,
+// Every dependency is a stand-in: nothing here reaches Postgres,
 // object storage, a browser or an AI provider.
 
 const FENCE = "`".repeat(3);

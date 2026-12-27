@@ -47,6 +47,25 @@ model User {
   accounts     Account[]
   applications Application[]
   jobs         Job[]
+  profile      UserProfile?
+  cv           UserCv?
+}
+
+/// The user's profile: who they are and the jobs they want, as one JSON record
+/// (`Profile` in src/lib/profile-store.ts). A save merges top-level fields.
+model UserProfile {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The user's CV, as one JSON record (`CV` in src/lib/cv-store.ts). Saved the same way.
+model UserCv {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Account {

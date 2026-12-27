@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres, Redis or DynamoDB. The command check is the
+// Nothing here reaches Postgres or Redis. The command check is the
 // real one; the queue, the rate limit and the pre-flight are stand-ins.
 vi.mock("../src/lib/jobs.js", () => ({ startUserJob: vi.fn() }));
 // The route imports these through the web app's "@/" alias, which vitest doesn't resolve.

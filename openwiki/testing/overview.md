@@ -46,7 +46,7 @@ tests/
 ├── text.test.ts                 String utilities (slugify, dedup, etc.)
 ├── tracker.test.ts              Application tracking (Postgres)
 └── e2e/                         End-to-end tests with real services
-    ├── dynamo-store.e2e.ts      DynamoDB storage
+    ├── profile-cv-store.e2e.ts  Profile and CV storage
     ├── keywords-preflight.e2e.ts Keyword loading from Postgres
     ├── minio-storage.e2e.ts     MinIO upload/download
     ├── postgres-tracker.e2e.ts  Application persistence
@@ -136,7 +136,7 @@ E2E tests run against real (containerized) databases to test integration.
 ### E2E Setup
 
 E2E tests use **Vitest** with `globalSetup` that:
-1. Checks for running Docker services (Postgres, MinIO, DynamoDB)
+1. Checks for running Docker services (Postgres, MinIO)
 2. Initializes databases with test fixtures
 3. Loads `.env` for test credentials
 

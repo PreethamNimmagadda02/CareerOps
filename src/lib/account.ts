@@ -5,21 +5,21 @@
  * The `User` row goes last because the session depends on it: if a step fails, the
  * user is still signed in and can press "Delete my account" again, and the retry
  * repeats every step (the finished ones are no-ops). Removing the row cascades to
- * the user's `Account`, `Application` (with its events and tailored résumés) and
- * `Job` rows. Shared tables (`Posting`, `Portal`, `EmployerSponsorship`) are never
+ * the user's profile, CV, `Account`, `Application` (with its events and tailored
+ * résumés) and `Job` rows. Shared tables (`Posting`, `Portal`, `EmployerSponsorship`) are never
  * touched.
  *
- * Imports Prisma and the AWS SDKs: server code only.
+ * Imports Prisma and the AWS SDK: server code only.
  */
 import type { Application, ApplicationEvent, Job, TailoredResume, User } from "@prisma/client";
 
 import { setAlertsEnabled } from "./alerts.js";
 import { BRAND } from "./brand.js";
-import { type CV, deleteCV, getCV } from "./cv-store.js";
+import { type CV, getCV } from "./cv-store.js";
 import { db } from "./db.js";
 import { hasLiveJob, stopUserJobs } from "./jobs.js";
 import { deleteUserObjects, listUserObjects } from "./minio.js";
-import { deleteProfile, getStoredProfile, type Profile } from "./profile-store.js";
+import { getStoredProfile, type Profile } from "./profile-store.js";
 
 /** How long a delete waits for the user's running jobs to stop. */
 export const DELETE_WAIT_MS = 15_000;
@@ -66,8 +66,8 @@ function assertSafeUserId(userId: unknown): asserts userId is string {
  *    `"busy"`. A run whose worker crashed can't write and doesn't block. After the
  *    wait, stop their jobs again, which cancels one queued from another tab meanwhile;
  * 3. delete every stored file, old versions included;
- * 4. delete the DynamoDB profile, then the CV;
- * 5. delete the `User` row (`deleteMany`, so a row that is already gone is not an error).
+ * 4. delete the `User` row, and with it everything the database holds about them
+ *    (`deleteMany`, so a row that is already gone is not an error).
  *
  * Throws `Error("Unsafe user id")` before any step unless the id is only letters,
  * digits, `_` and `-`. Throws if a step fails, leaving the `User` row in place so the
@@ -98,8 +98,6 @@ export async function deleteAccount(
   await stopUserJobs(userId, now());
 
   await deleteUserObjects(userId);
-  await deleteProfile(userId);
-  await deleteCV(userId);
   await db.user.deleteMany({ where: { id: userId } });
   return "deleted";
 }
@@ -150,8 +148,8 @@ export async function exportAccount(userId: string, now: Date): Promise<AccountE
       where: { userId },
       select: { provider: true, type: true, providerAccountId: true },
     }),
-    getStoredProfile(userId, { consistent: true }),
-    getCV(userId, { consistent: true }),
+    getStoredProfile(userId),
+    getCV(userId),
     db.application.findMany({
       where: { userId },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -189,7 +187,7 @@ export async function exportAccount(userId: string, now: Date): Promise<AccountE
   };
 }
 
-/** "sightline-data-2026-12-23.json": the product's name and the UTC date of `now`. */
+/** "careerops-data-2026-12-23.json": the product's name and the UTC date of `now`. */
 export function exportFilename(now: Date): string {
   return `${BRAND.slug}-data-${now.toISOString().slice(0, 10)}.json`;
 }

@@ -9,7 +9,7 @@ import { runCli } from "./helpers/run-cli.js";
 // reading the target and wiring the real stores, the job description, the
 // browser and the AI call into `runTailor`.
 //
-// Nothing here reaches Postgres, DynamoDB, object storage, a browser or an AI
+// Nothing here reaches Postgres, object storage, a browser or an AI
 // provider: every one of them is a stand-in.
 
 const m = vi.hoisted(() => ({
@@ -149,7 +149,7 @@ it("tailors the job the worker names in CAREER_OPS_TARGET, for the job's owner",
 
   expect(result.exitCode).toBe(0);
   expect(m.getOwnedApplication).toHaveBeenCalledWith(USER, APP_ID);
-  expect(m.getCV).toHaveBeenCalledWith(USER, { consistent: true });
+  expect(m.getCV).toHaveBeenCalledWith(USER);
   expect(m.downloadReport).toHaveBeenCalledWith(USER, "001-acme.md");
   expect(m.saveTailorDraft).toHaveBeenCalledWith(USER, APP_ID, expect.anything());
   expect(

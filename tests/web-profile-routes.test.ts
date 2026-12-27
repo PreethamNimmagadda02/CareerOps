@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres, DynamoDB or the object store.
+// Nothing here reaches Postgres or the object store.
 vi.mock("../src/lib/db.js", () => ({
   db: { user: { findUnique: vi.fn(), update: vi.fn() } },
 }));
@@ -76,8 +76,10 @@ describe("PATCH /api/profile", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledTimes(1);
-    // A read that could hit a replica without the write would judge the old profile.
-    expect(getProfile).toHaveBeenCalledWith(USER, { consistent: true });
+    // Read after the save, or it would judge the old profile.
+    expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(getProfile).mock.invocationCallOrder[0] as number,
+    );
     expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
       rights: { countries: [], known: true },
       languages: [],
@@ -114,7 +116,7 @@ describe("PATCH /api/profile", () => {
 
   it("doesn't re-judge when the saved profile can't be read back, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(getProfile).mockRejectedValue(new Error("dynamo down"));
+    vi.mocked(getProfile).mockRejectedValue(new Error("database down"));
 
     const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
@@ -623,8 +625,7 @@ describe("POST /api/profile/resume/extract", () => {
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledTimes(1);
     expect(patchCV).toHaveBeenCalledTimes(1);
-    // Only the read after the write must be consistent; the one before it needn't be.
-    expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER, { consistent: true }]]);
+    expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER]]);
     expect(rejudgeEligibility).toHaveBeenCalledTimes(1);
     expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
       rights: { countries: [], known: true },
@@ -649,7 +650,7 @@ describe("POST /api/profile/resume/extract", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile)
       .mockResolvedValueOnce(US_CITIZEN as never)
-      .mockRejectedValueOnce(new Error("dynamo down"));
+      .mockRejectedValueOnce(new Error("database down"));
 
     const res = await extractResume();
 

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Deleting and exporting one user's account, with Postgres, S3 and DynamoDB stood
-// in for. Every deletion step records its name in `order` once it has finished, so
+// Deleting and exporting one user's account, with Postgres and S3 stood in for. Every deletion step records its name in `order` once it has finished, so
 // a test can check that the steps run one after another in the order the plan
 // fixes. Setting `fail.at` makes the step at that position in the run reject once.
 
@@ -27,21 +26,20 @@ vi.mock("../src/lib/db.js", () => {
   };
 });
 vi.mock("../src/lib/minio.js", () => ({ listUserObjects: vi.fn(), deleteUserObjects: vi.fn() }));
-vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), deleteCV: vi.fn() }));
+vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn() }));
 vi.mock("../src/lib/profile-store.js", () => ({
   getStoredProfile: vi.fn(),
-  deleteProfile: vi.fn(),
 }));
 vi.mock("../src/lib/jobs.js", () => ({ stopUserJobs: vi.fn(), hasLiveJob: vi.fn() }));
 vi.mock("../src/lib/alerts.js", () => ({ setAlertsEnabled: vi.fn() }));
 
 import { deleteAccount, EXPORT_ABOUT, exportAccount, exportFilename } from "../src/lib/account.js";
 import { setAlertsEnabled } from "../src/lib/alerts.js";
-import { deleteCV, getCV } from "../src/lib/cv-store.js";
+import { getCV } from "../src/lib/cv-store.js";
 import { db } from "../src/lib/db.js";
 import { hasLiveJob, stopUserJobs } from "../src/lib/jobs.js";
 import { deleteUserObjects, listUserObjects } from "../src/lib/minio.js";
-import { deleteProfile, getStoredProfile } from "../src/lib/profile-store.js";
+import { getStoredProfile } from "../src/lib/profile-store.js";
 
 const USER_ROW = {
   id: "u1",
@@ -74,8 +72,6 @@ const STEPS = [
   "hasLiveJob",
   "stopUserJobs",
   "deleteUserObjects",
-  "deleteProfile",
-  "deleteCV",
   "user.deleteMany",
 ];
 
@@ -95,7 +91,7 @@ function step<T>(fn: unknown, name: string, value: T): void {
   });
 }
 
-/** Every stand-in: the database, the file store, DynamoDB, alerts and jobs. */
+/** Every stand-in: the database, the file store, alerts and jobs. */
 function allFakes(): unknown[] {
   const models = [
     db.user,
@@ -115,9 +111,7 @@ function allFakes(): unknown[] {
     listUserObjects,
     deleteUserObjects,
     getStoredProfile,
-    deleteProfile,
     getCV,
-    deleteCV,
     stopUserJobs,
     hasLiveJob,
     setAlertsEnabled,
@@ -149,8 +143,6 @@ beforeEach(() => {
   step(stopUserJobs, "stopUserJobs", 0);
   step(hasLiveJob, "hasLiveJob", false);
   step(deleteUserObjects, "deleteUserObjects", 2);
-  step(deleteProfile, "deleteProfile", undefined);
-  step(deleteCV, "deleteCV", undefined);
   step(db.user.deleteMany, "user.deleteMany", { count: 1 });
 
   vi.mocked(db.user.findUnique).mockResolvedValue(USER_ROW as never);
@@ -167,14 +159,12 @@ beforeEach(() => {
 const FAST = { waitMs: 0, pollMs: 0, sleep: vi.fn(async () => {}) };
 
 describe("deleteAccount", () => {
-  it("stops runs, then deletes files, profile, CV and finally the account row", async () => {
+  it("stops runs, then deletes files and finally the account row, which takes the rest with it", async () => {
     expect(await deleteAccount("u1", FAST)).toBe("deleted");
 
     expect(order).toEqual(STEPS);
     expect(setAlertsEnabled).toHaveBeenCalledWith("u1", false);
     expect(deleteUserObjects).toHaveBeenCalledWith("u1");
-    expect(deleteProfile).toHaveBeenCalledWith("u1");
-    expect(deleteCV).toHaveBeenCalledWith("u1");
     expect(db.user.deleteMany).toHaveBeenCalledWith({ where: { id: "u1" } });
   });
 
@@ -239,8 +229,7 @@ describe("deleteAccount", () => {
     expect(hasLiveJob).toHaveBeenCalledTimes(4);
     expect(sleep).toHaveBeenCalledTimes(3);
     expect(stopUserJobs).toHaveBeenCalledTimes(1);
-    for (const fn of [deleteUserObjects, deleteProfile, deleteCV, db.user.deleteMany])
-      expect(fn).not.toHaveBeenCalled();
+    for (const fn of [deleteUserObjects, db.user.deleteMany]) expect(fn).not.toHaveBeenCalled();
   });
 
   it.each(STEPS.slice(0, -1).map((name, at) => [at, name] as const))(
@@ -322,8 +311,8 @@ describe("exportAccount", () => {
       where: { userId: "u1", application: { userId: "u1" } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    expect(getStoredProfile).toHaveBeenCalledWith("u1", { consistent: true });
-    expect(getCV).toHaveBeenCalledWith("u1", { consistent: true });
+    expect(getStoredProfile).toHaveBeenCalledWith("u1");
+    expect(getCV).toHaveBeenCalledWith("u1");
     expect(listUserObjects).toHaveBeenCalledWith("u1");
   });
 
@@ -373,6 +362,6 @@ describe("exportAccount", () => {
 describe("exportFilename", () => {
   it("names the file after the UTC date", () => {
     // 23:30 UTC on the 23rd is already the 24th east of UTC (Sydney, India).
-    expect(exportFilename(new Date("2026-12-23T23:30:00Z"))).toBe("sightline-data-2026-12-23.json");
+    expect(exportFilename(new Date("2026-12-23T23:30:00Z"))).toBe("careerops-data-2026-12-23.json");
   });
 });

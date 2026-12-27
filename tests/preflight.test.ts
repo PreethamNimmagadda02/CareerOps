@@ -96,7 +96,7 @@ describe("preflightPipeline — evaluate", () => {
   });
 
   it("treats a thrown store error as missing data (safe wrapper)", async () => {
-    getProfileMock.mockRejectedValueOnce(new Error("dynamo down"));
+    getProfileMock.mockRejectedValueOnce(new Error("database down"));
     getCVMock.mockResolvedValueOnce(fullCV);
 
     const msg = await preflightPipeline("evaluate", "user-1");

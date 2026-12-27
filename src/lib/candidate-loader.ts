@@ -1,11 +1,11 @@
 /**
  * candidate-loader.ts
  *
- * DynamoDB is the single source of truth for candidate CV and profile data.
- * Run `npm run dynamo:init` once to seed from cv.md / config/profile.yml.
+ * Postgres is the single source of truth for candidate CV and profile data. The user fills them
+ * in on the dashboard; `npm run candidate:seed` loads them from cv.md / config/profile.yml instead.
  *
  * loadCandidateContext() — used by the evaluate CLI.
- *   Reads CV + Profile from DynamoDB and serializes them to the string format
+ *   Reads CV + Profile and serializes them to the string format
  *   that buildPrompt() expects. Throws if either record is missing.
  *
  * cvToMarkdown() / profileToYaml() — exported for scripts/get-cv.ts, get-profile.ts.
@@ -13,7 +13,6 @@
 
 import { getCV, type CV } from "./cv-store.js";
 import { getProfile, type Profile } from "./profile-store.js";
-import { TABLE_CV, TABLE_PROFILE } from "./dynamo.js";
 import { countryName } from "./geo/countries.js";
 import { log } from "./logger.js";
 import { cleanLanguages } from "./profile-validation.js";
@@ -29,7 +28,7 @@ export interface CandidateContext {
 // ─── Public loader ────────────────────────────────────────────────────────────
 
 /**
- * Load CV + Profile from DynamoDB for a specific user and return them as
+ * Load CV + Profile for a specific user and return them as
  * prompt-ready strings. Throws with an actionable message if either record
  * is not found.
  *
@@ -41,13 +40,13 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
   if (!cvRecord || !profileRecord) {
     const missing = [!cvRecord && "CV", !profileRecord && "Profile"].filter(Boolean).join(" and ");
     throw new Error(
-      `DynamoDB is missing: ${missing}.\n` +
-        `CV table: "${TABLE_CV}", Profile table: "${TABLE_PROFILE}".\n` +
-        `Run \`npm run dynamo:init\` to create and seed both tables.`,
+      `No ${missing} saved for this user.\n` +
+        `Fill them in on the dashboard's Profile page, or run \`npm run candidate:seed\` to load ` +
+        `cv.md and config/profile.yml.`,
     );
   }
 
-  log.info("📦 CV + Profile loaded from DynamoDB");
+  log.info("📦 CV + Profile loaded");
   return {
     cv: cvToMarkdown(cvRecord, profileRecord.candidate.full_name),
     profileYml: profileToYaml(profileRecord),

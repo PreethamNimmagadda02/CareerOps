@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // what the function adds: its options, returning a result instead of exiting,
 // and the provider helper both share.
 //
-// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or
+// Nothing here reaches Postgres, MinIO, a browser, an AI provider or
 // the network: `fetch` throws, so a missing mock can't reach a real model.
 
 const m = vi.hoisted(() => ({

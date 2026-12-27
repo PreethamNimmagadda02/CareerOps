@@ -6,7 +6,7 @@ import { runCli } from "./helpers/run-cli.js";
 // refreshUser (tests/background-refresh.test.ts): these tests cover only what
 // the CLI adds, which is reading its flag and the owner and calling refreshUser.
 //
-// Nothing here reaches Postgres, DynamoDB or an AI provider.
+// Nothing here reaches Postgres or an AI provider.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),

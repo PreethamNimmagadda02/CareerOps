@@ -219,36 +219,21 @@ npm run db:check
 
 **Output:** Health report (portals, APIs, URLs, enabled status)
 
-## DynamoDB Management
+## Profile and CV
 
-### npm run dynamo:init
-Initialize DynamoDB tables (CVs, Profiles).
+These work on the user in `CAREER_OPS_USER_EMAIL` or `CAREER_OPS_USER_ID`.
 
-```bash
-npm run dynamo:init
-```
+### npm run candidate:cv
+Print the stored CV as Markdown.
 
-**Use:** First-time setup or reset
+### npm run candidate:profile
+Print the stored profile as YAML.
 
-### npm run dynamo:cv
-Upload CV to DynamoDB from local file.
+### npm run candidate:seed
+Save `/cv.md` and `/config/profile.yml` as the user's CV and profile. It **replaces** what is stored; `npm run candidate:seed:dry` prints what it would save. Filling in the dashboard's Profile page does the same job.
 
-```bash
-npm run dynamo:cv
-```
-
-**Source:** `/cv.md`
-**Destination:** DynamoDB `CVs` table
-
-### npm run dynamo:profile
-Upload profile to DynamoDB from local file.
-
-```bash
-npm run dynamo:profile
-```
-
-**Source:** `/config/profile.yml`
-**Destination:** DynamoDB `Profiles` table
+### npm run db:move-from-dynamodb
+Copy profiles and CVs out of DynamoDB, where they were before. Safe to repeat. See [Profiles and CVs](../storage/profiles-and-cvs.md#moving-from-dynamodb).
 
 ## Web Dashboard
 
@@ -326,10 +311,7 @@ cp .env.example .env
 docker compose up -d
 
 # 4. Initialize database
-npm run db:migrate:multitenant
-npm run dynamo:init
-npm run dynamo:cv
-npm run dynamo:profile
+npm run db:migrate:deploy
 
 # 5. Add portals
 npm run portals -- add --name "Acme" --url "https://..."

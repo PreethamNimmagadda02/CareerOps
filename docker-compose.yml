@@ -55,17 +55,6 @@ services:
       "
     restart: "no"
 
-  dynamodb:
-    image: amazon/dynamodb-local:latest
-    container_name: dynamodb
-    restart: unless-stopped
-    ports:
-      - "8000:8000"
-    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
-    user: root
-    volumes:
-      - dynamodb_data:/home/dynamodblocal/data
-
   redis:
     image: redis:7-alpine
     container_name: redis
@@ -80,30 +69,6 @@ services:
       retries: 5
     volumes:
       - redis_data:/data
-
-  dynamo-init:
-    build:
-      context: .
-      target: init
-    container_name: dynamo-init
-    depends_on:
-      dynamodb:
-        condition: service_started
-      db:
-        condition: service_healthy
-    environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
-      - DYNAMODB_ENDPOINT=http://dynamodb:8000
-      - DYNAMODB_REGION=${DYNAMODB_REGION:-us-east-1}
-      - DYNAMODB_TABLE_CV=${DYNAMODB_TABLE_CV:-CVs}
-      - DYNAMODB_TABLE_PROFILE=${DYNAMODB_TABLE_PROFILE:-Profiles}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-local}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-local}
-    volumes:
-      - ./cv.md:/app/cv.md
-      - ./config:/app/config
-      - ./.env:/app/.env
-    restart: "no"
 
   # One-shot schema migration — runs `prisma migrate deploy` against the DB
   # before anything that reads/writes the schema starts. Without this, a fresh
@@ -153,13 +118,6 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - MINIO_BUCKET=${MINIO_BUCKET}
-      # DynamoDB Local — internal Docker network URL
-      - DYNAMODB_ENDPOINT=http://dynamodb:8000
-      - DYNAMODB_REGION=${DYNAMODB_REGION:-us-east-1}
-      - DYNAMODB_TABLE_CV=${DYNAMODB_TABLE_CV:-CVs}
-      - DYNAMODB_TABLE_PROFILE=${DYNAMODB_TABLE_PROFILE:-Profiles}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-local}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-local}
     depends_on:
       db:
         condition: service_healthy
@@ -168,8 +126,6 @@ services:
       migrate:
         condition: service_completed_successfully
       minio-init:
-        condition: service_completed_successfully
-      dynamo-init:
         condition: service_completed_successfully
     volumes:
       # Map the necessary data directories so config persists
@@ -237,13 +193,6 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - MINIO_BUCKET=${MINIO_BUCKET}
-      # DynamoDB Local — internal Docker network URL
-      - DYNAMODB_ENDPOINT=http://dynamodb:8000
-      - DYNAMODB_REGION=${DYNAMODB_REGION:-us-east-1}
-      - DYNAMODB_TABLE_CV=${DYNAMODB_TABLE_CV:-CVs}
-      - DYNAMODB_TABLE_PROFILE=${DYNAMODB_TABLE_PROFILE:-Profiles}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-local}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-local}
     depends_on:
       db:
         condition: service_healthy
@@ -252,8 +201,6 @@ services:
       migrate:
         condition: service_completed_successfully
       minio-init:
-        condition: service_completed_successfully
-      dynamo-init:
         condition: service_completed_successfully
     volumes:
       - ./data:/app/data
@@ -265,5 +212,4 @@ services:
 volumes:
   pgdata:
   minio_data:
-  dynamodb_data:
   redis_data:

@@ -36,18 +36,9 @@ docker compose up -d minio minio-init
 open http://localhost:9001  # UI check
 ```
 
-### DynamoDB Won't Connect
+### Profiles Are Empty After Upgrading
 
-**Error:**
-```
-Could not connect to the endpoint URL: http://localhost:8000
-```
-
-**Fix:**
-```bash
-docker compose up -d dynamodb
-npm run dynamo:init
-```
+They were in DynamoDB before and need copying once. See [Moving from DynamoDB](../storage/profiles-and-cvs.md#moving-from-dynamodb).
 
 ## Scan Issues
 
@@ -432,7 +423,6 @@ npm run tracker -- list --json | jq '.'
 ```bash
 docker compose logs postgres    # Postgres
 docker compose logs minio       # MinIO
-docker compose logs dynamodb    # DynamoDB
 docker compose logs -f          # Follow all
 ```
 
@@ -442,7 +432,6 @@ docker compose logs -f          # Follow all
 env | grep CAREER_OPS
 env | grep DATABASE_URL
 env | grep MINIO
-env | grep DYNAMODB
 ```
 
 ### Test Individual Components
@@ -454,8 +443,8 @@ npm run portals -- list
 # Test MinIO
 npm run evaluate:dry -- --limit 1
 
-# Test DynamoDB
-npm run dynamo:cv
+# Print the stored CV
+npm run candidate:cv
 
 # Test LLM
 npm run evaluate -- --dry-run --limit 1

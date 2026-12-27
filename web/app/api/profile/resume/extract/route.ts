@@ -88,8 +88,7 @@ export async function POST() {
     }
     const mergedCv = fillEmpty(currentCv ?? {}, extracted.cv);
 
-    // The AI call above can outlast a delete of this account, and the update commands below
-    // would create PROFILE#<id> and CV#<id> again with nothing to delete them.
+    // The AI call above can outlast a delete of this account: nothing is left to save to then.
     if (!(await userStillExists(userId))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -103,9 +102,8 @@ export async function POST() {
     ]);
 
     // 4. Return fresh data so the UI can refresh
-    // The profile read must see the write just made, or the re-judge below would use the old one.
     const [profile, cv] = await Promise.all([
-      safe(() => getProfile(userId, { consistent: true })),
+      safe(() => getProfile(userId)),
       safe(() => getCV(userId)),
     ]);
 

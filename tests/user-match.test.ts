@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // pinned by tests/scan-cli.characterisation.test.ts; these tests cover what the
 // function adds: its options, and returning a result instead of exiting.
 //
-// Nothing here reaches Postgres, DynamoDB, a browser or the network.
+// Nothing here reaches Postgres, a browser or the network.
 
 const m = vi.hoisted(() => ({
   createMany: vi.fn(),

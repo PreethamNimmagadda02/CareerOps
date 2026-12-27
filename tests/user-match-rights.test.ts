@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Which jobs a user's right to work lets in, with the real matchers. Nothing here reaches
-// Postgres, DynamoDB, a browser or the network.
+// Postgres, a browser or the network.
 
 const m = vi.hoisted(() => ({
   createMany: vi.fn(),

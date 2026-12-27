@@ -1,7 +1,7 @@
 import type { TailoredResume } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres, Redis, DynamoDB or object storage: the store, the CV, the queue,
+// Nothing here reaches Postgres, Redis or object storage: the store, the CV, the queue,
 // the rate limit and the PDF bucket are stand-ins. The truth rules, the view builder and the key
 // layout are the real ones.
 vi.mock("../src/lib/tailored-resume-store.js", () => ({

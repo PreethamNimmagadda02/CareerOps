@@ -387,7 +387,6 @@ Manage title-filter keywords:
 User profile management:
 - **Resume upload** (to MinIO S3)
 - **Profile editor** (target roles, compensation, location, skills)
-- **DynamoDB sync** (save to DynamoDB Profiles table)
 
 ## Styling
 

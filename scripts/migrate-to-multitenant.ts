@@ -8,18 +8,7 @@
  * What this does
  * ──────────────
  *
- * 1. DynamoDB — CV
- *    Old key: PK="CV",         SK="v1"
- *    New key: PK="CV#<userId>", SK="v1"
- *    Action:  read old record → write new record (old record is left in place
- *             until --delete-old is passed, so a rollback is always possible).
- *
- * 2. DynamoDB — Profile
- *    Old key: PK="PROFILE",         SK="v1"
- *    New key: PK="PROFILE#<userId>", SK="v1"
- *    Same action as CV.
- *
- * 3. MinIO — Reports
+ * 1. MinIO — Reports
  *    Old key: <filename>              (e.g. "001-acme-2026-06-22.md")
  *    New key: Reports/<userId>/<filename>
  *    Action:  CopyObject to new key → DeleteObject old key.
@@ -27,7 +16,7 @@
  *    to which user. Filenames not linked to any Application are skipped with a
  *    warning (they can be cleaned up manually).
  *
- * 4. Postgres — Application.reportUrl
+ * 2. Postgres — Application.reportUrl
  *    Old value: <minio>/<bucket>/<filename>
  *    New value: <minio>/<bucket>/Reports/<userId>/<filename>
  *    Action:  recomputes and updates each row.
@@ -36,7 +25,6 @@
  * ─────
  *   npm run db:migrate-multitenant:dry    # preview — no writes
  *   npm run db:migrate-multitenant        # apply
- *   npm run db:migrate-multitenant -- --delete-old   # apply + remove old DynamoDB keys
  */
 
 import "dotenv/config";
@@ -49,16 +37,13 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { DeleteCommand, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 
 import { db } from "../src/lib/db.js";
-import { ddb, TABLE_CV, TABLE_PROFILE } from "../src/lib/dynamo.js";
 import { log } from "../src/lib/logger.js";
 import { resolveOwnerUserId } from "../src/lib/owner.js";
 import { reportObjectUrl } from "../src/lib/minio.js";
 
 const isDry = process.argv.includes("--dry-run");
-const deleteOld = process.argv.includes("--delete-old");
 
 const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 
@@ -73,41 +58,6 @@ function resolveS3(): S3Client {
     credentials: { accessKeyId, secretAccessKey },
     forcePathStyle: true,
   });
-}
-
-// ── DynamoDB helpers ──────────────────────────────────────────────────────────
-
-async function migrateDynamoRecord(
-  table: string,
-  oldPk: string,
-  newPk: string,
-  label: string,
-): Promise<boolean> {
-  // Read old record
-  const res = await ddb.send(new GetCommand({ TableName: table, Key: { PK: oldPk, SK: "v1" } }));
-  if (!res.Item) {
-    log.warn(`  ⚠️  ${label}: no record at PK="${oldPk}" — skipping.`);
-    return false;
-  }
-
-  const { PK: _pk, ...rest } = res.Item;
-  log.info(`  ✏️  ${label}: "${oldPk}" → "${newPk}"`);
-
-  if (!isDry) {
-    // Write new record with user-scoped PK
-    await ddb.send(
-      new PutCommand({ TableName: table, Item: { PK: newPk, SK: "v1", ...rest } }),
-    );
-
-    if (deleteOld) {
-      await ddb.send(
-        new DeleteCommand({ TableName: table, Key: { PK: oldPk, SK: "v1" } }),
-      );
-      log.info(`  🗑  ${label}: deleted old record at PK="${oldPk}"`);
-    }
-  }
-
-  return true;
 }
 
 // ── MinIO helpers ─────────────────────────────────────────────────────────────
@@ -207,24 +157,14 @@ async function migrateResume(s3: S3Client, oldKey: string): Promise<void> {
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  log.info(`🔄 Multi-tenant migration${isDry ? " [DRY RUN]" : ""}${deleteOld ? " [--delete-old]" : ""}`);
+  log.info(`🔄 Multi-tenant migration${isDry ? " [DRY RUN]" : ""}`);
   log.info("");
 
   const userId = await resolveOwnerUserId();
   log.info(`👤 Owner userId: ${userId}`);
   log.info("");
 
-  // ── 1 & 2. DynamoDB ────────────────────────────────────────────────────────
-  log.info("── DynamoDB ──────────────────────────────────────────────────────");
-
-  const [cvMigrated, profileMigrated] = await Promise.all([
-    migrateDynamoRecord(TABLE_CV, "CV", `CV#${userId}`, "CV"),
-    migrateDynamoRecord(TABLE_PROFILE, "PROFILE", `PROFILE#${userId}`, "Profile"),
-  ]);
-
-  log.info("");
-
-  // ── 3. MinIO reports ───────────────────────────────────────────────────────
+  // ── 1. MinIO reports ───────────────────────────────────────────────────────
   log.info("── MinIO reports ─────────────────────────────────────────────────");
 
   let s3: S3Client;
@@ -286,7 +226,7 @@ async function main(): Promise<void> {
       }
     }
 
-    // ── 4. Update Application.reportUrl in Postgres ─────────────────────────
+    // ── 2. Update Application.reportUrl in Postgres ─────────────────────────
     log.info("");
     log.info("── Postgres Application.reportUrl ────────────────────────────────");
 
@@ -314,17 +254,8 @@ async function main(): Promise<void> {
   log.info("");
   log.info(
     `🏁 ${isDry ? "[dry-run] " : ""}` +
-    `DynamoDB: CV=${cvMigrated ? "✓" : "–"}  Profile=${profileMigrated ? "✓" : "–"}  ` +
     `Reports: ${reportsMigrated} migrated.`,
   );
-
-  if (!isDry && !deleteOld) {
-    log.info("");
-    log.info(
-      "ℹ️  Old DynamoDB records (PK=\"CV\", PK=\"PROFILE\") were kept as a rollback safety net.\n" +
-      "   Re-run with --delete-old to remove them once you've verified the migration.",
-    );
-  }
 }
 
 main().catch((err: unknown) => {

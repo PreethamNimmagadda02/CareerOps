@@ -4,8 +4,7 @@ import { defineConfig } from "vitest/config";
  * End-to-end test configuration.
  *
  * Unlike the unit suite (vitest.config.ts), these tests run the REAL library
- * code against the live docker-compose stack: Postgres, MinIO and DynamoDB
- * Local. They are intentionally excluded from `npm test` and run via
+ * code against the live docker-compose stack: Postgres and MinIO. They are intentionally excluded from `npm test` and run via
  * `npm run test:e2e` once `docker compose up -d` is healthy.
  */
 export default defineConfig({

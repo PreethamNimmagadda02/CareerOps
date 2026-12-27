@@ -11,7 +11,7 @@ CareerOps helps you manage a structured job search by automating four core workf
 3. **PDF** — Render a personalized, ATS-parseable CV from an HTML template
 4. **Track** — Manage applications in Postgres; view and edit the pipeline through the CLI or Next.js web dashboard
 
-All data lives in **Postgres** (applications, companies) and **MinIO** (evaluation reports), with optional DynamoDB storage for CV and profile information.
+All data lives in **Postgres** (applications, companies, profiles and CVs) and **MinIO** (evaluation reports, résumé files).
 
 ---
 
@@ -31,7 +31,7 @@ CareerOps/
 ├── prisma/             Database schema (User, Application, Portal, etc.)
 ├── tests/              Vitest unit and e2e tests
 ├── scripts/            Utility scripts: backfill, migrate, validation
-├── docker-compose.yml  Local development services: Postgres, MinIO, DynamoDB
+├── docker-compose.yml  Local development services: Postgres, MinIO, Redis
 │
 ├── modes/              Claude Code workflow files (scan.md, evaluate.md, etc.)
 ├── .github/            GitHub Copilot agents, prompts, instructions
@@ -53,10 +53,10 @@ cp .env.example .env
 # Fill in: OPENCODE_API_KEY or NVIDIA_API_KEY, auth provider secrets (optional for CLI-only usage)
 
 # Start local services
-docker compose up -d  # Postgres, MinIO, DynamoDB
+docker compose up -d  # Postgres, MinIO, Redis
 
 # Run migrations
-npm run db:migrate:multitenant  # If this is the first time
+npm run db:migrate:deploy
 ```
 
 ### 2. Configure Scan Targets
@@ -161,7 +161,7 @@ Next.js app for browsing and managing applications:
 How data is organized and persisted:
 - [Database schema](./storage/schema.md) — Postgres tables and relationships
 - [MinIO integration](./storage/minio.md) — Report storage and retrieval
-- [DynamoDB](./storage/dynamodb.md) — CV and profile storage
+- [Profiles and CVs](./storage/profiles-and-cvs.md) — CV and profile storage
 
 ### [Operations & Maintenance](./operations/overview.md)
 
@@ -281,7 +281,6 @@ Agent files in `/.github/agents/` and prompts in `/.github/prompts/` guide Copil
 
 **Storage services:**
 - `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` — MinIO S3 storage
-- `DYNAMODB_ENDPOINT`, `DYNAMODB_REGION`, `DYNAMODB_TABLE_CV`, `DYNAMODB_TABLE_PROFILE` — DynamoDB
 
 See `.env.example` for all options and defaults.
 

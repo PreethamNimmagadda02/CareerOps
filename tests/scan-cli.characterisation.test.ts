@@ -7,7 +7,7 @@ import { runCli } from "./helpers/run-cli.js";
 // change any of it. Never update these snapshots with `vitest -u`: a
 // difference means the CLI's behaviour changed.
 //
-// Nothing here reaches Postgres, DynamoDB, a browser or the network.
+// Nothing here reaches Postgres, a browser or the network.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
