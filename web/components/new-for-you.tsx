@@ -93,7 +93,7 @@ export function NewForYou() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open the ${item.role} posting at ${item.company}`}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.97]"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.94]"
             >
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
             </a>

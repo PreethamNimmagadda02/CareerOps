@@ -283,7 +283,7 @@ export function Combobox({
           onClick={(e) => e.preventDefault()}
           style={{ maxHeight: place.height, minWidth: `min(${LIST.width}px, calc(100vw - 2rem))` }}
           className={cn(
-            "absolute z-10 w-full overflow-y-auto overscroll-contain rounded-xl border border-border/70 bg-card p-1 shadow-pop",
+            "popover absolute z-10 w-full overflow-y-auto overscroll-contain p-1",
             place.up ? "bottom-full mb-1.5 origin-bottom" : "top-full mt-1.5 origin-top",
             place.right ? "right-0" : "left-0",
             open === "pointer" && "animate-scale-in",
@@ -356,8 +356,8 @@ function Row({
         if (!active && e.pointerType !== "touch") onHover();
       }}
       className={cn(
-        "flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 text-sm text-foreground sm:min-h-9",
-        active && "bg-accent",
+        "flex min-h-10 cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 text-sm text-foreground sm:min-h-9",
+        active && "bg-foreground/[0.08]",
       )}
     >
       {children}

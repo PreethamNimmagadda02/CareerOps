@@ -10,9 +10,37 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // The face of whatever the page is opened on: it is drawn for that screen, it sets its own
+      // letter spacing for each size, and it costs no download. Named faces come before
+      // `system-ui`, which some systems map to a face meant for another script.
       fontFamily: {
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        display: ["var(--font-display)", "var(--font-sans)", "system-ui", "sans-serif"],
+        sans: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI Variable Text"',
+          '"Segoe UI"',
+          "Roboto",
+          '"Helvetica Neue"',
+          '"Noto Sans"',
+          "system-ui",
+          "Arial",
+          "sans-serif",
+          '"Apple Color Emoji"',
+          '"Segoe UI Emoji"',
+        ],
+        // Titles and figures: the same family, in its cut for large sizes where there is one.
+        display: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI Variable Display"',
+          '"Segoe UI"',
+          "Roboto",
+          '"Helvetica Neue"',
+          '"Noto Sans"',
+          "system-ui",
+          "Arial",
+          "sans-serif",
+        ],
         mono: [
           "ui-monospace",
           "SFMono-Regular",
@@ -52,6 +80,8 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // The sliding part of a control: a segment's marker, a switch's knob.
+        thumb: "hsl(var(--thumb))",
         // What a state means (a verdict, a score, a warning). The names are historical.
         ctp: {
           green: "hsl(var(--ctp-green))",
@@ -63,19 +93,28 @@ const config: Config = {
         },
       },
       transitionTimingFunction: {
-        // One deceleration curve for everything that arrives or responds.
+        // A quick deceleration for small things that answer a press.
         out: "cubic-bezier(0.16, 1, 0.3, 1)",
         "in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
+        // A spring without bounce, for what arrives or moves across the screen.
+        spring: "var(--spring)",
       },
       boxShadow: {
         soft: "var(--shadow-soft)",
         lift: "var(--shadow-lift)",
         pop: "var(--shadow-pop)",
+        thumb: "var(--shadow-thumb)",
       },
+      // Corners nest: a panel is rounder than the controls in it, a control than its parts.
       borderRadius: {
+        "2xl": "1.25rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+      },
+      // Every separating line is a hairline: one device pixel, whatever the screen.
+      borderWidth: {
+        DEFAULT: "var(--hairline)",
       },
       keyframes: {
         "accordion-down": {
@@ -90,17 +129,31 @@ const config: Config = {
           from: { opacity: "0" },
           to: { opacity: "1" },
         },
+        "fade-out": {
+          from: { opacity: "1" },
+          to: { opacity: "0" },
+        },
         "fade-in-up": {
           from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        // What floats arrives as a material: it comes into focus as it grows, not just fades.
         "scale-in": {
-          from: { opacity: "0", transform: "scale(0.96)" },
-          to: { opacity: "1", transform: "scale(1)" },
+          from: { opacity: "0", transform: "scale(0.96)", filter: "blur(4px)" },
+          to: { opacity: "1", transform: "scale(1)", filter: "blur(0)" },
         },
         "toast-in": {
-          from: { opacity: "0", transform: "translateY(10px) scale(0.98)" },
-          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+          from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(4px)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
+        },
+        // A dialog, and the way it leaves: back along the path it came by.
+        "sheet-in": {
+          from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(6px)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
+        },
+        "sheet-out": {
+          from: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
+          to: { opacity: "0", transform: "translateY(8px) scale(0.98)", filter: "blur(4px)" },
         },
         "slide-up": {
           from: { opacity: "0", transform: "translateY(14px)" },
@@ -182,9 +235,12 @@ const config: Config = {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "fade-in": "fade-in 0.2s ease-out backwards",
+        "fade-out": "fade-out 0.18s ease-out forwards",
         "fade-in-up": "fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "scale-in": "scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards",
-        "toast-in": "toast-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "toast-in": "toast-in 0.5s var(--spring) backwards",
+        "sheet-in": "sheet-in 0.5s var(--spring) backwards",
+        "sheet-out": "sheet-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
         "slide-up": "slide-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         shimmer: "shimmer 2s linear infinite",
         float: "float 5s ease-in-out infinite",

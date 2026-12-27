@@ -296,8 +296,9 @@ export function Momentum({
           Your progress
         </h2>
 
-        {/* Where you stand */}
-        <div className="flex items-center gap-5 p-5 sm:p-6 lg:pr-8">
+        {/* Where you stand. The first column: no divider before it (the heading above is
+            hidden, and the dividers would count this as the second). */}
+        <div className="flex items-center gap-5 !border-0 p-5 sm:p-6 lg:pr-8">
           <SignalDial
             level={progress.level}
             progress={span > 0 ? (progress.points - progress.levelFloor) / span : 0}
@@ -305,7 +306,7 @@ export function Momentum({
             pulse={gain?.id}
           />
           <div className="min-w-0">
-            <p className="text-lg font-semibold leading-6 tracking-[-0.015em]">
+            <p className="text-lg font-semibold leading-6 tracking-[-0.012em]">
               {progress.levelName}
             </p>
             <p className="relative mt-1 text-sm text-muted-foreground">
@@ -332,7 +333,7 @@ export function Momentum({
             <button
               type="button"
               onClick={() => setMilestonesOpen(true)}
-              className="group -ml-2 mt-2.5 inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[0.8125rem] font-medium transition-[background-color,transform] duration-150 ease-out hover:bg-accent active:scale-[0.97]"
+              className="group -ml-2.5 mt-2.5 inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[0.8125rem] font-medium transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] active:scale-[0.97]"
             >
               Milestones
               <span className="num text-muted-foreground">

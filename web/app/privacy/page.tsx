@@ -41,7 +41,7 @@ export default function PrivacyPage() {
       </Link>
 
       <header className="enter space-y-3 pt-4">
-        <h1 className="font-display text-4xl font-semibold tracking-[-0.03em]">Privacy</h1>
+        <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-[-0.018em]">Privacy</h1>
         <p className="text-muted-foreground">
           {`How CareerOps handles your data. Updated ${PRIVACY_UPDATED}.`}
         </p>
@@ -206,7 +206,7 @@ const CODE = "rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.8125rem]";
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3 border-t border-border/70 pt-8 text-[0.9375rem] leading-relaxed">
-      <h2 className="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
+      <h2 className="h-title">{title}</h2>
       {children}
     </section>
   );

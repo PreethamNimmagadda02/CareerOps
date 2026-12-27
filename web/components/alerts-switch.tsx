@@ -49,20 +49,20 @@ export function AlertsSwitch({
         onClick={() => {
           if (!saving) onChange(!enabled);
         }}
-        className="-ml-2 inline-flex min-h-[44px] shrink-0 select-none items-center gap-3 self-start rounded-lg px-2 text-sm font-medium text-foreground transition-[background-color,transform,opacity] duration-150 ease-out hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card active:scale-[0.97] aria-disabled:pointer-events-none aria-disabled:opacity-60 sm:ml-0 sm:self-center"
+        className="-ml-2 inline-flex min-h-[44px] shrink-0 select-none items-center gap-3 self-start rounded-full px-2 text-sm font-medium text-foreground transition-[background-color,transform,opacity] duration-150 ease-out hover:bg-foreground/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card active:scale-[0.97] aria-disabled:pointer-events-none aria-disabled:opacity-60 sm:ml-0 sm:self-center"
       >
-        {/* Off is an outline with a grey knob, on is filled: told apart without the colour. */}
+        {/* A knob that crosses the track, and the word beside it: told apart without the colour. */}
         <span
           aria-hidden="true"
           className={cn(
-            "relative inline-block h-6 w-11 shrink-0 rounded-full border transition-[background-color,border-color] duration-200 ease-out motion-reduce:transition-none",
-            enabled ? "border-primary bg-primary" : "border-input bg-muted",
+            "relative inline-block h-[1.625rem] w-[2.75rem] shrink-0 rounded-full transition-colors duration-200 ease-out motion-reduce:transition-none",
+            enabled ? "bg-primary" : "bg-input",
           )}
         >
           <span
             className={cn(
-              "absolute left-[3px] top-[3px] h-4 w-4 rounded-full transition-[transform,background-color] duration-200 ease-out motion-reduce:transition-none",
-              enabled ? "translate-x-5 bg-primary-foreground" : "bg-muted-foreground",
+              "absolute left-0.5 top-0.5 h-[1.375rem] w-[1.375rem] rounded-full bg-white shadow-thumb transition-transform duration-500 ease-spring motion-reduce:transition-none",
+              enabled && "translate-x-[1.125rem]",
             )}
           />
         </span>

@@ -844,7 +844,7 @@ export function ProfileView() {
       <div className="enter">
         <Link
           href="/"
-          className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.97]"
+          className="-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.97]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to your pipeline
         </Link>

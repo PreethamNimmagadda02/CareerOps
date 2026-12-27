@@ -56,7 +56,7 @@ export default async function LoginPage({
                 </p>
               )}
               <h1
-                className="enter max-w-[15ch] font-display text-[2.5rem] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-[3.5rem]"
+                className="enter h-display max-w-[15ch]"
                 style={order(1)}
               >
                 Your next role, <span className="brand-text">hunted and evaluated</span> for you.

@@ -4,28 +4,37 @@
 
 @layer base {
   :root {
-    /* CareerOps, light. A quiet instrument: near-white surfaces with a faint
-       cool tint, ink text, and one signal colour (teal) kept for the primary
-       action, the current selection and the user's own progress. Every text
-       colour here reads at 4.5:1 or better on every surface below. */
-    --background: 180 14% 98%;
-    --foreground: 195 32% 9%;
+    /* CareerOps, light. Quiet neutral greys with white panels set on them, ink text, and one
+       tint (teal) kept for the primary action, the current selection and the user's own
+       progress. Every text colour here reads at 4.5:1 or better on every surface below. */
+    --background: 240 11% 96%;
+    --foreground: 240 3% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 195 32% 9%;
+    --card-foreground: 240 3% 11%;
     --primary: 174 72% 25%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 180 10% 95%;
-    --secondary-foreground: 195 32% 11%;
-    --muted: 180 10% 95%;
-    --muted-foreground: 195 9% 37%;
-    --accent: 180 10% 92.5%;
-    --accent-foreground: 195 32% 11%;
+    --secondary: 240 9% 92.5%;
+    --secondary-foreground: 240 3% 11%;
+    --muted: 240 9% 92.5%;
+    --muted-foreground: 240 3% 39%;
+    --accent: 240 8% 89.5%;
+    --accent-foreground: 240 3% 11%;
     --destructive: 352 68% 42%;
     --destructive-foreground: 0 0% 100%;
-    --border: 186 12% 89%;
-    --input: 186 12% 82%;
+    --border: 240 6% 87%;
+    --input: 240 5% 78%;
     --ring: 174 72% 25%;
     --radius: 0.75rem;
+
+    /* A menu, a list of suggestions, a toast: what floats over the page. */
+    --popover: 0 0% 100%;
+    --popover-alpha: 0.82;
+    /* The part of a control that slides: a segment's marker, a switch's knob. */
+    --thumb: 0 0% 100%;
+    /* How see-through the header is once the page scrolls under it. */
+    --chrome-alpha: 0.72;
+    /* The width of a separating line: one device pixel, set below for sharp screens. */
+    --hairline: 1px;
 
     /* The logo tile's two stops. Nothing else is a gradient. */
     --brand-from: 174 70% 30%;
@@ -40,39 +49,46 @@
     --ctp-sky: 195 80% 29%;
     --ctp-mauve: 265 50% 48%;
 
-    /* Shadows take the ink's hue, so depth never reads as grey smoke. */
-    --shadow: 195 40% 12%;
-    --shadow-soft: 0 1px 2px hsl(var(--shadow) / 0.05), 0 1px 1px hsl(var(--shadow) / 0.03);
+    /* Depth is soft and wide: the larger the surface, the deeper its shadow. */
+    --shadow-soft: 0 1px 2px hsl(0 0% 0% / 0.04), 0 1px 1px hsl(0 0% 0% / 0.02);
     --shadow-lift:
-      0 6px 16px -6px hsl(var(--shadow) / 0.12), 0 2px 4px -2px hsl(var(--shadow) / 0.06);
+      0 12px 28px -12px hsl(0 0% 0% / 0.16), 0 2px 6px -2px hsl(0 0% 0% / 0.06);
     --shadow-pop:
-      0 24px 48px -16px hsl(var(--shadow) / 0.22), 0 6px 14px -6px hsl(var(--shadow) / 0.1);
+      0 24px 64px -20px hsl(0 0% 0% / 0.32), 0 8px 20px -8px hsl(0 0% 0% / 0.12);
+    --shadow-thumb: 0 3px 8px hsl(0 0% 0% / 0.12), 0 1px 1px hsl(0 0% 0% / 0.05);
 
-    /* One deceleration curve for arrivals, one for things that move across the screen. */
+    /* A quick deceleration for small things that answer a press; a spring without bounce for
+       things that arrive or move across the screen (its curve is set below, where supported). */
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+    --spring: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dark {
-    /* CareerOps, dark. The same instrument at night: deep ink surfaces that
-       lean toward the signal colour, and a brighter teal that carries dark text. */
-    --background: 195 24% 6%;
-    --foreground: 170 14% 93%;
-    --card: 195 20% 8.5%;
-    --card-foreground: 170 14% 93%;
+    /* CareerOps, dark. Black, with panels a step lighter the nearer they are: there is little
+       for a shadow to fall on here, so lightness says what is in front. */
+    --background: 0 0% 0%;
+    --foreground: 240 11% 96%;
+    --card: 240 3% 11%;
+    --card-foreground: 240 11% 96%;
     --primary: 172 60% 48%;
     --primary-foreground: 174 60% 6%;
-    --secondary: 195 15% 12%;
-    --secondary-foreground: 170 14% 93%;
-    --muted: 195 15% 12%;
-    --muted-foreground: 185 8% 65%;
-    --accent: 195 13% 15.5%;
-    --accent-foreground: 170 14% 93%;
+    --secondary: 240 3% 17%;
+    --secondary-foreground: 240 11% 96%;
+    --muted: 240 3% 17%;
+    --muted-foreground: 240 4% 66%;
+    --accent: 240 3% 22%;
+    --accent-foreground: 240 11% 96%;
     --destructive: 352 80% 70%;
-    --destructive-foreground: 195 24% 6%;
-    --border: 195 12% 15%;
-    --input: 195 12% 22%;
+    --destructive-foreground: 0 0% 4%;
+    --border: 240 3% 19%;
+    --input: 240 3% 29%;
     --ring: 172 60% 48%;
+
+    --popover: 240 3% 15%;
+    --popover-alpha: 0.86;
+    --thumb: 240 3% 27%;
+    --chrome-alpha: 0.7;
 
     --brand-from: 173 62% 40%;
     --brand-to: 187 66% 42%;
@@ -84,12 +100,54 @@
     --ctp-sky: 192 65% 60%;
     --ctp-mauve: 265 70% 78%;
 
-    --shadow: 195 60% 2%;
-    --shadow-soft: 0 1px 2px hsl(var(--shadow) / 0.4);
-    --shadow-lift:
-      0 8px 20px -8px hsl(var(--shadow) / 0.7), 0 2px 4px -2px hsl(var(--shadow) / 0.5);
+    /* The inset line is light catching the top edge of whatever floats. */
+    --shadow-soft: 0 1px 2px hsl(0 0% 0% / 0.5);
+    --shadow-lift: 0 14px 32px -12px hsl(0 0% 0% / 0.8), 0 2px 6px -2px hsl(0 0% 0% / 0.6);
     --shadow-pop:
-      0 28px 56px -16px hsl(var(--shadow) / 0.85), 0 8px 16px -8px hsl(var(--shadow) / 0.6);
+      0 28px 72px -16px hsl(0 0% 0% / 0.9), 0 8px 20px -8px hsl(0 0% 0% / 0.7),
+      inset 0 0.5px 0 hsl(0 0% 100% / 0.1);
+    --shadow-thumb: 0 3px 8px hsl(0 0% 0% / 0.4), inset 0 0.5px 0 hsl(0 0% 100% / 0.14);
+  }
+
+  /* On a sharp screen a line is half a point wide, and a little darker so it still shows. */
+  @media (min-resolution: 2dppx) {
+    :root {
+      --hairline: 0.5px;
+      --border: 240 4% 80%;
+      --input: 240 4% 69%;
+    }
+    .dark {
+      --border: 240 3% 25%;
+      --input: 240 3% 36%;
+    }
+  }
+
+  /* A critically damped spring, sampled: fast off the mark, no overshoot, a long soft landing.
+     Its length is about 1.6 times the time it seems to take. */
+  @supports (transition-timing-function: linear(0, 1)) {
+    :root {
+      --spring: linear(
+        0,
+        0.0175 2%,
+        0.0616 4%,
+        0.1219 6%,
+        0.1912 8%,
+        0.2642 10%,
+        0.3732 13%,
+        0.4751 16%,
+        0.594 20%,
+        0.6916 24%,
+        0.7689 28%,
+        0.8414 33%,
+        0.8926 38%,
+        0.9337 44%,
+        0.9596 50%,
+        0.9794 58%,
+        0.9913 68%,
+        0.997 80%,
+        1
+      );
+    }
   }
 }
 
@@ -99,9 +157,18 @@
   }
   html {
     scrollbar-gutter: stable;
+    transition: background-color 200ms ease-out;
     scroll-behavior: smooth;
     /* Keeps the sticky header off a heading that a link jumps to. */
     scroll-padding-top: 5rem;
+  }
+  /* The page keeps a strip clear for its scrollbar, which a dialog's dimming does not reach:
+     while one is open the strip takes the dimmed colour itself. */
+  html[data-dimmed] {
+    background-color: color-mix(in srgb, black 30%, hsl(var(--background)));
+  }
+  html.dark[data-dimmed] {
+    background-color: color-mix(in srgb, black 60%, hsl(var(--background)));
   }
   body {
     @apply bg-background text-foreground;
@@ -111,6 +178,9 @@
       "calt" 1;
     text-rendering: optimizeLegibility;
     caret-color: hsl(var(--primary));
+    /* The system face draws its own bold and italic; a faked one is never used. */
+    font-synthesis: none;
+    -webkit-tap-highlight-color: transparent;
   }
   h1,
   h2,
@@ -151,37 +221,47 @@
 
 @layer components {
   /* ── Type ─────────────────────────────────────────────────────────────── */
+  /* Letters are set closer as they grow and lines closer with them: a size and its spacing
+     are chosen together, never one spacing for every size. */
+  /* The headline of the first page a visitor sees. */
+  .h-display {
+    @apply font-display text-[2.5rem] font-bold leading-[1.05] tracking-[-0.018em] sm:text-[3.5rem] sm:leading-[1.03] sm:tracking-[-0.022em];
+  }
   /* The one title a page has. */
   .h-page {
-    @apply font-display text-[1.75rem] font-semibold leading-9 tracking-[-0.025em];
+    @apply font-display text-[1.75rem] font-bold leading-[1.15] tracking-[-0.014em] sm:text-[2rem] sm:leading-[1.125] sm:tracking-[-0.016em];
+  }
+  /* The title of a group of parts: a table, a panel that stands alone. */
+  .h-title {
+    @apply font-display text-xl font-semibold leading-7 tracking-[-0.01em];
   }
   /* The title of a part of a page. */
   .h-section {
-    @apply text-[0.9375rem] font-semibold leading-6 tracking-[-0.01em];
+    @apply text-[0.9375rem] font-semibold leading-6 tracking-[-0.004em];
   }
   /* A small name for a value or a control: sentence case, never capitals. */
   .label {
     @apply text-xs font-medium text-muted-foreground;
   }
-  /* A number that is read as a figure: the display face, digits of equal width. */
+  /* A number that is read as a figure: digits of equal width. */
   .num {
-    @apply font-display tabular-nums tracking-[-0.02em];
+    @apply font-display tabular-nums tracking-[-0.006em];
   }
 
   /* ── Surfaces ─────────────────────────────────────────────────────────── */
-  /* A quiet panel: one hairline, no stacked borders inside it. */
+  /* A quiet panel: a white sheet on the grey page, one hairline, no stacked borders inside. */
   .surface {
-    @apply rounded-2xl border border-border/70 bg-card;
+    @apply rounded-2xl border border-border/60 bg-card;
     box-shadow: var(--shadow-soft);
   }
   /* A text box, a select or a textarea. */
   .field {
-    @apply w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply w-full rounded-md border border-input bg-card px-3 py-2 text-sm text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   /* A small tag: a skill, a keyword, a place. */
   .chip {
-    @apply inline-flex min-h-7 items-center gap-1 rounded-lg bg-muted px-2.5 py-0.5 text-[0.8125rem] font-medium text-foreground;
+    @apply inline-flex min-h-7 items-center gap-1 rounded-full bg-muted px-3 py-0.5 text-[0.8125rem] font-medium text-foreground;
   }
   /* A message set into the page: plain, a caution, or something that went wrong. */
   .notice {
@@ -198,12 +278,68 @@
   .brand-text {
     color: hsl(var(--primary));
   }
-  /* Frosted chrome: the sticky header, which the page scrolls under. */
+
+  /* ── Materials ────────────────────────────────────────────────────────── */
+  /* Frosted chrome that the page scrolls under: it lets the colour behind it through, so the
+     bar belongs to the page instead of sitting on it as a strip. */
   .glass {
-    background-color: hsl(var(--background) / 0.8);
-    backdrop-filter: blur(14px) saturate(1.3);
-    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    background-color: hsl(var(--background) / var(--chrome-alpha));
+    backdrop-filter: saturate(1.8) blur(20px);
+    -webkit-backdrop-filter: saturate(1.8) blur(20px);
   }
+  /* A sticky bar with an edge only while something is under it. At rest it is part of the
+     page; once content scrolls beneath, it frosts over and a hairline marks where they meet.
+     `data-edge` is set by `useScrollEdge`. */
+  .chrome {
+    background-color: hsl(var(--background) / 0);
+    backdrop-filter: saturate(1.8) blur(20px);
+    -webkit-backdrop-filter: saturate(1.8) blur(20px);
+    transition: background-color 220ms ease;
+  }
+  .chrome::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: var(--hairline);
+    background: hsl(var(--foreground) / 0.16);
+    opacity: 0;
+    transition: opacity 220ms ease;
+    pointer-events: none;
+  }
+  .chrome[data-edge="true"] {
+    background-color: hsl(var(--background) / var(--chrome-alpha));
+  }
+  .chrome[data-edge="true"]::after {
+    opacity: 1;
+  }
+  /* A bar that floats once it sticks (the profile's tabs): nothing at rest, then a frosted
+     capsule with its own edge and shadow over what scrolls beneath it. */
+  .float-bar {
+    border: var(--hairline) solid transparent;
+    background-color: hsl(var(--popover) / 0);
+    transition:
+      background-color 220ms ease,
+      border-color 220ms ease,
+      box-shadow 220ms ease;
+  }
+  .float-bar[data-edge="true"] {
+    border-color: hsl(var(--foreground) / 0.1);
+    background-color: hsl(var(--popover) / var(--popover-alpha));
+    backdrop-filter: saturate(1.8) blur(24px);
+    -webkit-backdrop-filter: saturate(1.8) blur(24px);
+    box-shadow: var(--shadow-lift);
+  }
+  /* What floats over the page (a menu, a list of suggestions, a toast): a thicker material
+     than the header, with the deepest shadow, so it reads as nearest. */
+  .popover {
+    @apply rounded-[0.875rem] border border-foreground/10 text-foreground;
+    background-color: hsl(var(--popover) / var(--popover-alpha));
+    backdrop-filter: saturate(1.8) blur(28px);
+    -webkit-backdrop-filter: saturate(1.8) blur(28px);
+    box-shadow: var(--shadow-pop);
+  }
+
   /* The logo's radar rings, drawn large and faint behind a hero or an empty state. */
   .bg-rings {
     background-image: repeating-radial-gradient(
@@ -230,8 +366,8 @@
      "backwards", not "both": once it has arrived it must hold no transform or filter, or a
      dialog inside it would be positioned against it instead of the window. */
   .enter {
-    animation: enter 520ms var(--ease-out) backwards;
-    animation-delay: calc(var(--i, 0) * 55ms);
+    animation: enter 560ms var(--spring) backwards;
+    animation-delay: calc(var(--i, 0) * 50ms);
   }
   /* Opens a panel's height without measuring it: the child must have min-height 0.
      "backwards" here too: a finished animation that still holds an opacity keeps the panel a
@@ -246,11 +382,71 @@
   }
 }
 
+/* A phone zooms the page when a text box with small type takes the focus. At the size it
+   reads comfortably, it stays where it is. */
+@media (pointer: coarse) {
+  .field {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+}
+
+/* Someone who asked for less see-through gets solid bars and menus: nothing shows through. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .chrome,
+  .chrome[data-edge="true"] {
+    background-color: hsl(var(--background));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .popover,
+  .float-bar[data-edge="true"] {
+    background-color: hsl(var(--popover));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Someone who asked for more contrast gets solid surfaces, lines that are plain to see, and
+   darker secondary text. */
+@media (prefers-contrast: more) {
+  :root {
+    --hairline: 1px;
+    --border: 240 4% 46%;
+    --input: 240 4% 36%;
+    --muted-foreground: 240 3% 26%;
+  }
+  .dark {
+    --border: 240 3% 62%;
+    --input: 240 3% 72%;
+    --muted-foreground: 240 4% 84%;
+  }
+  .glass,
+  .chrome,
+  .chrome[data-edge="true"] {
+    background-color: hsl(var(--background));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .chrome::after {
+    opacity: 1;
+    background: hsl(var(--foreground) / 0.6);
+  }
+  .popover,
+  .float-bar[data-edge="true"] {
+    background-color: hsl(var(--popover));
+    border-color: hsl(var(--foreground) / 0.6);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 @keyframes enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
-    filter: blur(3px);
+    transform: translateY(10px);
+    filter: blur(4px);
   }
   to {
     opacity: 1;
@@ -285,8 +481,12 @@
   .animate-ticker-in,
   .animate-blip-in,
   .animate-pop,
+  .animate-sheet-in,
   .animate-rise-out {
     animation: fade-in 200ms ease-out backwards !important;
+  }
+  .animate-sheet-out {
+    animation: fade-out 160ms ease-out forwards !important;
   }
   .animate-float,
   .animate-pulse-dot,
@@ -308,7 +508,7 @@
 
 /* Markdown report rendering */
 .markdown-body h1 {
-  @apply mb-3 mt-6 font-display text-2xl font-semibold tracking-[-0.02em] text-foreground;
+  @apply mb-3 mt-6 font-display text-2xl font-bold leading-8 tracking-[-0.016em] text-foreground;
 }
 .markdown-body h2 {
   @apply mb-2 mt-6 border-b border-border/70 pb-1.5 text-lg font-semibold tracking-[-0.01em] text-foreground;

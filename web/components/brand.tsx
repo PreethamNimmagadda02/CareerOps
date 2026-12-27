@@ -83,7 +83,7 @@ export function Wordmark({
     <div className={cn("flex items-center gap-2.5", className)}>
       <Logo className={cn(mark, markClassName)} />
       <div className="leading-tight">
-        <span className={cn("font-display font-semibold tracking-[-0.03em]", text)}>
+        <span className={cn("font-display font-semibold tracking-[-0.022em]", text)}>
           Career<span className="brand-text">Ops</span>
         </span>
         {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}

@@ -38,9 +38,9 @@ export function useToast(): ToastContextValue {
 }
 
 const VARIANT_META: Record<ToastVariant, { icon: React.ComponentType<{ className?: string }>; color: string; ring: string }> = {
-  success: { icon: CheckCircle2, color: "text-primary", ring: "border-border/70" },
+  success: { icon: CheckCircle2, color: "text-primary", ring: "" },
   error: { icon: AlertCircle, color: "text-ctp-red", ring: "border-ctp-red/40" },
-  info: { icon: Info, color: "text-muted-foreground", ring: "border-border/70" },
+  info: { icon: Info, color: "text-muted-foreground", ring: "" },
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -91,7 +91,7 @@ function ToastCard({ toast, onClose }: { toast: ToastItem; onClose: () => void }
     <div
       role="status"
       className={cn(
-        "pointer-events-auto flex w-full max-w-sm animate-toast-in items-start gap-3 rounded-xl border bg-card p-3.5 shadow-pop",
+        "popover pointer-events-auto flex w-full max-w-sm origin-bottom animate-toast-in items-start gap-3 rounded-2xl p-3.5",
         meta.ring,
       )}
     >
@@ -104,7 +104,7 @@ function ToastCard({ toast, onClose }: { toast: ToastItem; onClose: () => void }
       </div>
       <button
         onClick={onClose}
-        className="-mr-1 -mt-1 rounded-md p-1 text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+        className="-mr-1 -mt-1 rounded-full p-1 text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.08] hover:text-foreground active:scale-[0.92]"
         aria-label="Dismiss"
       >
         <X className="h-4 w-4" />
