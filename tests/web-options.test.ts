@@ -15,8 +15,13 @@ import {
   workCountryList,
   yearList,
 } from "../web/lib/options/built-in.ts";
-import { WELL_KNOWN_EMPLOYERS } from "../web/lib/options/common.ts";
-import { isListName, searchList, type ListName } from "../web/lib/options/lists.ts";
+import {
+  COMMON_SKILLS,
+  SKILL_CATEGORIES,
+  SKILL_GROUPS,
+  WELL_KNOWN_EMPLOYERS,
+} from "../web/lib/options/common.ts";
+import { isListName, searchList, searchSkills, type ListName } from "../web/lib/options/lists.ts";
 import {
   findOptions,
   isOption,
@@ -25,6 +30,7 @@ import {
   type Option,
 } from "../web/lib/options/match.ts";
 import { allPlaces, findPlaces } from "../web/lib/options/places.ts";
+import { readSkillGroup, skillGroupOf } from "../web/lib/options/skill-headings.ts";
 import { avoidOptions, titleOptions } from "../web/lib/options/title-search.ts";
 import { COMMON_TITLES, TO_AVOID } from "../web/lib/options/titles.ts";
 import { findZones } from "../web/lib/options/zones.ts";
@@ -459,5 +465,120 @@ describe("text left in a box of chips when the form is saved", () => {
     expect(withTyped(list, "   ")).toBe(list);
     expect(withTyped(list, undefined)).toBe(list);
     expect(withTyped(list, "python")).toBe(list);
+  });
+});
+
+describe("the skills a group's heading asks for", () => {
+  const under = (heading: string, typed = "", items: string[] = []) =>
+    values(searchSkills(typed, readSkillGroup(skillGroupOf(heading, items, isLanguage))));
+  const isLanguage = (item: string) => languageList().some(({ value }) => value === item);
+
+  it.each([
+    ["Programming Languages", ["Python", "JavaScript"]],
+    ["Languages", ["Python", "JavaScript"]],
+    ["Frameworks & Libraries", ["React", "Node.js"]],
+    ["Front-end Development", ["React", "JavaScript"]],
+    ["Backend", ["Node.js", "Python"]],
+    ["Databases", ["SQL", "PostgreSQL"]],
+    ["Cloud & DevOps", ["AWS", "Microsoft Azure"]],
+    ["CI/CD", ["AWS", "Microsoft Azure"]],
+    ["Observability", ["AWS", "Microsoft Azure"]],
+    ["Cloud & infra", ["AWS", "Microsoft Azure"]],
+    ["AI/ML", ["Machine Learning", "Deep Learning"]],
+    ["Data & Analytics", ["SQL", "Python"]],
+    ["Developer Tools", ["Git", "GitHub"]],
+    ["Design Tools", ["Figma", "Sketch"]],
+    ["Software Testing", ["Unit Testing", "Test Automation"]],
+    ["Soft Skills", ["Communication", "Leadership"]],
+    ["Project Management", ["Project Management", "Agile"]],
+    ["Accounting", ["Accounting", "Bookkeeping"]],
+    ["Clinical Skills", ["Patient Care", "Nursing"]],
+    ["Spoken Languages", ["English", "Spanish"]],
+    ["Certifications", ["AWS Certified Cloud Practitioner"]],
+  ])("%s opens on %j", (heading, expected) => {
+    expect(under(heading).slice(0, expected.length)).toEqual(expected);
+  });
+
+  it("gives each part of a heading its share, in the heading's order", () => {
+    const both = under("Databases and Cloud");
+    expect(both[0]).toBe("SQL");
+    expect(both).toContain("AWS");
+    expect(both.indexOf("PostgreSQL")).toBeLessThan(both.indexOf("AWS"));
+    expect(under("Cloud / Databases")[0]).toBe("AWS");
+  });
+
+  it("knows every heading the category box suggests but the ones that say nothing", () => {
+    const unknown = values(SKILL_CATEGORIES).filter((heading) => skillGroupOf(heading) === "");
+    expect(unknown).toEqual(["Core Skills", "Other"]);
+  });
+
+  it("opens on one of every kind in turn when nothing says what the group is for", () => {
+    const kinds = new Set(COMMON_SKILLS.map(({ detail }) => detail)).size;
+    for (const heading of ["", "Core Skills", "Other", "Kenntnisse"]) {
+      expect(skillGroupOf(heading)).toBe("");
+      const first = searchSkills("", []).slice(0, kinds);
+      expect(new Set(first.map(({ detail }) => detail)).size, heading).toBe(kinds);
+    }
+    // A skill no list knows says nothing either.
+    expect(searchSkills("", [], ["Zorbing"])).toEqual(searchSkills("", []));
+  });
+
+  it("goes by the skills already in the group when its heading doesn't say", () => {
+    const kindsLike = (...items: string[]) =>
+      searchSkills("", [], items)
+        .slice(0, 5)
+        .map(({ detail }) => detail);
+    expect(new Set(kindsLike("Prometheus", "grafana", "K8s"))).toEqual(
+      new Set(["Cloud and DevOps"]),
+    );
+    expect(new Set(kindsLike("Patient Care", "Nursing"))).toEqual(new Set(["Health and science"]));
+    // The kind with the most comes first, whatever the order they were added in.
+    const mixed = searchSkills("", [], ["Python", "PostgreSQL", "MySQL"]);
+    expect(mixed[0]?.detail).toBe("Database");
+    expect(mixed.map(({ detail }) => detail)).toContain("Programming language");
+    expect(searchSkills("s", [], ["PostgreSQL"])[0]?.detail).toBe("Database");
+    // What the heading says wins.
+    expect(searchSkills("", ["people"], ["Python"])[0]?.value).toBe("Communication");
+  });
+
+  it("puts the group's own first as the user types, and still finds the others", () => {
+    expect(under("Databases", "s").slice(0, 3)).toEqual(["SQL", "SQLite", "Supabase"]);
+    expect(under("Databases", "s")).toContain("Swift");
+    expect(under("Databases", "python")[0]).toBe("Python");
+    expect(under("Clinical Skills", "epic")[0]).toBe("Epic Systems");
+    // What is typed in full still wins over a skill of the group that only starts so.
+    expect(under("Cloud", "c")[0]).toBe("C");
+  });
+
+  it('reads a bare "Languages" by what is in it', () => {
+    expect(under("Languages", "", ["Hindi"])[0]).toBe("English");
+    expect(under("Languages", "", ["Go"])[0]).toBe("Python");
+    expect(under("Programming Languages", "", ["Hindi"])[0]).toBe("Python");
+  });
+
+  it("lists nothing twice and takes no kind it doesn't know", () => {
+    for (const heading of ["", ...values(SKILL_CATEGORIES)]) {
+      for (const typed of ["", "a", "fren"]) {
+        const keys = under(heading, typed).map(searchKey);
+        expect(new Set(keys).size, `${heading}/${typed}`).toBe(keys.length);
+        expect(keys.length).toBeLessThanOrEqual(MAX_SHOWN);
+      }
+    }
+    expect(readSkillGroup("databases,nope,__proto__,,cloud,databases")).toEqual([
+      "databases",
+      "cloud",
+    ]);
+    expect(searchSkills("…", ["databases"])).toEqual([]);
+  });
+
+  it("names only skills the list has", () => {
+    const named = Object.values(SKILL_GROUPS).flatMap((rows) =>
+      rows.flatMap((row) => row.split("; ")),
+    );
+    for (const name of named.filter((part) => !part.startsWith("@"))) {
+      expect(searchList("skills", name)[0]?.value, name).toBe(name);
+    }
+    const kinds = new Set(named.filter((part) => part.startsWith("@")));
+    for (const { detail } of COMMON_SKILLS) expect(kinds, detail).toContain(`@${detail}`);
   });
 });

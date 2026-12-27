@@ -4,6 +4,7 @@
  * are far longer. One entry a line: the name, then other names it is found by.
  */
 import type { Option } from "./match";
+import type { SkillGroupId } from "./skill-headings";
 
 /** Each line of `text` as an option: "SQL|Structured Query Language". */
 const entries = (detail: string, text: string): Option[] =>
@@ -78,6 +79,108 @@ export const COMMON_SKILLS: readonly Option[] = [
     `Patient Care; Nursing; Clinical Research; Electronic Health Records|EHR|EMR; Medical Coding; Medical Billing; Medical Terminology; First Aid; CPR; Basic Life Support|BLS; Phlebotomy; Pharmacology; Infection Control; Good Clinical Practice|GCP; GMP|Good Manufacturing Practice; Pharmacovigilance; Regulatory Affairs; Laboratory Techniques; PCR; HPLC; Cell Culture; Microbiology; Molecular Biology; Bioinformatics; Biostatistics; Data Collection; Counseling; Physiotherapy; Nutrition`,
   ),
 ];
+
+/**
+ * The skills each kind of group (`skill-headings.ts`) lists first. A row is a list of its own, and
+ * a kind with several gives a share of each: names from `COMMON_SKILLS`, and with "@" every skill
+ * of a kind, those of the public list after the common ones.
+ */
+export const SKILL_GROUPS: Readonly<Record<SkillGroupId, readonly string[]>> = {
+  // Two lists of their own: `lists.ts` puts them in.
+  spoken: [],
+  certificates: [],
+  languages: ["@Programming language; @Programming"],
+  frameworks: ["@Framework or library; @Web development"],
+  frontend: [
+    "React; JavaScript; TypeScript; HTML; CSS; Next.js; Angular; Vue.js; Svelte; Redux; Tailwind CSS; Bootstrap; Sass; jQuery; Webpack; Vite; Nuxt; Remix; Astro; D3.js; Three.js; GraphQL; REST APIs; WebSockets; Accessibility; Figma; Jest; Cypress; Playwright; @Web development",
+  ],
+  backend: [
+    "Node.js; Python; Java; Go; C#; PHP; Ruby; Express.js; NestJS; Django; Flask; FastAPI; Spring Boot; Spring Framework; Hibernate; .NET; ASP.NET Core; Ruby on Rails; Laravel; REST APIs; GraphQL; gRPC; Microservices; API Design; PostgreSQL; MySQL; MongoDB; Redis; Apache Kafka; Docker; Prisma; WebSockets; Serverless; Rust; Kotlin; Scala; Elixir; @Framework or library",
+  ],
+  web: [
+    "React; JavaScript; TypeScript; HTML; CSS; Next.js; Angular; Vue.js; Svelte; Redux; Tailwind CSS; Bootstrap; Sass; jQuery; Webpack; Vite; WordPress",
+    "Node.js; Express.js; NestJS; Django; Flask; FastAPI; Spring Boot; ASP.NET Core; Ruby on Rails; Laravel; PHP; REST APIs; GraphQL; PostgreSQL; MySQL; MongoDB; Redis; Docker; @Web development",
+  ],
+  mobile: [
+    "Swift; Kotlin; React Native; Flutter; SwiftUI; Jetpack Compose; Objective-C; Java; Dart; Android Studio; Xcode; Firebase; SQLite; Appium; REST APIs; GraphQL; Unity",
+  ],
+  databases: ["SQL; @Database"],
+  cloud: ["@Cloud and DevOps; @Configuration management; @Cloud-based management"],
+  systems: [
+    "Linux; Unix; Windows Server; Bash; PowerShell; Active Directory; VMware; @Operating system",
+  ],
+  networking: [
+    "Networking; Network Security; Wireshark; Nginx; Cloudflare; VMware; Windows Server; Active Directory; Linux; @Network monitoring",
+  ],
+  architecture: [
+    "System Design; Microservices; Distributed Systems; Event-Driven Architecture; Domain-Driven Design; Design Patterns; API Design; Database Design; Data Modeling; REST APIs; GraphQL; gRPC; Serverless; Apache Kafka; Object-Oriented Programming; Functional Programming",
+  ],
+  basics: [
+    "Data Structures; Algorithms; Object-Oriented Programming; Design Patterns; System Design; Distributed Systems; Functional Programming; Database Design; Networking; Linux; API Design; Statistics",
+  ],
+  ai: [
+    "Machine Learning; Deep Learning; Artificial Intelligence; Generative AI; Large Language Models; Natural Language Processing; Computer Vision; PyTorch; TensorFlow; Keras; scikit-learn; Python; Pandas; NumPy; Hugging Face; LangChain; LlamaIndex; Retrieval-Augmented Generation; Prompt Engineering; OpenAI API; MLOps; MLflow; Reinforcement Learning; OpenCV; Jupyter; Statistics; @Data and AI",
+  ],
+  data: [
+    "SQL; Python; Data Analysis; Data Visualization; Microsoft Excel; Power BI; Tableau; Looker; R; Statistics; Pandas; NumPy; ETL; Data Modeling; Data Warehousing; Data Engineering; Snowflake; BigQuery; Databricks; Apache Spark; Apache Airflow; dbt; A/B Testing; Google Analytics; @Data and AI; @Business intelligence",
+  ],
+  testing: ["@Testing; @Program testing"],
+  security: ["@Security; @Network monitoring"],
+  tools: ["@Tool"],
+  technical: [
+    "@Programming language",
+    "@Framework or library",
+    "@Database",
+    "@Cloud and DevOps",
+    "@Tool",
+  ],
+  design: ["@Design; @Video"],
+  methods: ["@Ways of working; Jira; Confluence"],
+  project: [
+    "Project Management; Agile; Scrum; Kanban; Program Management; Stakeholder Management; Risk Management; Budgeting; Requirements Gathering; Change Management; Jira; Microsoft Project; Primavera P6; Asana; Trello; Monday.com; Confluence; @Ways of working; @Project management",
+  ],
+  product: [
+    "Product Management; Roadmapping; User Stories; OKRs; User Research; A/B Testing; Stakeholder Management; Requirements Gathering; Agile; Scrum; Market Research; Data Analysis; Prototyping; Wireframing; Jira; Figma; Google Analytics; SQL; @Ways of working",
+  ],
+  leadership: [
+    "Leadership; People Management; Mentoring; Coaching; Decision Making; Strategic Planning; Stakeholder Management; Change Management; Conflict Resolution; Performance Management; Project Management; Budgeting; Negotiation; Public Speaking; @People and communication",
+  ],
+  communication: [
+    "Communication; Public Speaking; Presentation Skills; Writing; Negotiation; Collaboration; Teamwork; Conflict Resolution; Stakeholder Management; Translation; Public Relations; @People and communication",
+  ],
+  people: ["@People and communication"],
+  hr: [
+    "Recruiting; Onboarding; Employee Relations; Performance Management; People Management; Training; Payroll; Conflict Resolution; Communication; Workday; @Human resources",
+  ],
+  business: [
+    "Business Analysis; Strategic Planning; Business Development; Stakeholder Management; Project Management; Financial Analysis; Market Research; Negotiation; Process Improvement; Vendor Management; Risk Management; Microsoft Excel; Microsoft PowerPoint; Power BI; @Finance and business",
+  ],
+  marketing: ["@Marketing and sales; @Sales and marketing"],
+  sales: [
+    "Sales; B2B Sales; Lead Generation; Cold Calling; Account Management; Business Development; Negotiation; CRM; Salesforce; HubSpot; Customer Success; Customer Service; Contract Negotiation; Market Research; @Marketing and sales; @Customer relationship management",
+  ],
+  finance: ["@Finance and business; @Financial analysis"],
+  accounting: [
+    "Accounting; Bookkeeping; Taxation; Auditing; Payroll; Accounts Payable; Accounts Receivable; Financial Reporting; IFRS; GAAP; GST; QuickBooks; Tally; Xero; SAP FICO; Microsoft Excel; @Finance and business; @Accounting; @Tax preparation",
+  ],
+  engineering: ["@Engineering; @Computer aided design"],
+  manufacturing: [
+    "Lean Manufacturing; Quality Control; Preventive Maintenance; CNC Machining; Six Sigma; Lean; GMP; GD&T; Welding; PLC Programming; SCADA; AutoCAD; SolidWorks; Supply Chain Management; Inventory Management; @Computer aided manufacturing; @Engineering",
+  ],
+  health: ["@Health and science; @Medical"],
+  laboratory: [
+    "Laboratory Techniques; PCR; HPLC; Cell Culture; Microbiology; Molecular Biology; Bioinformatics; Biostatistics; GMP; Data Collection; Clinical Research; Research; @Health and science",
+  ],
+  research: [
+    "Research; Data Analysis; Data Collection; Statistics; Clinical Research; User Research; Market Research; Biostatistics; SPSS; Stata; SAS; R; Python; MATLAB; Laboratory Techniques; Technical Writing; Writing; Critical Thinking; Presentation Skills",
+  ],
+  teaching: [
+    "Teaching; Curriculum Development; Classroom Management; Training; Mentoring; Coaching; Public Speaking; Presentation Skills; Communication; @Computer based training; @Multi-media educational",
+  ],
+  writing: [
+    "Writing; Editing; Copywriting; Technical Writing; Content Marketing; Documentation; Translation; Research; Search Engine Optimization; Social Media Marketing; WordPress; Microsoft Word; @Word processing; @Desktop publishing",
+  ],
+};
 
 /** The headings a CV puts its skills under. */
 export const SKILL_CATEGORIES: readonly Option[] =

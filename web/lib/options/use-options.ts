@@ -4,10 +4,16 @@ import * as React from "react";
 
 import { findOptions, type Option } from "./match";
 
-/** A list the server searches (`/api/options`). `near` is the user's country, listed first. */
+/**
+ * A list the server searches (`/api/options`). `near` is the user's country, listed first, and
+ * `group` the kinds of skill to list first (`skillGroupOf`), or `like`, when it doesn't know, the
+ * skills to go by.
+ */
 export interface ServerList {
   list: string;
   near?: string;
+  group?: string;
+  like?: readonly string[];
 }
 /** Where a dropdown's options come from: a short list in the browser, or the server's. */
 export type OptionSource = (() => readonly Option[]) | ServerList;
@@ -20,9 +26,11 @@ const asking = new Map<string, Promise<readonly Option[]>>();
 /** Long enough to skip the letters of a quickly typed word. */
 const TYPING_PAUSE_MS = 70;
 
-function addressOf({ list, near }: ServerList, text: string): string {
+function addressOf({ list, near, group, like }: ServerList, text: string): string {
   const query = new URLSearchParams({ list, q: text.trim() });
   if (near) query.set("near", near);
+  if (group) query.set("group", group);
+  for (const item of like ?? []) query.append("like", item);
   return `/api/options?${query}`;
 }
 

@@ -70,7 +70,7 @@ Every box with a known set of answers opens a list as the user clicks or types (
 |-----|------|---------------------|
 | Preferred locations; Location (Basics); a job's location | `places`, `homes`, `workplaces` | `web/lib/options/places.ts`: countries, regions, states and cities (GeoNames), each written the way `src/lib/matching.ts` reads it best |
 | Job titles you want; Avoid these roles; Headline; a job's role | `titles`, `avoid` | `web/lib/options/title-search.ts`: our common titles, O*NET and ESCO, then today's listings |
-| Skills; skill group | `skills`, `skill-groups` | `web/lib/options/lists.ts` and `common.ts` |
+| Skills; skill group | `skills`, `skill-groups` | `web/lib/options/lists.ts` and `common.ts`. The group's heading decides which skills come first: `skill-headings.ts` reads it ("Databases & Cloud"), and `SKILL_GROUPS` in `common.ts` says what each kind lists. When the heading doesn't say ("Core Skills"), the kinds of the skills already in the group come first |
 | Institution; Degree; Field of study | `schools`, `degrees`, `fields` | ROR, our own list, CIP 2020 |
 | Company | `companies` (schools too) | Wikidata and our own list |
 | Certification; Issuer; Year | `certificates`, `issuers`, years | our own list and the Microsoft Learn catalog; picking a certificate fills its issuer |

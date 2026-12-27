@@ -277,6 +277,8 @@ GET /api/options?list=places&q=hyd&near=India
 - `list`: `places`, `homes`, `workplaces`, `titles`, `avoid`, `zones`, `skills`, `skill-groups`, `fields`, `schools`, `companies`, `certificates`, `issuers` or `degrees`. Any other name is a 404.
 - `q`: what is typed; blank gives the likeliest entries.
 - `near`: where the user lives (a country, or "City, Country"), whose entries come first.
+- `group`: for `skills`, the kinds the skill group is for (`databases,cloud`, read from its heading by `skillGroupOf` in `web/lib/options/skill-headings.ts`), whose skills come first.
+- `like`: for `skills` without a `group`, a skill already in the group, once per skill (up to 20). Their kinds come first instead. With neither, a blank `q` gives one of every kind in turn.
 
 Returns at most 60 entries, best first:
 

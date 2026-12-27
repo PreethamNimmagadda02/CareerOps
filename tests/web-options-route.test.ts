@@ -44,6 +44,22 @@ describe("GET /api/options", () => {
     expect(options.every(({ detail }) => detail === "Country")).toBe(true);
   });
 
+  it("lists the skills of the group's own kind first", async () => {
+    const open = async (group: string) =>
+      (await ask({ list: "skills", q: "", group })).options[0]?.value;
+    expect(await open("databases")).toBe("SQL");
+    expect(await open("people")).toBe("Communication");
+    expect(await open("nope")).toBe(await open(""));
+  });
+
+  it("goes by the skills already in the group when there is no kind", async () => {
+    const res = await GET(
+      new Request("http://localhost/api/options?list=skills&q=&like=Prometheus&like=Grafana"),
+    );
+    const options = (await res.json()) as { detail?: string }[];
+    expect(options[0]?.detail).toBe("Cloud and DevOps");
+  });
+
   it("adds today's listings to the titles", async () => {
     const { options } = await ask({ list: "titles", q: "developpeur" });
     expect(options).toContainEqual({ value: "Développeur Backend", detail: "In today's listings" });

@@ -33,7 +33,9 @@ import { YourData } from "@/components/your-data";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
 import { isComposing } from "@/lib/ime";
 import { placeError } from "@/lib/matching-save";
-import { countryList, visaList, yearList } from "@/lib/options/built-in";
+import { countryList, languageList, visaList, yearList } from "@/lib/options/built-in";
+import { searchKey } from "@/lib/options/match";
+import { skillGroupOf } from "@/lib/options/skill-headings";
 import type { OptionSource } from "@/lib/options/use-options";
 import { openRolesAndPlaces, preferencesSave } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
@@ -151,6 +153,14 @@ const LIST = {
   skills: { list: "skills" },
   skillGroups: { list: "skill-groups" },
 } satisfies Record<string, OptionSource>;
+
+/** The skills dropdown of one group: the kinds its heading names come first, or those it has. */
+function skillsFor({ category, items }: SkillGroup): OptionSource {
+  const group = skillGroupOf(category, items, isSpokenLanguage);
+  return { ...LIST.skills, ...(group ? { group } : { like: items.slice(0, 20) }) };
+}
+const isSpokenLanguage = (item: string) =>
+  languageList().some(({ value }) => searchKey(value) === searchKey(item));
 
 // ── Primitives ─────────────────────────────────────────────────────────────────
 
@@ -1130,7 +1140,7 @@ export function ProfileView() {
                   {isEditing("skills") ? (
                     <div className="space-y-4">
                       <Combobox value={sg.category} onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, category: v } : x))} source={LIST.skillGroups} browse placeholder="Category (e.g. Languages, Frameworks)" aria-label="Category" className={inputCls} />
-                      <ChipsField label="Items" values={sg.items} editing onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, items: v } : x))} placeholder="Search skills…" source={LIST.skills} typed={{ text: sg.typed ?? "", onText: typed => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, typed } : x)) }} />
+                      <ChipsField label="Items" values={sg.items} editing onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, items: v } : x))} placeholder="Search skills…" source={skillsFor(sg)} typed={{ text: sg.typed ?? "", onText: typed => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, typed } : x)) }} />
                     </div>
                   ) : (
                     <div className="space-y-2">
