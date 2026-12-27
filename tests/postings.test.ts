@@ -335,6 +335,17 @@ describe("getActivePostings", () => {
     expect(vi.mocked(db.posting.findMany).mock.calls[0][0]?.where).toEqual({ active: true });
   });
 
+  it("always lists them in one order, so two scans keep the same one of two links", async () => {
+    vi.mocked(db.posting.findMany).mockResolvedValue([]);
+
+    await getActivePostings();
+
+    expect(vi.mocked(db.posting.findMany).mock.calls[0][0]?.orderBy).toEqual([
+      { firstSeenAt: "asc" },
+      { url: "asc" },
+    ]);
+  });
+
   it("leaves out low-trust postings but keeps ones not rated yet", async () => {
     vi.mocked(db.posting.findMany).mockResolvedValue([]);
 

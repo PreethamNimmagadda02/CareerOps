@@ -99,8 +99,9 @@ export interface MatchingPrefs {
   /** Whether remote roles are acceptable. */
   remote_ok: boolean;
   /**
-   * Countries where the candidate is eligible to work. No longer asked: `work_countries` says it,
-   * and the scan adds those here. A list saved before then still counts.
+   * Countries where the candidate is eligible to work. No longer asked: `work_countries` and the
+   * visa status say it. A list saved before then counts only while those name no country
+   * (`matchingPrefsFor` in user-match.ts).
    */
   eligible_locations?: string[];
 }

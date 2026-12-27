@@ -1,14 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  dedupKey,
-  keywordMatch,
-  normalizeKey,
-  normalizeUrl,
-  slugify,
-  today,
-  unquote,
-} from "../src/lib/text.js";
+import { dedupKey, keywordMatch, normalizeKey, slugify, today, unquote } from "../src/lib/text.js";
 
 describe("unquote", () => {
   it("strips surrounding quotes and trims", () => {
@@ -29,13 +21,6 @@ describe("keywordMatch", () => {
   it("does substring match for longer keywords", () => {
     expect(keywordMatch("backend engineer", "backend")).toBe(true);
     expect(keywordMatch("frontend engineer", "backend")).toBe(false);
-  });
-});
-
-describe("normalizeUrl", () => {
-  it("drops query, trailing slash and lowercases", () => {
-    expect(normalizeUrl("https://Example.com/Jobs/?ref=x")).toBe("https://example.com/jobs");
-    expect(normalizeUrl(undefined)).toBe("");
   });
 });
 

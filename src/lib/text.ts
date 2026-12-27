@@ -17,14 +17,6 @@ export function keywordMatch(lower: string, keyword: string): boolean {
   return lower.includes(kw);
 }
 
-/** Normalize a URL for dedup comparison: drop query, trailing slash, lowercase. */
-export function normalizeUrl(url: string | undefined): string {
-  return String(url || "")
-    .replace(/\?.*$/, "")
-    .replace(/\/$/, "")
-    .toLowerCase();
-}
-
 /** Build a fuzzy dedup key from company + title. */
 export function dedupKey(company: string, title: string): string {
   return `${company} ${title}`

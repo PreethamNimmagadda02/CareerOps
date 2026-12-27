@@ -120,6 +120,10 @@ model Application {
   /// Where the role is based, as the job board lists it (copied from the
   /// matched Posting at scan time, or entered when a job is added by hand).
   location  String?
+  /// Where else the same job is open: [{ url, place }], each with that posting's own
+  /// link. The scan keeps one row per job and lists its other places here
+  /// (src/lib/job-copies.ts). Null when there are none.
+  otherPlaces Json?
   /// The candidate's own private notes (recruiter, interview dates, …).
   notes     String?   @db.Text
   /// True when the candidate added this job themselves (not from a scan).

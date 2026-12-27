@@ -4,16 +4,29 @@
  * function so the background refresh can run it too:
  *   1. read the active corpus,
  *   2. run the user's title / engineering / location matchers over it,
- *   3. add the high-signal shortlist to their Applications, and
+ *   3. add the high-signal shortlist to their Applications, one row per job
+ *      however many places it is posted in, and
  *   4. prune tracked rows whose postings are no longer active.
  *
  * It never scrapes job boards (the scheduled shared scan does that) and never
  * exits the process: a profile that isn't ready comes back as `not_ready`, and
  * the caller decides what that means.
  */
-import { AppStatus } from "@prisma/client";
+import { AppStatus, Prisma } from "@prisma/client";
 
 import { countryName } from "./geo/countries.js";
+import { placeInfo } from "./geo/places.js";
+import {
+  jobAndPlace,
+  planCards,
+  readOtherPlaces,
+  sameDescription,
+  type CardPlan,
+  type CopyPosting,
+  type OtherPlace,
+  type TrackedJob,
+} from "./job-copies.js";
+import { normalizeJobUrl } from "./job-url.js";
 import { log } from "./logger.js";
 import {
   engineeringMatch,
@@ -25,7 +38,7 @@ import { getActivePostings, postingCorpusStatus } from "./postings.js";
 import { pruneableApplicationsWhere } from "./prune.js";
 import { getProfile, type MatchingPrefs, type Profile } from "./profile-store.js";
 import { validateMatchingReadiness } from "./profile-validation.js";
-import { normalizeUrl, today } from "./text.js";
+import { today } from "./text.js";
 import { profileTimeZone } from "./user-locale.js";
 import { validateJobUrls } from "./url-validator.js";
 import { workRights } from "./work-rights.js";
@@ -52,17 +65,163 @@ export type MatchResult =
 
 /**
  * The preferences one user's jobs are matched with: the saved ones, with the countries the profile
- * says they can work in added to the eligible locations. Those decide only whether a remote role's
+ * says they can work in as the eligible locations. Those decide only whether a remote role's
  * country limit lets them in, so no on-site job starts matching. Nothing is stored, so a changed
- * visa or passport counts from the next scan. A profile that doesn't say where they can work adds
- * nothing.
+ * visa or passport counts from the next scan.
+ *
+ * The box that once filled `eligible_locations` is gone, so a list saved from it can't be corrected
+ * any more: it counts only while the profile names no country the user can work in (it says nothing,
+ * or only a work visa).
  */
 function matchingPrefsFor(profile: Profile | null): MatchingPrefs {
   const prefs = normalizeMatchingPrefs(profile?.matching);
   const rights = workRights(profile);
-  if (!rights.known) return prefs;
-  const countries = rights.countries.map(countryName);
-  return { ...prefs, eligible_locations: [...(prefs.eligible_locations ?? []), ...countries] };
+  if (!rights.known || rights.countries.length === 0) return prefs;
+  return { ...prefs, eligible_locations: rights.countries.map(countryName) };
+}
+
+/**
+ * The same for two links to one job: they differ only in click tracking or a trailing slash. The
+ * rest of the query stays, because many employers have one address for all their jobs and tell
+ * them apart by it ("/jobs/search?gh_jid=1").
+ */
+function linkKey(url: string): string {
+  const link = normalizeJobUrl(url);
+  return (link.ok ? link.url : url).toLowerCase();
+}
+
+/** The user's cards, oldest first, as the planner reads them, with the links that are still open. */
+async function trackedCards(
+  userId: string,
+  postings: readonly RelevantJob[],
+): Promise<{ tracked: TrackedJob[]; open: Map<string, RelevantJob | CopyPosting> }> {
+  const [rows, untouched] = await Promise.all([
+    db.application.findMany({
+      where: { userId, url: { not: null } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        url: true,
+        company: true,
+        role: true,
+        location: true,
+        status: true,
+        manual: true,
+        scoreNumeric: true,
+        otherPlaces: true,
+      },
+    }),
+    db.application.findMany({ where: pruneableApplicationsWhere(userId), select: { id: true } }),
+  ]);
+  const removable = new Set(untouched.map((row) => row.id));
+  const others = new Map(rows.map((row) => [row.id, readOtherPlaces(row.otherPlaces)]));
+  const links = rows.flatMap((row) => [
+    row.url as string,
+    ...(others.get(row.id) ?? []).map((other) => other.url),
+  ]);
+
+  const open = new Map<string, RelevantJob | CopyPosting>(postings.map((job) => [job.url, job]));
+  const stillOpen = links.filter((url) => !open.has(url));
+  if (stillOpen.length > 0) {
+    const found = await db.posting.findMany({
+      where: { url: { in: stillOpen }, active: true },
+      select: { url: true, company: true, title: true, location: true },
+    });
+    for (const posting of found) open.set(posting.url, posting);
+  }
+
+  const tracked = rows.map((row): TrackedJob => {
+    const considering = row.status === AppStatus.Evaluated;
+    return {
+      id: row.id,
+      url: row.url as string,
+      company: row.company,
+      title: row.role,
+      location: row.location,
+      considering,
+      removable: considering && removable.has(row.id),
+      scored: row.scoreNumeric !== null,
+      // A job added by hand may have no posting at all, which doesn't mean it closed.
+      gone: !row.manual && !open.has(row.url as string),
+      others: others.get(row.id) ?? [],
+    };
+  });
+  return { tracked, open };
+}
+
+/** The stored descriptions of the jobs that share a title and an employer: the only ones compared. */
+async function descriptionsToCompare(jobs: readonly CopyPosting[]): Promise<Map<string, string>> {
+  const byJob = new Map<string, string[]>();
+  for (const job of jobs) {
+    const key = jobAndPlace(job)?.job;
+    if (key !== undefined) byJob.set(key, [...(byJob.get(key) ?? []), job.url]);
+  }
+  const urls = [...byJob.values()].filter((links) => links.length > 1).flat();
+  if (urls.length === 0) return new Map();
+  const rows = await db.posting.findMany({
+    where: { url: { in: urls }, jd: { not: null } },
+    select: { url: true, jd: true },
+  });
+  return new Map(rows.map((row) => [row.url, row.jd ?? ""]));
+}
+
+/**
+ * How well a place suits the user, best first: one they listed, then one they can work from
+ * (anywhere, or a country they have the right to work in), then the rest. It picks which posting
+ * stands for a job that is open in several places.
+ */
+function placeRank(prefs: MatchingPrefs, profile: Profile | null): (place: string) => number {
+  const canWorkIn = new Set(workRights(profile).countries);
+  const ranks = new Map<string, number>();
+  return (place) => {
+    let rank = ranks.get(place);
+    if (rank === undefined) {
+      const info = placeInfo(place);
+      const reachable =
+        info.countries.length === 0
+          ? info.remoteCountries === "anywhere"
+          : info.countries.some((country) => canWorkIn.has(country));
+      rank = locationMatch(place, prefs).preferred ? 0 : reachable ? 1 : 2;
+      ranks.set(place, rank);
+    }
+    return rank;
+  };
+}
+
+/** Store what the plan changes on the cards the user already has. */
+async function applyToCards(userId: string, plan: CardPlan<RelevantJob>): Promise<void> {
+  // The lists first: if the run stops here, a folded row is still there and the next scan folds it.
+  for (const { id, moveTo, others } of plan.update) {
+    await db.application.updateMany({
+      where: {
+        id,
+        userId,
+        // A card is moved to another link only while the candidate still hasn't touched it.
+        ...(moveTo ? pruneableApplicationsWhere(userId) : {}),
+      },
+      data: {
+        otherPlaces: others.length > 0 ? jsonPlaces(others) : Prisma.DbNull,
+        ...(moveTo
+          ? { url: moveTo.url, role: moveTo.title, location: moveTo.location || null }
+          : {}),
+      },
+    });
+  }
+  if (plan.remove.length > 0) {
+    // Re-check the conditions: the candidate may have written a note since.
+    const { count } = await db.application.deleteMany({
+      where: {
+        ...pruneableApplicationsWhere(userId),
+        status: AppStatus.Evaluated,
+        id: { in: plan.remove },
+      },
+    });
+    log.step(`🧩 Merged ${count} card(s) into another one for the same job.`);
+  }
+}
+
+function jsonPlaces(others: readonly OtherPlace[]): Prisma.InputJsonValue {
+  return others.map(({ url, place }) => ({ url, place }));
 }
 
 export async function matchNewPostingsForUser(
@@ -133,12 +292,12 @@ export async function matchNewPostingsForUser(
       skipped.location += 1;
       continue;
     }
-    const urlKey = normalizeUrl(job.url);
-    if (seenInRun.has(urlKey)) {
+    const link = linkKey(job.url);
+    if (seenInRun.has(link)) {
       skipped.duplicate += 1;
       continue;
     }
-    seenInRun.add(urlKey);
+    seenInRun.add(link);
     relevant.push({ ...job, engineeringMatch: eng, locationMatch: loc });
   }
 
@@ -155,21 +314,22 @@ export async function matchNewPostingsForUser(
   // so it happens here instead, scoped to this user's small high-signal
   // shortlist, right before those postings are added to their tracker.
   if (opts.browserValidate && shortlist.length > 0) {
-    // Only postings this user doesn't track yet can be added below
-    // (Application is unique on userId + url, and the insert skips
-    // duplicates), so only those are worth a browser visit. Checking a tracked
-    // one changed nothing, but cost a page load plus a fixed wait every scan.
+    // Only postings this user doesn't track yet can be added below, as a row or
+    // as one of a row's other places, so only those are worth a browser visit.
+    // Checking a tracked one changed nothing, but cost a page load plus a fixed
+    // wait every scan.
     const tracked = new Set(
       (
         await db.application.findMany({
-          where: { userId, url: { in: shortlist.map((j) => j.url) } },
-          select: { url: true },
+          where: { userId },
+          select: { url: true, otherPlaces: true },
         })
-      ).map((a) => a.url),
+      ).flatMap((a) => [a.url, ...readOtherPlaces(a.otherPlaces).map((other) => other.url)]),
     );
     const untracked = shortlist.filter((j) => !tracked.has(j.url));
-    if (tracked.size > 0) {
-      log.info(`   ⏭️  ${tracked.size} shortlisted job(s) already tracked — not re-checking them.`);
+    const known = shortlist.length - untracked.length;
+    if (known > 0) {
+      log.info(`   ⏭️  ${known} shortlisted job(s) already tracked — not re-checking them.`);
     }
     const stillOpen = new Set(
       (await validateJobUrls(untracked, browserConcurrency)).map((j) => j.url),
@@ -178,18 +338,38 @@ export async function matchNewPostingsForUser(
     shortlist = shortlist.filter((j) => tracked.has(j.url) || stillOpen.has(j.url));
   }
 
-  // ── 1. Upsert the shortlist into the user's Applications (URL-deduped) ────
+  // A background run changes nothing when no postings are active: that means the
+  // shared scan failed or found nothing, and pruning against an empty corpus
+  // would delete every untouched row the user has.
+  if (opts.skipPruneWhenEmpty && corpus.active === 0) {
+    log.step("No active postings — keeping existing matches");
+    return { status: "ok", shortlist, added: 0, pruned: 0 };
+  }
+
+  // ── 1. Add the shortlist to the user's Applications, one row per job ──────
+  const { tracked, open } = await trackedCards(userId, shortlist);
+  const texts = await descriptionsToCompare([...tracked, ...shortlist]);
+  const plan = planCards({
+    tracked,
+    postings: shortlist,
+    open,
+    rank: placeRank(matchingPrefs, profile),
+    sameText: (a, b) => sameDescription(texts.get(a), texts.get(b)),
+  });
+  await applyToCards(userId, plan);
+
   let added = 0;
-  if (shortlist.length > 0) {
+  if (plan.create.length > 0) {
     const date = today(profileTimeZone(profile));
     const { count: addedCount } = await db.application.createMany({
-      data: shortlist.map((job) => ({
+      data: plan.create.map(({ posting: job, others }) => ({
         userId,
         date,
         company: job.company,
         role: job.title,
         url: job.url,
         location: job.location || null,
+        ...(others.length > 0 ? { otherPlaces: jsonPlaces(others) } : {}),
         score: "N/A",
         status: AppStatus.Evaluated,
         pdf: "❌",
@@ -201,24 +381,17 @@ export async function matchNewPostingsForUser(
 
     if (addedCount > 0) {
       log.step(`➕ Added ${addedCount} new shortlisted job(s) to Postgres:`);
-      for (const j of shortlist.slice(0, 20)) {
+      for (const { posting: j } of plan.create.slice(0, 20)) {
         log.info(`   ${j.company} — ${j.title}`);
         log.info(`   🔗 ${j.url}`);
       }
-    } else {
-      log.step("No new jobs to add (all shortlisted URLs already tracked).");
     }
+  }
+  if (shortlist.length > 0 && added === 0) {
+    log.step("No new jobs to add (all shortlisted URLs already tracked).");
   }
 
   // ── 2. Prune tracked rows whose postings are no longer active ────────────
-  // A background run skips this when no postings are active: that means the
-  // shared scan failed or found nothing, and pruning against an empty corpus
-  // would delete every untouched row the user has.
-  if (opts.skipPruneWhenEmpty && corpus.active === 0) {
-    log.step("No active postings — keeping existing matches");
-    return { status: "ok", shortlist, added, pruned: 0 };
-  }
-
   // Only rows where the candidate hasn't actively engaged are pruned; Applied /
   // Responded / Interview / Offer / Rejected are always kept.
   //

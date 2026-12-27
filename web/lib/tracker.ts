@@ -8,6 +8,7 @@ import {
   type EligibilityContext,
 } from "../../src/lib/eligibility";
 import { sovereignOf } from "../../src/lib/geo/free-movement";
+import { readOtherPlaces } from "../../src/lib/job-copies";
 import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
 import { otherCityNames } from "./city-names";
@@ -211,6 +212,7 @@ export async function readApplications(
       jobUrl: app.url ?? null,
       location: app.location ?? null,
       cityNames: otherCityNames(app.location ?? null),
+      otherPlaces: readOtherPlaces(app.otherPlaces),
       notes: app.notes ?? null,
       manual: app.manual,
       jdError: app.jdError ?? null,

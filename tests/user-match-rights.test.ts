@@ -90,15 +90,32 @@ describe("remote roles limited to a country the user can work in", () => {
     expect(await matched(profile, onSite)).toEqual([]);
   });
 
-  it("keep the eligible places the user typed", async () => {
+  // The box that filled that list is gone, so a country in it can't be taken out by hand.
+  it("ignore a list saved before, once the profile says where the user can work", async () => {
+    const profile = {
+      matching: matching(["Bengaluru"], ["India", "United States"]),
+      location: { country: "India", visa_status: "No sponsorship needed" },
+    };
+    const limited = ["Remote - US", "Remote (Americas)", "Remote - India", "Remote"];
+    expect(await matched(profile, limited)).toEqual(["Remote - India", "Remote"]);
+  });
+
+  it("keep the list saved before when the profile doesn't say where the user can work", async () => {
     const profile = {
       matching: matching(["Bengaluru"], ["Singapore"]),
-      location: { country: "India", work_countries: ["IN"] },
+      location: { country: "India" },
     };
-    expect(await matched(profile, ["Remote - Singapore", "Remote - India"])).toEqual([
+    expect(await matched(profile, ["Remote - Singapore", "Remote - US"])).toEqual([
       "Remote - Singapore",
-      "Remote - India",
     ]);
+  });
+
+  it("keep the list saved before when the visa named reaches no country by itself", async () => {
+    const profile = {
+      matching: matching(["Bengaluru"], ["United States"]),
+      location: { country: "United States", visa_status: "H-1B" },
+    };
+    expect(await matched(profile, ["Remote - US", "Remote - Germany"])).toEqual(["Remote - US"]);
   });
 
   it("add nothing when the profile doesn't say where the user can work", async () => {

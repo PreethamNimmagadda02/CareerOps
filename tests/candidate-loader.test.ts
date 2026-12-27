@@ -280,6 +280,20 @@ describe("profileToYaml languages and work rights", () => {
     ]);
   });
 
+  // The box that filled that list is gone, so it may name a country the user can't work in.
+  it("gives the older list of countries only when it knows no better one", () => {
+    const listed = (visa: string) =>
+      profileToYaml({
+        ...withRights({ visa, country: "India" }),
+        matching: { ...profile.matching, eligible_locations: ["united states"] },
+      } as Profile);
+    expect(listed("Indian citizen")).not.toContain("united states");
+    expect(block(listed(""), "eligible_locations").slice(1)).toEqual([
+      "  eligible_locations:",
+      '    - "united states"',
+    ]);
+  });
+
   it("adds nothing when neither is known", () => {
     const before = profileToYaml(withRights({}));
     for (const nothing of [

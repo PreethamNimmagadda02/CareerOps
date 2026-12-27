@@ -142,7 +142,7 @@ Pure, testable building blocks. Each module has a single responsibility.
 | `concurrency.ts` | Parallel execution: `mapLimit()`, semaphores |
 | `env.ts` | Environment variable loading |
 | `logger.ts` | Leveled logging (debug, info, warn, error) |
-| `text.ts` | String utilities (slugify, dedup, normalize URLs) |
+| `text.ts` | String utilities (slugify, dedup) |
 | `paths.ts` | Project path resolution |
 | `pdf.ts` | Chromium-based PDF rendering |
 | `candidate-loader.ts` | Load CV + profile for evaluation context |

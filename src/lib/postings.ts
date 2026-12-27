@@ -133,6 +133,8 @@ export async function getActivePostings(opts: { excludeLowTrust?: boolean } = {}
         : {}),
     },
     select: { company: true, title: true, url: true, location: true, source: true },
+    // Always one order: of two links to one job, the scan keeps the first.
+    orderBy: [{ firstSeenAt: "asc" }, { url: "asc" }],
   });
   return rows.map((r) => ({
     company: r.company,

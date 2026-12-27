@@ -24,6 +24,7 @@ import { AddJobDialog } from "@/components/add-job-dialog";
 import { useAlerts } from "@/components/alerts-provider";
 import { Momentum } from "@/components/momentum";
 import { NewForYou } from "@/components/new-for-you";
+import { morePlacesLabel, OtherPlaces } from "@/components/other-places";
 import { PasteJobDescription } from "@/components/paste-job-description";
 import { ReferralDraft } from "@/components/referral-draft";
 import { RowSignal, TrackerActions } from "@/components/tracker-signals";
@@ -1025,7 +1026,7 @@ const AppRow = React.memo(function AppRow({
             {app.role}
           </span>
         </p>
-        {(app.location || app.trustLevel != null) && (
+        {(app.location || app.otherPlaces.length > 0 || app.trustLevel != null) && (
           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {app.location && (
               <span
@@ -1034,6 +1035,11 @@ const AppRow = React.memo(function AppRow({
               >
                 <MapPin className="h-3 w-3 shrink-0" />
                 <span dir="auto" className="line-clamp-1">{app.location}</span>
+              </span>
+            )}
+            {app.otherPlaces.length > 0 && (
+              <span className="num -ml-1.5 shrink-0 text-xs text-muted-foreground">
+                {morePlacesLabel(app.otherPlaces.length)}
               </span>
             )}
             <TrustLabel app={app} variant="row" />
@@ -1153,6 +1159,7 @@ function Rows({
                   {/* What needs an answer comes first: a follow-up due, a posting taken down. */}
                   <TrackerActions app={app} onChangeStatus={onChangeStatus} onFollowUp={onFollowUp} />
                   <ApplicationInsights app={app} />
+                  <OtherPlaces places={app.otherPlaces} />
                   <div className="mt-5 flex flex-wrap items-center gap-2">
                     {app.score !== null && (
                       // aria-disabled, not disabled: the button keeps keyboard focus while its

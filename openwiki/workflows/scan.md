@@ -145,7 +145,9 @@ These are configurable but not in the current version. Title matching is the pri
 
 The scan keeps a job when its location fits your profile's **Job preferences** section:
 - **Preferred locations** — a city keeps jobs there, a country keeps jobs anywhere in it. With both, the country only keeps jobs whose location names it.
-- **Remote work** — when you allow it, remote jobs are kept too, unless the posting limits them to countries outside your preferred and eligible work locations.
+- **Remote work** — when you allow it, remote jobs are kept too, unless the posting limits them to countries outside your preferred locations and the countries you can work in.
+
+The countries you can work in come from **Where you can work** in the same section. Only a profile that names no country there still uses the eligible locations saved with older versions.
 
 Places are matched across spellings and languages: "München" and "Munich" are the same city.
 
@@ -153,7 +155,19 @@ Whether you can take a job (visa sponsorship, work rights, languages) is checked
 
 ## Deduplication
 
-Jobs are deduplicated by **URL** at write time:
+### One card per job
+
+A company often posts one job once for each city. A user's scan puts those postings on one card: the card links to the posting in the best place for the user (a preferred location first), and `Application.otherPlaces` lists the others. It is scored once.
+
+Postings are copies when the company and the title are the same, once a place at the end of the title ("Data Engineer, Berlin") is taken off, their places differ, and their stored descriptions aren't clearly about different work (`src/lib/job-copies.ts`).
+
+Each scan brings the cards up to date:
+- Cards made for copies before this rule are merged, except ones the user has changed, noted on or applied to: those are never removed or moved.
+- When a card's own posting closes and the job is still open elsewhere, the card moves to that posting and keeps its score.
+
+### One row per link
+
+Postings are also deduplicated by **URL** at write time:
 
 ```
 Postgres Application table has a unique index on (userId, url)
@@ -311,7 +325,7 @@ npm run evaluate -- --limit 5
 - `src/lib/scanner.ts` — Picks the board's API or the browser for each company
 - `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
 - `src/lib/matching.ts` — Title, location, and engineering filters
-- `src/lib/text.ts` — URL normalization, deduplication
+- `src/lib/job-url.ts` — Tells whether two links are one job: only click tracking (`utm_…`, `gh_src`) is ignored, because many employers tell their jobs apart by the query (`?gh_jid=…`)
 - `src/lib/portals-db.ts` — Load Portal from Postgres
 
 ## See Also

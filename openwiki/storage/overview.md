@@ -50,6 +50,7 @@ model Application {
   reportName    String  // MinIO object name: "001-anthropic-2024-01-15.md"
   reportUrl String?   // Public MinIO URL or presigned URL
   url       String?   @unique(map: "unique_user_url") // Job posting URL
+  otherPlaces Json?   // The same job's other postings: [{ "url": "...", "place": "Berlin" }]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   

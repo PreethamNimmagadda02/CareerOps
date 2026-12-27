@@ -93,7 +93,7 @@ beforeEach(() => {
     select.id ? PRUNE_CANDIDATES : [{ url: TRACKED_URL }],
   );
   m.postingFindMany.mockResolvedValue([{ url: TRACKED_URL }]);
-  m.createMany.mockResolvedValue({ count: 1 }); // the tracked job is skipped as a duplicate
+  m.createMany.mockResolvedValue({ count: 1 }); // only the job not tracked yet is sent
   m.deleteMany.mockResolvedValue({ count: 1 });
   m.validateJobUrls.mockResolvedValue([]);
 });
@@ -149,17 +149,17 @@ it("browser-checks only untracked shortlisted jobs with --fallback", async () =>
     ["--compact", "--fallback", "--browser-concurrency", "5"],
     m.closeDb,
   );
+  // Every job the user tracks, with the other places each one lists.
   expect(m.findMany).toHaveBeenCalledWith({
-    where: { userId: "u1", url: { in: [TRACKED_URL, UNTRACKED_URL] } },
-    select: { url: true },
+    where: { userId: "u1" },
+    select: { url: true, otherPlaces: true },
   });
   expect(m.validateJobUrls).toHaveBeenCalledWith(
     [expect.objectContaining({ url: UNTRACKED_URL })],
     5,
   );
-  expect(m.createMany.mock.calls[0][0].data.map((r: { url: string }) => r.url)).not.toContain(
-    UNTRACKED_URL,
-  );
+  // One job is tracked already and the other's page is closed, so there is nothing to add.
+  expect(m.createMany).not.toHaveBeenCalled();
   expect(run.lines).toMatchSnapshot();
 });
 

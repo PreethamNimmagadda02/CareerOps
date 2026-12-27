@@ -110,6 +110,30 @@ describe("which postings it reads", () => {
   });
 });
 
+describe("which links are the same job", () => {
+  const addedUrls = () =>
+    m.createMany.mock.calls[0][0].data.map((row: { url: string }) => row.url).sort();
+
+  it("keeps every job of an employer whose links differ only in the job's id", async () => {
+    // Stripe, Databricks, MongoDB and others: one address for all their jobs.
+    const links = ["1", "2", "3"].map((id) => `https://acme.test/jobs/search?gh_jid=${id}`);
+    m.getActivePostings.mockResolvedValue(
+      links.map((url, i) => posting("Acme", `Platform Engineer ${"ABC"[i]}`, url)),
+    );
+    await matchNewPostingsForUser("u1");
+    expect(addedUrls()).toEqual(links);
+  });
+
+  it("counts a link that differs only in click tracking once", async () => {
+    m.getActivePostings.mockResolvedValue([
+      posting("Globex", "Platform Engineer", UNTRACKED_URL),
+      posting("Globex", "Platform Engineer", `${UNTRACKED_URL}/?utm_source=feed&gh_src=abc`),
+    ]);
+    await matchNewPostingsForUser("u1");
+    expect(addedUrls()).toEqual([UNTRACKED_URL]);
+  });
+});
+
 describe("the day a new row is stamped with", () => {
   afterEach(() => {
     vi.useRealTimers();

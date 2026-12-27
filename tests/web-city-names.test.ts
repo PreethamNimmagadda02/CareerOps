@@ -17,6 +17,7 @@ function finds(typed: string, location: string): boolean {
     notes: null,
     status: "Evaluated",
     cityNames: otherCityNames(location),
+    otherPlaces: [],
   });
 }
 
@@ -112,7 +113,8 @@ describe("a shared name doesn't list jobs in other places", () => {
       const found = searchFilter(typed);
       for (const { city, location, extra } of places) {
         // Only what the added names find: the location's own text is searched as it always was.
-        const row = { company: "", role: "", location: null, notes: null, status: "" };
+        const blank = { company: "", role: "", location: null, notes: null, status: "" };
+        const row = { ...blank, otherPlaces: [] };
         if (!extra || !found({ ...row, cityNames: extra })) continue;
         const own = city.names.some((name) => nameKey(name).startsWith(nameKey(typed)));
         const another = CITIES.some(

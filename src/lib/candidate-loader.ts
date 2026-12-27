@@ -227,7 +227,8 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  timezone: "${loc.timezone}"`);
   lines.push(`  visa_status: "${loc.visa_status}"`);
   if (loc.onsite_availability) lines.push(`  onsite_availability: "${loc.onsite_availability}"`);
-  lines.push(...workRightsLines(profile));
+  const canWork = workRightsLines(profile);
+  lines.push(...canWork);
 
   const m = profile.matching;
   if (m) {
@@ -246,7 +247,8 @@ export function profileToYaml(profile: Profile): string {
     list("seniority_exclusions", m.seniority_exclusions);
     list("preferred_locations", m.preferred_locations);
     lines.push(`  remote_ok: ${m.remote_ok !== false}`);
-    list("eligible_locations", m.eligible_locations);
+    // Saved before the profile asked where the user can work: `can_work_without_sponsor` replaces it.
+    if (canWork.length === 0) list("eligible_locations", m.eligible_locations);
   }
 
   return lines.join("\n");

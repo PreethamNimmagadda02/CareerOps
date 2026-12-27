@@ -9,7 +9,7 @@ import type { Application } from "./types";
 
 type Searched = Pick<
   Application,
-  "company" | "role" | "location" | "notes" | "status" | "cityNames"
+  "company" | "role" | "location" | "notes" | "status" | "cityNames" | "otherPlaces"
 >;
 
 /** A test for one job against `search`; a blank search keeps every job. */
@@ -21,6 +21,7 @@ export function searchFilter(search: string): (app: Searched) => boolean {
     [app.company, app.role, app.location, app.notes, app.status].some((text) =>
       foldText(text ?? "").includes(wanted),
     ) ||
+    app.otherPlaces.some(({ place }) => foldText(place).includes(wanted)) ||
     (wantedName !== "" && isCityName(app, wantedName));
 }
 
