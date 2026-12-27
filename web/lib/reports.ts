@@ -116,17 +116,14 @@ export async function readReportByNumber(
 ): Promise<ReportPayload | null> {
   const client = resolveMinioClient();
   const padded = num.padStart(3, "0");
-    const prefix = `Reports/${userId}/`;
+    // A listing stops at 1,000 keys, fewer than some people have reports: ask for this number's only.
+  const prefix = `Reports/${userId}/${padded}-`;
 
   try {
     const listRes = await client.send(
       new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix }),
     );
-    const matches = (listRes.Contents ?? []).filter((obj) => {
-      if (!obj.Key) return false;
-      const name = obj.Key.slice(prefix.length);
-      return name.startsWith(`${padded}-`) && name.endsWith(".md");
-    });
+    const matches = (listRes.Contents ?? []).filter((obj) => obj.Key?.endsWith(".md"));
 
     if (matches.length === 0) return null;
 
