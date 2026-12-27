@@ -7,10 +7,12 @@ The evaluate workflow fetches job descriptions, scores them against your CV usin
 ```
 Postgres Application (status=N/A)
     ↓
-Fetch up to N pending jobs
+Sort the pending jobs, the best fit first, and take up to N
+    ↓
+Read the descriptions that aren't stored yet (Playwright), and sort again
     ↓
 For each job:
-  1. Extract job description from URL (Playwright)
+  1. Take its description: pasted by the user, stored, or just read
   2. Load CV + profile from Postgres
   3. Build evaluation prompt (A–F structure)
   4. Call LLM (NVIDIA, Zen, or custom)
@@ -20,6 +22,17 @@ For each job:
     ↓
 Summary (evaluated count, average score, errors)
 ```
+
+## Which Jobs Are Scored First
+
+A run scores the jobs that fit the CV best first, so a limited run (`--limit`, or the daily background refresh) spends its AI calls on them. The fit is worked out without AI, in `src/lib/job-fit.ts`, half from each of:
+
+- **Skills** — the share of the skills a description names that the CV has. The skills come from the list the profile page suggests (`src/lib/common-skills.ts`); one that few of the pending jobs name counts for more. General ones, such as "Teamwork" or "Agile", don't count.
+- **Years of experience** — the years a description asks for against the years the CV's jobs cover, internships left out.
+
+A job without a stored description lands mid-list, and jobs that fit the same keep their order (oldest first; newest first in the background refresh). The fit only sets the order: no job is dropped for it, and it isn't shown.
+
+Most descriptions are stored already: the shared scan reads some, and a user's scan stores the description of each new job when it checks that the job is still open.
 
 ## Running an Evaluation
 

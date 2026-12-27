@@ -36,7 +36,10 @@ vi.mock("../src/lib/llm.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/llm.js")>()),
   callLLM: m.callLLM,
 }));
-vi.mock("../src/lib/postings.js", () => ({ getPostingJD: vi.fn(), setPostingJD: vi.fn() }));
+vi.mock("../src/lib/postings.js", () => ({
+  getPostingJDs: async () => new Map(),
+  setPostingJD: vi.fn(),
+}));
 // The real `writeReport`, `updateTracker` and `reportFilename`; only what touches a store is stood in.
 vi.mock("../src/lib/tracker.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/tracker.js")>()),

@@ -2,8 +2,8 @@
 /**
  * career-ops evaluate — automatically evaluate shortlisted N/A jobs.
  *
- * Reads pending rows from Postgres, fetches each JD via Playwright,
- * runs a structured A–F evaluation through an OpenAI-compatible provider,
+ * Reads pending rows from Postgres, takes the best fits for the CV first,
+ * fetches each JD that isn't stored via Playwright, runs a structured A–F evaluation through an OpenAI-compatible provider,
  * uploads the report to MinIO, and updates the Postgres row with a real score.
  *
  * The scoring itself lives in `evaluatePending` (src/lib/evaluate-run.ts),

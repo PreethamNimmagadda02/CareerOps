@@ -45,7 +45,7 @@ All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/p
 | `npm run evaluate` | Evaluate up to 5 pending `N/A` jobs via the LLM. |
 | `npm run evaluate:all` | Evaluate up to 50 pending jobs. |
 | `npm run evaluate:dry` | Fetch JDs only — skip the AI call and any writes. |
-| `npm run refresh` | Background refresh for one user: match the shared postings, then score up to 20 of the newest unscored jobs a day. The worker runs it after each shared scan. |
+| `npm run refresh` | Background refresh for one user: match the shared postings, then score the unscored jobs that fit best, up to 20 a day. The worker runs it after each shared scan. |
 | `npm run scan:portals -- --no-refresh` | Run the shared portal scan without queueing a background refresh for each active user. |
 | `npm run tailor -- --application <id>` | Tailor the résumé for one job: the AI picks and rewords lines from the CV, and every line is checked against the CV before it's saved as a draft to review. The worker runs it when the user presses "Tailor my résumé". |
 | `npm run render-cv -- --application <id>` | Make the PDF of an approved tailored résumé and store it for download from the job's row. The worker runs it when the user presses "Approve and make PDF". |

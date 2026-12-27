@@ -24,7 +24,7 @@ const m = vi.hoisted(() => ({
   loadCandidateContext: vi.fn(),
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
-  getPostingJD: vi.fn(),
+  getPostingJDs: vi.fn(),
   setPostingJD: vi.fn(),
   getApplications: vi.fn(),
   updateTracker: vi.fn(),
@@ -55,7 +55,7 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
   fetchJD: m.fetchJD,
 }));
 vi.mock("../src/lib/postings.js", () => ({
-  getPostingJD: m.getPostingJD,
+  getPostingJDs: m.getPostingJDs,
   setPostingJD: m.setPostingJD,
 }));
 vi.mock("../src/lib/tracker.js", () => ({
@@ -103,7 +103,14 @@ const REPORT = [
   "",
 ].join("\n");
 
-const CV = { summary: "Backend engineer" };
+// Has what the jobs' description asks for, so a job with one comes before a page nobody has read.
+const CV = {
+  summary: "Backend engineer",
+  skills: [{ category: "Backend", items: ["Go", "Postgres"] }],
+  experience: [
+    { company: "A", role: "Engineer", location: "", period: "2015 - 2023", highlights: [] },
+  ],
+};
 
 function row(num: string, company: string, role: string, extra: object = {}) {
   return {
@@ -155,8 +162,12 @@ beforeEach(() => {
   m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });
   m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
   m.getApplications.mockResolvedValue(ROWS);
-  m.getPostingJD.mockImplementation(async (url: string) =>
-    url === "https://jobs.test/cached" || url === "https://jobs.test/done" ? JD : null,
+  const posted = new Map([
+    ["https://jobs.test/cached", JD],
+    ["https://jobs.test/done", JD],
+  ]);
+  m.getPostingJDs.mockImplementation(
+    async (urls: string[]) => new Map([...posted].filter(([url]) => urls.includes(url))),
   );
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);

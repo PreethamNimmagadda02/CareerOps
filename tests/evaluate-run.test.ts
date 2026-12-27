@@ -19,7 +19,7 @@ const m = vi.hoisted(() => ({
   loadCandidateContext: vi.fn(),
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
-  getPostingJD: vi.fn(),
+  getPostingJDs: vi.fn(),
   setPostingJD: vi.fn(),
   getApplications: vi.fn(),
   updateTracker: vi.fn(),
@@ -48,7 +48,7 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
   fetchJD: m.fetchJD,
 }));
 vi.mock("../src/lib/postings.js", () => ({
-  getPostingJD: m.getPostingJD,
+  getPostingJDs: m.getPostingJDs,
   setPostingJD: m.setPostingJD,
 }));
 vi.mock("../src/lib/tracker.js", () => ({
@@ -85,7 +85,14 @@ const REPORT = [
   "",
 ].join("\n");
 
-const CV = { summary: "Backend engineer" };
+// Has what the jobs' description asks for, so a job with one comes before a page nobody has read.
+const CV = {
+  summary: "Backend engineer",
+  skills: [{ category: "Backend", items: ["Go", "Postgres"] }],
+  experience: [
+    { company: "A", role: "Engineer", location: "", period: "2015 - 2023", highlights: [] },
+  ],
+};
 
 const CANT_READ = "the site asked for a sign-in or a robot check";
 const WALL_URL = "https://jobs.test/wall";
@@ -152,7 +159,9 @@ beforeEach(() => {
   m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
   m.getApplications.mockResolvedValue(ROWS);
   // Every page is cached except the sign-in wall's.
-  m.getPostingJD.mockImplementation(async (url: string) => (url === WALL_URL ? null : JD));
+  m.getPostingJDs.mockImplementation(
+    async (urls: string[]) => new Map(urls.filter((u) => u !== WALL_URL).map((u) => [u, JD])),
+  );
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
@@ -216,7 +225,7 @@ describe("which rows it scores", () => {
       row("wallPasted", { jdError: CANT_READ, jdText: JD }),
     ]);
     const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
-    expect(m.getPostingJD).not.toHaveBeenCalledWith(WALL_URL);
+    expect(m.getPostingJDs.mock.calls.flat(2)).not.toContain(WALL_URL);
     expect(m.fetchJD).not.toHaveBeenCalled();
     expect(m.launch).not.toHaveBeenCalled();
     expect(updatedIds()).toContain("wallPasted");
@@ -243,7 +252,7 @@ describe("which rows it scores", () => {
 
   it("still tries unreadable rows by default", async () => {
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
-    expect(m.getPostingJD).toHaveBeenCalledWith(WALL_URL);
+    expect(m.getPostingJDs.mock.calls.flat(2)).toContain(WALL_URL);
     expect(m.fetchJD).toHaveBeenCalledTimes(1);
     expect(lines.some((l) => l.includes("whose page couldn't be read"))).toBe(false);
   });
@@ -312,6 +321,85 @@ describe("which rows it scores", () => {
       "⏭️  Skipping 1 job(s) whose page couldn't be read — paste the description to score them.",
     );
     expect(m.callLLM).not.toHaveBeenCalled();
+  });
+});
+
+describe("which rows it scores first", () => {
+  const about = (skills: string, years: number) =>
+    `Engineer. What you will do: build and run our products. Requirements: ${years}+ years of ` +
+    `experience and strong skills in ${skills}. You will work with a small team on the parts our ` +
+    "customers use every day. Benefits: health, dental and a yearly learning budget.";
+  const STORED: Record<string, string> = {
+    java: about("Java and Angular", 8),
+    some: about("Python and Angular", 5),
+    python: about("Python and Docker", 2),
+  };
+  const PYTHON_CV = {
+    summary: "",
+    skills: [{ category: "Skills", items: ["Python", "Docker"] }],
+    experience: [
+      { company: "A", role: "Engineer", location: "", period: "2020 - 2023", highlights: [] },
+    ],
+  };
+  const urlOf = (num: string) => `https://jobs.test/${num}`;
+
+  beforeEach(() => {
+    m.getCV.mockResolvedValue(PYTHON_CV);
+    m.getPostingJDs.mockImplementation(async (urls: string[]) => {
+      const stored = Object.entries(STORED).map(([num, jd]) => [urlOf(num), jd] as const);
+      return new Map(stored.filter(([url]) => urls.includes(url)));
+    });
+  });
+
+  it("starts with the best fits for the CV's skills and years", async () => {
+    m.getApplications.mockResolvedValue([row("java"), row("some"), row("python")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python", "some", "java"]);
+    expect(lines).toContain(
+      "📋 3 job(s) queued, the best fits for your skills and experience first:",
+    );
+  });
+
+  it("spends a limit on them, whichever rows are newest", async () => {
+    m.getApplications.mockResolvedValue([row("python"), row("some"), row("java")]);
+    await evaluatePending("u1", { limit: 1, newestFirst: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python"]);
+    expect(m.launch).not.toHaveBeenCalled();
+  });
+
+  it("reads the missing descriptions first, keeps them, and sorts by what they say", async () => {
+    m.getApplications.mockResolvedValue([row("new"), row("java"), row("best"), row("some")]);
+    m.fetchJD.mockImplementation(async (_browser: unknown, url: string) =>
+      url === urlOf("best") ? STORED.python : about("Java, Scala and Kafka", 10),
+    );
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["best", "some", "java", "new"]);
+    expect(m.setPostingJD.mock.calls.map(([url]) => url)).toEqual([urlOf("new"), urlOf("best")]);
+    expect(m.launch).toHaveBeenCalledTimes(1);
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
+    expect(lines.filter((l) => l.includes("descriptions read"))).toEqual([
+      "📊 Progress: 1/2 descriptions read",
+      "📊 Progress: 2/2 descriptions read",
+    ]);
+    // Scoring starts once every description is in.
+    expect(Math.min(...m.callLLM.mock.invocationCallOrder)).toBeGreaterThan(
+      Math.max(...m.fetchJD.mock.invocationCallOrder),
+    );
+  });
+
+  it("only reads the descriptions of the rows it will score", async () => {
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("c"), row("python")]);
+    m.fetchJD.mockResolvedValue(STORED.some);
+    await evaluatePending("u1", { limit: 2, concurrency: 1 });
+    expect(m.fetchJD.mock.calls.map(([, url]) => url)).toEqual([urlOf("a")]);
+    expect(updatedIds()).toEqual(["python", "a"]);
+  });
+
+  it("closes the browser when reading fails", async () => {
+    m.getApplications.mockResolvedValue([row("a"), row("b")]);
+    m.fetchJD.mockRejectedValue(new Error("browser crashed"));
+    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow("crashed");
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
   });
 });
 

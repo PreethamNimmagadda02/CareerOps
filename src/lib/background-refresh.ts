@@ -3,8 +3,9 @@
  * the shared scan.
  *   1. match the shared corpus against the user's preferences (new postings
  *      are added to their Applications), then
- *   2. score the newest unscored jobs, except ones marked Discarded, Rejected
- *      or SKIP, up to what is left of the day's cap.
+ *   2. score the unscored jobs that fit the CV best, the newest first among
+ *      equals, except ones marked Discarded, Rejected or SKIP, up to what is
+ *      left of the day's cap.
  *
  * Scoring is capped at BACKGROUND_SCORE_DAILY_CAP a day per user, counted from
  * the rows scored in the last 24 hours (a user's own runs count too). A user

@@ -191,6 +191,16 @@ export async function getPostingJD(url: string): Promise<string | null> {
   return row?.jd ?? null;
 }
 
+/** The cached JD text of each of `urls` that has one, by URL. */
+export async function getPostingJDs(urls: string[]): Promise<Map<string, string>> {
+  if (urls.length === 0) return new Map();
+  const rows = await db.posting.findMany({
+    where: { url: { in: urls }, jd: { not: null } },
+    select: { url: true, jd: true },
+  });
+  return new Map(rows.flatMap(({ url, jd }) => (jd === null ? [] : [[url, jd] as const])));
+}
+
 const BACKFILL_PAGE = 1000;
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 const TRUST_WRITE_CHUNK = 500;
