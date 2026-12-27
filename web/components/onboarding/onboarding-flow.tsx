@@ -11,7 +11,6 @@ import {
   Pencil,
   Radar,
   RotateCw,
-  Search,
   Sparkles,
   UploadCloud,
   X,
@@ -25,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
+import { RunProgress } from "@/components/launch-pad";
 import { SalaryFields } from "@/components/salary-fields";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
@@ -305,38 +305,6 @@ function ActivityFeed({ roles, active }: { roles: FoundRole[]; active: boolean }
   );
 }
 
-/** What a scan does, cycled through for the indicator below. No board is named:
- * the list of boards grows (`SOURCES` in src/lib/sources), and a scan matches
- * openings already collected from them. */
-const SEARCH_STEPS = [
-  "Searching openings from company job boards…",
-  "Matching titles against your keywords…",
-  "Checking seniority & location fit…",
-  "Checking the jobs are still open…",
-  "Filtering out the noise…",
-];
-
-/** A ticker that cycles through what a scan does, so the wait on the server
- * reads as work being done. It knows nothing about how far the scan is. */
-function SearchTicker({ active }: { active: boolean }) {
-  const [i, setI] = React.useState(0);
-  React.useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setI((v) => (v + 1) % SEARCH_STEPS.length), 1700);
-    return () => clearInterval(id);
-  }, [active]);
-  if (!active) return null;
-
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Search className="h-3.5 w-3.5 shrink-0 animate-pulse-dot text-muted-foreground" />
-      <span key={i} className="min-w-0 animate-ticker-in truncate text-sm text-muted-foreground">
-        {SEARCH_STEPS[i]}
-      </span>
-    </div>
-  );
-}
-
 // ── the flow ──────────────────────────────────────────────────────────────────
 
 export function OnboardingFlow({
@@ -349,7 +317,7 @@ export function OnboardingFlow({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { run, running, lastOutcome, log } = usePipeline();
+  const { run, running, lastOutcome, log, percent, progressLabel } = usePipeline();
 
   const [onboarding, setOnboarding] = React.useState<OnboardingState>(initial);
   // An in-flight scan/evaluate means we're still on the score step — never the
@@ -874,9 +842,15 @@ export function OnboardingFlow({
                       : "Working…"}
                   </p>
                 )}
-                {/* On a wider screen the line hangs under the figures, so they don't move when a search starts. */}
+                {/* On a wider screen it hangs under the figures, so they don't move when a run starts. */}
                 <div className="mt-4 empty:hidden sm:absolute sm:inset-x-0 sm:top-full sm:mt-3">
-                  <SearchTicker active={scanStage === "scanning"} />
+                  {(scanStage === "scanning" || scanStage === "scoring") && (
+                    <RunProgress
+                      percent={percent}
+                      progressLabel={progressLabel}
+                      className="mt-0 max-w-sm"
+                    />
+                  )}
                 </div>
               </div>
             </div>

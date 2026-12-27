@@ -177,6 +177,14 @@ export async function setPostingJD(url: string, jd: string): Promise<void> {
   await db.posting.update({ where: { url }, data: { jd, jdFetchedAt: new Date() } });
 }
 
+/** Like `setPostingJD`, for a posting that has none yet: one that is stored stays. */
+export async function fillPostingJD(url: string, jd: string): Promise<void> {
+  await db.posting.updateMany({
+    where: { url, jd: null },
+    data: { jd, jdFetchedAt: new Date() },
+  });
+}
+
 /** Cached JD text for a posting, or null if not yet fetched. */
 export async function getPostingJD(url: string): Promise<string | null> {
   const row = await db.posting.findUnique({ where: { url }, select: { jd: true } });

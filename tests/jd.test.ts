@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
 
 import { lookup } from "node:dns/promises";
-import { checkJdReadable, fetchJD, isJdOk } from "../src/lib/jd.js";
+import { checkJdReadable, fetchJD, isJdOk, visitJobPage } from "../src/lib/jd.js";
 
 describe("fetchJD's check of the job link", () => {
   const newPage = vi.fn();
@@ -28,6 +28,52 @@ describe("fetchJD's check of the job link", () => {
       reason: "the link points to a private network",
     });
     expect(newPage).not.toHaveBeenCalled();
+  });
+});
+
+describe("visitJobPage", () => {
+  /** A browser whose one page answers with `status`, from the address `from`. */
+  function browserAt(from: string, status = 200) {
+    const handlers = new Map<string, (event: unknown) => void>();
+    const response = { status: () => status, serverAddr: async () => ({ ipAddress: from }) };
+    const page = {
+      on: (event: string, handler: (event: unknown) => void) => handlers.set(event, handler),
+      routeWebSocket: async () => undefined,
+      route: async () => undefined,
+      goto: async () => {
+        handlers.get("response")?.(response);
+        return response;
+      },
+      waitForTimeout: async () => undefined,
+      locator: () => ({ innerText: async () => "Menu\nThe whole page\nFooter" }),
+      evaluate: async () => "The description",
+      close: vi.fn(async () => undefined),
+    };
+    return { page, browser: { newPage: async () => page } as unknown as Browser };
+  }
+  const LINK = "https://careers.acme.org/jobs/1";
+  beforeEach(() =>
+    vi.mocked(lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never),
+  );
+
+  it("gives the status, the whole text and the description from one visit", async () => {
+    const { browser, page } = browserAt("93.184.216.34", 404);
+    expect(await visitJobPage(browser, LINK, { wholePage: true })).toEqual({
+      status: 404,
+      wholeText: "Menu\nThe whole page\nFooter",
+      jd: "The description",
+    });
+    expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives no description when the page was answered from inside the network", async () => {
+    const { browser } = browserAt("10.0.0.7");
+    const visit = await visitJobPage(browser, LINK);
+    expect(visit.status).toBe(200);
+    expect(checkJdReadable(visit.jd)).toEqual({
+      ok: false,
+      reason: "the link points to a private network",
+    });
   });
 });
 

@@ -529,6 +529,12 @@
   .animate-count-flash {
     animation: none !important;
   }
+  /* Standing still at a third, the short segment would read as a third done. */
+  .animate-indeterminate {
+    width: 100% !important;
+    opacity: 0.45;
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

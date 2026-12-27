@@ -10,7 +10,7 @@
  *   📊 {total} postings → {relevant} relevant, {shortlist} high-signal (...)
  *   📊 Score: {n}/5
  *   📊 {evaluated} evaluated  {skipped} skipped  {errors} errors
- *   📊 Progress: {done}/{total} {unit} — e.g. "postings scanned", "URLs
+ *   📊 Progress: {done}/{total} {unit} — e.g. "postings scanned", "openings
  *     checked", "roles evaluated". A run can emit more than one such phase in
  *     sequence (e.g. scan's corpus sweep, then its URL-validation pass); the
  *     last one printed is always the current phase.
@@ -41,7 +41,7 @@ export interface ScanTelemetry {
   progressTotal: number | null;
   /**
    * The trailing unit phrase from that same line (e.g. "postings scanned",
-   * "URLs checked", "roles evaluated") — lets the UI label the count without
+   * "openings checked", "roles evaluated") — lets the UI label the count without
    * hardcoding it against the command name, since one run can move through
    * more than one phase. Null under the same conditions as `progressDone`.
    */

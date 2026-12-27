@@ -1,0 +1,59 @@
+/**
+ * What the dashboard says about a scan or scoring run while it goes on: one line, and how far it
+ * is when that is known. A run moves through steps; each line names the step in the user's words.
+ *
+ * Only counts the run itself reported are shown. A step whose length isn't known has no percent,
+ * and its bar says "working" instead of making a number up. Pure.
+ */
+import type { PipelineCommand } from "./pipeline";
+import type { ScanTelemetry } from "./scan-telemetry";
+
+export interface RunProgressView {
+  /** 0–100, or null while the step's length isn't known. */
+  percent: number | null;
+  label: string;
+}
+
+/** After this long in the queue the line says so: the run isn't stuck, it hasn't been picked up. */
+export const LONG_WAIT_MS = 20_000;
+
+const count = (value: number): string => value.toLocaleString("en-US");
+
+export function isScan(command: PipelineCommand): boolean {
+  return command === "scan" || command === "scan:fallback";
+}
+
+export function runProgress(
+  command: PipelineCommand,
+  /** How long the run has been waiting to be picked up; null once it has started. */
+  waitedMs: number | null,
+  tel: ScanTelemetry,
+): RunProgressView {
+  if (waitedMs !== null) {
+    return {
+      percent: null,
+      label: waitedMs >= LONG_WAIT_MS ? "Still waiting for its turn" : "Waiting to start",
+    };
+  }
+
+  const { progressDone: done, progressTotal: total, progressUnit: unit } = tel;
+  // The scan compares every opening in a second or two, so a bar for it would fill and then start
+  // again for the step that takes the time.
+  if (done !== null && total !== null && unit !== null && total > 0 && unit !== "postings scanned") {
+    // Scoring reads the descriptions it is missing first. A full bar here would start again too.
+    if (unit === "descriptions read") {
+      return { percent: null, label: `Reading job descriptions: ${count(done)} of ${count(total)}` };
+    }
+    // The last count is in, and what is left is short: store the matches, or work out the order.
+    if (isScan(command) && done >= total) return { percent: 100, label: "Saving your matches" };
+    return {
+      percent: Math.min(100, Math.round((done / total) * 100)),
+      label: `${count(done)} of ${count(total)} ${unit}`,
+    };
+  }
+  if (!isScan(command)) return { percent: null, label: "Getting your matches ready" };
+  return {
+    percent: null,
+    label: tel.corpus === null ? "Comparing openings" : `Comparing ${count(tel.corpus)} openings`,
+  };
+}

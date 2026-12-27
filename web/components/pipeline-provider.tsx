@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
 import type { RunOutcome } from "@/lib/onboarding-chain";
+import { runProgress } from "@/lib/run-progress";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import type { PipelineCommand } from "@/lib/pipeline";
 
@@ -30,12 +31,11 @@ interface PipelineContextValue {
   /** Re-open the docked console — retained for API compatibility; no-op now. */
   openConsole: () => void;
   hasLog: boolean;
-  /** 0–100, derived from the run's last `Progress: n/total` log line — null
-   * until that line has appeared (e.g. during scan's instant matching
-   * phase, or when there's nothing to process). */
+  /** 0–100 for the step the run is on, or null while that step's length isn't
+   * known (waiting to start, the scan's comparison). See `runProgress`. */
   percent: number | null;
-  /** Human-readable counter to pair with `percent`, e.g. "23 of 40 roles
-   * evaluated". Null under the same conditions as `percent`. */
+  /** The step in words, e.g. "23 of 40 roles evaluated" or "Waiting to
+   * start". Null only when nothing is running. */
   progressLabel: string | null;
 }
 
@@ -111,6 +111,8 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
   // Bumped whenever a run starts/stops so a stale poll loop exits promptly.
   const pollGenRef = React.useRef(0);
   const [log, setLog] = React.useState("");
+  // How long the run has been in the queue, as of the last poll; null once it has started.
+  const [waitedMs, setWaitedMs] = React.useState<number | null>(0);
 
   // Poll a queued/running job until it reaches a terminal state, mirroring its
   // captured log into state. The heavy work runs on the worker tier — this just
@@ -121,6 +123,7 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
       runningRef.current = command;
       setRunning(command);
       const gen = ++pollGenRef.current;
+      const since = Date.now();
 
       void (async () => {
         const label = commandLabel(command);
@@ -142,6 +145,7 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
           // every log consumer on each tick of an otherwise-quiet run.
           const nextLog = job.log ?? "";
           setLog((prev) => (prev === nextLog ? prev : nextLog));
+          setWaitedMs(job.status === "Queued" ? Date.now() - since : null);
           if (job.done) {
             final = job;
             break;
@@ -182,6 +186,7 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
       runningRef.current = command;
       setRunning(command);
       setLog("");
+      setWaitedMs(0);
       const label = commandLabel(command);
 
       // The run never started: clear the guard and say so to watchers.
@@ -218,7 +223,6 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        setLog("$ queued — waiting for a worker…\n");
         // attach() re-sets running to the (possibly reused, per the server's
         // single-flight guard) job's own command — a no-op if it matches.
         attach(data.jobId, command, opts);
@@ -258,15 +262,9 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
   // status context — so a log tick that doesn't advance progress produces the
   // same values and leaves the memo below referentially stable.
   const tel = React.useMemo(() => parseScanTelemetry(log), [log]);
-  const hasProgress = tel.progressTotal !== null && tel.progressDone !== null;
-  const percent =
-    running !== null && hasProgress
-      ? Math.round((tel.progressDone! / tel.progressTotal!) * 100)
-      : null;
-  const progressLabel =
-    running !== null && hasProgress && tel.progressUnit !== null
-      ? `${tel.progressDone} of ${tel.progressTotal} ${tel.progressUnit}`
-      : null;
+  const progress = running === null ? null : runProgress(running, waitedMs, tel);
+  const percent = progress?.percent ?? null;
+  const progressLabel = progress?.label ?? null;
   const hasLog = log.length > 0;
 
   const status = React.useMemo<PipelineStatus>(

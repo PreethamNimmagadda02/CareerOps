@@ -19,9 +19,40 @@ const FAILED_PREFIX = "(JD fetch failed: ";
 
 type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
 
+/** What one visit to a job's page found. */
+export interface JobPage {
+  /** The HTTP status the page came with; null when it didn't open or gave none. */
+  status: number | null;
+  /**
+   * Everything on the page, menus and footers too; only when `wholePage` was asked for. For
+   * looking phrases up in, never for storing or showing: unlike `jd`, it is also given for a page
+   * that reached a private address.
+   */
+  wholeText: string;
+  /** The job description, or a `(...)`-prefixed sentinel saying why there is none. */
+  jd: string;
+}
+
+export interface VisitOptions {
+  timeoutMs?: number;
+  /** Also return the page's whole text, for what a board says outside the description. */
+  wholePage?: boolean;
+  userAgent?: string;
+}
+
 /**
  * Fetch and extract the visible text of a job description page. Returns a
  * `(...)`-prefixed sentinel string on failure so callers can detect it.
+ */
+export async function fetchJD(browser: Browser, url: string): Promise<string> {
+  return (await visitJobPage(browser, url)).jd;
+}
+
+/** A visit that read nothing, and the sentinel that says why. */
+const nothingRead = (jd: string): JobPage => ({ status: null, wholeText: "", jd });
+
+/**
+ * Open a job's page once and read it.
  *
  * The link may be one a candidate pasted, and the worker's browser can reach
  * internal services. So every request the page makes is vetted: requests to
@@ -32,7 +63,11 @@ type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
  * hop or any response actually came from a private address, before any of its
  * text can reach a report.
  */
-export async function fetchJD(browser: Browser, url: string): Promise<string> {
+export async function visitJobPage(
+  browser: Browser,
+  url: string,
+  opts: VisitOptions = {},
+): Promise<JobPage> {
   // One DNS verdict per host for the whole page load.
   const verdicts = new Map<string, Promise<HostVerdict>>();
   const hostVerdict = (hostname: string): Promise<HostVerdict> => {
@@ -58,18 +93,21 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
   // The job link itself must be a public http(s) page (data:/blob: are only
   // fine for resources a page loads). A host that doesn't resolve at all is a
   // dead link, not a private one.
-  if (!/^https?:\/\//i.test(url)) return BLOCKED_SENTINEL;
+  if (!/^https?:\/\//i.test(url)) return nothingRead(BLOCKED_SENTINEL);
   let linkVerdict: HostVerdict;
   try {
     linkVerdict = await hostVerdict(new URL(url).hostname);
   } catch {
-    return "(JD fetch failed: invalid URL)";
+    return nothingRead("(JD fetch failed: invalid URL)");
   }
-  if (linkVerdict === "unknown") return NOT_FOUND_SENTINEL;
-  if (linkVerdict !== "public") return BLOCKED_SENTINEL;
+  if (linkVerdict === "unknown") return nothingRead(NOT_FOUND_SENTINEL);
+  if (linkVerdict !== "public") return nothingRead(BLOCKED_SENTINEL);
 
   // Its own context, so service workers (which bypass routing) stay off.
-  const page = await browser.newPage({ serviceWorkers: "block" });
+  const page = await browser.newPage({
+    serviceWorkers: "block",
+    ...(opts.userAgent ? { userAgent: opts.userAgent } : {}),
+  });
   // Whether each redirect hop and each response really came from a public address.
   const origins: Promise<boolean>[] = [];
   page.on("request", (request) => {
@@ -96,8 +134,14 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
       if (await isPublicTarget(request.url())) return route.continue();
       return route.abort("blockedbyclient");
     });
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+    const response = await page.goto(url, {
+      waitUntil: "domcontentloaded",
+      timeout: opts.timeoutMs ?? PAGE_TIMEOUT_MS,
+    });
+    const status = response?.status() ?? null;
     await page.waitForTimeout(2500);
+    // Read before the description, which is found by taking the page's menus and footers out.
+    const wholeText = opts.wholePage ? await page.locator("body").innerText() : "";
     const text = await page.evaluate((maxChars: number) => {
       for (const el of document.querySelectorAll("script,style,nav,header,footer")) el.remove();
       return (document.body?.innerText || "")
@@ -105,10 +149,10 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
         .trim()
         .slice(0, maxChars);
     }, MAX_JD_CHARS);
-    if ((await Promise.all(origins)).includes(false)) return BLOCKED_SENTINEL;
-    return text || EMPTY_SENTINEL;
+    const allPublic = !(await Promise.all(origins)).includes(false);
+    return { status, wholeText, jd: allPublic ? text || EMPTY_SENTINEL : BLOCKED_SENTINEL };
   } catch (err) {
-    return `(JD fetch failed: ${(err as Error).message})`;
+    return nothingRead(`${FAILED_PREFIX}${(err as Error).message})`);
   } finally {
     await page.close().catch(() => {});
   }

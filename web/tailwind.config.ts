@@ -137,6 +137,11 @@ const config: Config = {
           from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        // A bar for work whose length isn't known: its short segment crosses the track.
+        indeterminate: {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "translateX(300%)" },
+        },
         // What floats arrives as a material: it comes into focus as it grows, not just fades.
         "scale-in": {
           from: { opacity: "0", transform: "scale(0.96)", filter: "blur(4px)" },
@@ -243,6 +248,7 @@ const config: Config = {
         "sheet-out": "sheet-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
         "slide-up": "slide-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         shimmer: "shimmer 2s linear infinite",
+        indeterminate: "indeterminate 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite",
         float: "float 5s ease-in-out infinite",
         "pulse-dot": "pulse-dot 1.6s ease-in-out infinite",
         sweep: "sweep 2.4s linear infinite",

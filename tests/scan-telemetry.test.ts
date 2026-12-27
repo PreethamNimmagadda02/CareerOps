@@ -14,8 +14,8 @@ describe("parseScanTelemetry", () => {
     expect(t.topScore).toBe(4.1);
   });
 
-  it("ignores progress lines from other phases (e.g. URL checks)", () => {
-    const log = "📊 Progress: 40/69 URLs checked";
+  it("ignores progress lines from other phases (e.g. the link check)", () => {
+    const log = "📊 Progress: 40/69 openings checked";
     expect(parseScanTelemetry(log).scored).toBe(0);
   });
 });
