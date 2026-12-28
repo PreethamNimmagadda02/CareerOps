@@ -9,10 +9,9 @@ import {
   eligibilityContext,
   jobNeed,
   judgeEligibility,
-  needsCvLanguages,
   readEligibilityFacts,
   unknownEligibilityContext,
-  type CvLanguages,
+  type CvFacts,
   type EligibilityContext,
 } from "../../src/lib/eligibility";
 import { getCV } from "../../src/lib/cv-store";
@@ -46,8 +45,8 @@ export function toEligibilityView(
   };
 }
 
-/** The CV, for the languages in it; null when it can't be read, which is logged. */
-async function readCvLanguages(userId: string): Promise<CvLanguages | null> {
+/** The CV, for its years of work and languages; null when it can't be read, which is logged. */
+async function readCv(userId: string): Promise<CvFacts | null> {
   try {
     return await getCV(userId);
   } catch (err) {
@@ -60,8 +59,8 @@ async function readCvLanguages(userId: string): Promise<CvLanguages | null> {
 }
 
 /**
- * Where the candidate can work, where they live and what they speak, read from their
- * profile, and from their CV only when the profile lists no languages. When the
+ * Where the candidate can work, where they live, what they speak and how long they have
+ * worked, read from their profile and CV. When the
  * profile can't be read the job list still loads, judged with a context that
  * knows nothing, so nothing blocks and no sponsor line shows; the failure is logged.
  */
@@ -71,8 +70,7 @@ export async function loadEligibilityContext(
 ): Promise<EligibilityContext> {
   try {
     const profile = await read(userId);
-    const cv = profile && needsCvLanguages(profile) ? await readCvLanguages(userId) : null;
-    return eligibilityContext(profile, cv);
+    return eligibilityContext(profile, profile ? await readCv(userId) : null);
   } catch (err) {
     console.error(
       `[eligibility] could not read the profile for user ${userId}:`,

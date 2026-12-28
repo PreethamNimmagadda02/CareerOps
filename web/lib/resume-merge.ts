@@ -62,7 +62,17 @@ export function mergeResume(
 ): { profile: Fields; cv: Fields } {
   const profile = (saved.profile ?? {}) as Fields;
   const cv = (saved.cv ?? {}) as Fields;
-  const fill = (kept: Fields) => fillEmpty(kept, read.profile as unknown as Fields);
+  const fill = (kept: Fields) => {
+    const filled = fillEmpty(kept, read.profile as unknown as Fields);
+    // The two remote answers are one choice: a saved one is never half replaced by the résumé's.
+    const { remote_ok, remote_only } = (isRecord(kept.matching) ? kept.matching : {}) as Fields;
+    if (remote_ok === undefined || !isRecord(filled.matching)) return filled;
+    const { remote_only: _read, ...matching } = filled.matching;
+    return {
+      ...filled,
+      matching: remote_only === undefined ? matching : { ...matching, remote_only },
+    };
+  };
   if (mode === "fill") {
     return { profile: fill(profile), cv: fillEmpty(cv, read.cv as unknown as Fields) };
   }

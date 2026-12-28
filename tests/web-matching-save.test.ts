@@ -6,7 +6,7 @@ import { matchingSave, placeError, type MatchingDraft } from "../web/lib/matchin
 const draft = (edits: Partial<MatchingDraft> = {}): MatchingDraft => ({
   titles: ["Data Engineer"],
   avoid: ["sales"],
-  remoteOk: true,
+  setup: "either",
   locations: { value: ["Berlin"], text: "" },
   eligible: ["Germany"],
   ...edits,

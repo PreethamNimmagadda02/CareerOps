@@ -19,7 +19,6 @@ vi.mock("../src/lib/db.js", () => ({
 }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 
-import { eligibilityContext } from "../src/lib/eligibility.js";
 import { normalizeMatchingPrefs } from "../src/lib/matching.js";
 import {
   fitsPreferences,
@@ -27,6 +26,7 @@ import {
   removeMisfits,
   ruledOutByDescription,
   ruledOutUrls,
+  termsOf,
 } from "../src/lib/preference-fit.js";
 import { pruneableApplicationsWhere } from "../src/lib/prune.js";
 import type { Profile } from "../src/lib/profile-store.js";
@@ -55,7 +55,7 @@ const CITIZEN = {
   matching: MATCHING,
 } as unknown as Profile;
 const CITIZEN_PREFS = matchingPrefsFor(CITIZEN);
-const CITIZEN_CTX = eligibilityContext(CITIZEN);
+const CITIZEN_TERMS = termsOf(CITIZEN);
 
 /** What a description says, as scoring stores it: nothing, unless given. */
 function facts(extra: object = {}) {
@@ -238,11 +238,11 @@ describe("removeMisfits", () => {
   });
 });
 
-// A board's "Remote" is taken as work from anywhere. Scoring reads the description, and what it
-// stored may say otherwise.
+// A board's label says a title and a place. The description may say that the job isn't for this
+// user all the same.
 describe("ruledOutByDescription", () => {
   const ruledOut = (location: string, eligibility: unknown, extra: object = {}) =>
-    ruledOutByDescription({ location, eligibility, ...extra }, CITIZEN_PREFS, CITIZEN_CTX);
+    ruledOutByDescription({ location, eligibility, ...extra }, CITIZEN_PREFS, CITIZEN_TERMS);
 
   it("rules out a remote job its description limits to a country the user can't work in", () => {
     expect(ruledOut("Remote", US_ONLY)).toBe(true);
@@ -296,9 +296,60 @@ describe("ruledOutByDescription", () => {
       ruledOutByDescription(
         { location: "Remote", eligibility: US_ONLY },
         matchingPrefsFor(unsaid),
-        eligibilityContext(unsaid),
+        termsOf(unsaid),
       ),
     ).toBe(false);
+  });
+});
+
+// Lives in India, listed Austin too, and would need a sponsor there.
+const ABROAD = {
+  location: { country: "India", city: "Bengaluru", timezone: "", visa_status: "Indian citizen" },
+  matching: { ...MATCHING, preferred_locations: ["bengaluru", "austin"] },
+  compensation: { target_range: "", min_amount: 120_000, currency_code: "USD" },
+} as unknown as Profile;
+
+describe("ruledOutByDescription, from the description's own words", () => {
+  const ruledOut = (location: string, jd: string, user = ABROAD, extra: object = {}) =>
+    ruledOutByDescription({ location, jd, ...extra }, matchingPrefsFor(user), termsOf(user));
+  const NO_VISA = "We are unable to sponsor visas for this role.";
+
+  it("rules out a job that sponsors no visa, though its city is listed", () => {
+    expect(ruledOut("Austin, TX", NO_VISA)).toBe(true);
+  });
+
+  it("rules out a title that asks for a clearance, where the user would need a sponsor", () => {
+    const title = "Backend Engineer (Active Clearance)";
+    expect(ruledOut("Austin, TX", "", ABROAD, { title })).toBe(true);
+    expect(ruledOut("Bengaluru, India", "", ABROAD, { title })).toBe(false);
+  });
+
+  it("keeps the same job where the user needs no sponsor", () => {
+    expect(ruledOut("Bengaluru, India", NO_VISA)).toBe(false);
+  });
+
+  it("keeps a job open in several places when one of them needs no sponsor", () => {
+    const otherPlaces = [{ url: "https://jobs.test/2", place: "Bengaluru, India" }];
+    expect(ruledOut("Austin, TX", NO_VISA, ABROAD, { otherPlaces })).toBe(false);
+  });
+
+  it("keeps it for a user who hasn't said where they can work", () => {
+    const unsaid = { ...ABROAD, location: { country: "India", visa_status: "" } };
+    expect(ruledOut("Austin, TX", NO_VISA, unsaid as unknown as Profile)).toBe(false);
+  });
+
+  it("rules out a job that pays less than the user wants, wherever it is", () => {
+    expect(ruledOut("Austin, TX", "Salary range: $80,000 - $95,000 a year.")).toBe(true);
+    expect(ruledOut("Bengaluru, India", "Salary range: $80,000 - $95,000 a year.")).toBe(true);
+  });
+
+  it("keeps a job whose range reaches what the user wants, or that states no pay", () => {
+    expect(ruledOut("Austin, TX", "Salary range: $100,000 - $140,000 a year.")).toBe(false);
+    expect(ruledOut("Austin, TX", "Competitive pay and good people.")).toBe(false);
+  });
+
+  it("keeps a low-paid job for a user who named no pay", () => {
+    expect(ruledOut("Bengaluru", "Salary range: $80,000 - $95,000 a year.", CITIZEN)).toBe(false);
   });
 });
 
@@ -378,18 +429,42 @@ describe("removeMisfits, for a job its own description rules the user out of", (
     expect(m.postingUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("asks the postings only about unscored jobs that are in no listed place", async () => {
+  it("reads the descriptions only of the jobs whose title and place fit", async () => {
     m.findMany.mockResolvedValue([
-      card("unscored", "Backend Engineer", "Remote", { url: JOB_URL, eligibility: null }),
-      card("scored", "Backend Engineer", "Remote", { url: OTHER_URL, eligibility: facts() }),
-      card("office", "Backend Engineer", "Bengaluru", {
-        url: "https://jobs.test/office",
-        eligibility: null,
-      }),
+      card("fits", "Backend Engineer", "Remote", { url: JOB_URL, eligibility: null }),
+      card("avoided", "Senior Backend Engineer", "Remote", { url: OTHER_URL, eligibility: null }),
     ]);
     await removeMisfits("u1");
     expect(m.postingFindMany).toHaveBeenCalledTimes(1);
     expect(m.postingFindMany.mock.calls[0][0].where).toEqual({ url: { in: [JOB_URL] } });
+  });
+
+  it("deletes a job whose stored description pays less than the user wants", async () => {
+    m.getProfile.mockResolvedValue(ABROAD);
+    m.findMany.mockResolvedValue([
+      card("low", "Backend Engineer", "Bengaluru", { url: JOB_URL, eligibility: null }),
+      card("scored-low", "Backend Engineer", "Bengaluru", { url: OTHER_URL, eligibility: facts() }),
+      card("no-description", "Backend Engineer", "Bengaluru", { url: null, eligibility: null }),
+    ]);
+    const jd = "Salary range: $80,000 - $95,000 a year.";
+    m.postingFindMany.mockResolvedValue([
+      { url: JOB_URL, jd, eligibility: null },
+      { url: OTHER_URL, jd, eligibility: null },
+    ]);
+    expect(await removeMisfits("u1")).toEqual({ status: "ok", removed: 2, ruledOut: 2 });
+    expect(deleted()).toEqual(["low", "scored-low"]);
+  });
+
+  it("reads a long list's descriptions in lots", async () => {
+    m.findMany.mockResolvedValue(
+      Array.from({ length: 501 }, (_, n) =>
+        card(`c${n}`, "Backend Engineer", "Bengaluru", { url: `https://jobs.test/${n}` }),
+      ),
+    );
+    await removeMisfits("u1");
+    expect(m.postingFindMany.mock.calls.map(([query]) => query.where.url.in.length)).toEqual([
+      500, 1,
+    ]);
   });
 
   it("keeps an unscored job with another place the user listed, whatever its posting kept", async () => {
@@ -427,16 +502,15 @@ describe("ruledOutUrls", () => {
     expect([...urls]).toEqual([REMOTE.url]);
   });
 
-  it("asks only about the postings that aren't in a place the user listed", async () => {
-    await ruledOutUrls([REMOTE, OFFICE], CITIZEN_PREFS, CITIZEN);
-    expect(m.postingFindMany).toHaveBeenCalledWith({
-      where: { url: { in: [REMOTE.url] } },
-      select: { url: true, eligibility: true },
-    });
+  it("names a posting in a listed place too, when it pays less than the user wants", async () => {
+    const jd = "Salary range: $80,000 - $95,000 a year.";
+    m.postingFindMany.mockResolvedValue([{ url: OFFICE.url, jd, eligibility: null }]);
+    const urls = await ruledOutUrls([REMOTE, OFFICE], matchingPrefsFor(ABROAD), ABROAD);
+    expect([...urls]).toEqual([OFFICE.url]);
   });
 
-  it("reads nothing when every posting is in a listed place", async () => {
-    expect((await ruledOutUrls([OFFICE], CITIZEN_PREFS, CITIZEN)).size).toBe(0);
+  it("reads nothing without postings", async () => {
+    expect((await ruledOutUrls([], CITIZEN_PREFS, CITIZEN)).size).toBe(0);
     expect(m.postingFindMany).not.toHaveBeenCalled();
   });
 

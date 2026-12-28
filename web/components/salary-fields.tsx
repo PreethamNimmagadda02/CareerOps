@@ -4,6 +4,7 @@ import * as React from "react";
 
 import type { SalaryBox, SalaryDraft } from "@/lib/salary";
 import { PAY_PERIOD_LABELS, PAY_PERIODS, type PayPeriod } from "../../src/lib/money";
+import { SALARY_HINT } from "../lib/matching-hints";
 import { currenciesFor } from "../lib/options/built-in";
 import { Combobox } from "./ui/combobox";
 
@@ -96,10 +97,12 @@ export function SalaryFields({
           </select>
         </Labelled>
       </div>
-      {wrong && (
+      {wrong ? (
         <p id={errorId} role="alert" className="mt-2 text-xs font-medium text-destructive">
           {problem?.error}
         </p>
+      ) : (
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{SALARY_HINT}</p>
       )}
     </div>
   );

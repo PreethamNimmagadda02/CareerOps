@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseEligibility } from "../src/lib/eligibility.js";
+import { parseDimensions } from "../src/lib/evaluation.js";
 import { buildPrompt, parseScore } from "../src/lib/prompt.js";
 
 const FORMAT_LINES = [
@@ -15,6 +16,11 @@ const FORMAT_LINES = [
 const BLANK_PROMPT = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
 
 describe("buildPrompt", () => {
+  it("asks for the job's own field, not for one of a list of software roles", () => {
+    expect(BLANK_PROMPT).toContain("| Kind of work |");
+    expect(BLANK_PROMPT).not.toMatch(/archetype|Agentic|LLMOps/i);
+  });
+
   it("embeds cv, profile, jd and job identity", () => {
     const prompt = buildPrompt({
       cv: "CV-CONTENT",
@@ -27,7 +33,43 @@ describe("buildPrompt", () => {
     expect(prompt).toContain("PROFILE-YML");
     expect(prompt).toContain("JD-TEXT");
     expect(prompt).toContain("Acme — AI Engineer");
-    expect(prompt).toContain("OVERALL_SCORE");
+  });
+
+  it("asks for ratings, and leaves the score and the verdict to the app", () => {
+    for (const line of [
+      "- Skills Match: X/5 — reason",
+      "- Level Match: X/5 — reason",
+      "- Role Fit: X/5 — reason",
+      "- Location: X/5 — reason",
+      "Don't write an overall score, a verdict or whether to apply",
+    ]) {
+      expect(BLANK_PROMPT).toContain(line);
+    }
+    expect(BLANK_PROMPT).not.toMatch(/OVERALL_SCORE|VERDICT|APPLY NOW|\d%/);
+    // Its own template lines are never read back as ratings.
+    expect(parseDimensions(BLANK_PROMPT)).toEqual([]);
+  });
+
+  it("gives the years counted from the CV, in months below one year", () => {
+    const withYears = (candidateYears: number | null) =>
+      buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y", candidateYears });
+    expect(withYears(6.24)).toContain("counted from the dates in the CV: 6.2 years.");
+    expect(withYears(0.5)).toContain("counted from the dates in the CV: 6 months.");
+    expect(withYears(0)).toContain("counted from the dates in the CV: 0 months.");
+    expect(withYears(null)).toBe(BLANK_PROMPT);
+  });
+
+  it("asks for the pay on a line of its own, in the candidate's currency when it is known", () => {
+    expect(BLANK_PROMPT).toContain("PAY: <ISO code> <lowest>-<highest> a year");
+    const inEuros = buildPrompt({
+      cv: "",
+      profileYml: "",
+      jdText: "",
+      company: "X",
+      role: "Y",
+      candidateCurrency: "EUR",
+    });
+    expect(inEuros).toContain("PAY: EUR <lowest>-<highest> a year");
   });
 });
 
@@ -39,10 +81,6 @@ describe("buildPrompt eligibility section", () => {
     for (const line of FORMAT_LINES) {
       expect(prompt).toContain(line);
     }
-  });
-
-  it("keeps the verdict bands and the SKIP hard-blocker rule", () => {
-    expect(BLANK_PROMPT).toContain("A hard blocker overrides the band and means SKIP");
   });
 
   it("the prompt's own template lines are never read as facts", () => {

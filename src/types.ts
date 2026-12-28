@@ -110,6 +110,8 @@ export interface ApplicationRow {
   jdError?: string | null;
   /** Where the job is, as the posting or the user wrote it; eligibility is judged there. */
   location?: string | null;
+  /** The stored `otherPlaces` column, as it is: the other places the job is open in. */
+  otherPlaces?: unknown;
 }
 
 /** A resolved LLM provider configuration. */

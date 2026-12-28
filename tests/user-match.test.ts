@@ -264,7 +264,7 @@ describe("a job whose description already ruled the user out", () => {
     );
     expect(added).not.toContain(UNTRACKED_URL);
     expect(lines.join("\n")).toContain(
-      "Left out 1 remote job(s) whose description limits them to countries you can't work in.",
+      "Left out 1 job(s) whose description rules you out: no visa sponsorship",
     );
   });
 

@@ -4,16 +4,17 @@ import {
   eligibilityContext,
   judgeEligibility,
   readEligibilityFacts,
-  type CvLanguages,
   type EligibilityContext,
   type EligibilityFacts,
   type EligibilityStatus,
 } from "./eligibility.js";
+import type { CV } from "./cv-store.js";
 import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
 import { reportObjectUrl, uploadReport } from "./minio.js";
 import { getProfile, type Profile } from "./profile-store.js";
+import { personFrom, rescoreJobs } from "./rescore.js";
 
 /** Fetch all applications belonging to one user. */
 export async function getApplications(userId: string): Promise<ApplicationRow[]> {
@@ -36,6 +37,7 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
     jdText: app.jdText,
     jdError: app.jdError,
     location: app.location ?? null,
+    otherPlaces: app.otherPlaces,
   }));
 }
 
@@ -199,6 +201,7 @@ export function insightColumns(
       dimensions: insights.dimensions,
       gaps: insights.gaps,
       recommendationNote: insights.recommendationNote,
+      ...(insights.inputs ? { limit: insights.limit ?? null, inputs: insights.inputs } : {}),
     } as unknown as Prisma.InputJsonValue,
     evaluatedAt: new Date(),
   };
@@ -305,18 +308,28 @@ export async function rejudgeEligibility(userId: string, ctx: EligibilityContext
 }
 
 /**
- * Re-judge every stored eligibility status at the end of an evaluate run. The
- * run judged each job against the profile it read when it started; a profile
- * saved during the run left the rows scored after it judged against the old
- * one. The profile is read again; `cv` is
- * the one the run read, for its languages when the profile lists none. A
+ * Bring every stored eligibility status and score in line with a profile: neither
+ * needs the model again. `cv` gives the years of work, and the languages when the
+ * profile lists none; without one the scores are left as they are, since the years
+ * they counted would be lost.
+ */
+export async function rejudgeJobs(userId: string, profile: Profile, cv: CV | null): Promise<void> {
+  await rejudgeEligibility(userId, eligibilityContext(profile, cv));
+  if (cv) await rescoreJobs(userId, personFrom(profile, cv, new Date()));
+}
+
+/**
+ * Re-judge every stored job at the end of an evaluate run. The run judged each
+ * one against the profile it read when it started; a profile saved during the
+ * run left the rows scored after it judged against the old one. The profile is
+ * read again; `cv` is the one the run read. A
  * profile that can't be found skips the re-judge: judged as an unknown need,
  * every stored "blocked" would become "check". A failure is logged with the
  * user id and the reason only, never profile data, and never fails the run.
  */
 export async function rejudgeAfterEvaluate(
   userId: string,
-  cv: CvLanguages | null,
+  cv: CV | null,
   readProfile: (userId: string) => Promise<Profile | null> = getProfile,
 ): Promise<void> {
   try {
@@ -325,7 +338,7 @@ export async function rejudgeAfterEvaluate(
       console.error(`[eligibility] no profile after the run, skipping re-judge for user ${userId}`);
       return;
     }
-    await rejudgeEligibility(userId, eligibilityContext(profile, cv));
+    await rejudgeJobs(userId, profile, cv);
   } catch (err) {
     console.error(
       `[eligibility] could not re-judge jobs after the run for user ${userId}:`,

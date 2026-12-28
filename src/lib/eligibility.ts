@@ -47,16 +47,15 @@ import {
 } from "./geo/languages.js";
 import { placeInfo, type PlaceInfo, unpinnedCountries } from "./geo/places.js";
 import { mentionedRegions, mentionsRegion, REGIONS, regionMembers } from "./geo/regions.js";
+import { yearsWorked } from "./job-fit.js";
 import type { Profile } from "./profile-store.js";
 import {
-  fold,
   foundIn,
-  hasEnglishWords,
-  isInAnotherLanguage,
   joinBrokenWords,
   normaliseForQuote,
   refusesSponsorship,
 } from "./quote-evidence.js";
+import { fold, hasEnglishWords, isInAnotherLanguage } from "./text-language.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
 import {
   EXCLUSION_CUE_WORDS,
@@ -1074,6 +1073,8 @@ export interface EligibilityContext {
   languages: string[];
   /** homeCountries(location.country): where the user lives; [] when unknown. */
   home: string[];
+  /** The years of work on their CV (`yearsWorked`); null or left out when it doesn't say. */
+  years?: number | null;
 }
 
 /** A fresh context that knows nothing: no profile, or a profile that can't be read. */
@@ -1355,8 +1356,8 @@ function workAuthorizationReason(
  * Judge a job's facts for one user, where the job is (`jobLocation`, else its
  * remote limit). The user needs a sponsor for this job and the posting can't
  * give one (with a quote), a remote role is limited away from them, or the
- * posting requires a right to work they don't have: blocked. A clearance, a
- * minimum number of years, a required language the user doesn't speak, or
+ * posting requires a right to work they don't have: blocked. A clearance, more
+ * years than the user's CV shows, a required language they don't speak, or
  * sponsorship the posting doesn't mention: check. Otherwise ok. Blocked reasons
  * come first.
  *
@@ -1416,7 +1417,10 @@ export function judgeEligibility(
     });
   }
   const years = facts.minYears.value;
-  if (years !== null && years > 0) {
+  // Someone who has worked that long has nothing to check. Years are read off a CV's dates, so half
+  // a year either way says nothing.
+  const enough = ctx.years != null && years !== null && ctx.years >= years - 0.5;
+  if (years !== null && years > 0 && !enough) {
     reasons.push({
       kind: "min_years",
       level: "check",
@@ -1450,8 +1454,8 @@ function profileText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** The languages a CV lists: the part of it the rules read when the profile lists none. */
-export type CvLanguages = Pick<CV, "languages">;
+/** The part of a CV the rules read: the years of work, and the languages when the profile lists none. */
+export type CvFacts = Pick<CV, "languages"> & Partial<Pick<CV, "experience">>;
 
 /** The ISO 639-1 codes of language names, in order; names it can't read dropped. */
 function languageCodes(names: readonly unknown[]): string[] {
@@ -1469,20 +1473,12 @@ function profileLanguages(profile: Profile): string[] {
 }
 
 /**
- * True when the profile lists no language, so `eligibilityContext` reads the CV's: whoever judges
- * needs the CV only then.
- */
-export function needsCvLanguages(profile: Profile): boolean {
-  return profileLanguages(profile).length === 0;
-}
-
-/**
  * The languages the candidate speaks, as codes: the profile's, else the CV's and English. A CV
  * entry that lists several ("English, Spanish") is split as the profile page splits it when it
  * offers the CV's languages (`languageItems`). English is added because a CV rarely says it: a
  * US résumé that lists only "Spanish" is no sign its writer lacks English.
  */
-function candidateLanguages(profile: Profile, cv: CvLanguages | null | undefined): string[] {
+function candidateLanguages(profile: Profile, cv: CvFacts | null | undefined): string[] {
   const saved = profileLanguages(profile);
   if (saved.length > 0) return saved;
   const listed: unknown = cv?.languages;
@@ -1498,18 +1494,19 @@ function candidateLanguages(profile: Profile, cv: CvLanguages | null | undefined
 /**
  * What the rules need to know about the user: where they can work without a
  * sponsor (`workRights`), the languages they speak, and where they live
- * (`homeCountries` of `location.country`). `cv` fills in the languages when the
- * profile lists none (`needsCvLanguages`). No profile gives a context that
+ * (`homeCountries` of `location.country`). `cv` gives the years they have worked, and
+ * the languages when the profile lists none. No profile gives a context that
  * knows nothing.
  */
 export function eligibilityContext(
   profile: Profile | null,
-  cv: CvLanguages | null = null,
+  cv: CvFacts | null = null,
 ): EligibilityContext {
   if (!profile) return unknownEligibilityContext();
   return {
     rights: workRights(profile),
     languages: candidateLanguages(profile, cv),
     home: homeCountries(profileText(profile.location?.country)),
+    ...(cv?.experience ? { years: yearsWorked(cv.experience, new Date()) } : {}),
   };
 }

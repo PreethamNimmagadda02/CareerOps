@@ -26,9 +26,11 @@ vi.mock("@/lib/matching-hints", () => import("../web/lib/matching-hints.ts"));
 vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts"));
 vi.mock("@/lib/salary", () => import("../web/lib/salary.ts"));
 vi.mock("@/lib/work-save", () => import("../web/lib/work-save.ts"));
+vi.mock("@/lib/work-setup", () => import("../web/lib/work-setup.ts"));
 vi.mock("@/lib/scan-telemetry", () => import("../web/lib/scan-telemetry.ts"));
 vi.mock("@/components/saving-fieldset", () => import("../web/components/saving-fieldset.tsx"));
 vi.mock("@/components/salary-fields", () => import("../web/components/salary-fields.tsx"));
+vi.mock("@/components/work-setup-field", () => import("../web/components/work-setup-field.tsx"));
 vi.mock(
   "@/components/work-rights-fields",
   () => import("../web/components/work-rights-fields.tsx"),
@@ -230,9 +232,11 @@ describe("the onboarding card", () => {
 
   it("holds every field in the part that locks during a save, and Save outside it", () => {
     const html = card({ location: { country: "Germany", work_countries: ["DE"] } });
-    const [before = "", rest = ""] = html.split(/<fieldset[^>]*>/);
-    const [fields = "", after = ""] = rest.split("</fieldset>");
-    expect(fields.match(/<input|<select/g)).toHaveLength(8);
+    // The outer one: the work setup is a group of its own inside it.
+    const start = html.indexOf("<fieldset");
+    const end = html.lastIndexOf("</fieldset>");
+    const [before, fields, after] = [html.slice(0, start), html.slice(start, end), html.slice(end)];
+    expect(fields.match(/<input|<select/g)).toHaveLength(11);
     expect(before + after).not.toMatch(/<input|<select/);
     expect(text(after)).toContain("Save preferences");
   });

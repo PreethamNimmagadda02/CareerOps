@@ -247,6 +247,7 @@ export function profileToYaml(profile: Profile): string {
     list("seniority_exclusions", m.seniority_exclusions);
     list("preferred_locations", m.preferred_locations);
     lines.push(`  remote_ok: ${m.remote_ok !== false}`);
+    if (m.remote_only) lines.push("  remote_only: true");
     // Saved before the profile asked where the user can work: `can_work_without_sponsor` replaces it.
     if (canWork.length === 0) list("eligible_locations", m.eligible_locations);
   }

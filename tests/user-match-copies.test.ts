@@ -124,7 +124,7 @@ const card = (city: string, over: Partial<Row> = {}): Row => ({
 const places = (row: Row | undefined) =>
   ((row?.otherPlaces ?? []) as { place: string }[]).map((other) => other.place);
 
-const CITIES = ["Paris, France", "Bengaluru, India", "Austin, TX, USA", "Oslo, Norway"];
+const CITIES = ["Pune, India", "Bengaluru, India", "Chennai, India", "Delhi, India"];
 
 beforeEach(() => {
   m.rows = [];
@@ -139,7 +139,7 @@ describe("a job posted once per city", () => {
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 1, pruned: 0 });
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toMatchObject({ role: `${TITLE} - Bengaluru, India`, score: "N/A" });
-    expect(places(rows()[0])).toEqual(["Austin, TX, USA", "Oslo, Norway", "Paris, France"]);
+    expect(places(rows()[0])).toEqual(["Chennai, India", "Delhi, India", "Pune, India"]);
   });
 
   it("stays one card on the next scan, and its listed pages aren't checked again", async () => {
@@ -157,43 +157,43 @@ describe("a job posted once per city", () => {
   it("folds the cards an earlier scan made, but not one the user applied to or wrote on", async () => {
     m.postings = CITIES.map((city) => post(city));
     m.rows = [
-      card("Paris, France", { status: AppStatus.Applied }),
-      card("Austin, TX, USA", { notes: "Ask Sam" }),
-      card("Oslo, Norway", { scoreNumeric: 3.1 }),
+      card("Pune, India", { status: AppStatus.Applied }),
+      card("Chennai, India", { notes: "Ask Sam" }),
+      card("Delhi, India", { scoreNumeric: 3.1 }),
       card("Bengaluru, India"),
     ];
     await matchNewPostingsForUser("u1");
-    expect(rows().map((row) => row.id)).toEqual(["Paris, France", "Austin, TX, USA"]);
+    expect(rows().map((row) => row.id)).toEqual(["Pune, India", "Chennai, India"]);
     expect(places(rows()[0])).toEqual([]);
-    expect(places(rows()[1])).toEqual(["Bengaluru, India", "Oslo, Norway"]);
+    expect(places(rows()[1])).toEqual(["Bengaluru, India", "Delhi, India"]);
   });
 
   it("keeps its card and score when that city closes, and goes when the last one does", async () => {
-    m.postings = [post("Oslo, Norway")];
+    m.postings = [post("Delhi, India")];
     m.rows = [
       card("Bengaluru, India", {
         scoreNumeric: 4.4,
-        otherPlaces: [{ url: post("Oslo, Norway").url, place: "Oslo, Norway" }],
+        otherPlaces: [{ url: post("Delhi, India").url, place: "Delhi, India" }],
       }),
     ];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 0, pruned: 0 });
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toMatchObject({
       id: "Bengaluru, India",
-      url: post("Oslo, Norway").url,
-      role: `${TITLE} - Oslo, Norway`,
+      url: post("Delhi, India").url,
+      role: `${TITLE} - Delhi, India`,
       scoreNumeric: 4.4,
     });
 
-    m.postings = [post("Oslo, Norway", { active: false })];
+    m.postings = [post("Delhi, India", { active: false })];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ pruned: 1 });
     expect(rows()).toEqual([]);
   });
 
   it("is two cards when the stored descriptions are two different jobs", async () => {
     m.postings = [
-      post("Paris, France", { jd: "payments ledger reconciliation settlement banking controls" }),
-      post("Oslo, Norway", { jd: "video codecs streaming playback latency players" }),
+      post("Pune, India", { jd: "payments ledger reconciliation settlement banking controls" }),
+      post("Delhi, India", { jd: "video codecs streaming playback latency players" }),
     ];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 2 });
   });
@@ -204,24 +204,24 @@ describe("a card that no longer fits the preferences", () => {
   const US_ONLY = { location: "Remote - US" };
 
   it("is deleted by the scan, score and all, though its posting is still open", async () => {
-    m.postings = [post("Oslo, Norway", US_ONLY)];
-    m.rows = [card("Oslo, Norway", { ...US_ONLY, scoreNumeric: 4.1 })];
+    m.postings = [post("Delhi, India", US_ONLY)];
+    m.rows = [card("Delhi, India", { ...US_ONLY, scoreNumeric: 4.1 })];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 0, pruned: 0, misfits: 1 });
     expect(rows()).toEqual([]);
   });
 
   it("stays when the user applied to it, wrote on it or added it by hand", async () => {
-    m.postings = ["Paris, France", "Oslo, Norway", "Austin, TX, USA"].map((city) =>
+    m.postings = ["Pune, India", "Delhi, India", "Chennai, India"].map((city) =>
       post(city, { ...US_ONLY, title: `Engineer ${city}` }),
     );
     m.rows = [
-      card("Paris, France", {
+      card("Pune, India", {
         ...US_ONLY,
-        role: "Engineer Paris, France",
+        role: "Engineer Pune, India",
         status: AppStatus.Applied,
       }),
-      card("Oslo, Norway", { ...US_ONLY, role: "Engineer Oslo, Norway", notes: "Ask Sam" }),
-      card("Austin, TX, USA", { ...US_ONLY, role: "Engineer Austin, TX, USA", manual: true }),
+      card("Delhi, India", { ...US_ONLY, role: "Engineer Delhi, India", notes: "Ask Sam" }),
+      card("Chennai, India", { ...US_ONLY, role: "Engineer Chennai, India", manual: true }),
     ];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ misfits: 0 });
     expect(rows()).toHaveLength(3);
@@ -230,10 +230,10 @@ describe("a card that no longer fits the preferences", () => {
   it("stays when the same job is open in a place that fits", async () => {
     // Judged after the scan has listed the job's other places on the card.
     m.postings = [
-      post("Austin, TX, USA", { location: "Austin, TX, USA" }),
+      post("Chennai, India", { location: "Chennai, India" }),
       post("Bengaluru, India", { location: "Bengaluru, India" }),
     ];
-    m.rows = [card("Austin, TX, USA", { location: "Austin, TX, USA", scoreNumeric: 4.2 })];
+    m.rows = [card("Chennai, India", { location: "Chennai, India", scoreNumeric: 4.2 })];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ misfits: 0 });
     expect(rows()).toHaveLength(1);
     expect(rows()[0]?.scoreNumeric).toBe(4.2);
@@ -241,12 +241,12 @@ describe("a card that no longer fits the preferences", () => {
 
   it("goes while the ones that fit stay, and a new match is still added", async () => {
     m.postings = [
-      post("Oslo, Norway", { ...US_ONLY, title: "Platform Engineer" }),
+      post("Delhi, India", { ...US_ONLY, title: "Platform Engineer" }),
       post("Bengaluru, India", { title: "Data Engineer", location: "Bengaluru, India" }),
-      post("Paris, France", { title: "Search Engineer", location: "Remote" }),
+      post("Pune, India", { title: "Search Engineer", location: "Remote" }),
     ];
     m.rows = [
-      card("Oslo, Norway", { ...US_ONLY, role: "Platform Engineer" }),
+      card("Delhi, India", { ...US_ONLY, role: "Platform Engineer" }),
       card("Bengaluru, India", { role: "Data Engineer", location: "Bengaluru, India" }),
     ];
     expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 1, misfits: 1 });

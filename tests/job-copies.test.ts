@@ -5,6 +5,7 @@ import {
   planCards,
   readOtherPlaces,
   sameDescription,
+  sharedTexts,
   type CopyPosting,
   type TrackedJob,
 } from "../src/lib/job-copies.js";
@@ -299,5 +300,34 @@ describe("the stored list", () => {
     ).toEqual([{ url: "https://jobs.test/1", place: "Berlin" }]);
     expect(readOtherPlaces(null)).toEqual([]);
     expect(readOtherPlaces({ url: "https://jobs.test/1", place: "Berlin" })).toEqual([]);
+  });
+});
+
+describe("sharedTexts", () => {
+  const job = (title: string, text: string, company = "Acme", location = "Berlin") => ({
+    company,
+    title,
+    location,
+    text,
+  });
+  const PAGE = "We use cookies on our careers page.";
+
+  it("names the text three different jobs of one employer share", () => {
+    const jobs = [
+      job("Backend Engineer", PAGE),
+      job("Product Designer", PAGE),
+      job("Accountant", PAGE),
+      job("Data Engineer", "Build our data platform."),
+    ];
+    expect(sharedTexts(jobs)).toEqual(new Set([PAGE]));
+  });
+
+  it("leaves alone one job in many cities, two jobs, and employers that share one text", () => {
+    const cities = ["Berlin", "Paris", "Madrid", "Rome"].map((city) =>
+      job(`Backend Engineer - ${city}`, "Build our API.", "Acme", city),
+    );
+    const two = [job("Backend Engineer", PAGE), job("Accountant", PAGE)];
+    const others = [job("Designer", PAGE, "Beta"), job("Recruiter", PAGE, "Gamma")];
+    expect(sharedTexts([...cities, ...two, ...others])).toEqual(new Set());
   });
 });

@@ -70,7 +70,10 @@ vi.mock("../src/lib/tracker.js", () => ({
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
 // Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
-vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: m.removeMisfits }));
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+}));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
 const load = () => import("../src/cli/evaluate.ts");
@@ -86,14 +89,11 @@ const SIGN_IN_WALL =
   "Join now to view more jobs from this company and get alerts for similar roles. Sign in " +
   "with your email address, or join now to create a free account in under a minute.";
 
-// What the model answers for every job: 4.2, APPLY NOW, and an eligibility
-// section whose quotes are in the posting.
+// What the model answers for every job: ratings worth 4.2, and an eligibility section whose quotes
+// are in the posting. It says no visa is sponsored, and this candidate needs one: 2.0, SKIP.
 const REPORT = [
   "## A) ROLE SUMMARY",
   "A backend payments role; the CV's Go and Postgres work fits it closely.",
-  "",
-  "## RECOMMENDATION",
-  "VERDICT: APPLY NOW — strong technical fit.",
   "",
   "## ELIGIBILITY",
   `SPONSORSHIP: NO — "${NO_SPONSORSHIP}"`,
@@ -104,7 +104,11 @@ const REPORT = [
   "LANGUAGES: NONE — none",
   "",
   "## SCORE BREAKDOWN",
-  "OVERALL_SCORE: 4.2/5",
+  "- Skills Match: 4/5 — Go and Postgres in real work.",
+  "- Level Match: 5/5 — the scope is what the CV shows.",
+  "- Role Fit: 3.5/5 — a backend role in a new field.",
+  "- Location: 5/5 — where the candidate lives.",
+  "WHY: Strong technical fit.",
   "",
 ].join("\n");
 
@@ -279,7 +283,7 @@ it("fails the run when every AI call fails", async () => {
   expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
 });
 
-it("stores no eligibility and skips the re-judge when the section can't be read", async () => {
+it("stores no eligibility when the section can't be read, and scores the job without it", async () => {
   const table = "## ELIGIBILITY\n| Fact | Value |\n|---|---|\n| Sponsorship | No |\n";
   m.callLLM.mockResolvedValue(REPORT.replace(/## ELIGIBILITY\n[^#]*/, `${table}\n`));
   const run = await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
@@ -291,7 +295,8 @@ it("stores no eligibility and skips the re-judge when the section can't be read"
   );
   expect(m.writeReport.mock.calls[0][0].evaluation).not.toContain("| Sponsorship | No |");
   expect(m.updateTracker.mock.calls[0][7]).toEqual({ facts: null, status: null });
-  expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+  expect(m.updateTracker.mock.calls[0][2]).toBe("4.2");
+  expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1); // the profile may have changed meanwhile
 });
 
 // Which provider, model and key the run uses, and what it says about them.
@@ -421,7 +426,7 @@ describe("branches the main fixture doesn't reach", () => {
     expect(m.updateTracker).toHaveBeenCalledWith(
       "wall",
       "u1",
-      "4.2",
+      "2.0",
       7,
       "Umbrella",
       "2026-12-22",
@@ -447,7 +452,7 @@ describe("branches the main fixture doesn't reach", () => {
     const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
     expect(run.exitCode).toBe(0);
     expect(run.lines).toContain("[#cached] ❌ Failed to save report/tracker: MinIO unavailable");
-    expect(run.lines).toContain("[#pasted] ✅ Tracker → #pasted score=4.2/5  report=[008]");
+    expect(run.lines).toContain("[#pasted] ✅ Tracker → #pasted score=2.0/5  report=[008]");
     expect(run.lines).toContain("📊 1 evaluated  0 skipped  1 unreadable  1 errors");
     expect(m.updateTracker).not.toHaveBeenCalledWith(
       "cached",
@@ -462,11 +467,11 @@ describe("branches the main fixture doesn't reach", () => {
     expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
   });
 
-  it("doesn't count stored eligibility, or re-judge, when no row was updated", async () => {
+  it("doesn't re-judge when no row was updated", async () => {
     m.updateTracker.mockResolvedValue(false); // e.g. each row was deleted mid-run
     const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
     expect(run.exitCode).toBe(0);
-    expect(run.lines).not.toContain("[#cached] ✅ Tracker → #cached score=4.2/5  report=[007]");
+    expect(run.lines).not.toContain("[#cached] ✅ Tracker → #cached score=2.0/5  report=[007]");
     expect(run.lines).toContain("📊 2 evaluated  0 skipped  1 unreadable  0 errors");
     expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
   });

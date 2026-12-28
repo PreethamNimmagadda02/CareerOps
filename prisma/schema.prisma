@@ -158,7 +158,8 @@ model Application {
   remote         String?
   /// One-line compensation estimate from report section D.
   comp           String?
-  /// { dimensions: [{key,label,weight,score,reason}], gaps: [], recommendationNote }
+  /// { dimensions: [{key,label,weight,score,reason}], gaps: [], recommendationNote, limit, inputs }:
+  /// `inputs` is what the score was worked out from (ScoreInputs), so it can be worked out again.
   insights       Json?
   evaluatedAt    DateTime?
   /// Eligibility facts read from the job description at scoring time

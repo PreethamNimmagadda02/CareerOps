@@ -26,6 +26,7 @@ import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
 import { RunProgress } from "@/components/launch-pad";
 import { SalaryFields } from "@/components/salary-fields";
+import { WorkSetupField } from "@/components/work-setup-field";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
@@ -42,8 +43,9 @@ import {
   type WorkLanguage,
 } from "@/lib/work-rights-options";
 import { onboardingWorkSave, type WorkProblem } from "@/lib/work-save";
+import { setupOf, type WorkSetup } from "@/lib/work-setup";
 import { localTimeZone } from "../../../src/lib/dates";
-import { DIMENSION_WEIGHT_PCT } from "../../../src/lib/evaluation";
+import { FACTOR_WEIGHTS } from "../../../src/lib/scoring";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
 import type { OnboardingState } from "@/lib/types";
 import {
@@ -67,7 +69,7 @@ function chainState(s: OnboardingState): ChainState {
  * The real scoring rubric — read from the evaluator's own weight table so the
  * reveal can never advertise weights the score wasn't computed with.
  */
-const DIMENSIONS = DIMENSION_WEIGHT_PCT.map((d) => ({ label: d.label, weight: d.pct }));
+const DIMENSIONS = FACTOR_WEIGHTS.map((d) => ({ label: d.label, weight: d.pct }));
 
 /** The flow's three steps, one per phase, in the order they are done. */
 const STEPS: { phase: Phase; name: string }[] = [
@@ -1374,6 +1376,8 @@ export function WorkPrefsCard({
     [savedProfile, visa],
   );
   const [relocate, setRelocate] = React.useState<string>(savedRelocate);
+  const savedSetup = setupOf(savedProfile?.matching);
+  const [setup, setSetup] = React.useState<WorkSetup>(savedSetup);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
@@ -1403,6 +1407,7 @@ export function WorkPrefsCard({
   React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages, saves]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
+  React.useEffect(() => setSetup(savedSetup), [savedSetup]);
   React.useEffect(() => {
     const stored: SalaryDraft = JSON.parse(savedSalary);
     // A period is stored only with an amount; without one, keep what was picked.
@@ -1420,6 +1425,7 @@ export function WorkPrefsCard({
         {
           salary: { value: salary, changed: salaryChanged },
           relocate,
+          setup,
           visaStatus: visa,
           countries: { value: countries, changed: countriesChanged, text: countryText },
           languages: { value: languages, changed: languagesChanged, text: languageText },
@@ -1452,6 +1458,9 @@ export function WorkPrefsCard({
         abroad, and may skip on-site jobs in your own country too.
       </p>
       <SavingFieldset saving={saving || busy}>
+      <div className="mt-5">
+        <WorkSetupField value={setup} onChange={(next) => { setSetup(next); edited(); }} />
+      </div>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <WorkCountriesField
           value={countries}

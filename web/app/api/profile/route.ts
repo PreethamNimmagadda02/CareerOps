@@ -112,9 +112,9 @@ export async function PATCH(request: Request) {
       safeGetCV(userId),
     ]);
 
-    // Their visa status or country may have changed: bring each job's stored
-    // status in line. This never fails the save.
-    if (body.profile && typeof body.profile === "object") {
+    // Their visa status, country, target pay or years of work may have changed: bring each
+    // job's stored status and score in line. This never fails the save.
+    if ([body.profile, body.cv].some((part) => part && typeof part === "object")) {
       await rejudgeAfterProfileSave(userId, profile, cv);
     }
 

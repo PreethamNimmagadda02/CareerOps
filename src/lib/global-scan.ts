@@ -17,6 +17,7 @@ import { loadPortals } from "./portals-db.js";
 import {
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
+  dropSharedJDs,
   getPostingsNeedingJD,
   markPostingJDTried,
   refreshPostingTrust,
@@ -116,9 +117,12 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   let jdFetched = 0;
   let jdFailed = 0;
   if (opts.fetchJD ?? true) {
-    // A robot check or an error page cached before the check knew it is read again.
+    // A robot check or an error page cached before the check knew it is read again, and so is a
+    // careers page cached as the description of several jobs.
     try {
-      const forgotten = await dropCachedJDs(JD_CHECK_CHARS, (jd) => checkJdReadable(jd).ok);
+      const forgotten =
+        (await dropCachedJDs(JD_CHECK_CHARS, (jd) => checkJdReadable(jd).ok)) +
+        (await dropSharedJDs());
       if (forgotten > 0) {
         log.info(`   🧹 Dropped ${forgotten} cached page(s) that weren't job descriptions.`);
       }

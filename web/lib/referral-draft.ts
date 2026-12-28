@@ -51,11 +51,13 @@ export function canCopyReferral(text: string): boolean {
 
 /**
  * Up to two trimmed report reasons for dimensions scoring at least 4, strongest
- * first. Ties keep the report's order. Dimensions without a reason are skipped.
+ * first. Ties keep the report's order. Dimensions without a reason are skipped, and
+ * so is the pay: it says what the user wants to earn, which is no reason to refer them.
  */
 export function referralHints(dimensions: ScoreDimensionView[] | undefined): string[] {
   if (!dimensions) return [];
   return dimensions
+    .filter((d) => d.key !== "pay")
     .map((d) => ({ score: d.score, reason: (d.reason ?? "").trim() }))
     .filter((d) => d.score >= HINT_MIN_SCORE && d.reason !== "")
     .sort((a, b) => b.score - a.score)

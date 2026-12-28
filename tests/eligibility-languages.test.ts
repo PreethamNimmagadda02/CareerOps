@@ -10,7 +10,8 @@ import {
 import { countrySentenceForms } from "../src/lib/geo/country-forms.js";
 import { foldText } from "../src/lib/geo/fold.js";
 import type { Profile } from "../src/lib/profile-store.js";
-import { isInAnotherLanguage, refusesSponsorship } from "../src/lib/quote-evidence.js";
+import { refusesSponsorship } from "../src/lib/quote-evidence.js";
+import { isInAnotherLanguage } from "../src/lib/text-language.js";
 import {
   ENGLISH_SENTENCE_WORDS,
   EXCEPTION_WORDS,

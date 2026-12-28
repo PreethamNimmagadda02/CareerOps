@@ -16,7 +16,9 @@ import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
 import { languageCode, languageItems, languageKey, languageName } from "../../src/lib/geo/languages";
+import { yearsWorked } from "../../src/lib/job-fit";
 import { deriveMatchingDefaults } from "./matching-defaults";
+import { avoidWords, withHeldTitle, withStatedSetup } from "./resume-preferences";
 
 export { deriveMatchingDefaults };
 
@@ -180,7 +182,14 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     "- But DO capture them when the résumé states them, e.g. in the summary or objective:",
     '  "open to relocating to Berlin or London with visa sponsorship" → compensation.location_flexibility',
     '  "Open to relocating to Berlin, London; needs visa sponsorship"; a stated work permit or',
-    '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range.',
+    '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range,',
+    '  with its currency and period as written ("€75,000 - 92,000", "AED 28,000 - 36,000 per month").',
+    "- compensation.location_flexibility also says, in English and in these words when the résumé",
+    '  does: "Remote only" when they refuse any other work ("I only take remote roles"); "No remote',
+    '  work" when they turn down fully remote jobs or ask for on-site or hybrid work and nothing else;',
+    '  "Remote or on site" when they would take either ("remote, or in Berlin"). "Open to relocating',
+    '  to Dubai, Abu Dhabi" is for cities or countries they want a job in other than where they live.',
+    '  Join several with "; ".',
     "- citizenship / permanent_residence: countries the résumé says the person is a citizen or",
     '  permanent resident of ("Indian citizen", "Canadian PR", "EU passport"); [] if not stated.',
     "  Never infer them from where the person lives, studied or worked.",
@@ -216,38 +225,16 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     '  lists Docker once does not make the candidate a "DevOps Engineer". Prefer specific titles',
     '  over bare generics like "Engineer"; a one-word title matches almost everything.',
     '  NO SENIORITY PREFIX: write "Data Engineer", not "Senior Data Engineer" or "Staff Data',
-    '  Engineer". Level is enforced through target_roles.avoid; baking it into the title only',
-    "  narrows the match for no benefit.",
+    '  Engineer". The app works the level out from the dates; in the title it only narrows the',
+    "  match for no benefit.",
     "  Always fill this when the résumé shows any work history.",
     "  Cover every distinct role family the evidence supports before adding naming variants.",
     '- "target_roles.avoid": title keywords the candidate should NOT be matched against.',
     "  A posting whose title contains ANY of these words is dropped from the scan, so every",
     "  entry must be a word that only ever appears in roles that are wrong for this candidate.",
     "",
-    "  Seniority — be exhaustive here, this is the main purpose of the field:",
-    "  1. Total the years of professional experience in \"experience\" (exclude internships)",
-    "     and place the candidate in exactly one band:",
-    "       0-2 yrs → Entry | 2-5 → Mid | 5-8 → Senior | 8-12 → Staff/Principal | 12+ → Leadership",
-    "  2. Emit the marker words for EVERY band the candidate is not in, except the single band",
-    "     directly above theirs (a reasonable stretch). Every band below theirs is always",
-    "     excluded — never leave a lower band off the list. Marker words per band:",
-    '       Entry: "intern", "internship", "junior", "graduate", "trainee", "apprentice"',
-    "       Mid: (none — a mid-level title normally carries no seniority prefix)",
-    '       Senior: "senior", "sr"',
-    '       Staff/Principal: "staff", "principal", "distinguished", "fellow"',
-    '       Leadership: "manager", "head of", "director", "vp", "vice president", "chief", "cto"',
-    '  3. Example — 3 yrs of experience (Mid): avoid ["intern", "internship", "junior",',
-    '     "graduate", "trainee", "apprentice", "staff", "principal", "distinguished", "fellow",',
-    '     "manager", "head of", "director", "vp", "vice president", "chief", "cto"].',
-    '     "senior" is the one band up and is deliberately NOT excluded.',
-    '  4. Example — 10 yrs (Staff/Principal): avoid the Entry, Mid-below markers and "senior"',
-    '     is NOT excluded (it is below but still commonly used for staff-level work); do exclude',
-    '     "intern", "internship", "junior", "graduate", "trainee", "apprentice". Leadership is',
-    "     the one band up, so leave its markers off.",
-    "",
-    "  Beyond seniority, also add:",
-    "  - Management/people-leadership words when experience, projects, and skills are all",
-    "    individual-contributor and technical with no reports or org ownership mentioned.",
+    "  Leave out words for a level (\"junior\", \"senior\", \"manager\"): the app works those out.",
+    "  Add:",
     "  - Words for domains the résumé shows NO evidence in at all. This is the mirror of the",
     "    evidence rule above: a neighbouring role the skills genuinely support belongs in",
     "    target_roles.primary, while a domain with zero supporting skills, projects, or",
@@ -532,13 +519,19 @@ export function normalizeCv(raw: unknown): ExtractedCV {
  * anything the model may have guessed for `matching` (it isn't asked for one —
  * see SCHEMA_HINT — but this keeps the contract airtight either way).
  */
-export function normalizeExtraction(raw: unknown): ExtractionResult {
+export function normalizeExtraction(raw: unknown, now = new Date()): ExtractionResult {
   const obj = rec(raw);
   const cv = normalizeCv(obj.cv);
   const base = normalizeProfile(obj.profile);
   const languages = cv.languages.map((l) => ({ name: l.language, level: l.proficiency }));
+  const { avoid } = base.target_roles;
+  const primary = withHeldTitle(base.target_roles.primary, cv.experience[0]?.role);
+  const titles = [...primary, ...cv.experience.map((job) => job.role)];
+  const flexibility = withStatedSetup(base.compensation.location_flexibility, cv.summary);
   const profile = {
     ...base,
+    compensation: { ...base.compensation, location_flexibility: flexibility },
+    target_roles: { primary, avoid: avoidWords(avoid ?? [], yearsWorked(cv.experience, now), titles) },
     candidate: { ...base.candidate, languages: withResumeLanguage(languages, obj.resume_language) },
   };
   return {

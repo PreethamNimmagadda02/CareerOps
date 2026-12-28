@@ -14,6 +14,7 @@ import {
   type FieldEdit,
   type WorkLanguage,
 } from "./work-rights-options";
+import { withSetup, type WorkSetup } from "./work-setup";
 
 /** The stored profile as the forms hold it: every field may be missing. */
 export interface StoredWork {
@@ -46,6 +47,8 @@ export interface ProfileWorkDraft extends WorkDraft {
 export interface OnboardingWorkDraft extends WorkDraft {
   /** Places to move to, as typed. */
   relocate: string;
+  /** Remote, on site or either. */
+  setup: WorkSetup;
 }
 
 /** What stops a save: the box to fix, and the message to show with it. */
@@ -168,7 +171,9 @@ export function onboardingWorkSave(
       ...(lists.languages
         ? { candidate: { ...stored.candidate, languages: lists.languages } }
         : {}),
-      ...(stored.matching ? { matching: { ...stored.matching, preferred_locations } } : {}),
+      ...(stored.matching
+        ? { matching: withSetup({ ...stored.matching, preferred_locations }, draft.setup) }
+        : {}),
     },
   };
 }

@@ -73,7 +73,7 @@ describe("openRolesAndPlaces", () => {
     ).toEqual({
       titles: ["data engineer"],
       avoid: ["sales", "senior", "staff"],
-      remoteOk: false,
+      setup: "on_site",
       locations: { value: ["berlin"], text: "" },
     });
   });
@@ -82,7 +82,7 @@ describe("openRolesAndPlaces", () => {
     expect(openRolesAndPlaces(undefined)).toEqual({
       titles: [],
       avoid: [],
-      remoteOk: true,
+      setup: "either",
       locations: { value: [], text: "" },
     });
   });
@@ -110,7 +110,8 @@ describe("preferencesSave", () => {
       { titles: ["Data Engineer", "ML Engineer"] },
     ],
     ["a role to avoid", { avoid: ["sales"] }, { avoid: ["sales"] }],
-    ["remote work", { remoteOk: true }, { remoteOk: true }],
+    ["the work setup", { setup: "either" }, { remoteOk: true }],
+    ["the work setup, to remote only", { setup: "remote" }, { remoteOk: true, remoteOnly: true }],
     [
       "a place",
       { locations: { value: ["berlin", "Paris"], text: "" } },

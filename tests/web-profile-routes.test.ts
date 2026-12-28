@@ -8,7 +8,7 @@ vi.mock("../src/lib/alerts.js", () => ({ setAlertsEnabled: vi.fn() }));
 vi.mock("../src/lib/jobs.js", () => ({ cancelBackgroundJobs: vi.fn() }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), patchProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), patchCV: vi.fn() }));
-vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
+vi.mock("../src/lib/tracker.js", () => ({ rejudgeJobs: vi.fn() }));
 vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: vi.fn() }));
 // The routes import these through the web app's "@/" alias, which vitest doesn't
 // resolve: the eligibility helper is the real one, the rest are stand-ins.
@@ -33,7 +33,7 @@ import {
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
 import { removeMisfits } from "../src/lib/preference-fit.js";
-import { rejudgeEligibility } from "../src/lib/tracker.js";
+import { rejudgeJobs } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, structureResume } from "@/lib/resume-extract";
@@ -72,7 +72,7 @@ beforeEach(() => {
     resumeKey: "resumes/u.pdf",
   } as never);
   vi.mocked(getCV).mockResolvedValue(null);
-  vi.mocked(rejudgeEligibility).mockResolvedValue(0);
+  vi.mocked(rejudgeJobs).mockResolvedValue(undefined);
   vi.mocked(removeMisfits).mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.mocked(cancelBackgroundJobs).mockResolvedValue(0);
 });
@@ -93,30 +93,36 @@ describe("PATCH /api/profile", () => {
     expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(getProfile).mock.invocationCallOrder[0] as number,
     );
-    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
-      rights: { countries: [], known: true },
-      languages: [],
-      home: ["US"],
-    });
+    expect(rejudgeJobs).toHaveBeenCalledWith(USER, NEEDS_SPONSORSHIP, null);
     expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(rejudgeEligibility).mock.invocationCallOrder[0] as number,
+      vi.mocked(rejudgeJobs).mock.invocationCallOrder[0] as number,
     );
   });
 
-  it("re-judges with the CV's languages when the profile lists none", async () => {
+  it("re-judges with the CV read in the same request", async () => {
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
     vi.mocked(getCV).mockResolvedValue({ languages: [{ language: "Telugu" }] } as never);
 
     await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith(
+    expect(rejudgeJobs).toHaveBeenCalledWith(
       USER,
-      expect.objectContaining({ languages: ["te", "en"] }),
+      NEEDS_SPONSORSHIP,
+      expect.objectContaining({ languages: [{ language: "Telugu" }] }),
     );
     expect(getCV).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves statuses alone when the save didn't touch the profile", async () => {
+  it("re-judges when only the CV was saved: its years of work count in the scores", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(getCV).mockResolvedValue({ experience: [] } as never);
+
+    await save({ cv: { experience: [] } });
+
+    expect(rejudgeJobs).toHaveBeenCalledWith(USER, NEEDS_SPONSORSHIP, { experience: [] });
+  });
+
+  it("leaves the jobs alone when the save touched neither", async () => {
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
     vi.mocked(db.user.update).mockResolvedValue({} as never);
 
@@ -124,7 +130,7 @@ describe("PATCH /api/profile", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).not.toHaveBeenCalled();
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
   it("doesn't re-judge when the saved profile can't be read back, and logs it", async () => {
@@ -135,14 +141,14 @@ describe("PATCH /api/profile", () => {
 
     // Judged as "unknown", every stored "blocked" would become "check" (E-D8).
     expect(res.status).toBe(200);
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("still saves when the re-judge fails, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
-    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+    vi.mocked(rejudgeJobs).mockRejectedValue(new Error("db down"));
 
     const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
@@ -309,7 +315,7 @@ describe("PATCH /api/profile salary", () => {
           country: "Germany",
         }),
       "the onboarding card": () =>
-        onboardingWorkSave(stored, { ...edits, relocate: "" }, "Asia/Tokyo"),
+        onboardingWorkSave(stored, { ...edits, relocate: "", setup: "either" }, "Asia/Tokyo"),
     };
 
     it.each(Object.entries(forms))("keeps them all: %s", async (_form, build) => {
@@ -409,7 +415,7 @@ describe("PATCH /api/profile alertsEnabled", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).not.toHaveBeenCalled();
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
   it("fails the save, and says why, when the switch can't be saved", async () => {
@@ -720,12 +726,8 @@ describe("POST /api/profile/resume/extract", () => {
     expect(patchProfile).toHaveBeenCalledTimes(1);
     expect(patchCV).toHaveBeenCalledTimes(1);
     expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER]]);
-    expect(rejudgeEligibility).toHaveBeenCalledTimes(1);
-    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
-      rights: { countries: [], known: true },
-      languages: [],
-      home: ["US"],
-    });
+    expect(rejudgeJobs).toHaveBeenCalledTimes(1);
+    expect(rejudgeJobs).toHaveBeenCalledWith(USER, NEEDS_SPONSORSHIP, null);
   });
 
   it("re-judges with the languages of the résumé just read, when the profile lists none", async () => {
@@ -734,9 +736,10 @@ describe("POST /api/profile/resume/extract", () => {
 
     await extractResume();
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith(
+    expect(rejudgeJobs).toHaveBeenCalledWith(
       USER,
-      expect.objectContaining({ languages: ["te", "en"] }),
+      NEEDS_SPONSORSHIP,
+      expect.objectContaining({ languages: [{ language: "Telugu" }] }),
     );
   });
 
@@ -749,14 +752,14 @@ describe("POST /api/profile/resume/extract", () => {
     const res = await extractResume();
 
     expect(res.status).toBe(200);
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("still answers when the re-judge fails, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
-    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+    vi.mocked(rejudgeJobs).mockRejectedValue(new Error("db down"));
 
     const res = await extractResume();
 
@@ -861,7 +864,7 @@ describe("POST /api/profile/resume/extract", () => {
     expect(structureResume).toHaveBeenCalledTimes(1);
     expect(patchProfile).not.toHaveBeenCalled();
     expect(patchCV).not.toHaveBeenCalled();
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
   it("checks the user again after the AI call, right before it writes", async () => {

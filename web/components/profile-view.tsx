@@ -22,6 +22,7 @@ import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
 import { ProfileNav } from "@/components/profile-nav";
 import { SalaryFields } from "@/components/salary-fields";
+import { WorkSetupField } from "@/components/work-setup-field";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -31,6 +32,7 @@ import { useToast } from "@/components/ui/toast";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
+import { setupOf, type WorkSetup } from "@/lib/work-setup";
 import { isComposing } from "@/lib/ime";
 import { placeError } from "@/lib/matching-save";
 import { countryList, languageList, visaList, yearList } from "@/lib/options/built-in";
@@ -65,6 +67,7 @@ interface MatchingData {
   seniority_exclusions?: string[];
   preferred_locations?: string[];
   remote_ok?: boolean;
+  remote_only?: boolean;
   eligible_locations?: string[];
 }
 
@@ -673,7 +676,7 @@ export function ProfileView() {
   const [draftAvoidText, setDraftAvoidText] = React.useState("");
   const [draftPrefLocations, setDraftPrefLocations] = React.useState<string[]>([]);
   const [draftPrefText, setDraftPrefText] = React.useState("");
-  const [draftRemoteOk, setDraftRemoteOk] = React.useState(true);
+  const [draftSetup, setDraftSetup] = React.useState<WorkSetup>("either");
   // cv
   const [draftExperience, setDraftExperience] = React.useState<Array<Editing<Experience>>>([]);
   const [draftSkills, setDraftSkills] = React.useState<Array<Editing<SkillGroup>>>([]);
@@ -783,7 +786,7 @@ export function ProfileView() {
   }
   function startPreferences() {
     const roles = openRolesAndPlaces(profile?.matching);
-    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid); setDraftRemoteOk(roles.remoteOk);
+    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid); setDraftSetup(roles.setup);
     setDraftTitleText(""); setDraftAvoidText("");
     setDraftPrefLocations(roles.locations.value); setDraftPrefText(roles.locations.text);
     const c = profile?.compensation ?? {}; const l = profile?.location ?? {};
@@ -883,17 +886,7 @@ export function ProfileView() {
 
   // What a scan still waits for: as typed while editing, as saved otherwise.
   const rolesMissing = isEditing("preferences") ? draftTitles.length === 0 : !hasRoleIndicator(p.matching);
-  const placesMissing = isEditing("preferences") ? draftPrefLocations.length === 0 && !draftRemoteOk : !hasLocationIndicator(p.matching);
-
-  const remoteOption = (on: boolean) => cn(
-    "flex min-h-10 flex-1 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97]",
-    on ? "border-primary bg-primary/5 text-foreground" : "border-input text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-  );
-  const remoteMark = (on: boolean) => (
-    <span aria-hidden="true" className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150", on ? "border-primary" : "border-input")}>
-      <span className={cn("h-2 w-2 rounded-full bg-primary transition-transform duration-150 ease-out", on ? "scale-100" : "scale-0")} />
-    </span>
-  );
+  const placesMissing = isEditing("preferences") ? draftPrefLocations.length === 0 && draftSetup === "on_site" : !hasLocationIndicator(p.matching);
 
   return (
     <div ref={pageRef} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
@@ -1032,7 +1025,7 @@ export function ProfileView() {
               roles: {
                 titles: withTyped(draftTitles, draftTitleText),
                 avoid: withTyped(draftAvoid, draftAvoidText),
-                remoteOk: draftRemoteOk,
+                setup: draftSetup,
                 locations: { value: draftPrefLocations, text: draftPrefText },
               },
               work: {
@@ -1071,36 +1064,7 @@ export function ProfileView() {
               <Group title="Location" missing={placesMissing}>
                 <ChipsField label="Preferred locations" values={isEditing("preferences") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("preferences")} onChange={setDraftPrefLocations} placeholder="Search cities, regions and countries…" source={near("places")} hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
 
-                {/* Remote: one of two choices while editing, a plain value otherwise */}
-                <div className="space-y-2">
-                  <span className="label block">Remote work</span>
-                  {isEditing("preferences") ? (
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <button
-                        type="button"
-                        aria-pressed={draftRemoteOk}
-                        onClick={() => setDraftRemoteOk(true)}
-                        className={remoteOption(draftRemoteOk)}
-                      >
-                        {remoteMark(draftRemoteOk)}
-                        Yes — include remote roles
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={!draftRemoteOk}
-                        onClick={() => setDraftRemoteOk(false)}
-                        className={remoteOption(!draftRemoteOk)}
-                      >
-                        {remoteMark(!draftRemoteOk)}
-                        No — only my locations
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-sm leading-6">
-                      {(p.matching?.remote_ok ?? true) ? "Remote OK" : "Locations only"}
-                    </p>
-                  )}
-                </div>
+                <WorkSetupField value={isEditing("preferences") ? draftSetup : setupOf(p.matching)} onChange={setDraftSetup} editing={isEditing("preferences")} />
                 <Field label="Anything else about location" helpText={isEditing("preferences") ? "(optional — used to score a job, never to hide one)" : undefined} value={isEditing("preferences") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("preferences")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
               </Group>
             </div>

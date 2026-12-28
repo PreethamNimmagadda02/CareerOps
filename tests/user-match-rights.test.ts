@@ -61,23 +61,41 @@ beforeEach(() => {
   m.createMany.mockResolvedValue({ count: 0 });
 });
 
-describe("remote roles limited to a country the user can work in", () => {
-  it("match when the profile says so, though no such place is listed", async () => {
+describe("remote roles limited to a country", () => {
+  it("match in the country the user lives in, though no such place is listed", async () => {
+    const profile = {
+      matching: matching(["London"]),
+      location: { country: "India", visa_status: "Indian citizen" },
+    };
+    expect(await matched(profile, ["Remote - India", "Remote - France", "London"])).toEqual([
+      "Remote - India",
+      "London",
+    ]);
+  });
+
+  // "Remote - Germany" means working from Germany: the right to work there doesn't move them there.
+  it("don't match in another country the user may work in but didn't list", async () => {
     const profile = {
       matching: matching(["Bengaluru"]),
       location: { country: "India", work_countries: ["IN", "DE"] },
     };
-    expect(await matched(profile, ["Remote - Germany", "Remote - France", "Bengaluru"])).toEqual([
-      "Remote - Germany",
-      "Bengaluru",
+    expect(await matched(profile, ["Remote - Germany", "Remote - India"])).toEqual([
+      "Remote - India",
     ]);
   });
 
-  it("read the right to work from the visa status", async () => {
+  it("match in another country the user listed", async () => {
     const profile = {
-      matching: matching(["London"]),
-      location: { country: "United Kingdom", visa_status: "US citizen" },
+      matching: matching(["Bengaluru", "Germany"]),
+      location: { country: "India", work_countries: ["IN", "DE"] },
     };
+    expect(await matched(profile, ["Remote - Germany", "Remote - France"])).toEqual([
+      "Remote - Germany",
+    ]);
+  });
+
+  it("match where the user can work while the profile doesn't say where they live", async () => {
+    const profile = { matching: matching(["London"]), location: { visa_status: "US citizen" } };
     expect(await matched(profile, ["Remote - US", "Remote (Canada)"])).toEqual(["Remote - US"]);
   });
 
@@ -91,7 +109,7 @@ describe("remote roles limited to a country the user can work in", () => {
   });
 
   // The box that filled that list is gone, so a country in it can't be taken out by hand.
-  it("ignore a list saved before, once the profile says where the user can work", async () => {
+  it("ignore a list saved before, once the profile says where the user lives", async () => {
     const profile = {
       matching: matching(["Bengaluru"], ["India", "United States"]),
       location: { country: "India", visa_status: "No sponsorship needed" },
@@ -100,27 +118,23 @@ describe("remote roles limited to a country the user can work in", () => {
     expect(await matched(profile, limited)).toEqual(["Remote - India", "Remote"]);
   });
 
-  it("keep the list saved before when the profile doesn't say where the user can work", async () => {
-    const profile = {
-      matching: matching(["Bengaluru"], ["Singapore"]),
-      location: { country: "India" },
-    };
+  it("keep the list saved before when the profile says neither", async () => {
+    const profile = { matching: matching(["Bengaluru"], ["Singapore"]), location: {} };
     expect(await matched(profile, ["Remote - Singapore", "Remote - US"])).toEqual([
       "Remote - Singapore",
     ]);
   });
 
-  it("keep the list saved before when the visa named reaches no country by itself", async () => {
-    const profile = {
-      matching: matching(["Bengaluru"], ["United States"]),
+  it("match in the country the user lives in on a visa, or without having said on what", async () => {
+    const onVisa = {
+      matching: matching(["Bengaluru"]),
       location: { country: "United States", visa_status: "H-1B" },
     };
-    expect(await matched(profile, ["Remote - US", "Remote - Germany"])).toEqual(["Remote - US"]);
-  });
-
-  it("add nothing when the profile doesn't say where the user can work", async () => {
-    const profile = { matching: matching(["Bengaluru"]), location: { country: "Germany" } };
-    expect(await matched(profile, ["Remote - Germany"])).toEqual([]);
+    expect(await matched(onVisa, ["Remote - US", "Remote - Germany"])).toEqual(["Remote - US"]);
+    const unsaid = { matching: matching(["Bengaluru"]), location: { country: "Germany" } };
+    expect(await matched(unsaid, ["Remote - US", "Remote - Germany"])).toEqual([
+      "Remote - Germany",
+    ]);
   });
 
   it("don't change the saved profile", async () => {

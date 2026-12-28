@@ -98,12 +98,19 @@ export interface MatchingPrefs {
   preferred_locations: string[];
   /** Whether remote roles are acceptable. */
   remote_ok: boolean;
+  /** Only remote roles are: an on-site or hybrid job in a listed place doesn't count. */
+  remote_only?: boolean;
   /**
    * Countries where the candidate is eligible to work. No longer asked: `work_countries` and the
    * visa status say it. A list saved before then counts only while those name no country
    * (`matchingPrefsFor` in user-match.ts).
    */
   eligible_locations?: string[];
+  /**
+   * ISO codes of the languages the user speaks, for titles that ask for one. Never stored: worked
+   * out from the profile each time (`matchingPrefsFor`).
+   */
+  languages?: string[];
 }
 
 export interface Profile {

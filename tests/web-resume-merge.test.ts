@@ -187,3 +187,25 @@ describe("readResumeMode", () => {
     }
   });
 });
+
+describe("the work setup, which is stored as two answers", () => {
+  const read = normalizeExtraction({
+    profile: {
+      target_roles: { primary: ["Data Analyst"] },
+      compensation: { location_flexibility: "Remote only" },
+    },
+  });
+  const merged = (matching: object) =>
+    mergeResume({ profile: { matching }, cv: {} }, read, "fill").profile.matching;
+
+  it("comes whole from the résumé when none is saved", () => {
+    expect(merged({})).toMatchObject({ remote_ok: true, remote_only: true });
+  });
+
+  it("stays whole as it was saved", () => {
+    expect(merged({ remote_ok: true })).not.toHaveProperty("remote_only");
+    expect(merged({ remote_ok: false })).toMatchObject({ remote_ok: false });
+    expect(merged({ remote_ok: false })).not.toHaveProperty("remote_only");
+    expect(merged({ remote_ok: true, remote_only: true })).toMatchObject({ remote_only: true });
+  });
+});

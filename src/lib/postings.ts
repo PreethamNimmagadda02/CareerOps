@@ -17,6 +17,7 @@
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
+import { sharedTexts } from "./job-copies.js";
 import {
   COMPANY_STALE_AGE_DAYS,
   OPEN_ENDED_JD_PATTERN,
@@ -203,6 +204,31 @@ export async function dropCachedJDs(
   const { count } = await db.posting.updateMany({
     where: { url: { in: urls } },
     data: { jd: null, jdFetchedAt: null },
+  });
+  return count;
+}
+
+/**
+ * Forget the cached JDs that several different jobs of one employer share word for word: a careers
+ * page or a cookie notice, not a description (`sharedTexts`). They count as tried just now, so a
+ * page that shows the same text again doesn't take the place of postings never read. Returns how
+ * many were forgotten.
+ */
+export async function dropSharedJDs(): Promise<number> {
+  const rows = await db.$queryRaw<
+    { url: string; company: string; title: string; location: string | null; jd: string }[]
+  >`
+    SELECT url, company, title, location, jd FROM (
+      SELECT url, company, title, location, jd,
+             count(*) OVER (PARTITION BY company, md5(jd)) AS copies
+      FROM "Posting" WHERE active AND jd IS NOT NULL
+    ) stored WHERE copies >= 3`;
+  const shared = sharedTexts(rows.map(({ jd, ...job }) => ({ ...job, text: jd })));
+  const urls = rows.filter(({ jd }) => shared.has(jd)).map(({ url }) => url);
+  if (urls.length === 0) return 0;
+  const { count } = await db.posting.updateMany({
+    where: { url: { in: urls } },
+    data: { jd: null, jdFetchedAt: new Date() },
   });
   return count;
 }

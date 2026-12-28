@@ -123,6 +123,31 @@ export function jobAndPlace(posting: CopyCandidate): JobAndPlace | null {
 
 // ─── Telling descriptions apart ──────────────────────────────────────────────
 
+/** This many different jobs of one employer never share a description word for word. */
+const JOBS_SHARING_A_PAGE = 3;
+
+/**
+ * The texts, among these jobs' descriptions, that are no job's: the same words under several
+ * different jobs of one employer are its careers page or a cookie notice, read because the job's
+ * own page showed that instead. One job posted once per city is one job here.
+ */
+export function sharedTexts(jobs: Iterable<CopyCandidate & { text: string }>): Set<string> {
+  const jobsWith = new Map<string, { text: string; names: Set<string> }>();
+  for (const { text, ...job } of jobs) {
+    const company = normaliseGroupPart(String(job.company ?? ""));
+    const name = splitTitle(String(job.title ?? "").trim(), String(job.location ?? "").trim()).name;
+    const key = `${company}|${text}`;
+    const found = jobsWith.get(key) ?? { text, names: new Set<string>() };
+    found.names.add(normaliseGroupPart(name));
+    jobsWith.set(key, found);
+  }
+  return new Set(
+    [...jobsWith.values()]
+      .filter(({ names }) => names.size >= JOBS_SHARING_A_PAGE)
+      .map(({ text }) => text),
+  );
+}
+
 /**
  * How much of their wording two descriptions must share to be one job's. Copies differ in the
  * city, the pay range and local notices; two teams' jobs under one title share little beyond the

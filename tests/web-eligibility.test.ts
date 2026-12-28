@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/lib/db.js", () => ({ db: {} }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn() }));
-vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
+vi.mock("../src/lib/tracker.js", () => ({ rejudgeJobs: vi.fn() }));
 
 import { getCV } from "../src/lib/cv-store.js";
 import { unknownEligibilityContext, type EligibilityFacts } from "../src/lib/eligibility.js";
 import { languageCode } from "../src/lib/geo/languages.js";
 import { getProfile } from "../src/lib/profile-store.js";
 import { sponsorHistoryLine, type SponsorHistory } from "../src/lib/sponsorship.js";
-import { rejudgeEligibility } from "../src/lib/tracker.js";
+import { rejudgeJobs } from "../src/lib/tracker.js";
 import { rejudgeAfterProfileSave } from "../web/lib/eligibility-rejudge.ts";
 import {
   blockedLast,
@@ -157,6 +157,13 @@ describe("loadEligibilityContext", () => {
     expect(getProfile).toHaveBeenCalledWith("u");
   });
 
+  it("counts the years of work on the CV", async () => {
+    vi.mocked(getProfile).mockResolvedValue({ location: { country: "Brazil" } } as never);
+    const experience = [{ company: "Acme", role: "Engineer", period: "2012 – 2020" }];
+    vi.mocked(getCV).mockResolvedValue({ experience } as never);
+    expect((await loadEligibilityContext("u")).years).toBe(8);
+  });
+
   describe("languages the profile doesn't list", () => {
     const CV = { languages: [{ language: "Português", proficiency: "Nativo" }] };
     const profile = (languages?: object[]) => ({
@@ -191,10 +198,13 @@ describe("loadEligibilityContext", () => {
       }
     });
 
-    it("leaves the CV alone when the profile lists some, or can't be read", async () => {
+    it("prefers the languages the profile lists", async () => {
       vi.mocked(getProfile).mockResolvedValue(profile([{ name: "German" }]) as never);
+      vi.mocked(getCV).mockResolvedValue(CV as never);
       expect((await loadEligibilityContext("u")).languages).toEqual(["de"]);
+    });
 
+    it("leaves the CV alone when there is no profile, or it can't be read", async () => {
       vi.mocked(getProfile).mockResolvedValue(null);
       expect(await loadEligibilityContext("u")).toEqual(unknownEligibilityContext());
 
@@ -224,27 +234,20 @@ describe("rejudgeAfterProfileSave", () => {
     location: { visa_status: "needs sponsorship", country: "India" },
   } as never;
 
-  it("re-judges stored statuses against the saved profile", async () => {
-    vi.mocked(rejudgeEligibility).mockResolvedValue(3);
+  it("re-judges the stored jobs against the saved profile", async () => {
+    vi.mocked(rejudgeJobs).mockResolvedValue(undefined);
 
     await rejudgeAfterProfileSave("u", profile, null);
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith("u", {
-      rights: { countries: [], known: true },
-      languages: [],
-      home: ["IN"],
-    });
+    expect(rejudgeJobs).toHaveBeenCalledWith("u", profile, null);
   });
 
-  it("judges with the CV's languages when the profile lists none", async () => {
-    const cv = { languages: [{ language: "Hindi, Telugu", proficiency: "Native" }] };
+  it("passes on the CV it is given: its years and languages count", async () => {
+    const cv = { languages: [{ language: "Hindi, Telugu", proficiency: "Native" }] } as never;
 
     await rejudgeAfterProfileSave("u", profile, cv);
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith(
-      "u",
-      expect.objectContaining({ languages: ["hi", "te", "en"] }),
-    );
+    expect(rejudgeJobs).toHaveBeenCalledWith("u", profile, cv);
   });
 
   it("skips the re-judge when the profile couldn't be read back, and says so", async () => {
@@ -253,13 +256,13 @@ describe("rejudgeAfterProfileSave", () => {
     await rejudgeAfterProfileSave("u", null, null);
 
     // Judging a missing profile as "unknown" would turn every blocked job into a "check" (E-D8).
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("logs and carries on when the re-judge fails, without leaking profile data", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+    vi.mocked(rejudgeJobs).mockRejectedValue(new Error("db down"));
 
     await expect(rejudgeAfterProfileSave("user-9", profile, null)).resolves.toBeUndefined();
 

@@ -57,6 +57,7 @@ const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
 const card = (edits: Partial<OnboardingWorkDraft> = {}): OnboardingWorkDraft => ({
   salary: salary(null),
   relocate: "Berlin",
+  setup: "either",
   visaStatus: STORED.location.visa_status,
   countries: untouched,
   languages: untouched,

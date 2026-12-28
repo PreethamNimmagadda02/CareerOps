@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../../src/lib/db.js";
 import {
   dropCachedJDs,
+  dropSharedJDs,
   getPostingsNeedingJD,
   getPostingSources,
   markPostingJDTried,
@@ -27,6 +28,9 @@ interface Seed {
   jdFetchedAt?: Date | null;
   active?: boolean;
   source?: string;
+  company?: string;
+  title?: string;
+  location?: string;
 }
 
 async function posting(name: string, seed: Seed = {}): Promise<string> {
@@ -171,5 +175,38 @@ describe("dropCachedJDs (live)", () => {
     const row = await stored(again);
     expect(row.jd).toBe(SHORT_REAL);
     expect(row.jdFetchedAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("dropSharedJDs (live)", () => {
+  const PAGE = `Our careers page ${RUN}. `.repeat(8);
+  const ONE_JOB = `Build our API ${RUN}. `.repeat(8);
+
+  it("forgets the text three jobs of one employer share, and nothing else", async () => {
+    const cached = { jd: PAGE, jdFetchedAt: day(3) };
+    const shared = [
+      await posting("shared-1", { ...cached, title: "Backend Engineer" }),
+      await posting("shared-2", { ...cached, title: "Product Designer" }),
+      await posting("shared-3", { ...cached, title: "Accountant" }),
+    ];
+    const elsewhere = await posting("shared-other", { ...cached, company: "e2e-other" });
+    // One job in three cities.
+    const cities: string[] = [];
+    for (const city of ["Berlin", "Paris", "Madrid"]) {
+      const seed = { jd: ONE_JOB, jdFetchedAt: day(3), location: city };
+      cities.push(await posting(`city-${city}`, seed));
+    }
+
+    // Other files' postings may be in the database: count this file's.
+    expect(await dropSharedJDs()).toBeGreaterThanOrEqual(3);
+
+    for (const url of shared) {
+      const { jd, jdFetchedAt } = await stored(url);
+      expect(jd).toBeNull();
+      // Tried just now, so the postings never read come first.
+      expect(jdFetchedAt!.getTime()).toBeGreaterThan(day(3).getTime());
+    }
+    expect((await stored(elsewhere)).jd).toBe(PAGE);
+    for (const url of cities) expect((await stored(url)).jd).toBe(ONE_JOB);
   });
 });

@@ -1425,6 +1425,23 @@ describe("judgeEligibility", () => {
     });
   });
 
+  it("says nothing about years the user has worked", () => {
+    const asked = quiet({ minYears: { value: 5, quote: "5+ years of experience" } });
+    const kinds = (years?: number | null) =>
+      judgeForJob(asked, { ...unknownEligibilityContext(), years }, null).reasons.map(
+        (r) => r.kind,
+      );
+    expect(kinds(9.4)).toEqual([]);
+    expect(kinds(5)).toEqual([]);
+    // Read off a CV's dates, so half a year either way says nothing.
+    expect(kinds(4.6)).toEqual([]);
+    expect(kinds(4.4)).toEqual(["min_years"]);
+    expect(kinds(0)).toEqual(["min_years"]);
+    // A CV without dates, or no CV: still worth a look.
+    expect(kinds(null)).toEqual(["min_years"]);
+    expect(kinds()).toEqual(["min_years"]);
+  });
+
   it("flags required languages", () => {
     const out = judgeEligibility(
       quiet({ languages: { value: ["German", "French"], quote: "German and French required" } }),

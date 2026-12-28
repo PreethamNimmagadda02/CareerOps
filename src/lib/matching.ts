@@ -24,6 +24,16 @@ import {
   subdivisionsNamed,
 } from "./geo/subdivisions.js";
 import type { MatchingPrefs } from "./profile-store.js";
+import {
+  namesOtherWork,
+  namesWorkAlone,
+  oneSpelling,
+  sameNouns,
+  splitTitle,
+  titleCountries,
+  titleLanguages,
+  titleText,
+} from "./title-words.js";
 import { EXCLUSION_WORDS, HYPHENATED_WORK_WORDS } from "./world-words.js";
 
 /**
@@ -104,6 +114,19 @@ function keywordRegex(words: string[] | undefined): RegExp | null {
   return compiled;
 }
 
+/** Keyword lists for titles, each in the one spelling titles are compared in (`titleText`). */
+const titleLists = new WeakMap<string[], { snapshot: string[]; spelled: string[] }>();
+
+function titleRegex(words: string[] | undefined): RegExp | null {
+  if (!words || words.length === 0) return null;
+  let known = titleLists.get(words);
+  if (!known || !sameList(known.snapshot, words)) {
+    known = { snapshot: words.slice(), spelled: words.map((word) => oneSpelling(foldText(word))) };
+    titleLists.set(words, known);
+  }
+  return keywordRegex(known.spelled);
+}
+
 /** Generic remote-work markers — not candidate-specific. */
 const REMOTE_RE = /\b(remote|remote-first|work from home|wfh|distributed)\b/i;
 
@@ -132,7 +155,9 @@ interface ListedPlaces {
   readonly implied: ReadonlySet<string>;
   /** The countries listed with a place in them, so not taken whole ("Austin", "United States"). */
   readonly narrowed: ReadonlySet<string>;
-  /** The states the list names as wholes ("Texas"). */
+  /** A listed city may be a US town of its name: "Dublin" beside "oh" (`codesUsState`). */
+  readonly usTowns: boolean;
+  /** The states the list names as wholes ("Texas", or "tx" beside "United States"). */
   readonly states: readonly ListedState[];
   /** Every entry but the bare two-letter codes, matched as words in any case. */
   readonly words: string[];
@@ -281,6 +306,14 @@ function codedIn(entry: string, listed: readonly string[]): string[] {
   return open !== null && fits.length > 1 ? [] : fits;
 }
 
+/** The state a bare code is, when only one listed country has it: "tx" beside "United States". */
+function stateOfBareCode(entry: string, listed: readonly string[]): string | undefined {
+  if (!isBareCode(entry)) return undefined;
+  const code = entry.trim().toUpperCase();
+  const ids = listed.flatMap((country) => subdivisionIdForCode(country, code) ?? []);
+  return ids.length === 1 ? ids[0] : undefined;
+}
+
 /**
  * The countries the entry names a place in: a city or a state, a code (`codedIn`), or a town the
  * tables don't know, written before its country ("Nashik, India").
@@ -327,8 +360,8 @@ function codesUsState(list: readonly string[], cities: readonly string[]): boole
  * What a candidate's list of places means: a country name stands for the country, a region name
  * for every country in it, anything else for the cities it names. A country listed with a place in
  * it doesn't stand for the rest of it: a résumé's city always comes with its country, and "Austin"
- * and "United States" isn't a wish for New York. It still matches as plain words, and a job listed as
- * that country alone (`listsCountryAlone`). A city doesn't stand for its country either, though the
+ * and "United States" isn't a wish for New York. It still matches a job listed as that country alone
+ * (`listsCountryAlone`), or with a place the tables don't know, which may be near the city. A city doesn't stand for its country either, though the
  * country it implies is kept apart for remote limits. Cached per list, as the keyword regexes are.
  */
 function placesOf(list: string[]): ListedPlaces {
@@ -369,12 +402,14 @@ function placesOf(list: string[]): ListedPlaces {
       for (const id of statesNamedBy(reading, info)) states.add(id);
       towns.push(...townsOf(reading, info));
       for (const place of placedIn(reading, info, listed)) placed.add(place);
+      const state = stateOfBareCode(reading, listed);
+      if (state !== undefined) states.add(state);
       for (const named of [...info.namedCountries, ...unpinnedCountries(info)]) implied.add(named);
     }
   }
-  if (listed.length === 0 && inRegions.size === 0 && codesUsState(list, [...cities.keys()])) {
-    implied.add("US");
-  }
+  const usTowns =
+    listed.length === 0 && inRegions.size === 0 && codesUsState(list, [...cities.keys()]);
+  if (usTowns) implied.add("US");
   const countries = new Set(inRegions);
   const narrowed = new Set([...whole].filter((country) => placed.has(country)));
   for (const country of whole) (narrowed.has(country) ? implied : countries).add(country);
@@ -383,6 +418,7 @@ function placesOf(list: string[]): ListedPlaces {
     countries,
     implied,
     narrowed,
+    usTowns,
     states: [...states].slice(0, MAX_KEYWORDS).map(listedState),
     words: list.filter((entry) => !isBareCode(entry)),
     codes: codePattern(list.filter(isBareCode)),
@@ -433,17 +469,40 @@ function sharesCity(job: PlaceInfo, listed: ReadonlyMap<string, readonly string[
   });
 }
 
-/** True when the entry names cities, and the job is in another state's city of each name. */
+/**
+ * True when the entry names cities, and the job is in another place of each name: another state's
+ * ("Portland, ME" for "Portland, OR") or another country's ("New London, CT" and "London, Ontario"
+ * for the London in the UK). An entry with its own state or country says which it is already.
+ */
 function namesOtherCity(entry: string, job: PlaceInfo): boolean {
   const info = listedInfo(entry);
+  const abroad = job.countries.length > 0 && !entry.includes(",");
   return (
     info.cities.length > 0 &&
-    info.cities.every(
-      (city) =>
-        job.cities.includes(city) &&
-        !sameState(citySubdivisions(job, city), citySubdivisions(info, city)),
+    info.cities.every((city) =>
+      job.cities.includes(city)
+        ? !sameState(citySubdivisions(job, city), citySubdivisions(info, city))
+        : abroad && !job.countries.includes(countryOfCity(city)),
     )
   );
+}
+
+/**
+ * True when the entry is a country listed with a place in it, and wherever the job says that
+ * country it names a place there: "Munich, Germany" for "Berlin" and "Germany". The other entries
+ * say whether that place is theirs. "Munich, Germany; Germany" may be in Berlin too.
+ */
+function namesRestOfCountry(entry: string, job: string, narrowed: ReadonlySet<string>): boolean {
+  const country = narrowed.size > 0 ? listedCountry(entry) : null;
+  if (country === null || !narrowed.has(country)) return false;
+  return !placesListed(job).some((text) => {
+    const place = placeInfo(text);
+    return (
+      place.countries.includes(country) &&
+      place.cities.length === 0 &&
+      namedSubdivisions(place).length === 0
+    );
+  });
 }
 
 /** A job's location, as text and as places. */
@@ -512,16 +571,18 @@ function listsCountryAlone({ text, places }: JobPlace, countries: ReadonlySet<st
 }
 
 /**
- * True when the text holds a listed entry as words, or a listed code in capitals. An entry that
- * names another state's city doesn't count: "Tijuana, Baja California" is in "Tijuana, Baja
- * California Sur" as words only.
+ * True when the text holds a listed entry as words, or a listed code in capitals. An entry the job
+ * holds as words only doesn't count: "Tijuana, Baja California" in "Tijuana, Baja California Sur"
+ * (`namesOtherCity`), or the country of a listed city beside another city (`namesRestOfCountry`).
  */
 function holdsEntry({ text, folded, places }: JobPlace, listed: ListedPlaces): boolean {
   if (listed.codes?.test(text) ?? false) return true;
-  const { words } = listed;
+  const { words, narrowed, usTowns } = listed;
   if (!(keywordRegex(words)?.test(folded) ?? false)) return false;
-  if (places.cities.length === 0) return true;
-  const others = words.filter((entry) => !namesOtherCity(entry, places));
+  if (places.countries.length === 0 || (usTowns && places.countries.includes("US"))) return true;
+  const others = words.filter(
+    (entry) => !namesOtherCity(entry, places) && !namesRestOfCountry(entry, text, narrowed),
+  );
   return others.length === words.length || (keywordRegex(others)?.test(folded) ?? false);
 }
 
@@ -597,6 +658,7 @@ export function normalizeMatchingPrefs(prefs: Partial<MatchingPrefs> | undefined
     seniority_exclusions: prefs?.seniority_exclusions ?? [],
     preferred_locations: prefs?.preferred_locations ?? [],
     remote_ok: prefs?.remote_ok ?? true,
+    ...(prefs?.remote_only ? { remote_only: true } : {}),
     visa_status: prefs?.visa_status,
     eligible_locations: prefs?.eligible_locations ?? [],
   };
@@ -604,31 +666,85 @@ export function normalizeMatchingPrefs(prefs: Partial<MatchingPrefs> | undefined
 
 // ─── Matchers ────────────────────────────────────────────────────────────────
 
-/** Titles and locations are folded once per call; the patterns only ever see folded text. */
-function foldInput(value: string | undefined): string {
-  return foldText(String(value ?? ""));
+/** The words of a user's target titles, as `classifyTitle` looks for them. */
+interface TitleRules {
+  /** Each target title's own field with the nouns for its job: "backend" with "engineer", "developer". */
+  readonly pairs: ReadonlyArray<{ field: RegExp; nouns: readonly string[]; noun: RegExp }>;
+  /** Fields and nouns no target title has, from profiles that listed them by hand. */
+  readonly otherFields: string[];
+  readonly otherNouns: string[];
 }
 
-function classifyTitle(folded: string, prefs: MatchingPrefs): EngineeringMatch {
-  const domainRe = keywordRegex(prefs.role_domains);
-  const nounRe = keywordRegex(prefs.role_nouns);
-  const includeRe = keywordRegex(prefs.include_titles);
+const rulesByPrefs = new WeakMap<string[], { key: string; rules: TitleRules }>();
 
-  const domainAndNoun =
-    domainRe && nounRe
-      ? domainRe.test(folded) && nounRe.test(folded)
-      : (domainRe?.test(folded) ?? nounRe?.test(folded) ?? false);
-  const included = domainAndNoun || (includeRe?.test(folded) ?? false);
+/**
+ * How a user's fields and nouns go together. Each title keeps its own: from "Product Designer" and
+ * "Design Lead", "Product Lead" isn't one of the user's jobs, though both its words are listed. A
+ * field or noun no title accounts for goes with every one, as all did before.
+ */
+function titleRules(prefs: MatchingPrefs): TitleRules {
+  const key = [prefs.include_titles, prefs.role_domains, prefs.role_nouns]
+    .map((list) => list.join("\u0000"))
+    .join("\u0001");
+  const seen = rulesByPrefs.get(prefs.include_titles);
+  if (seen?.key === key) return seen.rules;
 
-  const excluded = keywordRegex(prefs.exclude_titles)?.test(folded) ?? false;
-  return { engineering: included && !excluded, excluded };
+  const pairs = new Map<string, TitleRules["pairs"][number]>();
+  const fields = new Set<string>();
+  const nouns = new Set<string>();
+  for (const title of prefs.include_titles.slice(0, MAX_KEYWORDS)) {
+    const { domain, noun } = splitTitle(title);
+    if (domain) fields.add(foldText(domain));
+    if (noun) nouns.add(foldText(noun));
+    if (!domain || !noun) continue;
+    const same = sameNouns(foldText(noun));
+    pairs.set(`${domain}\u0000${noun}`, {
+      field: unicodeWordPattern([oneSpelling(foldText(domain))]),
+      nouns: same,
+      noun: unicodeWordPattern(same),
+    });
+  }
+  const rules = {
+    pairs: [...pairs.values()],
+    otherFields: prefs.role_domains.filter((field) => !fields.has(foldText(field))),
+    otherNouns: prefs.role_nouns.filter((noun) => !nouns.has(foldText(noun))),
+  };
+  rulesByPrefs.set(prefs.include_titles, { key, rules });
+  return rules;
+}
+
+/** Whether the title, as `titleText` gives it, is one of the user's jobs. */
+function wantsTitle(text: string, prefs: MatchingPrefs): boolean {
+  if (titleRegex(prefs.include_titles)?.test(text) ?? false) return true;
+  const domainRe = titleRegex(prefs.role_domains);
+  const nounRe = titleRegex(prefs.role_nouns);
+  if (!domainRe || !nounRe) return domainRe?.test(text) ?? nounRe?.test(text) ?? false;
+
+  const { pairs, otherFields, otherNouns } = titleRules(prefs);
+  const alone = namesWorkAlone(text);
+  const paired = pairs.some(
+    ({ field, noun, nouns }) =>
+      field.test(text) &&
+      (noun.test(text) ? !namesOtherWork(text, field, noun) : alone && nouns.includes("engineer")),
+  );
+  if (paired) return true;
+  return (
+    ((titleRegex(otherFields)?.test(text) ?? false) && nounRe.test(text)) ||
+    ((titleRegex(otherNouns)?.test(text) ?? false) && domainRe.test(text))
+  );
+}
+
+function classifyTitle(text: string, prefs: MatchingPrefs): EngineeringMatch {
+  const excluded = titleRegex(prefs.exclude_titles)?.test(text) ?? false;
+  return { engineering: wantsTitle(text, prefs) && !excluded, excluded };
 }
 
 /**
  * Classify whether a title is within the user's target discipline (and not an
- * excluded role). A title is in-scope when it either combines a domain keyword
- * with a role noun (e.g. "backend" + "engineer") or matches one of the
- * explicit include phrases. Keywords match in any language and script, ignoring
+ * excluded role). A title is in-scope when it either combines the field and the
+ * noun of one of the user's titles (e.g. "backend" + "engineer"), in any order
+ * and with no other work between them (`namesOtherWork`), or holds one of those
+ * titles as a phrase. Keywords match in any language and script, ignoring
  * case and accents ("Developpeur" matches "développeur").
  *
  * When the user configured no role indicators at all (no domains, nouns, or
@@ -638,7 +754,7 @@ function classifyTitle(folded: string, prefs: MatchingPrefs): EngineeringMatch {
  * rather than silently widening the funnel.
  */
 export function engineeringMatch(title: string, prefs: MatchingPrefs): EngineeringMatch {
-  return classifyTitle(foldInput(title), prefs);
+  return classifyTitle(titleText(String(title ?? "")), prefs);
 }
 
 /**
@@ -738,6 +854,45 @@ function namesCountryIn(token: string, countries: WorkCountries): boolean {
  */
 export function locationMatch(location: string | undefined, prefs: MatchingPrefs): LocationMatch {
   const text = String(location || "");
+  const match = placeMatch(text, prefs);
+  const wanted = prefs.remote_only
+    ? doneRemotely(text, match, prefs)
+    : prefs.remote_ok || !match.remote || doneThere(text, prefs);
+  return wanted ? match : { ...match, eligible: false, preferred: false };
+}
+
+/** The places a location lists, one by one: "Berlin; Remote - Germany". */
+function placesListed(location: string): string[] {
+  return location.split(/[;|•\n]|\s\/\s|\s+or\s+/i).filter((place) => place.trim() !== "");
+}
+
+/** Marks of a job that is at least partly on site, beside the word "remote". */
+const PARTLY_THERE =
+  /\b(?:hybrid|on[- ]?site|in[- ](?:office|person)|office[- ]based|remote[- ](?:friendly|possible|optional|option)|flexible)\b/i;
+
+/** For a user who wants no remote work: one of the user's places is listed as more than "remote". */
+function doneThere(location: string, prefs: MatchingPrefs): boolean {
+  return placesListed(location).some((place) => {
+    const { preferred, remote } = placeMatch(place, prefs);
+    return preferred && (!remote || PARTLY_THERE.test(place));
+  });
+}
+
+/**
+ * For a user who wants only remote work: the job says it is remote. One listed as a whole country
+ * stays, since boards list remote jobs that way too; one in a city, or a hybrid one, doesn't.
+ */
+function doneRemotely(location: string, match: LocationMatch, prefs: MatchingPrefs): boolean {
+  if (/\bhybrid\b/i.test(location)) {
+    return placesListed(location).some((place) => {
+      const { eligible, remote } = placeMatch(place, prefs);
+      return eligible && remote && !/\bhybrid\b/i.test(place);
+    });
+  }
+  return match.remote || placesListed(location).some((place) => listedCountry(place) !== null);
+}
+
+function placeMatch(text: string, prefs: MatchingPrefs): LocationMatch {
   const job = placeInfo(text);
   const place: JobPlace = {
     text: foldTextKeepingCase(text),
@@ -785,27 +940,49 @@ export function locationMatch(location: string | undefined, prefs: MatchingPrefs
 }
 
 /**
+ * True when the title itself limits a job its board lists as remote from anywhere or from a whole
+ * region, and to countries the user isn't in: "Engineer - Austin, TX, USA" with the location
+ * "Remote", "Engineer (Japan, Singapore)" with "Remote, APAC".
+ */
+function limitedByTitle(job: Pick<Job, "title" | "location">, prefs: MatchingPrefs): boolean {
+  const { remote, remoteCountries, namedCountries } = placeInfo(String(job.location || ""));
+  if (!remote || (remoteCountries !== "anywhere" && namedCountries.length > 0)) return false;
+  const named = titleCountries(String(job.title ?? ""));
+  if (named === null) return false;
+  const theirs = workCountries(
+    placesOf(prefs.preferred_locations),
+    placesOf(prefs.eligible_locations ?? NO_LOCATIONS),
+  );
+  return theirs.any && !named.some(theirs.has);
+}
+
+/** True when the title asks for a language and the user speaks none of those it names. */
+function asksOtherLanguage(title: string, prefs: MatchingPrefs): boolean {
+  const spoken = prefs.languages ?? [];
+  if (spoken.length === 0) return false;
+  const asked = titleLanguages(title);
+  return asked.length > 0 && !asked.some((language) => spoken.includes(language));
+}
+
+/**
  * A job is "high signal" when it is an in-scope role with a strong title,
  * no excluded keywords, an eligible location, and not above the user's
- * seniority ceiling. All thresholds come from the user's profile.
+ * seniority ceiling. All thresholds come from the user's profile. What the
+ * title says about the place or the language counts too.
  */
 export function isHighSignal(job: Pick<Job, "title" | "location">, prefs: MatchingPrefs): boolean {
-  const title = foldInput(job.title);
+  const written = String(job.title ?? "");
+  const title = titleText(written);
 
-  const strongRe = keywordRegex(prefs.strong_titles);
-  const strongTitle = strongRe ? strongRe.test(title) : true;
-
-  const weakTitle = keywordRegex(prefs.exclude_titles)?.test(title) ?? false;
-
-  const friendlyLocation = locationMatch(job.location, prefs).eligible;
-
-  const tooSenior = keywordRegex(prefs.seniority_exclusions)?.test(title) ?? false;
-
+  // The cheapest test first: a scan asks this of every posting there is.
+  if (!classifyTitle(title, prefs).engineering) return false;
+  const strongTitle = titleRegex(prefs.strong_titles)?.test(title) ?? true;
+  const tooSenior = titleRegex(prefs.seniority_exclusions)?.test(title) ?? false;
   return (
-    classifyTitle(title, prefs).engineering &&
     strongTitle &&
-    !weakTitle &&
-    friendlyLocation &&
-    !tooSenior
+    !tooSenior &&
+    locationMatch(job.location, prefs).eligible &&
+    !limitedByTitle(job, prefs) &&
+    !asksOtherLanguage(written, prefs)
   );
 }

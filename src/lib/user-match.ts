@@ -30,7 +30,7 @@ import { normalizeJobUrl } from "./job-url.js";
 import { log } from "./logger.js";
 import { engineeringMatch, isHighSignal, locationMatch } from "./matching.js";
 import { getActivePostings, postingCorpusStatus } from "./postings.js";
-import { matchingPrefsFor, removeMisfits, ruledOutUrls } from "./preference-fit.js";
+import { matchingPrefsFor, removeMisfits, RULED_OUT_WHY, ruledOutUrls } from "./preference-fit.js";
 import { pruneableApplicationsWhere } from "./prune.js";
 import { getProfile, type MatchingPrefs, type Profile } from "./profile-store.js";
 import { validateMatchingReadiness } from "./profile-validation.js";
@@ -294,14 +294,14 @@ export async function matchNewPostingsForUser(
       `(skipped: ${skipped.nonEngineering} non-eng, ${skipped.location} location, ${skipped.duplicate} dup)`,
   );
 
-  // A board's "Remote" is taken as work from anywhere; the description may say otherwise. A job
-  // whose description already ruled this user out (step 3 below kept its facts) is left out,
-  // not added to be scored and deleted again.
+  // The description says what the title and place don't: that no visa is sponsored, that the pay is
+  // below what this user wants, or that "Remote" means one country (step 3 below kept that fact).
+  // Such a job is left out, not added to be scored and deleted again.
   const ruledOut = await ruledOutUrls(shortlist, matchingPrefs, profile);
   if (ruledOut.size > 0) {
     shortlist = shortlist.filter((job) => !ruledOut.has(job.url));
     log.info(
-      `   ⏭️  Left out ${ruledOut.size} remote job(s) whose description limits them to countries you can't work in.`,
+      `   ⏭️  Left out ${ruledOut.size} job(s) whose description rules you out: ${RULED_OUT_WHY}.`,
     );
   }
 

@@ -10,6 +10,7 @@ import { loadPortals } from "../src/lib/portals-db.js";
 import {
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
+  dropSharedJDs,
   getPostingsNeedingJD,
   markPostingJDTried,
   refreshPostingTrust,
@@ -42,6 +43,7 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: vi.fn(),
   getPostingsNeedingJD: vi.fn(),
   dropCachedJDs: vi.fn(),
+  dropSharedJDs: vi.fn(),
   markPostingJDTried: vi.fn(),
   setPostingJD: vi.fn(),
   getPostingJD: vi.fn(),
@@ -76,6 +78,7 @@ describe("runGlobalScan trust pass", () => {
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
     vi.mocked(dropCachedJDs).mockResolvedValue(0);
+    vi.mocked(dropSharedJDs).mockResolvedValue(0);
     vi.mocked(refreshPostingTrust).mockResolvedValue({
       assessed: 7,
       changed: 2,
@@ -137,6 +140,7 @@ describe("runGlobalScan description pass", () => {
       levels: { high: 0, medium: 0, low: 0 },
     });
     vi.mocked(dropCachedJDs).mockResolvedValue(0);
+    vi.mocked(dropSharedJDs).mockResolvedValue(0);
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, WALLED]);
     vi.mocked(chromium.launch).mockResolvedValue(browser as never);
     vi.mocked(readJobDescription).mockImplementation(async (_browser, posting) =>
@@ -162,9 +166,11 @@ describe("runGlobalScan description pass", () => {
   });
 
   it("first forgets the cached pages that aren't descriptions", async () => {
-    vi.mocked(dropCachedJDs).mockResolvedValue(4);
+    vi.mocked(dropCachedJDs).mockResolvedValue(3);
+    vi.mocked(dropSharedJDs).mockResolvedValue(1);
     await runGlobalScan();
     expect(first(vi.mocked(dropCachedJDs))).toBeLessThan(first(vi.mocked(getPostingsNeedingJD)));
+    expect(first(vi.mocked(dropSharedJDs))).toBeLessThan(first(vi.mocked(getPostingsNeedingJD)));
     const [maxChars, keep] = vi.mocked(dropCachedJDs).mock.calls[0]!;
     // Every page the check can refuse for what it says is short enough to be looked at.
     expect(maxChars).toBe(3000);

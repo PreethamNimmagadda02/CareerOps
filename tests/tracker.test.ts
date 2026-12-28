@@ -1,8 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
+import type { CV } from "../src/lib/cv-store.js";
 import type { EligibilityFacts } from "../src/lib/eligibility.js";
 import { getProfile, type Profile } from "../src/lib/profile-store.js";
+import { rescoreJobs } from "../src/lib/rescore.js";
 import {
   getApplications,
   markJdUnreadable,
@@ -25,6 +27,11 @@ vi.mock("../src/lib/db.js", () => ({
 }));
 
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
+// Has its own tests (rescore.test.ts).
+vi.mock("../src/lib/rescore.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/rescore.js")>()),
+  rescoreJobs: vi.fn(),
+}));
 
 vi.mock("../src/lib/minio.js", () => ({
   uploadReport: vi.fn().mockResolvedValue("001-acme-2026-06-16.md"),
@@ -266,7 +273,7 @@ describe("rejudgeAfterEvaluate", () => {
         eligibilityStatus: "check",
       },
     ] as any);
-    const cv = { languages: [{ language: "Hindi", proficiency: "Native" }] };
+    const cv = { languages: [{ language: "Hindi", proficiency: "Native" }] } as unknown as CV;
     const citizen = { location: { visa_status: "Indian citizen", country: "India" } };
 
     await rejudgeAfterEvaluate("user-1", cv, vi.fn().mockResolvedValue(citizen));
@@ -275,6 +282,17 @@ describe("rejudgeAfterEvaluate", () => {
       where: { userId: "user-1", id: { in: ["a"] } },
       data: { eligibilityStatus: "ok" },
     });
+  });
+
+  it("works the scores out again with a CV, and leaves them alone without one", async () => {
+    const read = vi.fn().mockResolvedValue(needsSponsorship);
+    await rejudgeAfterEvaluate("user-1", null, read);
+    expect(rescoreJobs).not.toHaveBeenCalled();
+
+    const cv = { languages: [], experience: [{ role: "Engineer", period: "2015 - 2020" }] };
+    await rejudgeAfterEvaluate("user-1", cv as unknown as CV, read);
+    expect(rescoreJobs).toHaveBeenCalledOnce();
+    expect(vi.mocked(rescoreJobs).mock.calls[0]).toMatchObject(["user-1", { country: "US" }]);
   });
 
   it("reads the profile again by default", async () => {

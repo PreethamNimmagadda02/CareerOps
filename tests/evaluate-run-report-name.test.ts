@@ -56,7 +56,10 @@ vi.mock("../src/lib/minio.js", () => ({
     `https://minio.local/careerops/Reports/${userId}/${filename}`,
 }));
 // Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
-vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: m.removeMisfits }));
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+}));
 vi.mock("../src/lib/db.js", () => ({
   closeDb: vi.fn(),
   db: { application: { updateMany: m.updateMany } },
@@ -70,11 +73,12 @@ const JD =
   "in distributed systems. Candidates must be authorized to work in the US without " +
   "sponsorship. Benefits: health, dental and a yearly learning budget.";
 const REPORT = [
-  "## RECOMMENDATION",
-  "VERDICT: APPLY NOW — strong technical fit.",
-  "",
   "## SCORE BREAKDOWN",
-  "OVERALL_SCORE: 4.2/5",
+  "- Skills Match: 4/5 — Go and Postgres in real work.",
+  "- Level Match: 5/5 — the scope is what the CV shows.",
+  "- Role Fit: 3.5/5 — a backend role in a new field.",
+  "- Location: 5/5 — where the candidate lives.",
+  "WHY: Strong technical fit.",
   "",
 ].join("\n");
 

@@ -81,6 +81,42 @@ describe("the US-user gate (Ruling final recommendation 2)", () => {
   });
 });
 
+/**
+ * Jobs in another city that were let in only because the text says the country's name: "Austin, TX"
+ * never was one for a user in Seattle, but "Austin, TX, USA" was. A listed city means that city, however the
+ * board writes the others.
+ */
+const IN_ANOTHER_CITY: Readonly<Record<UsGateResume, readonly string[]>> = {
+  resumeAustin: [
+    "Costa Mesa, California, United States",
+    "New York, New York, United States",
+    "San Francisco, California, United States",
+    "San Mateo, CA, United States",
+    "Long Beach, California, United States",
+    "San Mateo, CA United States",
+    "Santa Ana, California, United States",
+    "Irvine, California, United States",
+    "New York, United States",
+  ],
+  resumeNewYork: [
+    "Costa Mesa, California, United States",
+    "San Francisco, California, United States",
+    "San Mateo, CA, United States",
+    "Long Beach, California, United States",
+    "San Mateo, CA United States",
+    "Santa Ana, California, United States",
+    "Irvine, California, United States",
+    "Austin, Texas, United States",
+    "United States, Texas",
+  ],
+  resumeSeattle: [
+    "New York, New York, USA",
+    "Mountain View, CA, USA",
+    "Austin, TX, USA",
+    "USA - Texas - Austin",
+  ],
+};
+
 describe("the US-user gate for lists filled from a résumé", () => {
   function resumePrefs(preferred: readonly string[]) {
     return normalizeMatchingPrefs({
@@ -92,14 +128,14 @@ describe("the US-user gate for lists filled from a résumé", () => {
   }
 
   it.each(Object.keys(US_GATE_RESUMES) as UsGateResume[])(
-    "keeps every location that was eligible for %s before the country tables",
+    "keeps every location that was eligible for %s before the country tables, but other cities",
     (resume) => {
       const prefs = resumePrefs(US_GATE_RESUMES[resume].saved);
       const lost = US_GATE_RESUME_ROWS.filter(
         ([location, eligible]) =>
           eligible.includes(resume) && !locationMatch(location, prefs).eligible,
       ).map(([location]) => location);
-      expect(lost).toEqual([]);
+      expect(lost).toEqual(IN_ANOTHER_CITY[resume]);
     },
   );
 
@@ -115,7 +151,7 @@ describe("the US-user gate for lists filled from a résumé", () => {
       const lost = US_GATE_RESUME_ROWS.filter(
         ([place, eligible]) => eligible.includes(resume) && !locationMatch(place, prefs).eligible,
       ).map(([place]) => place);
-      expect(lost).toEqual([]);
+      expect(lost).toEqual(IN_ANOTHER_CITY[resume]);
     },
   );
 

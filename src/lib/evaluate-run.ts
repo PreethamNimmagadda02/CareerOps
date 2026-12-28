@@ -30,9 +30,14 @@ import {
   reportWithCheckedEligibility,
 } from "./eligibility.js";
 import { parseEvaluation } from "./evaluation.js";
-import { bestFitFirst, candidateFrom } from "./job-fit.js";
+import { placeInfo } from "./geo/places.js";
+import { sharedTexts } from "./job-copies.js";
+import { bestFitFirst, candidateFrom, yearsAsked } from "./job-fit.js";
 import { getPostingJDs, getPostingSources, setPostingJD } from "./postings.js";
-import { removeMisfits } from "./preference-fit.js";
+import { removeMisfits, RULED_OUT_WHY } from "./preference-fit.js";
+import { personFrom, standingOn } from "./rescore.js";
+import { readScoreInputs, reportWithScore, scoredInsights, scoreJob } from "./scoring.js";
+import { comparablePay } from "./stated-pay.js";
 import {
   nextReportNumber,
   getApplications,
@@ -137,6 +142,7 @@ export async function evaluatePending(
   const eligibilityCtx = eligibilityContext(profileRec, cvRec);
   const candidateCountry = profileCountry(profileRec);
   const candidateCurrency = profileCurrency(profileRec);
+  const person = personFrom(profileRec, cvRec, new Date());
 
   const { cv, profileYml } = await loadCandidateContext(userId);
 
@@ -182,6 +188,21 @@ export async function evaluatePending(
     // Pasted text is usually there because the link needs a login.
     const text = job.jdText ? job.jdText.slice(0, MAX_JD_CHARS) : cached.get(job.url ?? "");
     if (text && (job.jdText || checkJdReadable(text).ok)) descriptions.set(job.num, text);
+  }
+
+  // A careers page read as the description of several jobs describes none of them.
+  const companyPages = (): Set<string> =>
+    sharedTexts(
+      targets.flatMap((job) => {
+        const text = descriptions.get(job.num);
+        if (text === undefined || job.jdText) return [];
+        return [{ company: job.company, title: job.role, location: job.location, text }];
+      }),
+    );
+  // One cached that way is read again: the job's board may give the real text.
+  const cachedPages = companyPages();
+  for (const { num, jdText } of targets) {
+    if (!jdText && cachedPages.has(descriptions.get(num) ?? "")) descriptions.delete(num);
   }
 
   // A page that couldn't be read last time is most likely still a sign-in
@@ -274,6 +295,8 @@ export async function evaluatePending(
     }
     targets = sortByFit(targets);
   }
+  // A limited run may read only one of the jobs that share a page, so the cached ones count too.
+  const notDescriptions = new Set([...cachedPages, ...companyPages()]);
 
   log.info(
     targets.length > 1
@@ -286,7 +309,7 @@ export async function evaluatePending(
   const date = today();
   const results = { evaluated: 0, skipped: 0, unreadable: 0, errors: 0 };
   let completed = 0;
-  let eligibilityStored = 0;
+  let stored = 0;
 
   await Promise.all(
     targets.map((job) =>
@@ -315,7 +338,11 @@ export async function evaluatePending(
           // Never score text nobody could read as a job description (a fetch
           // error, a sign-in wall, a bot check): the score would look real.
           // Leave the row unscored and say why, so the candidate can paste it.
-          const readability = job.jdText ? ({ ok: true } as const) : checkJdReadable(jdText);
+          const readability = job.jdText
+            ? ({ ok: true } as const)
+            : notDescriptions.has(jdText)
+              ? ({ ok: false, reason: "the page is about the company, not this job" } as const)
+              : checkJdReadable(jdText);
           if (!readability.ok) {
             log.warn(
               `${tag} ⚠️  Couldn't read the job description (${readability.reason}) — not scoring it. Paste the description in the dashboard to score it.`,
@@ -344,6 +371,7 @@ export async function evaluatePending(
               jobLocation: job.location,
               candidateCountry,
               candidateCurrency,
+              candidateYears: person.years,
             });
             evaluation = await callLLM({ prompt, apiKey, baseURL: provider.baseURL, model });
             log.info(`${tag} 🤖 ✓`);
@@ -351,13 +379,6 @@ export async function evaluatePending(
             log.info(`${tag} ❌ ${(err as Error).message}`);
             results.errors += 1;
             return;
-          }
-
-          const insights = parseEvaluation(evaluation);
-          const score = insights.score;
-          log.info(`${tag} 📊 Score: ${score ? score + "/5" : "could not parse — check report"}`);
-          if (insights.recommendation) {
-            log.info(`${tag} 🎯 Verdict: ${insights.recommendation.replace(/_/g, " ")}`);
           }
 
           // `jdText` is exactly the posting the model saw (pasted text capped
@@ -368,6 +389,30 @@ export async function evaluatePending(
           const judgement = facts
             ? judgeEligibility(facts, eligibilityCtx, job.location ?? null)
             : null;
+
+          // The model rated the job; the score is worked out from its ratings and what can be
+          // counted (scoring.ts).
+          const location = job.location ?? null;
+          const { countries } = placeInfo(location ?? "");
+          const inputs = readScoreInputs(evaluation, {
+            yearsAsked: facts?.minYears.value ?? yearsAsked(jdText),
+            posted: comparablePay(jdText, person.pay, countries.length === 1 ? countries[0] : null),
+          });
+          const result = scoreJob(
+            inputs,
+            standingOn({ location, otherPlaces: job.otherPlaces, facts }, person),
+          );
+          const insights = scoredInsights(
+            parseEvaluation(evaluation),
+            inputs,
+            result,
+            candidateCountry,
+          );
+          const score = result.score;
+          log.info(`${tag} 📊 Score: ${score ? score + "/5" : "could not parse — check report"}`);
+          if (result.recommendation) {
+            log.info(`${tag} 🎯 Verdict: ${result.recommendation.replace(/_/g, " ")}`);
+          }
           // The posting's facts, never the verdict: that would show the user's sponsorship need.
           log.info(`${tag} 🛂 Eligibility: ${describeEligibilityFacts(facts)}`);
 
@@ -389,8 +434,12 @@ export async function evaluatePending(
               company: job.company,
               role: job.role,
               url: url as string,
-              // The stored report keeps only the quotes that were checked.
-              evaluation: reportWithCheckedEligibility(evaluation, facts),
+              // The stored report keeps only the quotes that were checked, and the score that counts.
+              evaluation: reportWithScore(
+                reportWithCheckedEligibility(evaluation, facts),
+                inputs,
+                result,
+              ),
               providerLabel,
             });
             log.info(`${tag} ☁️  Uploaded → ${filename}`);
@@ -409,7 +458,7 @@ export async function evaluatePending(
               log.info(
                 `${tag} ✅ Tracker → #${job.num} score=${score}/5  report=[${String(reportNum).padStart(3, "0")}]`,
               );
-              if (facts) eligibilityStored += 1;
+              stored += 1;
             }
 
             results.evaluated += 1;
@@ -435,18 +484,19 @@ export async function evaluatePending(
   }
 
   // Each job was judged against the profile read at the start. If the profile
-  // was saved meanwhile, bring every stored status in line with it now.
-  if (eligibilityStored > 0) await rejudgeAfterEvaluate(userId, cvRec);
+  // was saved meanwhile, bring every stored status and score in line with it now.
+  if (stored > 0) await rejudgeAfterEvaluate(userId, cvRec);
 
   // Scoring read each description, and some say what the board's label didn't: the remote work
-  // is limited to countries the candidate can't work in. Those jobs leave the list now, not at
-  // the next scan. The scores are saved by this point, so a failure here doesn't fail the run.
-  if (eligibilityStored > 0) {
+  // is limited to countries the candidate can't work in, no visa is sponsored, or the pay is below
+  // what they want. Those jobs leave the list now, not at the next scan. The scores are saved by
+  // this point, so a failure here doesn't fail the run.
+  if (stored > 0) {
     try {
       const fit = await removeMisfits(userId);
       if (fit.status === "ok" && fit.ruledOut > 0) {
         log.info(
-          `🧹 Removed ${fit.ruledOut} remote job(s) whose description limits them to countries you can't work in.`,
+          `🧹 Removed ${fit.ruledOut} job(s) whose description rules you out: ${RULED_OUT_WHY}.`,
         );
       }
     } catch (err) {

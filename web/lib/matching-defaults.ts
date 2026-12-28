@@ -8,8 +8,8 @@
  * Two entry points:
  *   - `buildMatchingPrefs()` — the manual-entry path. The "Job preferences"
  *     profile section only exposes a handful of fields (target titles,
- *     locations, remote toggle, an "avoid" list); this expands them into the
- *     full 9-field `MatchingPrefs` record.
+ *     locations, work setup, an "avoid" list); this expands them into the
+ *     full `MatchingPrefs` record.
  *   - `deriveMatchingDefaults()` — the résumé auto-fill path. Same
  *     expansion, sourced from the LLM-extracted profile fields instead of a
  *     manual form.
@@ -26,8 +26,9 @@
  * would otherwise silence the roles the candidate is actually looking for.
  *
  * Seniority is deliberately kept out of the discipline matching: `splitTitle`
- * strips level markers ("senior", "staff", …) from the domain phrase, so a
- * target of "Staff Data Engineer" matches plain "Data Engineer" postings.
+ * (src/lib/title-words.ts) strips level markers ("senior", "staff", …) from the
+ * domain phrase, so a target of "Staff Data Engineer" matches plain "Data
+ * Engineer" postings.
  * Filtering by level is `exclude_titles` / `seniority_exclusions`' job, not the
  * domain's.
  */
@@ -43,82 +44,8 @@ import {
 import { placeInfo } from "../../src/lib/geo/places";
 import { subdivisionIdForCode } from "../../src/lib/geo/subdivisions";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
-
-/** Common trailing "role noun" words used to split a title into domain + noun. */
-const ROLE_NOUN_WORDS = new Set([
-  "engineer",
-  "engineering",
-  "developer",
-  "architect",
-  "scientist",
-  "analyst",
-  "manager",
-  "designer",
-  "specialist",
-  "consultant",
-  "administrator",
-  "technician",
-  "strategist",
-  "lead",
-  "director",
-]);
-
-/**
- * Seniority markers that can prefix a title. These describe the *level*, not
- * the discipline, so they must not leak into the domain phrase: left in,
- * "Staff Machine Learning Engineer" yields the domain "staff machine learning",
- * whose word-boundary regex then fails to match a plain "Machine Learning
- * Engineer" posting — the funnel silently matches almost nothing.
- *
- * Only stripped from the words *before* the trailing role noun, so a title
- * where the marker is itself the noun (e.g. "Tech Lead") keeps working.
- */
-const SENIORITY_WORDS = new Set([
-  "junior",
-  "jr",
-  "entry",
-  "entry-level",
-  "associate",
-  "mid",
-  "mid-level",
-  "senior",
-  "sr",
-  "staff",
-  "principal",
-  "distinguished",
-  "fellow",
-  "lead",
-]);
-
-/**
- * Split a free-form job title into a domain phrase + a role noun, e.g.
- * "Machine Learning Engineer" → { domain: "machine learning", noun: "engineer" }.
- * Seniority prefixes are dropped from the domain, so "Senior Backend Engineer"
- * and "Backend Engineer" both yield the domain "backend".
- * Returns `{}` when the title doesn't end in a recognized role noun (e.g.
- * "Founder", "CTO") — such titles still count via `include_titles`, which is
- * also how noun-first and compound titles in other languages ("Ingeniero de
- * Software", "Softwareentwickler") match, as one whole phrase. Letters in any
- * script are kept and accents stay in the stored prefs; matching folds them.
- */
-function splitTitle(title: string): { domain?: string; noun?: string } {
-  const words = title
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\s-]/gu, " ")
-    .split(/\s+/)
-    .map((w) => w.trim())
-    .filter(Boolean);
-  if (words.length === 0) return {};
-  const last = words[words.length - 1];
-  if (!ROLE_NOUN_WORDS.has(last)) return {};
-  const domain = words
-    .slice(0, -1)
-    .filter((w) => !SENIORITY_WORDS.has(w))
-    .join(" ")
-    .trim();
-  return { domain: domain || undefined, noun: last };
-}
+import { splitTitle } from "../../src/lib/title-words";
+import { placesOnly, plainAddress, workSetup } from "./resume-preferences";
 
 /**
  * The relocation places as entries to store. The clause splits "Austin, TX" at its comma, so a
@@ -229,6 +156,8 @@ export function buildMatchingPrefs(input: {
   locations: string[];
   /** Whether remote roles are acceptable. */
   remoteOk: boolean;
+  /** Whether only remote roles are. */
+  remoteOnly?: boolean;
   /** Countries the candidate is eligible to work in without a visa (optional). */
   eligibleLocations?: string[];
 }): MatchingPrefs {
@@ -251,6 +180,7 @@ export function buildMatchingPrefs(input: {
     seniority_exclusions: cleanAvoid,
     preferred_locations: uniqueLower(input.locations),
     remote_ok: input.remoteOk,
+    ...(input.remoteOk && input.remoteOnly ? { remote_only: true } : {}),
     eligible_locations: uniqueLower(input.eligibleLocations ?? []),
   };
 }
@@ -332,11 +262,12 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
  *
  * `target_roles.primary` is deliberately a wide list — the extraction prompt
  * asks for naming variants and adjacent roles, not just the titles the
- * candidate has held. Note that domains and nouns recombine freely in
- * `engineeringMatch` (it tests "any domain" AND "any noun", not the original
- * pairings), so titles like "Backend Engineer" + "Data Scientist" also admit
- * "Data Engineer". That cross-product is the intended widening; the funnel it
- * feeds (`relevant`) is broader than the shortlist by design.
+ * candidate has held. Each title keeps its own field and noun in
+ * `engineeringMatch`: "Backend Engineer" + "Data Scientist" admit "Engineer,
+ * Backend Platform" but not "Data Engineer", which has to be listed itself.
+ *
+ * Whether they want remote work, and places they name without a word about
+ * moving, come from the same free text (`resume-preferences.ts`).
  */
 export function deriveMatchingDefaults(profile: {
   target_roles?: { primary?: string[]; avoid?: string[] };
@@ -346,24 +277,34 @@ export function deriveMatchingDefaults(profile: {
 }): MatchingPrefs {
   const titles = profile.target_roles?.primary ?? [];
   const avoid = profile.target_roles?.avoid ?? [];
-  const country = countryEntry(profile.location?.country?.trim());
+  const country = countryEntry(plainAddress(profile.location?.country));
+  const address = plainAddress(profile.candidate?.location);
+  const flexibility = profile.compensation?.location_flexibility;
   const home = [
-    ...placeEntries(profile.candidate?.location, country),
-    ...placeEntries(profile.location?.city, country),
+    ...placeEntries(address, country),
+    ...placeEntries(plainAddress(profile.location?.city), country),
     ...placeEntries(country),
   ];
-  const moves = relocationEntries(relocationPlaces(profile.compensation?.location_flexibility));
+  const relocation = relocationPlaces(flexibility);
+  const moves = relocationEntries(relocation.length > 0 ? relocation : placesOnly(flexibility));
   const homeCountry =
     countryNamed(country) ??
     home.map(countryNamed).find((code) => code !== null) ??
     // A code left open leaves the country open too: "Ulm, DE" may be in Germany or Delaware.
     (home.some(isBareCode)
       ? null
-      : placeInfo(profile.candidate?.location ?? "").namedCountries[0]) ??
+      : placeInfo(address ?? "").namedCountries[0]) ??
     null;
   const places = wantsWholeCountry(moves, homeCountry)
     ? home.filter((entry) => countryNamed(entry) !== null)
     : withTownInCountry(home.filter((entry) => homeCountry !== null || !narrows(entry, moves)));
   const locations = [...places, ...moves];
-  return buildMatchingPrefs({ titles, avoid, locations, remoteOk: true });
+  const setup = workSetup(flexibility);
+  return buildMatchingPrefs({
+    titles,
+    avoid,
+    locations,
+    remoteOk: setup !== "on_site",
+    remoteOnly: setup === "remote",
+  });
 }

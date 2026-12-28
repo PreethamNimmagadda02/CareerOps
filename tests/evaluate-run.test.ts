@@ -69,10 +69,14 @@ vi.mock("../src/lib/tracker.js", () => ({
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
 // Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
-vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: m.removeMisfits }));
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+}));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
 import { evaluatePending, resolveEvaluateProvider } from "../src/lib/evaluate-run.js";
+import { RULED_OUT_WHY } from "../src/lib/preference-fit.js";
 
 const JD =
   "Backend Engineer, Payments. What you will do: own the payments API end to end and mentor " +
@@ -84,15 +88,16 @@ const SIGN_IN_WALL =
   "Join now to view more jobs from this company and get alerts for similar roles. Sign in " +
   "with your email address, or join now to create a free account in under a minute.";
 const REPORT = [
-  "## RECOMMENDATION",
-  "VERDICT: APPLY NOW — strong technical fit.",
-  "",
   "## ELIGIBILITY",
   'SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"',
   'MIN_YEARS: 5 — "5+ years of experience"',
   "",
   "## SCORE BREAKDOWN",
-  "OVERALL_SCORE: 4.2/5",
+  "- Skills Match: 4/5 — Go and Postgres in real work.",
+  "- Level Match: 5/5 — the scope is what the CV shows.",
+  "- Role Fit: 3.5/5 — a backend role in a new field.",
+  "- Location: 5/5 — where the candidate lives.",
+  "WHY: Strong technical fit.",
   "",
 ].join("\n");
 
@@ -208,6 +213,13 @@ describe("what the model is told about the job", () => {
     expect(prompts[0]).toContain("— Engineer\nLocation as listed: Lagos, Nigeria\n");
     expect(prompts[1]).not.toContain("Location as listed");
   });
+
+  it("gives the years counted from the CV", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 1, concurrency: 1 });
+    const [{ prompt }] = m.callLLM.mock.calls[0] as [{ prompt: string }];
+    expect(prompt).toMatch(/counted from the dates in the CV: \d+\.\d years\./);
+  });
 });
 
 describe("jobs that no longer fit the preferences", () => {
@@ -267,9 +279,7 @@ describe("jobs their own description rules the user out of", () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
     const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
-    expect(out).toContain(
-      "🧹 Removed 2 remote job(s) whose description limits them to countries you can't work in.",
-    );
+    expect(out).toContain(`🧹 Removed 2 job(s) whose description rules you out: ${RULED_OUT_WHY}.`);
   });
 
   it("aren't looked for when the run scored nothing", async () => {
@@ -393,6 +403,56 @@ describe("which rows it scores", () => {
     m.fetchGreenhouseDescription.mockRejectedValue(new Error("404 Not Found"));
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
     expect(m.fetchJD.mock.calls.map(([, url]) => url)).toEqual([WALL_URL]);
+  });
+
+  it("scores no job from a careers page read for several of an employer's jobs", async () => {
+    const PAGE = `${JD} Read more about working at Acme.`;
+    const acme = (num: string, role: string, extra: object = {}) =>
+      row(num, { company: "Acme", role, ...extra });
+    m.getApplications.mockResolvedValue([
+      acme("api", "Backend Engineer"),
+      acme("web", "Frontend Engineer"),
+      acme("data", "Data Engineer"),
+      acme("own", "Platform Engineer"),
+      // What the candidate pasted is theirs to judge.
+      acme("pasted", "Security Engineer", { jdText: PAGE }),
+    ]);
+    m.getPostingJDs.mockImplementation(
+      async (urls: string[]) => new Map(urls.map((u) => [u, u.endsWith("/own") ? JD : PAGE])),
+    );
+    m.fetchJD.mockResolvedValue(PAGE);
+    const result = await evaluatePending("u1", { limit: 9, concurrency: 1 });
+
+    // Each page is read once more first, in case the real text is there now.
+    expect(m.fetchJD).toHaveBeenCalledTimes(3);
+    expect(updatedIds().sort()).toEqual(["own", "pasted"]);
+    const told = m.markJdUnreadable.mock.calls.map((call) => [call[0], call.at(-1)]).sort();
+    expect(told).toEqual(
+      ["api", "data", "web"].map((id) => [id, "the page is about the company, not this job"]),
+    );
+    expect(result).toMatchObject({ evaluated: 2, unreadable: 3 });
+
+    // A run that takes only one of them knows the page all the same.
+    vi.mocked(m.updateTracker).mockClear();
+    m.getApplications.mockResolvedValue([
+      acme("api", "Backend Engineer"),
+      acme("web", "Frontend Engineer"),
+      acme("data", "Data Engineer"),
+    ]);
+    expect(await evaluatePending("u1", { limit: 1, concurrency: 1 })).toMatchObject({
+      evaluated: 0,
+      unreadable: 1,
+    });
+    // And one told so before waits for the candidate to paste it.
+    m.fetchJD.mockClear();
+    m.getApplications.mockResolvedValue([
+      acme("api", "Backend Engineer", { jdError: CANT_READ }),
+      acme("web", "Frontend Engineer", { jdError: CANT_READ }),
+      acme("data", "Data Engineer", { jdError: CANT_READ }),
+    ]);
+    await evaluatePending("u1", { limit: 9, skipUnreadable: true, concurrency: 1 });
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(updatedIds()).toEqual([]);
   });
 
   it("still tries unreadable rows by default", async () => {

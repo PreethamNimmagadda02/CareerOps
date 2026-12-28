@@ -6,6 +6,8 @@
  * insights yet (missing `evaluatedAt`, or `--force` for all), this downloads
  * the report markdown from MinIO, parses the recommendation / dimension
  * scores / archetype / comp / TL;DR / gaps, and persists them as columns.
+ * A job whose stored insights hold what its score was worked out from is left
+ * alone, `--force` or not: a report doesn't say all of that.
  *
  * No LLM calls are made — the existing report is the source of truth.
  *
@@ -26,7 +28,7 @@ async function main(): Promise<void> {
   const force = args.has("--force");
   const userId = await resolveOwnerUserId();
 
-  const apps = await db.application.findMany({
+  const reported = await db.application.findMany({
     where: {
       userId,
       reportName: { not: "" },
@@ -34,6 +36,9 @@ async function main(): Promise<void> {
     },
     orderBy: { createdAt: "asc" },
   });
+  const apps = reported.filter(
+    ({ insights }) => !(insights as { inputs?: unknown } | null)?.inputs,
+  );
 
   if (!apps.length) {
     log.info("✅ Nothing to backfill — all reports already have parsed insights.");
