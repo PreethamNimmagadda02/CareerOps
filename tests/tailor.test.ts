@@ -189,6 +189,45 @@ describe("verifyTailoredCv: numbers written as words", () => {
   });
 });
 
+describe("verifyTailoredCv: language", () => {
+  const first = (original: string, suggested: string) =>
+    verifyLineIn(
+      {
+        ...CV_FIXTURE,
+        experience: [
+          { ...CV_FIXTURE.experience[0], highlights: [original] },
+          ...CV_FIXTURE.experience.slice(1),
+        ],
+      },
+      suggested,
+      "experience[0].highlights[0]",
+    );
+
+  it.each([
+    ["70 modelos en dbt y Snowflake para 9 equipos", "70 models in dbt and Snowflake for 9 teams"],
+    ["Cut the monthly cost of the warehouse by 35%", "Costo mensual del almacén reducido 35%"],
+  ])("puts back a translated line: %s", (line, suggested) => {
+    const out = first(line, suggested);
+    expect(out).toMatchObject({ text: line, flags: ["reverted:language"] });
+    expect(describeFlag("reverted:language")).toBe(
+      "Put back: the suggested line changed the language",
+    );
+  });
+
+  it("keeps a line reworded in its own language, whichever that is", () => {
+    for (const [line, suggested] of [
+      [
+        "70 modelos en dbt y Snowflake para 9 equipos",
+        "Modelos en dbt y Snowflake: 70 para 9 equipos",
+      ],
+      ["Led the move of 12 services to AWS", "Moved 12 services to AWS"],
+      ["Wrote a résumé parser in the first week", "Résumé parser, first week"],
+    ] as const) {
+      expect(first(line, suggested)).toMatchObject({ text: suggested, flags: ["rewritten"] });
+    }
+  });
+});
+
 describe("verifyTailoredCv: skills and tool names", () => {
   it("reverts a line naming a tool the CV doesn't have", () => {
     expect(
@@ -1036,10 +1075,18 @@ describe("verifyTailoredCv: claims about the person", () => {
     ["Engineer. Eligible to work in Canada without sponsorship.", "Authorized to work in Canada."],
     ["Engineer. Not open to relocation.", "Engineer. Not willing to relocate."],
     ["Engineer. Open to relocating to Toronto.", "Python engineer open to relocating to Toronto."],
-    ["Open to remote work and relocation to Toronto.", "可遠端工作，也願意搬遷。"],
     ["Designeuse. Ouverte à une mobilité vers Toronto.", "Ouverte à la mobilité vers Toronto."],
   ])("%s ⇒ %s is kept", (summary, text) => {
     expect(verifySummary(text, person(summary)).flags).toEqual(["rewritten"]);
+  });
+
+  it("reads a claim in another language as the same claim, though a translated line is put back", () => {
+    const summary = "Open to remote work and relocation to Toronto.";
+    const translated = "可遠端工作，也願意搬遷。";
+    expect(findNewClaim(translated, summary)).toBeNull();
+    expect(verifySummary(translated, person(summary))).toEqual(
+      line(summary, "summary", ["reverted:language"]),
+    );
   });
 
   it("puts back a place the line's own claim doesn't name, though the CV has it elsewhere", () => {
