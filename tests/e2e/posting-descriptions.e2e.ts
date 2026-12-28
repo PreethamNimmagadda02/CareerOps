@@ -6,6 +6,7 @@ import { db } from "../../src/lib/db.js";
 import {
   dropCachedJDs,
   dropSharedJDs,
+  fillPostingJDs,
   getPostingsNeedingJD,
   getPostingSources,
   markPostingJDTried,
@@ -86,6 +87,20 @@ describe("getPostingsNeedingJD (live)", () => {
   it("stops at the limit", async () => {
     expect(await getPostingsNeedingJD(2)).toHaveLength(2);
   });
+
+  it("leaves out the ones tried since the given time, and keeps the ones never tried", async () => {
+    const never = await posting("due-never");
+    const longAgo = await posting("due-long-ago", { jdFetchedAt: day(10) });
+    const since = await posting("due-since", { jdFetchedAt: day(14) });
+    const due = (await getPostingsNeedingJD(1_000_000, day(14))).map((p) => p.url);
+    expect(due.filter((url) => [never, longAgo, since].includes(url))).toEqual([never, longAgo]);
+  });
+
+  it("gives every posting without one when there is no limit", async () => {
+    const all = await getPostingsNeedingJD();
+    expect(all).toEqual(await getPostingsNeedingJD(1_000_000));
+    expect(all.length).toBeGreaterThan(2);
+  });
 });
 
 describe("markPostingJDTried (live)", () => {
@@ -126,6 +141,37 @@ describe("getPostingSources (live)", () => {
       ].sort(),
     );
     expect(await getPostingSources([])).toEqual(new Map());
+  });
+});
+
+describe("fillPostingJDs (live)", () => {
+  it("stores many at once, only where there is none", async () => {
+    // More than one statement's worth.
+    const names = Array.from({ length: 205 }, (_, i) => `fill-${i}`);
+    const empty = await Promise.all(names.map((name) => posting(name)));
+    const tried = await posting("fill-tried", { jdFetchedAt: day(3) });
+    const read = await posting("fill-read", { jd: "x".repeat(400), jdFetchedAt: day(3) });
+    const untouched = await posting("fill-untouched");
+    const text = (url: string) => `It's "the" text of ${url} — 100% ünïcode; $1`;
+
+    const saved = await fillPostingJDs(
+      new Map(
+        [...empty, tried, read, `https://jobs.test/${RUN}/nobody`].map((url) => [url, text(url)]),
+      ),
+    );
+
+    expect(saved).toBe(206);
+    for (const url of [empty[0]!, empty[204]!, tried]) {
+      const row = await stored(url);
+      expect(row.jd).toBe(text(url));
+      expect(Math.abs(Date.now() - row.jdFetchedAt!.getTime())).toBeLessThan(60_000);
+    }
+    expect(await stored(read)).toEqual({ jd: "x".repeat(400), jdFetchedAt: day(3) });
+    expect((await stored(untouched)).jd).toBeNull();
+  });
+
+  it("does nothing when there is nothing to store", async () => {
+    expect(await fillPostingJDs(new Map())).toBe(0);
   });
 });
 

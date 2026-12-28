@@ -11,7 +11,7 @@ import { chromium, type Browser } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
 import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
-import { readJobDescription } from "./job-description.js";
+import { readJobDescription, readListedDescriptions } from "./job-description.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
@@ -19,6 +19,7 @@ import {
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
   dropSharedJDs,
+  fillPostingJDs,
   getPostingsNeedingJD,
   markPostingJDTried,
   refreshPostingTrust,
@@ -44,8 +45,9 @@ export interface GlobalScanOptions {
   fetchJD?: boolean;
   /** Concurrent JD page fetches. Default 6. */
   jdConcurrency?: number;
-  /** Max postings to fetch JD for per run — caps runtime; the backlog drains
-   * FIFO across scheduled runs. Default 300. */
+  /** Max postings whose JD is read one at a time per run, after the boards' lists
+   * gave theirs — caps runtime; the backlog drains FIFO across scheduled runs.
+   * Default 300. */
   jdLimit?: number;
 }
 
@@ -61,6 +63,12 @@ export interface GlobalScanStats {
   trustAssessed: number;
   seconds: number;
 }
+
+/**
+ * How long a job page that couldn't be read is left alone. Such pages take the longest, up to a
+ * timeout each, and most fail again: read on every scan, they would be most of what it reads.
+ */
+const PAGE_RETRY_MS = 7 * 86_400_000;
 
 /** The scrape failed, or found only menu links: the page's job list hadn't loaded. */
 function listMissing(result: ScanResult): boolean {
@@ -173,8 +181,28 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     } catch (err) {
       log.warn(`⚠️  Checking the cached job descriptions failed: ${(err as Error).message}`);
     }
+    // Most boards give the text of all their jobs at once; what is left needs a page each.
     try {
-      const toFetch = await getPostingsNeedingJD(opts.jdLimit ?? 300);
+      const { saved, failedBoards } = await readListedDescriptions(
+        await getPostingsNeedingJD(),
+        jobs,
+        fillPostingJDs,
+      );
+      jdFetched += saved;
+      if (saved > 0) log.info(`   📄 ${saved} description(s) came with the boards' job lists.`);
+      if (failedBoards > 0) {
+        log.warn(
+          `⚠️  ${failedBoards} board(s) didn't give their descriptions; the next scan asks again.`,
+        );
+      }
+    } catch (err) {
+      log.warn(`⚠️  Reading descriptions from the boards' lists failed: ${(err as Error).message}`);
+    }
+    try {
+      const toFetch = await getPostingsNeedingJD(
+        opts.jdLimit ?? 300,
+        new Date(Date.now() - PAGE_RETRY_MS),
+      );
       if (toFetch.length) {
         const jdConcurrency = opts.jdConcurrency ?? 6;
         const browser = await chromium.launch({ headless: true });

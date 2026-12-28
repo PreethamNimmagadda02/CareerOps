@@ -1,5 +1,12 @@
 import { fetchJson } from "./http.js";
-import { boardLocation, parsePublishDate, plainText, postingReader, slugMatch } from "./shared.js";
+import {
+  boardLocation,
+  describedJob,
+  parsePublishDate,
+  plainText,
+  postingReader,
+  slugMatch,
+} from "./shared.js";
 import type { JobSource } from "./types.js";
 
 export const ashby: JobSource = {
@@ -32,6 +39,7 @@ export const ashby: JobSource = {
         ),
         source,
         postedAt: parsePublishDate(job.publishedAt),
+        description: describedJob(job.title, job.location, plainText(job.descriptionPlain)),
       }));
     }
     return read.done();

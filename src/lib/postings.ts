@@ -27,6 +27,7 @@ import {
   OPEN_ENDED_TITLE_WORLD_PATTERN,
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
+  SQL_FOLDED_LETTER,
   SQL_FOLD_FROM,
   SQL_FOLD_TO,
   groupKeyFor,
@@ -170,13 +171,21 @@ export async function postingCorpusStatus(): Promise<{ active: number; lastSeenA
  * Active postings still missing a cached JD: the ones never tried first, oldest-discovered first,
  * then the ones tried, the longest ago first (`markPostingJDTried`). So a capped prefetch pass
  * works through the backlog across runs, and a page that can't be read goes to the back of the
- * queue instead of holding its place in every run.
+ * queue instead of holding its place in every run. All of them when no limit is given;
+ * with `triedBefore`, without the ones tried since then.
  */
 export async function getPostingsNeedingJD(
-  limit: number,
+  limit?: number,
+  triedBefore?: Date,
 ): Promise<{ url: string; source: string }[]> {
   return db.posting.findMany({
-    where: { active: true, jd: null },
+    where: {
+      active: true,
+      jd: null,
+      ...(triedBefore && {
+        OR: [{ jdFetchedAt: null }, { jdFetchedAt: { lt: triedBefore } }],
+      }),
+    },
     orderBy: [{ jdFetchedAt: { sort: "asc", nulls: "first" } }, { firstSeenAt: "asc" }],
     take: limit,
     select: { url: true, source: true },
@@ -259,6 +268,28 @@ export async function fillPostingJD(url: string, jd: string): Promise<void> {
     where: { url, jd: null },
     data: { jd, jdFetchedAt: new Date() },
   });
+}
+
+const JD_WRITE_CHUNK = 200;
+
+/**
+ * `fillPostingJD` for many postings, by URL, in a few statements. Returns how many were stored: a
+ * posting that has a description already, or a link no posting has, isn't counted.
+ */
+export async function fillPostingJDs(texts: ReadonlyMap<string, string>): Promise<number> {
+  const rows = [...texts];
+  let stored = 0;
+  for (let i = 0; i < rows.length; i += JD_WRITE_CHUNK) {
+    const values = rows
+      .slice(i, i + JD_WRITE_CHUNK)
+      .map(([url, jd]) => Prisma.sql`(${url}, ${jd})`);
+    stored += await db.$executeRaw`
+      UPDATE "Posting" AS p SET jd = v.jd, "jdFetchedAt" = ${new Date()}, "updatedAt" = now()
+      FROM (VALUES ${Prisma.join(values)}) AS v(url, jd)
+      WHERE p.url = v.url AND p.jd IS NULL
+    `;
+  }
+  return stored;
 }
 
 /** Cached JD text for a posting, or null if not yet fetched. */
@@ -396,7 +427,9 @@ export async function refreshPostingTrust(now: Date): Promise<TrustPassResult> {
             OR COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_JD_PATTERN}, false)
             OR translate(p.title, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO}) ~* ${OPEN_ENDED_TITLE_WORLD_PATTERN}
             OR COALESCE(
-                 translate(p.jd, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO}) ~* ${OPEN_ENDED_JD_WORLD_PATTERN},
+                 CASE WHEN p.jd ~ ${SQL_FOLDED_LETTER}
+                      THEN translate(p.jd, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO})
+                      ELSE translate(p.jd, ${NBSP}, ' ') END ~* ${OPEN_ENDED_JD_WORLD_PATTERN},
                  false)) AS "openEnded"
     FROM "Posting" p
     LEFT JOIN runs r ON r.id = p.id

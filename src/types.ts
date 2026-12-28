@@ -22,6 +22,8 @@ export interface Job {
   source: string;
   /** The employer's own publish date from the job-board API, when it has one. */
   postedAt?: Date | null;
+  /** The job's description, from a board whose job list has it. */
+  description?: string;
 }
 
 /** A job-board type read through its public job API. */

@@ -141,6 +141,16 @@ export function plainText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/**
+ * A job's description as it is stored: the title and the place, then the text. Undefined when the
+ * board gave no text.
+ */
+export function describedJob(title: unknown, place: unknown, text: string): string | undefined {
+  const body = text.trim();
+  if (!body) return undefined;
+  return [...[plainText(title), plainText(place)].filter(Boolean), "", body].join("\n").trim();
+}
+
 /** Collects a board's postings one at a time: see `postingReader`. */
 export interface PostingReader {
   /** Build one posting. One that throws, or that has no URL, is skipped. */

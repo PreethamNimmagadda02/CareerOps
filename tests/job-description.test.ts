@@ -9,7 +9,11 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
   fetchJD: m.fetchJD,
 }));
 
-import { boardDescription, readJobDescription } from "../src/lib/job-description.js";
+import {
+  boardDescription,
+  readJobDescription,
+  readListedDescriptions,
+} from "../src/lib/job-description.js";
 import { routeFetch } from "./helpers/fetch-routes.js";
 
 const BROWSER = {} as Browser;
@@ -107,5 +111,105 @@ describe("readJobDescription", () => {
     expect(await readJobDescription(BROWSER, { url: LINK, source: BOARD })).toBe(
       "(JD fetch failed: Timeout 30000ms exceeded)",
     );
+  });
+});
+
+describe("readListedDescriptions", () => {
+  const ASHBY = "https://api.ashbyhq.com/posting-api/job-board/acme";
+  const OTHER = "https://boards-api.greenhouse.io/v1/boards/other/jobs";
+  const TEXT =
+    "About the role: you will build payment services in Go. Requirements: five years of " +
+    "experience with distributed systems. " +
+    "We ship weekly and review each other's work. ".repeat(6);
+  const scanned = (url: string, description?: string) => ({
+    company: "Acme",
+    title: "Engineer",
+    url,
+    location: "",
+    source: ASHBY,
+    description,
+  });
+  const greenhouseJob = (url: string) => ({
+    absolute_url: url,
+    title: "Backend Engineer",
+    content: CONTENT,
+  });
+  const saver = () => {
+    const stored = new Map<string, string>();
+    const save = vi.fn(async (texts: ReadonlyMap<string, string>) => {
+      for (const [url, text] of texts) stored.set(url, text);
+      return texts.size;
+    });
+    return { stored, save };
+  };
+
+  it("saves what the scan's own lists gave, for the postings that miss it", async () => {
+    const fetchMock = routeFetch({});
+    const { stored, save } = saver();
+    const result = await readListedDescriptions(
+      [
+        { url: "https://jobs.test/1", source: ASHBY },
+        { url: "https://jobs.test/3", source: ASHBY },
+      ],
+      [
+        scanned("https://jobs.test/1", TEXT),
+        scanned("https://jobs.test/2", TEXT), // has one stored already
+        scanned("https://jobs.test/3"),
+      ],
+      save,
+    );
+    expect([...stored.keys()]).toEqual(["https://jobs.test/1"]);
+    expect(result).toEqual({ saved: 1, failedBoards: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asks each Greenhouse board once for all its postings", async () => {
+    const links = ["https://acme.test/?gh_jid=1", "https://acme.test/?gh_jid=2"];
+    const elsewhere = "https://other.test/?gh_jid=3";
+    const fetchMock = routeFetch({
+      [`${BOARD}?content=true`]: { body: { jobs: links.map(greenhouseJob) } },
+      [`${OTHER}?content=true`]: { body: { jobs: [greenhouseJob(elsewhere)] } },
+    });
+    const { stored, save } = saver();
+    const result = await readListedDescriptions(
+      [
+        ...links.map((url) => ({ url, source: BOARD })),
+        { url: elsewhere, source: OTHER },
+        { url: "https://jobs.test/by-hand" },
+      ],
+      [],
+      save,
+    );
+    expect([...stored.keys()].sort()).toEqual([...links, elsewhere].sort());
+    expect(result).toEqual({ saved: 3, failedBoards: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("cuts the text to what a prompt takes, and saves none that isn't a description", async () => {
+    const { stored, save } = saver();
+    const urls = ["https://jobs.test/long", "https://jobs.test/thin"];
+    await readListedDescriptions(
+      urls.map((url) => ({ url, source: ASHBY })),
+      [scanned(urls[0]!, TEXT + "x".repeat(9000)), scanned(urls[1]!, "Engineer\n\nTBD")],
+      save,
+    );
+    expect([...stored.keys()]).toEqual([urls[0]]);
+    expect(stored.get(urls[0]!)).toHaveLength(8000);
+  });
+
+  it("goes on with the other boards when one can't be read, and counts it", async () => {
+    const link = "https://other.test/?gh_jid=3";
+    routeFetch({ [`${OTHER}?content=true`]: { body: { jobs: [greenhouseJob(link)] } } });
+    const { stored, save } = saver();
+    const result = await readListedDescriptions(
+      [
+        { url: LINK, source: BOARD },
+        { url: link, source: OTHER },
+      ],
+      [],
+      save,
+    );
+    expect([...stored.keys()]).toEqual([link]);
+    expect(result).toEqual({ saved: 1, failedBoards: 1 });
   });
 });

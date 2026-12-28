@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 
 import { runGlobalScan } from "../src/lib/global-scan.js";
 import { checkJdReadable } from "../src/lib/jd.js";
-import { readJobDescription } from "../src/lib/job-description.js";
+import { readJobDescription, readListedDescriptions } from "../src/lib/job-description.js";
 import { log } from "../src/lib/logger.js";
 import { loadPortals } from "../src/lib/portals-db.js";
 import {
@@ -12,6 +12,7 @@ import {
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
   dropSharedJDs,
+  fillPostingJDs,
   getPostingsNeedingJD,
   markPostingJDTried,
   refreshPostingTrust,
@@ -33,7 +34,10 @@ vi.mock("../src/lib/jd.js", () => ({
   checkJdReadable: vi.fn(),
   JD_CHECK_CHARS: 3000,
 }));
-vi.mock("../src/lib/job-description.js", () => ({ readJobDescription: vi.fn() }));
+vi.mock("../src/lib/job-description.js", () => ({
+  readJobDescription: vi.fn(),
+  readListedDescriptions: vi.fn(),
+}));
 vi.mock("../src/lib/logger.js", () => ({
   log: { info: vi.fn(), step: vi.fn(), warn: vi.fn(), error: vi.fn(), rule: vi.fn() },
 }));
@@ -46,6 +50,7 @@ vi.mock("../src/lib/postings.js", () => ({
   getPostingsNeedingJD: vi.fn(),
   dropCachedJDs: vi.fn(),
   dropSharedJDs: vi.fn(),
+  fillPostingJDs: vi.fn(),
   markPostingJDTried: vi.fn(),
   setPostingJD: vi.fn(),
   getPostingJD: vi.fn(),
@@ -82,6 +87,7 @@ describe("runGlobalScan trust pass", () => {
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
     vi.mocked(dropCachedJDs).mockResolvedValue(0);
     vi.mocked(dropSharedJDs).mockResolvedValue(0);
+    vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 0, failedBoards: 0 });
     vi.mocked(refreshPostingTrust).mockResolvedValue({
       assessed: 7,
       changed: 2,
@@ -144,6 +150,7 @@ describe("runGlobalScan description pass", () => {
     });
     vi.mocked(dropCachedJDs).mockResolvedValue(0);
     vi.mocked(dropSharedJDs).mockResolvedValue(0);
+    vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 0, failedBoards: 0 });
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, WALLED]);
     vi.mocked(chromium.launch).mockResolvedValue(browser as never);
     vi.mocked(readJobDescription).mockImplementation(async (_browser, posting) =>
@@ -166,6 +173,50 @@ describe("runGlobalScan description pass", () => {
     expect(vi.mocked(markPostingJDTried).mock.calls).toEqual([[WALLED.url]]);
     expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
     expect(browser.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads what the boards list first, and only what is left one at a time", async () => {
+    // Every posting without a description goes to the lists, however many there are.
+    vi.mocked(getPostingsNeedingJD).mockImplementation(async (limit) =>
+      limit === undefined ? [READ, WALLED] : [WALLED],
+    );
+    vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 1, failedBoards: 0 });
+    const stats = await runGlobalScan();
+    expect(vi.mocked(readListedDescriptions).mock.calls).toEqual([
+      [[READ, WALLED], [], fillPostingJDs],
+    ]);
+    expect(vi.mocked(getPostingsNeedingJD).mock.calls).toEqual([[], [300, expect.any(Date)]]);
+    expect(first(vi.mocked(dropSharedJDs))).toBeLessThan(first(vi.mocked(readListedDescriptions)));
+    expect(vi.mocked(readJobDescription).mock.calls).toEqual([[browser, WALLED]]);
+    expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
+    expect(log.info).toHaveBeenCalledWith(
+      "   📄 1 description(s) came with the boards' job lists.",
+    );
+  });
+
+  it("leaves a page that couldn't be read alone for a week", async () => {
+    // Such a page takes the longest to give up on, and would fill every scan once the rest are read.
+    await runGlobalScan();
+    const triedBefore = vi.mocked(getPostingsNeedingJD).mock.calls[1]?.[1];
+    const days = (Date.now() - (triedBefore?.getTime() ?? 0)) / 86_400_000;
+    expect(days).toBeCloseTo(7, 2);
+  });
+
+  it("says how many boards couldn't be read for their descriptions", async () => {
+    vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 0, failedBoards: 2 });
+    await runGlobalScan();
+    expect(log.warn).toHaveBeenCalledWith(
+      "⚠️  2 board(s) didn't give their descriptions; the next scan asks again.",
+    );
+  });
+
+  it("still reads descriptions one at a time when reading the lists fails", async () => {
+    vi.mocked(readListedDescriptions).mockRejectedValue(new Error("statement timeout"));
+    const stats = await runGlobalScan();
+    expect(log.warn).toHaveBeenCalledWith(
+      "⚠️  Reading descriptions from the boards' lists failed: statement timeout",
+    );
+    expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
   });
 
   it("first forgets the cached pages that aren't descriptions", async () => {
@@ -208,6 +259,7 @@ describe("runGlobalScan description pass", () => {
     await runGlobalScan({ fetchJD: false });
     expect(dropCachedJDs).not.toHaveBeenCalled();
     expect(getPostingsNeedingJD).not.toHaveBeenCalled();
+    expect(readListedDescriptions).not.toHaveBeenCalled();
   });
 
   it("closes the browser and finishes the scan when a read throws", async () => {
