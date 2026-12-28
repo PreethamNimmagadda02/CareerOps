@@ -248,9 +248,9 @@ the old version still running. The tables stay until you drop them.
    it changes anything else, stop and find out why first. **Above all, it must
    not destroy `aws_dynamodb_table.profiles` or `aws_dynamodb_table.cvs`**: they
    hold everyone's profile and CV until step 4 has copied them.
-2. **Set `PRIVACY_CONTACT`** in `web/lib/privacy.ts`, on the release's branch,
-   to the address people should write to about their data. Until then `/privacy`
-   says "Contact address to be added."
+2. **Check `PRIVACY_CONTACT`** in `web/lib/privacy.ts`, on the release's branch:
+   the address people write to about their data, shown on `/privacy`. If you run
+   your own copy of the app, put yours there.
 3. **Read `/privacy`** on the same branch (run `npm run dev` in `web/`, then open
    http://localhost:3000/privacy) and check that it is true for your setup, such
    as the AI provider and where the data is stored.

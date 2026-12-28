@@ -84,11 +84,11 @@ export const BROWSER_STORAGE: readonly { name: string; purpose: string }[] = [
   },
 ];
 
-// TODO(owner): put the address people should write to about their data (an email or a contact page URL).
-// Until it is set, the privacy page shows CONTACT_PLACEHOLDER. Fill this in before deploying.
-export const PRIVACY_CONTACT: string | null = null;
+// Where people write to about their data: an email or a contact page URL. If you run your own copy of
+// the app, put yours here. With null, the privacy page shows CONTACT_PLACEHOLDER.
+export const PRIVACY_CONTACT: string | null = "preethamnimmagadda@gmail.com";
 
-export const CONTACT_PLACEHOLDER = "preethamnimmagadda@gmail.com";
+export const CONTACT_PLACEHOLDER = "Contact address to be added.";
 
 /**
  * Where the lists of the profile page's dropdowns come from (`web/lib/options/*-data.json`, made by
