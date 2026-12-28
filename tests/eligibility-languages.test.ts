@@ -12,12 +12,7 @@ import { foldText } from "../src/lib/geo/fold.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import { refusesSponsorship } from "../src/lib/quote-evidence.js";
 import { isInAnotherLanguage } from "../src/lib/text-language.js";
-import {
-  ENGLISH_SENTENCE_WORDS,
-  EXCEPTION_WORDS,
-  OTHER_LANGUAGE_WORDS,
-  SPONSORSHIP_REFUSAL_WORDS,
-} from "../src/lib/world-words.js";
+import { ENGLISH_SENTENCE_WORDS, OTHER_LANGUAGE_WORDS } from "../src/lib/world-words.js";
 
 // Review A, finding 6: quotes in other languages lost the facts they back.
 
@@ -72,7 +67,6 @@ describe("a quote in a script without spaces", () => {
   });
 
   it("is read across a line break too", () => {
-    expect(refusesSponsorship("ビザのサポ\nートはありません")).toBe(true);
     const quote = "日本国\n内在住の方に限る勤務";
     const facts = factsFrom(quote, { remote: `Japan — "${quote.replace("\n", " ")}"` });
     expect(facts.remoteScope.quote).not.toBeNull();
@@ -108,38 +102,6 @@ describe("a quote in a script without spaces", () => {
 
 describe("refusesSponsorship", () => {
   it.each([
-    ["German", "Wir können leider kein Visum sponsern und keine Visa-Unterstützung anbieten."],
-    ["German", "Visa-Sponsoring ist leider nicht möglich"],
-    ["French", "Nous ne sommes pas en mesure de parrainer un visa de travail"],
-    ["French", "Pas de sponsoring de visa pour ce poste"],
-    ["Spanish", "No ofrecemos patrocinio de visado; se requiere permiso de trabajo en España"],
-    ["Spanish", "Patrocinio de visa: no disponible"],
-    ["Portuguese", "Não oferecemos patrocínio de visto"],
-    ["Italian", "Non offriamo la sponsorizzazione del visto"],
-    ["Dutch", "Wij kunnen helaas geen visum sponsoren"],
-    ["Polish", "Nie oferujemy sponsorowania wizy"],
-    ["Swedish", "Vi erbjuder tyvärr inte visumsponsring"],
-    ["Norwegian", "Vi tilbyr ikke visumsponsing"],
-    ["Danish", "Vi tilbyder ikke visumsponsorering"],
-    ["Finnish", "Emme tarjoa viisumisponsorointia"],
-    ["Czech", "Nenabízíme vízové sponzorství"],
-    ["Turkish", "Vize sponsorluğu sağlamıyoruz"],
-    ["Russian", "Мы не предоставляем визовую поддержку"],
-    ["Ukrainian", "Ми не надаємо візову підтримку"],
-    ["Arabic", "لا نقدم كفالة التأشيرة"],
-    ["Hebrew", "איננו מציעים חסות לוויזה"],
-    ["Indonesian", "Kami tidak menyediakan sponsor visa"],
-    ["Vietnamese", "Công ty không hỗ trợ visa"],
-    ["Japanese", "就労ビザのスポンサーはできません。日本での就労資格が必要です。"],
-    ["Chinese", "本职位不提供工作签证担保"],
-    ["Traditional Chinese", "本職位不提供工作簽證擔保"],
-    ["Korean", "비자 스폰서십은 제공하지 않습니다"],
-    ["Thai", "บริษัทไม่สนับสนุนวีซ่า"],
-  ])("reads a refusal in %s: %s", (_, quote) => {
-    expect(refusesSponsorship(quote)).toBe(true);
-  });
-
-  it.each([
     "Visa-Sponsoring ist kein Problem",
     "Wir bieten Visa-Sponsoring an, aber keinen Firmenwagen",
     "Wir bieten nicht nur Visa-Sponsoring, sondern auch Umzugshilfe",
@@ -164,57 +126,6 @@ describe("refusesSponsorship", () => {
     "비자 지원 제공, 이사 비용은 지원하지 않습니다",
     "비자 지원에 제한이 없습니다",
   ])("never reads an offer as a refusal: %s", (quote) => {
-    expect(refusesSponsorship(quote)).toBe(false);
-  });
-
-  // Whole-branch review, B2: offers and work-permit requests that read as refusals.
-  it.each([
-    // applicants who can't show a permit, and visa holders who can't apply
-    "无法提供工作许可的申请人将不予考虑",
-    "不能提供工作签证者请勿投递",
-    "无法提供工作签证者，恕不录用",
-    "无法提供工作许可，请勿投递",
-    "無法提供工作許可者請勿投遞",
-    "不能提供工作簽證者，恕不受理",
-    "관광비자 지원 불가 (취업비자 소지자만 지원 가능)",
-    "학생 비자 지원 불가, 취업비자 소지자는 환영합니다",
-    "해당 비자 지원 불가",
-    // offers to people without a visa
-    "Bewerber ohne Arbeitsvisum sponsern wir gerne",
-    "Auch Kandidaten ohne Visum sponsern wir",
-    "Ohne Visum? Sponsern wir gern",
-    "Kandidaten zonder werkvisum sponsoren wij graag",
-    "Kein Visum sponsern zu müssen ist kein Kriterium",
-    "Vous êtes sans parrainage de visa ? Contactez-nous",
-    "Candidatos sin patrocinio de visa son bienvenidos",
-    "มีวีซ่าหรือไม่ สนับสนุนวีซ่าให้",
-    "คุณมีใบอนุญาตทำงานหรือไม่ สนับสนุนวีซ่าให้ทุกคน",
-    "Có visa hay không hỗ trợ visa đều được",
-    "비자 지원은 불가피한 경우를 제외하고 모두 제공합니다",
-    "有无签证支持均可",
-    "没有签证担保名额限制",
-    "没有签证担保也可以申请",
-    "ビザサポートなしでも応募できます",
-    // a refusal of something about the support, not of the support
-    "Keine Visa-Sponsoring-Gebühren",
-    "Kein Visa-Sponsoring Limit",
-    "No ofrecemos patrocinio de visa a precio de costo, es gratis",
-    "Aucun parrainage de visa refusé à ce jour",
-    "Nie ma sponsorowania wizy bez umowy",
-    "Vize sponsorluğu yok denemez",
-    "ビザサポート不可欠な方も歓迎",
-    // a refusal with an exception, or limited to some
-    "Kein Visa-Sponsoring, außer für Senior-Positionen",
-    "Kein Visa-Sponsoring. Ausnahmen sind möglich",
-    "Pas de sponsoring de visa sauf pour les CDI",
-    "Para prácticas, no ofrecemos patrocinio de visa",
-    "Für Praktika kein Visa-Sponsoring",
-    "不提供签证担保，高级职位除外",
-    // a question
-    "Kein Visa-Sponsoring?",
-    "Công ty không hỗ trợ visa?",
-    "ビザサポートなし？",
-  ])("never reads an offer or a permit request as a refusal: %s", (quote) => {
     expect(refusesSponsorship(quote)).toBe(false);
   });
 
@@ -249,36 +160,6 @@ describe("refusesSponsorship", () => {
   });
 
   it.each([
-    "Wir sponsern derzeit keine Visa",
-    "Visa-Sponsoring bieten wir nicht an",
-    "Visa-Sponsoring: Nein",
-    "Nous ne pouvons actuellement pas parrainer de visa",
-    "Nous n'offrons pas de sponsoring de visa",
-    "Actualmente, no ofrecemos patrocinio de visa",
-    "Patrocinio de visa: no",
-    "Wij sponsoren momenteel geen visa",
-    "Vi kan i øjeblikket ikke sponsorere visum",
-    "Vi kan dessverre ikke tilby visumsponsing",
-    "Визовой поддержки нет",
-    "ビザスポンサーは出来ません",
-    "ビザサポートは対象外です",
-    "签证担保：不提供",
-    "公司不赞助签证",
-    "公司不贊助簽證",
-    "我们无法提供工作签证",
-    "ไม่มีสปอนเซอร์วีซ่า",
-  ])("reads a plain refusal, whatever small words it holds: %s", (quote) => {
-    expect(refusesSponsorship(quote)).toBe(true);
-  });
-
-  it.each(["Kein Visa-Sponsoring nötig", "Kein Visum erforderlich", "无需签证担保"])(
-    "doesn't read 'not needed' as a refusal: %s",
-    (quote) => {
-      expect(refusesSponsorship(quote)).toBe(false);
-    },
-  );
-
-  it.each([
     "We offer visa sponsorship but do not offer relocation",
     "We offer visa sponsorship; no company car",
     "No relocation, visa sponsorship offered",
@@ -311,11 +192,21 @@ describe("refusesSponsorship", () => {
   });
 
   it("blocks someone who needs a sponsor, and only them", () => {
-    const quote = "Wir können leider kein Visum sponsern";
+    const quote = "We cannot sponsor visas";
     const facts = factsFrom(`${quote}.`, { sponsorship: `NO — "${quote}"` });
     expect(facts.sponsorship).toEqual({ value: "no", quote });
     expect(judgeEligibility(facts, INDIAN, "Berlin, Germany").status).toBe("blocked");
     expect(judgeEligibility(facts, GERMAN, "Berlin, Germany").status).toBe("ok");
+  });
+
+  it.each([
+    "Wir können leider kein Visum sponsern",
+    "No ofrecemos patrocinio de visado",
+    "就労ビザのスポンサーはできません",
+  ])("asks the user to check a refusal in another language: %s", (quote) => {
+    const facts = factsFrom(`${quote}.`, { sponsorship: `NO — "${quote}"` });
+    expect(facts.sponsorship).toEqual({ value: "unknown", quote: null });
+    expect(judgeEligibility(facts, INDIAN, "Berlin, Germany").status).toBe("check");
   });
 });
 
@@ -599,14 +490,7 @@ describe("isInAnotherLanguage", () => {
 
 describe("the word lists", () => {
   it("are stored folded", () => {
-    const words = [
-      ...SPONSORSHIP_REFUSAL_WORDS.flatMap((language) =>
-        Object.values(language).flatMap((list) => (Array.isArray(list) ? (list as string[]) : [])),
-      ),
-      ...EXCEPTION_WORDS,
-      ...ENGLISH_SENTENCE_WORDS,
-      ...OTHER_LANGUAGE_WORDS,
-    ];
+    const words = [...ENGLISH_SENTENCE_WORDS, ...OTHER_LANGUAGE_WORDS];
     expect(words.filter((word) => foldText(word) !== word)).toEqual([]);
   });
 

@@ -12,7 +12,7 @@ import {
 import {
   SUBDIVISIONS,
   subdivisionCountriesForCode,
-  subdivisionCountry,
+  subdivisionsNamed,
 } from "../src/lib/geo/subdivisions.js";
 
 function members(name: string): string[] {
@@ -217,47 +217,50 @@ const SUBDIVISION_TEXTS: Array<[string, string[]]> = [
   ["GB", ["Scotland", "England", "Wales", "Northern Ireland"]],
 ];
 
+/** The countries with a subdivision of this code or name. */
+function countriesOf(text: string): string[] {
+  const named = subdivisionsNamed(text).map((id) => id.slice(0, 2));
+  return [...new Set([...subdivisionCountriesForCode(text), ...named])];
+}
+
 describe("subdivisions", () => {
   it.each(SUBDIVISION_TEXTS)("reads subdivisions by name and by code: %s", (country, texts) => {
-    for (const text of texts) expect(subdivisionCountry(text), text).toBe(country);
+    for (const text of texts) expect(countriesOf(text), text).toContain(country);
   });
 
   it("reads other spellings of a subdivision name", () => {
-    expect(subdivisionCountry("Sao Paulo")).toBe("BR");
-    expect(subdivisionCountry("Quebec")).toBe("CA");
-    expect(subdivisionCountry("Jammu & Kashmir")).toBe("IN");
-    expect(subdivisionCountry("  north rhine-westphalia ")).toBe("DE");
-    expect(subdivisionCountry("Ciudad de México")).toBe("MX");
+    expect(countriesOf("Sao Paulo")).toEqual(["BR"]);
+    expect(countriesOf("Quebec")).toEqual(["CA"]);
+    expect(countriesOf("Jammu & Kashmir")).toEqual(["IN"]);
+    expect(countriesOf("  north rhine-westphalia ")).toEqual(["DE"]);
+    expect(countriesOf("Ciudad de México")).toEqual(["MX"]);
   });
 
   it("reads a name in capitals when no subdivision uses it as a code", () => {
-    expect(subdivisionCountry("IOWA")).toBe("US");
-    expect(subdivisionCountry("GOA")).toBe("IN");
+    expect(countriesOf("IOWA")).toEqual(["US"]);
+    expect(countriesOf("GOA")).toEqual(["IN"]);
   });
 
-  it("returns null when a subdivision can't be pinned down", () => {
+  it("finds none for a code in small letters, or for anything else", () => {
     for (const text of [
-      "NT",
-      "Distrito Federal",
-      "Punjab",
-      "Amazonas",
       "ca",
       "tx",
       "Nowhere",
       "",
+      "HQ",
+      "NYC",
+      "SF",
+      "EMEA",
+      "USA",
+      "TBD",
+      "ANY",
     ]) {
-      expect(subdivisionCountry(text), text).toBeNull();
-    }
-  });
-
-  it("returns null for capitals that are neither a subdivision code nor a name", () => {
-    for (const text of ["HQ", "NYC", "SF", "EMEA", "APAC", "USA", "TBD", "ANY"]) {
-      expect(subdivisionCountry(text), text).toBeNull();
+      expect(countriesOf(text), text).toEqual([]);
     }
   });
 
   it("reads BC as British Columbia only", () => {
-    expect(subdivisionCountry("BC")).toBe("CA");
+    expect(countriesOf("BC")).toEqual(["CA"]);
     expect(subdivisionCountriesForCode("BC")).toEqual(["CA"]);
   });
 

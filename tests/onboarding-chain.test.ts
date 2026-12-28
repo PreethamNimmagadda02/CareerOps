@@ -9,7 +9,6 @@ const allScored = { scanDone: true, evaluateDone: true, scoredCount: 50 };
 describe("stepAfterRun", () => {
   it("scores the roles a successful scan found", () => {
     expect(stepAfterRun("scan:fallback", "succeeded", scanned)).toBe("score");
-    expect(stepAfterRun("scan", "succeeded", scanned)).toBe("score");
   });
 
   it("shows results after scoring, even when some roles stayed unscored", () => {

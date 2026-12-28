@@ -531,7 +531,7 @@ export function OnboardingFlow({
   // A running job also means we're NOT done — pull back from the reveal if a
   // reattach lands after mount (safety net for the server-side activeCommand).
   React.useEffect(() => {
-    if (running === "scan" || running === "scan:fallback") {
+    if (running === "scan:fallback") {
       setScanStage("scanning");
       setPhase((ph) => (ph === "reveal" ? "scan" : ph));
     } else if (running && running.startsWith("evaluate")) {

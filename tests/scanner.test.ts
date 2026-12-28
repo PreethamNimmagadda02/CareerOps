@@ -7,32 +7,8 @@ import {
   parsePublishDate,
   scanCompany,
   scanCompanyBrowser,
-  slugFromAshby,
-  slugFromLever,
 } from "../src/lib/scanner.js";
 import type { Job, ScanResult } from "../src/types.js";
-
-describe("slugFromAshby", () => {
-  it("extracts the board slug", () => {
-    expect(slugFromAshby("https://jobs.ashbyhq.com/acme")).toBe("acme");
-    expect(slugFromAshby("https://jobs.ashbyhq.com/acme/123?x=1")).toBe("acme");
-  });
-
-  it("returns null for non-ashby urls", () => {
-    expect(slugFromAshby("https://example.com")).toBeNull();
-    expect(slugFromAshby(undefined)).toBeNull();
-  });
-});
-
-describe("slugFromLever", () => {
-  it("extracts the board slug", () => {
-    expect(slugFromLever("https://jobs.lever.co/initech")).toBe("initech");
-  });
-
-  it("returns null for non-lever urls", () => {
-    expect(slugFromLever("https://example.com")).toBeNull();
-  });
-});
 
 describe("hasStructuredApi", () => {
   it("is true for explicit api, ashby, or lever", () => {

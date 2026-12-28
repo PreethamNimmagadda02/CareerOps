@@ -71,7 +71,7 @@ describe("portals refuses arguments it doesn't know", () => {
   it('fails fast on the typo "--dryrun", before the file is read or anything is added', async () => {
     const { exitCode, lines } = await run("import", "scripts/portals.json", "--dryrun");
     expect(exitCode).toBe(1);
-    expect(lines.join("\n")).toContain('"--dryrun" isn\'t an option of "import"');
+    expect(lines.join("\n")).toContain("Unknown option '--dryrun'");
     expectUntouched();
   });
 
@@ -88,14 +88,7 @@ describe("portals refuses arguments it doesn't know", () => {
   it('fails fast on "--dry-run=true", which takes no value', async () => {
     const { exitCode, lines } = await run("import", "scripts/portals.json", "--dry-run=true");
     expect(exitCode).toBe(1);
-    expect(lines.join("\n")).toContain('"--dry-run" takes no value');
-    expectUntouched();
-  });
-
-  it('fails fast on "--url=…", saying to write it with a space', async () => {
-    const { exitCode, lines } = await run("update", "--name", "Acme", "--url=https://acme.dev");
-    expect(exitCode).toBe(1);
-    expect(lines.join("\n")).toContain('"--url https://acme.dev"');
+    expect(lines.join("\n")).toContain("'--dry-run' does not take an argument");
     expectUntouched();
   });
 
@@ -112,7 +105,7 @@ describe("portals refuses arguments it doesn't know", () => {
   ])("fails fast in %s on an option it doesn't have", async (sub, rest) => {
     const { exitCode, lines } = await run(sub, ...rest);
     expect(exitCode).toBe(1);
-    expect(lines.join("\n")).toContain("isn't an option");
+    expect(lines.join("\n")).toContain("Unknown option");
     expectUntouched();
   });
 });
@@ -124,6 +117,14 @@ describe("portals still runs with the options it knows", () => {
     expect(m.readFileSync).toHaveBeenCalledWith("scripts/portals.json", "utf8");
     expect(m.importPortals).toHaveBeenCalledWith([], { dryRun: true });
     expect(lines).toContain("Dry run: nothing was written.");
+  });
+
+  it("update takes a value after an equals sign too", async () => {
+    expect((await run("update", "--name", "Acme", "--url=https://acme.dev")).exitCode).toBe(0);
+    expect(m.portal.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { careersUrl: "https://acme.dev" },
+    });
   });
 
   it("import without it adds the companies", async () => {

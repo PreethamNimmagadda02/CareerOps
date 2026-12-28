@@ -16,7 +16,10 @@ const COMPARED = [
 describe("what a run says about itself", () => {
   it("says it is waiting until a worker picks it up, and says when that takes long", () => {
     const quiet = parseScanTelemetry("");
-    expect(runProgress("scan", 0, quiet)).toEqual({ percent: null, label: "Waiting to start" });
+    expect(runProgress("scan:fallback", 0, quiet)).toEqual({
+      percent: null,
+      label: "Waiting to start",
+    });
     expect(runProgress("evaluate:all", LONG_WAIT_MS, quiet)).toEqual({
       percent: null,
       label: "Still waiting for its turn",

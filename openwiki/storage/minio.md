@@ -264,10 +264,6 @@ mc mirror minio/careerops/ minio/careerops-prod/
 
 # 3. Update .env
 MINIO_BUCKET=careerops-prod
-
-# 4. Update Postgres references (if reportUrl stored)
-# See: scripts/migrate-bucket.ts
-npm run db:migrate-bucket
 ```
 
 ## See Also

@@ -16,8 +16,6 @@
  */
 
 import {
-  CopyObjectCommand,
-  DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
@@ -162,47 +160,6 @@ export async function downloadReport(userId: string, filename: string): Promise<
   } catch {
     return null;
   }
-}
-
-/**
- * List all report filenames for a specific user.
- *
- * @param userId — the owner's user id
- * @returns array of filenames (not full keys), e.g. ["001-acme.md", …]
- */
-export async function listReports(userId: string): Promise<string[]> {
-  const client = resolveConfig();
-  const prefix = `Reports/${userId}/`;
-
-  const res = await client.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix }));
-
-  return (res.Contents ?? [])
-    .map((obj) => obj.Key ?? "")
-    .filter(Boolean)
-    .map((key) => key.slice(prefix.length)); // strip prefix → just the filename
-}
-
-/**
- * Copy a flat-key report (legacy) to the user-scoped prefix.
- * Used by the migration script only.
- *
- * @param userId   — destination user id
- * @param filename — e.g. "001-acme-2026-06-22.md" (flat key in the bucket)
- */
-export async function migrateReportKey(userId: string, filename: string): Promise<void> {
-  const client = resolveConfig();
-  const srcKey = filename;
-  const dstKey = reportObjectKey(userId, filename);
-
-  await client.send(
-    new CopyObjectCommand({
-      Bucket: BUCKET,
-      CopySource: `${BUCKET}/${srcKey}`,
-      Key: dstKey,
-    }),
-  );
-
-  await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: srcKey }));
 }
 
 // ─── One user's files ─────────────────────────────────────────────────────────

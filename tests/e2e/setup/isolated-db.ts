@@ -1,8 +1,8 @@
 /**
  * The guard for e2e files that queue or claim jobs. On a shared database they would queue work
  * for real users, and a worker pointed at it would run that work with real AI calls. So such a
- * file runs only against a database whose name ends in `_test`, and removes the Redis and ECS
- * settings before it queues anything.
+ * file runs only against a database whose name ends in `_test`, and removes the ECS settings
+ * before it queues anything.
  *
  * The other e2e files run against the dev database in .env, so a guarded file skips rather than
  * failing the whole `npm run test:e2e`.
@@ -36,11 +36,10 @@ export function isolatedDatabase(file: string): boolean {
 }
 
 /**
- * Set, these make an enqueue publish to Redis and ask ECS to start a worker. job-signal.ts and
- * worker-scaling.ts read them when called, not at import, so removing them in `beforeAll` is
- * early enough, even after dotenv loaded .env.
+ * Set, these make an enqueue ask ECS to start a worker. worker-scaling.ts reads them when called,
+ * not at import, so removing them in `beforeAll` is early enough, even after dotenv loaded .env.
  */
-const WORKER_ENV = ["REDIS_URL", "ECS_CLUSTER_NAME", "WORKER_SERVICE_NAME"] as const;
+const WORKER_ENV = ["ECS_CLUSTER_NAME", "WORKER_SERVICE_NAME"] as const;
 
 /** Removes the worker settings from process.env and returns a function that puts them back. */
 export function removeWorkerEnv(): () => void {

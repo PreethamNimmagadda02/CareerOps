@@ -16,7 +16,6 @@ const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
   launch: vi.fn(),
   browserClose: vi.fn(),
-  loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   getProfile: vi.fn(),
   getCV: vi.fn(),
@@ -38,7 +37,6 @@ const m = vi.hoisted(() => ({
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
 vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
-vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
@@ -228,8 +226,8 @@ it("scores pending rows up to --limit and skips complete ones", async () => {
   );
 });
 
-it("stops at --limit", async () => {
-  await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
+it("stops at --limit, and takes the one typed after the npm script's own", async () => {
+  await runCli(load, ["--limit", "5", "--concurrency", "1", "--limit", "1"], m.closeDb);
   expect(m.callLLM).toHaveBeenCalledTimes(1);
   expect(m.updateTracker.mock.calls[0][0]).toBe("cached");
   expect(m.launch).not.toHaveBeenCalled(); // the one job left has a cached JD

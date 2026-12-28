@@ -362,7 +362,7 @@ describe("loadCandidateContext", () => {
     getCVMock.mockResolvedValueOnce(null);
     getProfileMock.mockResolvedValueOnce(null);
     await expect(loadCandidateContext("user-1")).rejects.toThrow(
-      /^No CV and Profile saved .*candidate:seed/s,
+      /^No CV and Profile saved .*Profile page/,
     );
   });
 });

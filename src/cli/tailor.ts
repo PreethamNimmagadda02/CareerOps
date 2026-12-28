@@ -9,7 +9,7 @@
  * lives in `runTailor` (src/lib/tailor-run.ts); this CLI wires in the stores,
  * the browser and the AI provider.
  *
- * Usage: career-ops-tailor --application <id>   (or CAREER_OPS_TARGET=<id>)
+ * Usage: npm run tailor -- --application <id>   (or CAREER_OPS_TARGET=<id>)
  */
 import "dotenv/config";
 
@@ -17,7 +17,6 @@ import { chromium, type Browser } from "playwright";
 
 import { getCV } from "../lib/cv-store.js";
 import { closeDb } from "../lib/db.js";
-import { loadEnv } from "../lib/env.js";
 import { resolveEvaluateProvider } from "../lib/evaluate-run.js";
 import { checkJdReadable, fetchJD, MAX_JD_CHARS } from "../lib/jd.js";
 import { boardDescription } from "../lib/job-description.js";
@@ -97,8 +96,6 @@ async function loadJobDescription(app: OwnedApplication): Promise<string | null>
 }
 
 async function main(): Promise<void> {
-  loadEnv();
-
   const applicationId = readTarget(process.argv.slice(2), process.env);
   if (!applicationId) {
     log.error("❌ Needs an application id: --application <id> or CAREER_OPS_TARGET");

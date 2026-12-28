@@ -6,7 +6,7 @@
  *
  * Run it only against an isolated database, with no worker pointed at it: it queues and runs jobs
  * for its users. So the suite skips unless the database's name ends in `_test`, and `beforeAll`
- * removes the Redis and ECS settings before anything is queued. Its users are
+ * removes the ECS settings before anything is queued. Its users are
  * `e2e-account-<uuid>` (and the first one's id plus an `x`); `afterAll` deletes whatever is left of
  * them, the shared rows it made and its stored files.
  *
@@ -156,12 +156,17 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres and MinIO)"
 
     // A's jobs: one waiting, and one whose worker crashed 5 minutes ago.
     await db.job.create({
-      data: { userId: A, command: "scan", status: "Queued", log: "queued: e2e-account log line" },
+      data: {
+        userId: A,
+        command: "scan:fallback",
+        status: "Queued",
+        log: "queued: e2e-account log line",
+      },
     });
     await db.job.create({
       data: {
         userId: A,
-        command: "scan",
+        command: "scan:fallback",
         status: "Running",
         attempts: 1,
         startedAt: new Date(Date.now() - 10 * 60_000),
@@ -173,7 +178,7 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres and MinIO)"
     await db.job.create({
       data: {
         userId: C,
-        command: "scan",
+        command: "scan:fallback",
         status: "Running",
         attempts: 1,
         startedAt: new Date(),

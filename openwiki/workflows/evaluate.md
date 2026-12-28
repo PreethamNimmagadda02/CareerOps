@@ -50,7 +50,7 @@ Evaluates up to 5 pending N/A jobs. Safe for frequent runs.
 npm run evaluate:all
 ```
 
-Evaluates up to 50 pending jobs. Use for batch processing.
+Evaluates every pending job, the best fits first. Use for batch processing.
 
 ### Dry-Run (Fetch Only)
 
@@ -110,27 +110,6 @@ Setup:
 OPENCODE_API_KEY=sk-xxxxx
 # 3. Run with provider flag:
 npm run evaluate -- --provider zen --model deepseek-v4-flash-free
-```
-
-### Custom Providers
-
-Configure a custom OpenAI-compatible provider in `~/.config/opencode/opencode.jsonc`:
-
-```jsonc
-{
-  "providers": {
-    "custom": {
-      "baseUrl": "https://api.custom.com/v1",
-      "defaultModel": "my-model-v1",
-      "authEnvVar": "CUSTOM_API_KEY"
-    }
-  }
-}
-```
-
-Then run:
-```bash
-npm run evaluate -- --provider custom --model my-model-v1
 ```
 
 ## Evaluation Structure (A–F)
@@ -272,11 +251,11 @@ The evaluation prompt includes your CV and profile. Both come from Postgres (see
 
 ### CV
 
-The user's `UserCv` record, given to the AI as Markdown. `npm run candidate:cv` prints exactly that.
+The user's `UserCv` record, given to the AI as Markdown.
 
 ### Profile
 
-The user's `UserProfile` record, given to the AI as YAML. `npm run candidate:profile` prints it.
+The user's `UserProfile` record, given to the AI as YAML.
 
 **Example profile (YAML):**
 ```yaml
@@ -374,7 +353,7 @@ No N/A applications found for user.
 
 **Fix:**
 1. Run scan first: `npm run scan`
-2. Verify scan added jobs: `npm run tracker -- list | grep "N/A"`
+2. Verify on the dashboard that the scan added jobs
 3. Check user email: `echo $CAREER_OPS_USER_EMAIL`
 
 ### "Job description extraction failed"
@@ -439,21 +418,10 @@ echo $MINIO_ENDPOINT $MINIO_ACCESS_KEY $MINIO_SECRET_KEY
 # 1. Scan for new jobs
 npm run scan:fallback
 
-# 2. View shortlist
-npm run tracker -- list | grep "N/A"
-
-# 3. Evaluate top 10
+# 2. Evaluate the 10 best fits
 npm run evaluate -- --limit 10
 
-# 4. View scores
-npm run tracker -- list --json | jq '.[] | select(.score != null)' | head -5
-
-# 5. Read full evaluation for top candidate
-npm run tracker -- list | grep "highest score" | awk '{print $1}' > num.txt
-# Open the report URL in browser
-
-# 6. Update status based on evaluation
-npm run tracker -- update --num <uuid> --status Applied
+# 3. On the dashboard: read the scores and reports, and update each job's status
 ```
 
 ## Key Files

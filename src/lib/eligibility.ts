@@ -67,8 +67,7 @@ import {
   WORLDWIDE_WORDS,
 } from "./world-words.js";
 
-// Moved to work-rights.ts; re-exported so existing imports keep working.
-export { sponsorshipNeed, type SponsorshipNeed } from "./work-rights.js";
+export type { SponsorshipNeed } from "./work-rights.js";
 export { quoteFound } from "./quote-evidence.js";
 
 export interface Fact<T> {

@@ -33,13 +33,7 @@ describe("who may run which command", () => {
     expect(isPipelineCommand("refresh")).toBe(true);
     expect(isUserCommand("refresh")).toBe(false);
     expect(isBackgroundCommand("refresh")).toBe(true);
-    expect(USER_COMMANDS).toEqual([
-      "scan",
-      "scan:fallback",
-      "evaluate",
-      "evaluate:all",
-      "evaluate:dry",
-    ]);
+    expect(USER_COMMANDS).toEqual(["scan:fallback", "evaluate:all"]);
   });
 
   it("keeps the user commands out of the background set", () => {
@@ -51,7 +45,7 @@ describe("who may run which command", () => {
   });
 
   it("rejects names that aren't commands", () => {
-    for (const c of ["", "unknown", "REFRESH", "refresh "]) {
+    for (const c of ["", "unknown", "scan", "evaluate:dry", "REFRESH", "refresh "]) {
       expect(isPipelineCommand(c), c).toBe(false);
       expect(isUserCommand(c), c).toBe(false);
       expect(isBackgroundCommand(c), c).toBe(false);
@@ -62,7 +56,7 @@ describe("who may run which command", () => {
 describe("per-job commands", () => {
   it("keeps per-job and background commands away from the pipeline route", () => {
     expect(isTargetedCommand("tailor") && isTargetedCommand("render-cv")).toBe(true);
-    expect(isTargetedCommand("scan")).toBe(false);
+    expect(isTargetedCommand("scan:fallback")).toBe(false);
     expect(isUserCommand("tailor")).toBe(false);
     expect(isUserCommand("render-cv")).toBe(false);
     expect(isUserCommand("refresh")).toBe(false);
@@ -78,7 +72,7 @@ describe("per-job commands", () => {
       npm_config_progress: "false",
     });
     const scan = childEnv(
-      { userId: "u1", command: "scan", target: null },
+      { userId: "u1", command: "scan:fallback", target: null },
       { CAREER_OPS_TARGET: "stale" },
     );
     expect(scan).not.toHaveProperty("CAREER_OPS_TARGET");
@@ -91,7 +85,7 @@ describe("per-job commands", () => {
     expect(targetProblem({ command: "render-cv", target: "nope" })).toBe(
       "render-cv needs the id of the job it acts on.",
     );
-    expect(targetProblem({ command: "scan", target: null })).toBeNull();
+    expect(targetProblem({ command: "scan:fallback", target: null })).toBeNull();
   });
 
   it("registers tailor and render-cv with the worker", () => {
@@ -133,6 +127,16 @@ describe("what each command runs", () => {
     process.env.NODE_ENV = "development";
     expect(resolveCommandProcess("tailor")).toEqual({ cmd: "npm", args: ["run", "tailor"] });
     expect(resolveCommandProcess("render-cv")).toEqual({ cmd: "npm", args: ["run", "render-cv"] });
+  });
+
+  it("scans with the browser fallback and scores every match in production", () => {
+    process.env.NODE_ENV = "production";
+    expect(resolveCommandProcess("scan:fallback").args.join(" ")).toBe(
+      "dist/cli/scan.js --compact --fallback --concurrency 12 --browser-concurrency 12",
+    );
+    expect(resolveCommandProcess("evaluate:all").args.join(" ")).toBe(
+      "dist/cli/evaluate.js --limit 99999 --concurrency 12",
+    );
   });
 
   it("points every production command at a CLI that `npm run build` compiles", () => {

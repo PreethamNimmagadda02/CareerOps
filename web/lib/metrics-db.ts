@@ -35,7 +35,7 @@ export interface DashboardMetrics {
 
 // The client (`web/lib/tracker.ts`'s `readApplications`) resolves a row's
 // display score as `scoreNumeric ?? parseFloat(legacy "score" string match)`
-// — rows written by scripts/backfill-scores.ts or `updateTracker` without
+// — rows written by `updateTracker` without
 // insights only ever get the legacy string set. The COALESCE below mirrors that
 // exact fallback so tab badge counts (SQL) can't diverge from the actual
 // filtered rows the dashboard renders (client `inTab`, dashboard.tsx). It is

@@ -23,7 +23,7 @@ import "dotenv/config";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, paginateScan } from "@aws-sdk/lib-dynamodb";
 
-import { Args } from "../lib/args.js";
+import { strictArgs, SWITCH } from "../lib/args.js";
 import { closeDb } from "../lib/db.js";
 import { moveItems, type DynamoItem, type MoveResult } from "../lib/dynamodb-move.js";
 import { log } from "../lib/logger.js";
@@ -90,12 +90,11 @@ function report(label: string, found: number, r: MoveResult, dryRun: boolean): v
 }
 
 async function main(): Promise<void> {
-  const args = new Args();
-  const [unknown] = [...args.unknownFlags(["--dry-run"]), ...args.positionals([])];
-  if (unknown !== undefined) {
-    throw new Error(`"${unknown}" isn't an option. The only one is --dry-run. Nothing was copied.`);
+  const { values, positionals } = strictArgs(process.argv.slice(2), { "dry-run": SWITCH });
+  if (positionals.length > 0) {
+    throw new Error(`"${positionals[0]}" isn't an option. The only one is --dry-run.`);
   }
-  const dryRun = args.has("--dry-run");
+  const dryRun = values["dry-run"] ?? false;
 
   const client = connect();
   // Read both before writing either, so a wrong name stops the run with nothing half done.

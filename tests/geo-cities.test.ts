@@ -4,7 +4,7 @@ import { CITIES, citiesNamed } from "../src/lib/geo/cities.js";
 import { COUNTRY_CODES, countryFromName } from "../src/lib/geo/countries.js";
 import { foldText, nameKey } from "../src/lib/geo/fold.js";
 import { regionMembers } from "../src/lib/geo/regions.js";
-import { subdivisionCountry } from "../src/lib/geo/subdivisions.js";
+import { subdivisionsNamed } from "../src/lib/geo/subdivisions.js";
 
 /**
  * Indian cities in Hindi and in their state's own script. "Mumbai" and "Pune" are written the same
@@ -263,8 +263,9 @@ describe("CITIES", () => {
     const clashes = CITIES.flatMap((city) =>
       city.names.flatMap((name) => {
         const country = countryFromName(name);
-        const subdivision = subdivisionCountry(name);
-        const wrong = [country, subdivision].filter(
+        const subdivisions = new Set(subdivisionsNamed(name).map((id) => id.slice(0, 2)));
+        const subdivision = subdivisions.size === 1 ? [...subdivisions] : [];
+        const wrong = [country, ...subdivision].filter(
           (code) => code !== null && code !== city.country,
         );
         return wrong.length === 0 ? [] : [`${city.key}: ${name} → ${wrong.join(", ")}`];

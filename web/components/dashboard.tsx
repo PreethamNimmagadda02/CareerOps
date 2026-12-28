@@ -875,7 +875,7 @@ function EmptyRoles({
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{message}</p>
         {ready && (
           <Button className="mt-5" onClick={() => onRun("scan:fallback")} disabled={running !== null}>
-            {running === "scan" || running === "scan:fallback" ? (
+            {running === "scan:fallback" ? (
               <Spinner className="h-4 w-4" decorative />
             ) : (
               <Radar className="h-4 w-4" />

@@ -8,8 +8,6 @@ import {
   uploadCvPdf,
   uploadReport,
   downloadReport,
-  listReports,
-  migrateReportKey,
   userObjectPrefixes,
   listUserObjects,
   deleteUserObjects,
@@ -30,7 +28,6 @@ vi.mock("@aws-sdk/client-s3", () => {
     PutObjectCommand: class extends Cmd {},
     GetObjectCommand: class extends Cmd {},
     ListObjectsV2Command: class extends Cmd {},
-    CopyObjectCommand: class extends Cmd {},
     DeleteObjectCommand: class extends Cmd {},
     ListObjectVersionsCommand: class extends Cmd {},
     DeleteObjectsCommand: class extends Cmd {},
@@ -143,47 +140,6 @@ describe("downloadReport", () => {
   it("returns null when the object is missing", async () => {
     s3send.mockRejectedValueOnce(new Error("NoSuchKey"));
     expect(await downloadReport("user-1", "missing.md")).toBeNull();
-  });
-});
-
-describe("listReports", () => {
-  it("strips the user prefix and ignores empty keys", async () => {
-    s3send.mockResolvedValueOnce({
-      Contents: [
-        { Key: "Reports/user-1/001-acme.md" },
-        { Key: "Reports/user-1/002-globex.md" },
-        { Key: "" },
-        {},
-      ],
-    });
-
-    const files = await listReports("user-1");
-    expect(files).toEqual(["001-acme.md", "002-globex.md"]);
-
-    const cmd = s3send.mock.calls[0][0];
-    expect(cmd.input).toMatchObject({ Bucket: "careerops", Prefix: "Reports/user-1/" });
-  });
-
-  it("returns an empty array when there are no contents", async () => {
-    s3send.mockResolvedValueOnce({});
-    expect(await listReports("user-1")).toEqual([]);
-  });
-});
-
-describe("migrateReportKey", () => {
-  it("copies the flat legacy key to the user prefix then deletes the original", async () => {
-    s3send.mockResolvedValue({});
-    await migrateReportKey("user-1", "001-acme.md");
-
-    expect(s3send).toHaveBeenCalledTimes(2);
-    const copy = s3send.mock.calls[0][0];
-    const del = s3send.mock.calls[1][0];
-    expect(copy.input).toMatchObject({
-      Bucket: "careerops",
-      CopySource: "careerops/001-acme.md",
-      Key: "Reports/user-1/001-acme.md",
-    });
-    expect(del.input).toMatchObject({ Bucket: "careerops", Key: "001-acme.md" });
   });
 });
 

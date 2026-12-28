@@ -5,17 +5,17 @@
  * Portals are GLOBAL (shared by all users).
  *
  * Usage:
- *   career-ops-portals list     [--json] [--disabled]
- *   career-ops-portals count
- *   career-ops-portals add      --name "Acme" --url "https://jobs.ashbyhq.com/acme" [--api URL] [--employer-name "Acme Inc."]
- *   career-ops-portals update   --name "Acme" [--url URL] [--api URL] [--employer-name "Acme Inc."]
- *   career-ops-portals delete   --name "Acme"
- *   career-ops-portals enable   --name "Acme"
- *   career-ops-portals disable  --name "Acme"
- *   career-ops-portals import   scripts/portals.json [--dry-run]
+ *   npm run portals -- list     [--json] [--disabled]
+ *   npm run portals -- count
+ *   npm run portals -- add      --name "Acme" --url "https://jobs.ashbyhq.com/acme" [--api URL] [--employer-name "Acme Inc."]
+ *   npm run portals -- update   --name "Acme" [--url URL] [--api URL] [--employer-name "Acme Inc."]
+ *   npm run portals -- delete   --name "Acme"
+ *   npm run portals -- enable   --name "Acme"
+ *   npm run portals -- disable  --name "Acme"
+ *   npm run portals -- import   scripts/portals.json [--dry-run]
  */
 import { readFileSync } from "node:fs";
-import { Args } from "../lib/args.js";
+import { strictArgs, SWITCH, TEXT } from "../lib/args.js";
 import { db } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { importPortals, portalCount, portalSeedsFrom } from "../lib/portals-db.js";
@@ -23,51 +23,17 @@ import { boardFor } from "../lib/sources/index.js";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-/** The options each command knows: `values` take one, `switches` don't. */
-const OPTIONS: Readonly<
-  Record<string, { readonly values: readonly string[]; readonly switches: readonly string[] }>
-> = {
-  list: { values: [], switches: ["--json", "--disabled"] },
-  count: { values: [], switches: [] },
-  add: { values: ["--name", "--url", "--api", "--employer-name"], switches: [] },
-  update: { values: ["--name", "--url", "--api", "--employer-name"], switches: [] },
-  delete: { values: ["--name"], switches: [] },
-  enable: { values: ["--name"], switches: [] },
-  disable: { values: ["--name"], switches: [] },
-  import: { values: [], switches: ["--dry-run"] },
-};
+// Each command reads its own options first, and throws at one it doesn't have: without that,
+// `import <file> --dryrun` or `delete --name X --dry-run` would write for real.
 
-/**
- * Throws, in plain words, at the first argument that starts with a dash but isn't an option of the
- * command. Without this, `import <file> --dryrun` or `delete --name X --dry-run` would write for
- * real. An unknown command is left to the usage text.
- */
-function refuseUnknownFlags(command: string, args: Args): void {
-  const options = Object.hasOwn(OPTIONS, command) ? OPTIONS[command] : undefined;
-  if (options === undefined) return;
-  const known = [...options.values, ...options.switches];
-  const [unknown] = args.unknownFlags(known);
-  if (unknown === undefined) return;
-  const equals = unknown.indexOf("=");
-  const flag = equals === -1 ? unknown : unknown.slice(0, equals);
-  if (equals !== -1 && options.values.includes(flag)) {
-    const value = unknown.slice(equals + 1);
-    throw new Error(`Write "${flag} ${value}", with a space, not "${unknown}". Nothing was done.`);
-  }
-  if (equals !== -1 && options.switches.includes(flag)) {
-    throw new Error(`"${flag}" takes no value: write just "${flag}". Nothing was done.`);
-  }
-  const list = known.length === 0 ? "It has none." : `Its options: ${known.join(", ")}.`;
-  throw new Error(`"${unknown}" isn't an option of "${command}". ${list} Nothing was done.`);
-}
+const FIELDS = { name: TEXT, url: TEXT, api: TEXT, "employer-name": TEXT };
 
-function required(args: Args, name: string): string {
-  const v = args.get(name);
-  if (!v) {
-    log.error(`❌ Missing required option ${name}`);
+function required(name: string | undefined): string {
+  if (!name) {
+    log.error("❌ Missing required option --name");
     process.exit(1);
   }
-  return v;
+  return name;
 }
 
 function detectMethod(careersUrl?: string | null, api?: string | null): string {
@@ -77,13 +43,14 @@ function detectMethod(careersUrl?: string | null, api?: string | null): string {
 
 // ── portal sub-commands (global) ──────────────────────────────────────────────
 
-async function cmdList(args: Args): Promise<void> {
-  const showDisabled = args.has("--disabled");
+async function cmdList(argv: string[]): Promise<void> {
+  const { values } = strictArgs(argv, { json: SWITCH, disabled: SWITCH });
+  const showDisabled = values.disabled;
   const portals = await db.portal.findMany({
     where: showDisabled ? undefined : { enabled: true },
     orderBy: { name: "asc" },
   });
-  if (args.has("--json")) {
+  if (values.json) {
     process.stdout.write(JSON.stringify(portals, null, 2) + "\n");
     return;
   }
@@ -96,7 +63,8 @@ async function cmdList(args: Args): Promise<void> {
   log.info(`\n${portals.length} portal(s)${showDisabled ? "" : " (enabled)"}.`);
 }
 
-async function cmdCount(): Promise<void> {
+async function cmdCount(argv: string[]): Promise<void> {
+  strictArgs(argv, {});
   const [total, enabled] = await Promise.all([
     portalCount(),
     db.portal.count({ where: { enabled: true } }),
@@ -104,8 +72,9 @@ async function cmdCount(): Promise<void> {
   log.info(`${enabled} enabled / ${total} total portals in Postgres.`);
 }
 
-async function cmdAdd(args: Args): Promise<void> {
-  const name = required(args, "--name");
+async function cmdAdd(argv: string[]): Promise<void> {
+  const { values } = strictArgs(argv, FIELDS);
+  const name = required(values.name);
   const existing = await db.portal.findFirst({ where: { name } });
   if (existing) {
     log.error(`❌ Portal "${name}" already exists (id=${existing.id}). Use update.`);
@@ -114,9 +83,9 @@ async function cmdAdd(args: Args): Promise<void> {
   const portal = await db.portal.create({
     data: {
       name,
-      careersUrl: args.get("--url") ?? null,
-      api: args.get("--api") ?? null,
-      employerName: args.get("--employer-name") || null,
+      careersUrl: values.url ?? null,
+      api: values.api ?? null,
+      employerName: values["employer-name"] || null,
       enabled: true,
     },
   });
@@ -125,20 +94,19 @@ async function cmdAdd(args: Args): Promise<void> {
   );
 }
 
-async function cmdUpdate(args: Args): Promise<void> {
-  const name = required(args, "--name");
+async function cmdUpdate(argv: string[]): Promise<void> {
+  const { values } = strictArgs(argv, FIELDS);
+  const name = required(values.name);
   const portal = await db.portal.findFirst({ where: { name } });
   if (!portal) {
     log.error(`❌ Portal "${name}" not found.`);
     process.exit(1);
   }
   const fields: Record<string, string | null> = {};
-  if (args.get("--url") !== undefined) fields.careersUrl = args.get("--url") ?? null;
-  if (args.get("--api") !== undefined) fields.api = args.get("--api") ?? null;
+  if (values.url !== undefined) fields.careersUrl = values.url;
+  if (values.api !== undefined) fields.api = values.api;
   // An empty value clears the legal name.
-  if (args.get("--employer-name") !== undefined) {
-    fields.employerName = args.get("--employer-name") || null;
-  }
+  if (values["employer-name"] !== undefined) fields.employerName = values["employer-name"] || null;
   if (Object.keys(fields).length === 0) {
     log.error("❌ Nothing to update. Pass at least one field.");
     process.exit(1);
@@ -147,8 +115,8 @@ async function cmdUpdate(args: Args): Promise<void> {
   log.info(`✅ Updated portal "${name}": ${Object.keys(fields).join(", ")}`);
 }
 
-async function cmdDelete(args: Args): Promise<void> {
-  const name = required(args, "--name");
+async function cmdDelete(argv: string[]): Promise<void> {
+  const name = required(strictArgs(argv, { name: TEXT }).values.name);
   const portal = await db.portal.findFirst({ where: { name } });
   if (!portal) {
     log.error(`❌ Portal "${name}" not found.`);
@@ -158,8 +126,8 @@ async function cmdDelete(args: Args): Promise<void> {
   log.info(`✅ Deleted portal "${name}" (id=${portal.id}).`);
 }
 
-async function cmdEnable(args: Args): Promise<void> {
-  const name = required(args, "--name");
+async function cmdEnable(argv: string[]): Promise<void> {
+  const name = required(strictArgs(argv, { name: TEXT }).values.name);
   const portal = await db.portal.findFirst({ where: { name } });
   if (!portal) {
     log.error(`❌ Portal "${name}" not found.`);
@@ -169,8 +137,8 @@ async function cmdEnable(args: Args): Promise<void> {
   log.info(`✅ Enabled "${name}".`);
 }
 
-async function cmdDisable(args: Args): Promise<void> {
-  const name = required(args, "--name");
+async function cmdDisable(argv: string[]): Promise<void> {
+  const name = required(strictArgs(argv, { name: TEXT }).values.name);
   const portal = await db.portal.findFirst({ where: { name } });
   if (!portal) {
     log.error(`❌ Portal "${name}" not found.`);
@@ -180,13 +148,14 @@ async function cmdDisable(args: Args): Promise<void> {
   log.info(`✅ Disabled "${name}".`);
 }
 
-async function cmdImport(args: Args): Promise<void> {
-  const file = args.positionals()[0];
+async function cmdImport(argv: string[]): Promise<void> {
+  const { values, positionals } = strictArgs(argv, { "dry-run": SWITCH });
+  const file = positionals[0];
   if (!file) {
     log.error("❌ Missing the file to import, e.g. import scripts/portals.json [--dry-run]");
     process.exit(1);
   }
-  const dryRun = args.has("--dry-run");
+  const dryRun = values["dry-run"] ?? false;
   const seeds = portalSeedsFrom(JSON.parse(readFileSync(file, "utf8")) as unknown);
   // Create-only: a company already in the table is left exactly as it is.
   const result = await importPortals(seeds, { dryRun });
@@ -200,39 +169,35 @@ async function cmdImport(args: Args): Promise<void> {
 // ── router ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const sub = argv[0];
-  const args = new Args(argv.slice(1));
-  refuseUnknownFlags(sub ?? "", args);
-
+  const [sub, ...argv] = process.argv.slice(2);
   switch (sub) {
     case "list":
-      await cmdList(args);
+      await cmdList(argv);
       break;
     case "count":
-      await cmdCount();
+      await cmdCount(argv);
       break;
     case "add":
-      await cmdAdd(args);
+      await cmdAdd(argv);
       break;
     case "update":
-      await cmdUpdate(args);
+      await cmdUpdate(argv);
       break;
     case "delete":
-      await cmdDelete(args);
+      await cmdDelete(argv);
       break;
     case "enable":
-      await cmdEnable(args);
+      await cmdEnable(argv);
       break;
     case "disable":
-      await cmdDisable(args);
+      await cmdDisable(argv);
       break;
     case "import":
-      await cmdImport(args);
+      await cmdImport(argv);
       break;
     default:
       log.error(
-        "Usage: career-ops-portals <command> [options]\n\n" +
+        "Usage: npm run portals -- <command> [options]\n\n" +
           "  list     [--json] [--disabled]          list portals (global)\n" +
           "  count                                   total / enabled count\n" +
           "  add      --name X --url U [--api] [--employer-name L]   add a portal (global)\n" +

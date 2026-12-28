@@ -312,8 +312,7 @@ npm run portals -- add --name "Initech" --url "https://boards.greenhouse.io/init
 # 3. Scan for new jobs (daily or weekly)
 npm run scan:fallback
 
-# 4. View the shortlist
-npm run tracker -- list | grep "N/A"
+# 4. View the shortlist on the dashboard
 
 # 5. Evaluate top candidates
 npm run evaluate -- --limit 5

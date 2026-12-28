@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The job queue's rules, with Postgres, Redis and ECS stood in for. Mocks are
+// The job queue's rules, with Postgres and ECS stood in for. Mocks are
 // shared at the top and reset in `beforeEach`, so a later test can use another
 // `db.job` method without changing the setup.
 
@@ -10,11 +10,9 @@ vi.mock("../src/lib/db.js", () => ({
     $queryRaw: vi.fn(),
   },
 }));
-vi.mock("../src/lib/job-signal.js", () => ({ notifyJobQueued: vi.fn() }));
 vi.mock("../src/lib/worker-scaling.js", () => ({ ensureWorkerRunning: vi.fn() }));
 
 import { db } from "../src/lib/db.js";
-import { notifyJobQueued } from "../src/lib/job-signal.js";
 import {
   cancelBackgroundJobs,
   claimNextJob,
@@ -64,9 +62,9 @@ describe("enqueueJob", () => {
 
   it("adds no target key to other jobs", async () => {
     vi.mocked(db.job.create).mockResolvedValue({ id: "j2" } as never);
-    await enqueueJob("u1", "scan");
+    await enqueueJob("u1", "scan:fallback");
     expect(vi.mocked(db.job.create).mock.calls[0][0]).toStrictEqual({
-      data: { userId: "u1", command: "scan" },
+      data: { userId: "u1", command: "scan:fallback" },
     });
   });
 });
@@ -152,15 +150,17 @@ describe("startUserJob", () => {
   it("reattaches the user to their own run", async () => {
     vi.mocked(db.job.findFirst).mockResolvedValue({
       id: "j1",
-      command: "scan",
+      command: "scan:fallback",
       status: "Running",
     } as never);
 
-    expect(await startUserJob("u1", "scan")).toMatchObject({ job: { id: "j1" }, reused: true });
+    expect(await startUserJob("u1", "scan:fallback")).toMatchObject({
+      job: { id: "j1" },
+      reused: true,
+    });
 
     expect(db.job.updateMany).not.toHaveBeenCalled();
     expect(db.job.create).not.toHaveBeenCalled();
-    expect(notifyJobQueued).not.toHaveBeenCalled();
     expect(ensureWorkerRunning).not.toHaveBeenCalled();
   });
 
@@ -185,7 +185,6 @@ describe("startUserJob", () => {
     const result = await startUserJob("u1", "evaluate:all");
 
     expect(result).toEqual({ job: QUEUED_JOB, reused: false });
-    expect(notifyJobQueued).toHaveBeenCalledTimes(1);
     expect(ensureWorkerRunning).toHaveBeenCalledTimes(1);
   });
 });

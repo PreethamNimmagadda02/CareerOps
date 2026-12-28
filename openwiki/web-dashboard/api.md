@@ -163,15 +163,12 @@ GET /api/reports/001-anthropic-2024-01-15.md
 Run a pipeline command (scan, evaluate, etc.) with streaming output.
 
 **Commands:**
-- `scan` — Run `npm run scan`
 - `scan:fallback` — Run `npm run scan:fallback`
-- `evaluate` — Run `npm run evaluate`
 - `evaluate:all` — Run `npm run evaluate:all`
-- `evaluate:dry` — Run `npm run evaluate:dry`
 
 **Request:**
 ```
-POST /api/pipeline/scan
+POST /api/pipeline/scan:fallback
 Content-Type: application/json
 
 {

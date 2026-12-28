@@ -6,13 +6,6 @@ This section covers operational tasks: managing the database, debugging issues, 
 
 | Command | Purpose | Typical Use |
 |---------|---------|------------|
-| `npm run db:backfill` | Update all applications with missing scores | After LLM model change |
-| `npm run db:migrate-multitenant` | Initialize multi-user schema | First-time setup |
-| `npm run db:migrate-bucket` | Migrate reports to different MinIO bucket | Bucket consolidation |
-| `npm run db:restore` | Restore applications from backup | After accidental delete |
-| `npm run candidate:cv` | Print the stored CV | Check what the app scores against |
-| `npm run candidate:profile` | Print the stored profile | Check job preferences |
-| `npm run candidate:seed` | Load `cv.md` and `config/profile.yml`, replacing what is stored | Set up from files instead of the dashboard |
 | `npm run db:check` | Validate portal configurations | Pre-scan health check |
 
 ## Local Development Setup
@@ -46,26 +39,6 @@ npm run evaluate:dry -- --limit 1
 
 ## Database Maintenance
 
-### Backfill Scores
-
-Update all application rows with new score calculations (e.g., if you change the weighting in `src/lib/prompt.ts`):
-
-```bash
-npm run db:backfill             # Apply changes to all apps
-npm run db:backfill:dry         # Preview changes (dry-run)
-```
-
-This:
-1. Fetches all Evaluated applications
-2. Re-evaluates the score based on the report markdown
-3. Updates Postgres with new scores
-4. Shows what changed
-
-**When to use:**
-- After changing score weighting in `src/lib/prompt.ts`
-- After bulk JD updates
-- To fix parsing bugs in `parseScore()`
-
 ### Check Portal Health
 
 Validate that all portals are correctly configured:
@@ -89,53 +62,6 @@ Portal health check:
 - Before running a scan
 - After adding new portals
 - To diagnose scan failures
-
-### Restore Applications
-
-Restore applications from backup (if you accidentally deleted some):
-
-```bash
-npm run db:restore             # Restore from backup
-npm run db:restore:dry         # Preview (dry-run)
-```
-
-**When to use:**
-- After accidental deletion
-- To restore from a previous state
-- To merge two databases
-
-## Data Migration
-
-### Migrate to Different MinIO Bucket
-
-If you want to move all reports to a different bucket:
-
-```bash
-# 1. Update .env with new bucket credentials
-MINIO_BUCKET=careerops-prod
-
-# 2. Run migration
-npm run db:migrate-bucket           # Migrate all reports
-npm run db:migrate-bucket:dry       # Preview (dry-run)
-
-# 3. Verify
-npm run db:check
-```
-
-### Migrate to Multi-Tenant (First Time Only)
-
-If starting fresh, initialize the multi-user schema:
-
-```bash
-npm run db:migrate-multitenant         # Apply migration
-npm run db:migrate-multitenant:dry     # Preview (dry-run)
-```
-
-This:
-1. Creates User table (if not exists)
-2. Adds userId column to Application (if not exists)
-3. Creates default user (from `CAREER_OPS_USER_EMAIL`)
-4. Associates existing applications to that user
 
 ## Profiles and CVs
 
@@ -191,10 +117,6 @@ open http://localhost:9001
 # Check user IDs
 echo "CLI user: $CAREER_OPS_USER_EMAIL"
 # Browser: DevTools → Application → Cookies → sessionToken
-
-# List applications (should be same count)
-npm run tracker -- list | wc -l
-# Web dashboard shows N applications
 ```
 
 **Fix:**
@@ -352,14 +274,7 @@ docker compose logs postgres | grep "duration:"
 
 | File | Purpose |
 |------|---------|
-| `scripts/backfill-scores.ts` | Backfill score calculation |
 | `scripts/check-portals.ts` | Validate portals |
-| `scripts/restore-recovered.ts` | Restore applications from backup |
-| `scripts/migrate-bucket.ts` | Migrate MinIO buckets |
-| `scripts/migrate-to-multitenant.ts` | Initialize multi-user schema |
-| `scripts/seed-candidate.ts` | Load the CV and profile from files |
-| `scripts/get-cv.ts` | Print the stored CV |
-| `scripts/get-profile.ts` | Print the stored profile |
 
 ## See Also
 

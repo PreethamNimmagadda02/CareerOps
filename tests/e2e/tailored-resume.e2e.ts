@@ -7,7 +7,7 @@
  *
  * Run it only against an isolated database, with no worker pointed at it: it queues a `tailor`
  * job and claims it. So the suite skips unless the database's name ends in `_test`, and
- * `beforeAll` removes the Redis and ECS settings before anything is queued. Its users are
+ * `beforeAll` removes the ECS settings before anything is queued. Its users are
  * `e2e-tailor-<uuid>@test.local`; `afterAll` deletes them (their rows cascade), their jobs and
  * the PDFs it stored.
  *
@@ -288,7 +288,7 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
 
       // The control: a queued scan is the user's run, and holds off their refresh.
       await sleep(5);
-      const scan = await enqueueJob(user.id, "scan");
+      const scan = await enqueueJob(user.id, "scan:fallback");
       expect(scan.target).toBeNull();
       expect(await latestActiveJobForUser(user.id)).toMatchObject({ id: scan.id });
       expect(await picked()).toBe(0);

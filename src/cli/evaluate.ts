@@ -11,8 +11,8 @@
  * header, resolves the owner and passes the flags on.
  *
  * Usage:
- *   career-ops-evaluate [--limit N] [--job N] [--dry-run] [--recheck]
- *                       [--provider zen|nvidia|<custom>] [--model NAME]
+ *   npm run evaluate -- [--limit N] [--job N] [--dry-run] [--recheck]
+ *                       [--provider zen|nvidia] [--model NAME]
  *                       [--concurrency N]
  *
  *   --recheck  also re-evaluate jobs that already have a score and report
@@ -20,27 +20,39 @@
  *              score, verdict and report link; never changes their status.
  *              --recheck also refreshes eligibility.
  */
+import { parseArgs } from "node:util";
+
 import "dotenv/config";
 
-import { Args } from "../lib/args.js";
-import { loadEnv } from "../lib/env.js";
+import { numberOr, SWITCH, TEXT } from "../lib/args.js";
 import { evaluatePending, resolveEvaluateProvider } from "../lib/evaluate-run.js";
 import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
 
 async function main(): Promise<void> {
-  const args = new Args();
-  const dryRun = args.has("--dry-run");
-  const limit = args.number("--limit", 5);
-  const onlyRow = args.get("--job") ?? null;
-  // Read before loadEnv(), as they always have been; the API key is read after it.
-  const providerArg = args.string("--provider", process.env.CAREER_OPS_PROVIDER || "nvidia");
-  const modelArg = args.get("--model") ?? process.env.CAREER_OPS_MODEL ?? null;
-  const concurrency = args.number("--concurrency", 8);
-  const recheck = args.has("--recheck");
-
-  loadEnv();
+  // Not strict: a flag it doesn't know is skipped.
+  const { values } = parseArgs({
+    args: process.argv.slice(2),
+    strict: false,
+    options: {
+      limit: TEXT,
+      job: TEXT,
+      "dry-run": SWITCH,
+      recheck: SWITCH,
+      provider: TEXT,
+      model: TEXT,
+      concurrency: TEXT,
+    },
+  });
+  const dryRun = values["dry-run"] === true;
+  const limit = numberOr(values.limit, 5);
+  const onlyRow = values.job === undefined ? null : String(values.job);
+  const providerArg = String(values.provider ?? (process.env.CAREER_OPS_PROVIDER || "nvidia"));
+  const modelArg =
+    values.model === undefined ? (process.env.CAREER_OPS_MODEL ?? null) : String(values.model);
+  const concurrency = numberOr(values.concurrency, 8);
+  const recheck = values.recheck === true;
 
   const { provider, model, missingKeyWarning } = resolveEvaluateProvider({
     provider: providerArg,

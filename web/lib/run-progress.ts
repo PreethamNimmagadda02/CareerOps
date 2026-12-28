@@ -20,7 +20,7 @@ export const LONG_WAIT_MS = 20_000;
 const count = (value: number): string => value.toLocaleString("en-US");
 
 export function isScan(command: PipelineCommand): boolean {
-  return command === "scan" || command === "scan:fallback";
+  return command === "scan:fallback";
 }
 
 export function runProgress(

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The file store: each key's text. Like the real one, it lists at most 1,000 keys a request. */
 const store = vi.hoisted(() => ({ files: new Map<string, { text: string; at: Date }>() }));
@@ -36,7 +36,13 @@ function save(user: string, name: string, at = "2026-12-20") {
 }
 const opened = async (user: string, num: string) => (await readReportByNumber(user, num))?.company;
 
-beforeEach(() => store.files.clear());
+beforeEach(() => {
+  store.files.clear();
+  vi.stubEnv("MINIO_ENDPOINT", "http://files.test");
+  vi.stubEnv("MINIO_ACCESS_KEY", "key");
+  vi.stubEnv("MINIO_SECRET_KEY", "secret");
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("readReportByNumber", () => {
   it("opens the newest report of someone with thousands of them", async () => {

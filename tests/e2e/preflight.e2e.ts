@@ -23,7 +23,7 @@ afterAll(async () => {
 
 describe("preflight gate (live)", () => {
   it("blocks evaluate when the user has no profile or CV", async () => {
-    const msg = await preflightPipeline("evaluate", userId);
+    const msg = await preflightPipeline("evaluate:all", userId);
     expect(msg).toMatch(/Evaluate skipped/);
   });
 
@@ -31,13 +31,13 @@ describe("preflight gate (live)", () => {
     await putProfile(userId, makeProfile());
     await putCV(userId, makeCV());
 
-    expect(await preflightPipeline("evaluate", userId)).toBeNull();
+    expect(await preflightPipeline("evaluate:all", userId)).toBeNull();
   });
 
   it("blocks scan when the profile has no job preferences", async () => {
     await putProfile(userId, makeProfile());
 
-    const msg = await preflightPipeline("scan", userId);
+    const msg = await preflightPipeline("scan:fallback", userId);
     expect(msg).toMatch(/Scan skipped/);
   });
 
@@ -59,6 +59,6 @@ describe("preflight gate (live)", () => {
       }),
     );
 
-    expect(await preflightPipeline("scan", userId)).toBeNull();
+    expect(await preflightPipeline("scan:fallback", userId)).toBeNull();
   });
 });

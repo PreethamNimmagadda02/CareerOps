@@ -45,7 +45,7 @@ type StepStatus = "done" | "current" | "todo" | "locked";
 /** Which step a running pipeline command belongs to. */
 function runningStep(running: PipelineCommand | null): DashboardStep | null {
   if (!running) return null;
-  if (running === "scan" || running === "scan:fallback") return "scan";
+  if (running === "scan:fallback") return "scan";
   if (running.startsWith("evaluate")) return "evaluate";
   return null;
 }

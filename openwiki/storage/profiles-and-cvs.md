@@ -29,19 +29,6 @@ await patchProfile(userId, { target_roles: { primary: ["Data Engineer"] } });
 
 There is no fallback to local files: a user with no record has no profile.
 
-## Commands
-
-These work on the user in `CAREER_OPS_USER_EMAIL` or `CAREER_OPS_USER_ID`.
-
-| Command | What it does |
-|---|---|
-| `npm run candidate:cv` | prints the CV as Markdown |
-| `npm run candidate:profile` | prints the profile as YAML |
-| `npm run candidate:seed` | saves `cv.md` and `config/profile.yml`, **replacing** what is there |
-| `npm run candidate:seed:dry` | prints what `candidate:seed` would save |
-
-Most people never need `candidate:seed`: the dashboard's Profile page and the résumé upload fill in the same records. `docker compose up` no longer runs it. It used to on every start, and replaced whatever had been changed on the dashboard since.
-
 ## Moving from DynamoDB
 
 Profiles and CVs were in DynamoDB before. `npm run db:move-from-dynamodb` copies them. It only reads DynamoDB. A record is copied when Postgres has none or an older one, so running it again is safe, and it never replaces a later save.
@@ -62,7 +49,7 @@ Production is covered by "This Release" in [deploy/AWS_DEPLOY.md](../../deploy/A
 It logs a line per table, and user ids where something needs a look:
 
 - **"their account is gone"**: the user was deleted, so the record is left behind.
-- **"from before the app had accounts"**: the single-user copy that the move to accounts kept. If you never ran `npm run db:migrate-multitenant`, this is your only copy: use `npm run candidate:seed` to load your files instead.
+- **"from before the app had accounts"**: the single-user copy that the move to accounts kept. If you never ran that move, this is your only copy: fill in the dashboard's Profile page, or upload your résumé there.
 - **"could not be copied as they are"**: it exits with an error. Look at those records before you delete anything.
 
 ## See also

@@ -2,7 +2,7 @@
  * Postgres-backed portal configuration.
  *
  * Postgres (the `Portal` table) is the single source of truth for scan
- * targets. Use `npm run portals` (the `career-ops-portals` CLI) to add,
+ * targets. Use `npm run portals` to add,
  * update, delete, enable, or disable portals.
  */
 import type { Company } from "../types.js";

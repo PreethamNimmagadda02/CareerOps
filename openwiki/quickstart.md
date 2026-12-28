@@ -20,7 +20,7 @@ All data lives in **Postgres** (applications, companies, profiles and CVs) and *
 ```
 CareerOps/
 ├── src/                 Core CLI and library code (TypeScript)
-│   ├── cli/            Executable entrypoints: scan, evaluate, pdf, tracker, portals
+│   ├── cli/            Executable entrypoints: scan, evaluate, refresh, tailor, render-cv, portals
 │   └── lib/            Pure, unit-tested building blocks
 │
 ├── web/                Next.js web dashboard (App Router, Tailwind, shadcn UI)
@@ -30,12 +30,9 @@ CareerOps/
 │
 ├── prisma/             Database schema (User, Application, Portal, etc.)
 ├── tests/              Vitest unit and e2e tests
-├── scripts/            Utility scripts: backfill, migrate, validation
-├── docker-compose.yml  Local development services: Postgres, MinIO, Redis
-│
-├── modes/              Claude Code workflow files (scan.md, evaluate.md, etc.)
-├── .github/            GitHub Copilot agents, prompts, instructions
-└── docs/               Legacy architecture docs (consider linking from openwiki instead)
+├── scripts/            Utility scripts: portal check, option lists
+├── docker-compose.yml  Local development services: Postgres, MinIO
+└── .github/            CI and deploy workflows
 ```
 
 ---
@@ -53,7 +50,7 @@ cp .env.example .env
 # Fill in: OPENCODE_API_KEY or NVIDIA_API_KEY, auth provider secrets (optional for CLI-only usage)
 
 # Start local services
-docker compose up -d  # Postgres, MinIO, Redis
+docker compose up -d  # Postgres, MinIO
 
 # Run migrations
 npm run db:migrate:deploy
@@ -81,13 +78,6 @@ npm run scan
 
 # Evaluate pending N/A roles (uses LLM)
 npm run evaluate
-
-# Generate ATS-friendly PDF
-npm run pdf -- templates/cv-template.html output.pdf
-
-# Track applications (view/update in Postgres)
-npm run tracker -- list
-npm run tracker -- update --num <uuid> --status Applied
 ```
 
 ### 4. Browse the Web Dashboard
@@ -232,22 +222,6 @@ npm run test:e2e      # E2E tests
 2. Check related tests in `/tests`
 3. Follow the [Architecture](./architecture/overview.md) guide to understand data flow
 4. Run `npm run check` to type-check, lint, and test before committing
-
----
-
-## Integration with AI Tools
-
-### Claude Code
-
-CareerOps includes mode files in `/modes/` (e.g., `scan.md`, `evaluate.md`) that provide Claude with workflow guidance. Run:
-
-```bash
-claude -p < modes/scan.md
-```
-
-### GitHub Copilot
-
-Agent files in `/.github/agents/` and prompts in `/.github/prompts/` guide Copilot through common workflows. See `/.github/copilot-instructions.md` for setup.
 
 ---
 

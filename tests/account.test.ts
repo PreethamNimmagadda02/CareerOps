@@ -63,7 +63,7 @@ const CV = { experience: [] };
 const APP = { id: "a1", userId: "u1", url: "https://example.com/job" };
 const EVENT = { id: "e1", userId: "u1", applicationId: "a1", kind: "status" };
 const TAILORED = { id: "t1", userId: "u1", applicationId: "a1", status: "draft" };
-const JOB = { id: "j1", userId: "u1", command: "scan", status: "Succeeded" };
+const JOB = { id: "j1", userId: "u1", command: "scan:fallback", status: "Succeeded" };
 
 /** Every deletion step, in the order a successful run takes them. */
 const STEPS = [

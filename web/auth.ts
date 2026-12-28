@@ -9,7 +9,7 @@ import { authConfig } from "./auth.config";
  * to Postgres through the shared Prisma client, while issuing JWT session
  * cookies so authorization works in edge middleware too.
  */
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth } = NextAuth({
   adapter: PrismaAdapter(db),
   ...authConfig,
 });

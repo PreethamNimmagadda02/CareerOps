@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,12 +23,6 @@ const PROJECT_ROOT = findProjectRoot();
 const p = (...segments: string[]): string => path.join(PROJECT_ROOT, ...segments);
 
 export const paths = {
-  root: PROJECT_ROOT,
-  cv: p("cv.md"),
-  env: p(".env"),
-  profile: p("config", "profile.yml"),
-  dataDir: p("data"),
   fontsDir: p("fonts"),
   cvTemplate: p("templates", "cv-template.html"),
-  opencodeConfig: path.join(os.homedir(), ".config", "opencode", "opencode.jsonc"),
 } as const;

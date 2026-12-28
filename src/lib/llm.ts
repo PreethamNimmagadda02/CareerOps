@@ -1,13 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-
 import OpenAI from "openai";
 
 import type { ProviderConfig } from "../types.js";
 import { log } from "./logger.js";
-import { paths } from "./paths.js";
 
 // Adding a provider here? Name it in AI_PROVIDERS in web/lib/privacy.ts; tests/privacy.test.ts checks.
-/** Built-in providers, always available without extra config. */
 const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
   zen: {
     baseURL: "https://opencode.ai/zen/v1",
@@ -44,42 +40,12 @@ const MODEL_EXTRA_BODY: Record<string, Record<string, unknown>> = {
   "nvidia/nemotron-3-super-120b-a12b": THINKING_OFF,
 };
 
-/** Read and parse `~/.config/opencode/opencode.jsonc`, stripping comments. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function loadOpencodeConfig(configPath: string = paths.opencodeConfig): Record<string, any> {
-  if (!existsSync(configPath)) return {};
-  try {
-    const raw = readFileSync(configPath, "utf8")
-      .replace(/\/\/[^\n]*/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Resolve a provider by name. Checks built-ins first, then custom providers
- * defined in the user's opencode config. Throws if the provider is unknown.
- */
+/** Resolve a provider by name. Throws if the provider is unknown. */
 export function resolveProvider(providerArg: string): ProviderConfig {
-  const builtin = BUILTIN_PROVIDERS[providerArg];
-  if (builtin) return builtin;
-
-  const cfg = loadOpencodeConfig();
-  const custom = cfg.provider?.[providerArg];
-  if (custom) {
-    const models = Object.keys(custom.models || {});
-    return {
-      baseURL: custom.options?.baseURL,
-      defaultModel: models[0] || "default",
-      authEnvVar: "OPENCODE_API_KEY",
-    };
-  }
-
-  const available = [...Object.keys(BUILTIN_PROVIDERS), ...Object.keys(cfg.provider || {})];
+  const provider = BUILTIN_PROVIDERS[providerArg];
+  if (provider) return provider;
   throw new Error(
-    `Unknown provider "${providerArg}". Available: ${available.join(", ") || "(none)"}`,
+    `Unknown provider "${providerArg}". Available: ${BUILTIN_PROVIDER_IDS.join(", ")}`,
   );
 }
 

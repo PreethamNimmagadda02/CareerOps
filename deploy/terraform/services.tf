@@ -31,11 +31,10 @@ resource "aws_db_instance" "postgres" {
   tags = { Name = "${var.app_name}-postgres" }
 }
 
-# ── Redis (not provisioned) ──────────────────────────────────────────────────────
-# The app treats REDIS_URL as optional: without it, rate limits and the
-# job-title cache live in process memory and the worker finds new jobs by
-# polling. That is only correct while a single web task runs — bring back an
-# ElastiCache cluster (and REDIS_URL) before scaling the web service past one.
+# ── No shared cache ──────────────────────────────────────────────────────────────
+# Rate limits and the job-title cache live in the web process's memory
+# (web/lib/kv.ts). That is only correct while a single web task runs: give kv.ts
+# a shared store before scaling the web service past one.
 
 # ── S3 bucket (replaces MinIO) ──────────────────────────────────────────────────
 resource "aws_s3_bucket" "reports" {

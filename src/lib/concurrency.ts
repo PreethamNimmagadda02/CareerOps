@@ -23,37 +23,3 @@ export async function mapLimit<T, R>(
   await Promise.all(workers);
   return out;
 }
-
-/**
- * Create a semaphore that limits the number of concurrently running tasks.
- * Returns a function that wraps and schedules an async task.
- */
-export function createSemaphore(max: number): <R>(fn: () => Promise<R>) => Promise<R> {
-  let running = 0;
-  const queue: Array<() => void> = [];
-
-  const release = (): void => {
-    running -= 1;
-    const next = queue.shift();
-    if (next) {
-      running += 1;
-      next();
-    }
-  };
-
-  return async function run<R>(fn: () => Promise<R>): Promise<R> {
-    await new Promise<void>((resolve) => {
-      if (running < max) {
-        running += 1;
-        resolve();
-      } else {
-        queue.push(resolve);
-      }
-    });
-    try {
-      return await fn();
-    } finally {
-      release();
-    }
-  };
-}

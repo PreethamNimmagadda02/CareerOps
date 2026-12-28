@@ -30,7 +30,7 @@
  *
  *   Every flag is checked before any file is read, so a bad one fails before
  *   anything is imported. Anything else starting with a dash stops the run: a
- *   typo such as --dryrun or -dry-run, or --year=2025 (write --year 2025).
+ *   typo such as --dryrun or -dry-run would import for real.
  *
  * Where to get the files (download them by hand; never commit them):
  *   - USCIS, kept in `data/uscis/` (git-ignored):
@@ -57,7 +57,7 @@
 import "dotenv/config";
 import { readFileSync } from "node:fs";
 
-import { Args } from "../lib/args.js";
+import { strictArgs, SWITCH, TEXT } from "../lib/args.js";
 import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import {
@@ -73,53 +73,13 @@ const USAGE =
   "Usage: npm run sponsors:import -- [--source uscis|uk-register|generic] [--country CC] " +
   '[--name-column "<header>"] [--year N] <file> [<file> ...] [--dry-run]';
 
-/** Flags that take a value, so the value isn't read as a file. */
-const VALUE_FLAGS = ["--source", "--country", "--name-column", "--year"];
-
-/** Every flag the import knows. */
-const FLAGS = [...VALUE_FLAGS, "--dry-run"];
-
-/**
- * Throws, in plain words, at the first argument that starts with a dash but isn't one of `FLAGS`.
- * Without this, "--dryrun" would be skipped, or "-dry-run" read as a file, and the files imported
- * for real.
- */
-function refuseUnknownFlags(args: Args): void {
-  const [unknown] = args.unknownFlags(FLAGS);
-  if (unknown === undefined) return;
-  const equals = unknown.indexOf("=");
-  const flag = equals === -1 ? unknown : unknown.slice(0, equals);
-  const value = unknown.slice(equals + 1);
-  if (equals !== -1 && VALUE_FLAGS.includes(flag)) {
-    throw new Error(`Write "${flag} ${value}", with a space, not "${unknown}". Nothing was read.`);
-  }
-  if (equals !== -1 && FLAGS.includes(flag)) {
-    throw new Error(`"${flag}" takes no value: write just "${flag}". Nothing was read.`);
-  }
-  throw new Error(
-    `"${unknown}" isn't an option. The options are ${VALUE_FLAGS.join(", ")} and --dry-run. ` +
-      "Nothing was read.",
-  );
-}
-
-/** The value after `flag`; undefined when the flag isn't given. Throws when it is given with no value. */
-function option(args: Args, flag: string): string | undefined {
-  if (!args.has(flag)) return undefined;
-  const value = args.get(flag);
-  if (value === undefined || value.startsWith("--")) throw new Error(`${flag} needs a value.`);
-  return value;
-}
-
-/** The import's options from the flags; a `--year` that isn't four digits is NaN, which the scope check refuses. */
-function importOptions(args: Args): SponsorImportOptions {
-  const year = option(args, "--year");
-  return {
-    source: (option(args, "--source") ?? "uscis") as SponsorSource,
-    country: option(args, "--country"),
-    nameColumn: option(args, "--name-column"),
-    year: year === undefined ? undefined : /^\d{4}$/.test(year) ? Number(year) : NaN,
-  };
-}
+const OPTIONS = {
+  source: TEXT,
+  country: TEXT,
+  "name-column": TEXT,
+  year: TEXT,
+  "dry-run": SWITCH,
+};
 
 /** " (FY2023–FY2025)" for the fiscal years `rows` span, or "" for none. */
 function fiscalRange(rows: EmployerYear[]): string {
@@ -134,15 +94,24 @@ function fiscalRange(rows: EmployerYear[]): string {
 }
 
 async function main(): Promise<void> {
-  const args = new Args();
-  refuseUnknownFlags(args);
-  const files = args.positionals(VALUE_FLAGS);
+  const { values, positionals: files } = strictArgs(process.argv.slice(2), OPTIONS);
   if (files.length === 0) {
     log.error(USAGE);
     process.exit(1);
   }
-  const dryRun = args.has("--dry-run");
-  const options = importOptions(args);
+  const dryRun = values["dry-run"];
+  const options: SponsorImportOptions = {
+    source: (values.source ?? "uscis") as SponsorSource,
+    country: values.country,
+    nameColumn: values["name-column"],
+    // One that isn't four digits is NaN, which the scope check refuses.
+    year:
+      values.year === undefined
+        ? undefined
+        : /^\d{4}$/.test(values.year)
+          ? Number(values.year)
+          : NaN,
+  };
   // Checks every flag once, before any file is read or anything is saved.
   const scope = sponsorImportScope(options);
   const register = options.source !== "uscis";

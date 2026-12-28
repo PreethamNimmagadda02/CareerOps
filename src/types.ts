@@ -65,28 +65,6 @@ export interface RelevantJob extends Job {
   locationMatch?: LocationMatch;
 }
 
-/** The JSON summary written to the scan-results temp file. */
-export interface ScanSummary {
-  scannedAt: string;
-  enabledCompanies: number;
-  structuredCompanies: number;
-  unsupportedCompanies: string[];
-  browserFallbackCompanies: number;
-  successfulCompanies: number;
-  structuredFailures: FailureInfo[];
-  browserFailures: FailureInfo[];
-  failedCompanies: FailureInfo[];
-  totalJobs: number;
-  engineeringRelevant: number;
-  relevantNew: number;
-  relevantDuplicates: number;
-  skippedTitle: number;
-  skippedNonEngineering: number;
-  skippedLocation: number;
-  relevant: RelevantJob[];
-  shortlist: RelevantJob[];
-}
-
 export interface FailureInfo {
   company: string;
   method: string;

@@ -130,8 +130,7 @@ No N/A applications found for user
 # Run scan first
 npm run scan:fallback
 
-# Check applications exist
-npm run tracker -- list | grep "N/A"
+# Check that the dashboard lists jobs without a score
 
 # Verify user email
 echo $CAREER_OPS_USER_EMAIL
@@ -200,8 +199,7 @@ npx playwright install chromium
 # Try different browser mode (headless vs headed)
 # Edit src/lib/jd.ts: headless: false (temporary for debugging)
 
-# If site blocks, skip this job manually
-npm run tracker -- update --num <uuid> --status Discarded
+# If the site blocks, paste the description on the dashboard, or mark the job Discarded there
 ```
 
 ### Report Upload Fails
@@ -225,9 +223,7 @@ npm run evaluate -- --limit 1  # Retry
 
 **Fix:**
 ```bash
-# Check the actual report format
-npm run tracker -- list --json | jq '.[0].reportPath'
-# Then view report in browser
+# Open the report on the dashboard to check its actual format
 
 # Update parseScore() regex in src/lib/prompt.ts if format changed
 # Test with:
@@ -335,13 +331,9 @@ Unique constraint failed on the fields: (`userId`,`url`)
 
 **Fix:**
 ```bash
-# Check if application already exists
-npm run tracker -- list | grep "Company Name"
+# Check on the dashboard whether the application already exists, and update it there
 
-# If yes, update instead of creating
-npm run tracker -- update --num <uuid> --status Applied
-
-# If not, there's a database state issue
+# If it doesn't, there's a database state issue
 # Contact admin or check Postgres directly
 ```
 
@@ -415,7 +407,6 @@ wait
 ```bash
 npm run scan -- --verbose
 npm run evaluate -- --verbose
-npm run tracker -- list --json | jq '.'
 ```
 
 ### View Docker Logs
@@ -442,9 +433,6 @@ npm run portals -- list
 
 # Test MinIO
 npm run evaluate:dry -- --limit 1
-
-# Print the stored CV
-npm run candidate:cv
 
 # Test LLM
 npm run evaluate -- --dry-run --limit 1

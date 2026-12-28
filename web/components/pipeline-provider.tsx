@@ -77,7 +77,7 @@ export function usePipeline(): PipelineContextValue {
 }
 
 function commandLabel(command: PipelineCommand): string {
-  return command === "scan" || command === "scan:fallback" ? "Scan" : "Evaluation";
+  return command === "scan:fallback" ? "Scan" : "Evaluation";
 }
 
 const POLL_INTERVAL_MS = 1500;

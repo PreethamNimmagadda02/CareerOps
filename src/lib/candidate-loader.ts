@@ -2,13 +2,11 @@
  * candidate-loader.ts
  *
  * Postgres is the single source of truth for candidate CV and profile data. The user fills them
- * in on the dashboard; `npm run candidate:seed` loads them from cv.md / config/profile.yml instead.
+ * in on the dashboard.
  *
  * loadCandidateContext() — used by the evaluate CLI.
  *   Reads CV + Profile and serializes them to the string format
  *   that buildPrompt() expects. Throws if either record is missing.
- *
- * cvToMarkdown() / profileToYaml() — exported for scripts/get-cv.ts, get-profile.ts.
  */
 
 import { getCV, type CV } from "./cv-store.js";
@@ -40,9 +38,7 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
   if (!cvRecord || !profileRecord) {
     const missing = [!cvRecord && "CV", !profileRecord && "Profile"].filter(Boolean).join(" and ");
     throw new Error(
-      `No ${missing} saved for this user.\n` +
-        `Fill them in on the dashboard's Profile page, or run \`npm run candidate:seed\` to load ` +
-        `cv.md and config/profile.yml.`,
+      `No ${missing} saved for this user. Fill them in on the dashboard's Profile page.`,
     );
   }
 
@@ -55,10 +51,7 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
 
 // ─── CV → Markdown ────────────────────────────────────────────────────────────
 
-/**
- * Serialize a CV record to Markdown (mirrors the cv.md format).
- * Exported so `scripts/get-cv.ts` can print it to stdout for AI agents.
- */
+/** A CV record as Markdown, for the prompt. */
 export function cvToMarkdown(cv: CV, candidateName?: string): string {
   const lines: string[] = [];
 
@@ -169,10 +162,7 @@ function workRightsLines(profile: Profile): string[] {
   ];
 }
 
-/**
- * Serialize a Profile record to YAML (mirrors config/profile.yml format).
- * Exported so `scripts/get-profile.ts` can print it to stdout for AI agents.
- */
+/** A Profile record as YAML, for the prompt. */
 export function profileToYaml(profile: Profile): string {
   const lines: string[] = [];
 

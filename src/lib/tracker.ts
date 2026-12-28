@@ -1,5 +1,5 @@
 import type { ApplicationRow } from "../types.js";
-import { AppStatus, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import {
   eligibilityContext,
   judgeEligibility,
@@ -56,79 +56,6 @@ export async function markJdUnreadable(id: string, userId: string, reason: strin
 }
 
 /**
- * Insert a new application row into Postgres.
- * Replaces the old habit of appending a markdown row to `data/applications.md`.
- * The row's `id` (autoincrement) is returned as `num`.
- */
-export async function addApplication(opts: {
-  userId: string;
-  company: string;
-  role: string;
-  score?: string;
-  status?: AppStatus;
-  pdf?: string;
-  reportName?: string;
-  reportUrl?: string;
-  date?: string;
-}): Promise<ApplicationRow> {
-  const date = opts.date ?? today();
-  const app = await db.application.create({
-    data: {
-      userId: opts.userId,
-      date,
-      company: opts.company,
-      role: opts.role,
-      score: opts.score ?? "N/A",
-      status: opts.status ?? AppStatus.Evaluated,
-      pdf: opts.pdf ?? "❌",
-      reportName: opts.reportName ?? "",
-      reportUrl: opts.reportUrl ?? null,
-    },
-  });
-
-  return {
-    num: app.id,
-    date: app.date,
-    company: app.company,
-    role: app.role,
-    score: app.score,
-    status: app.status,
-    pdf: app.pdf,
-    reportName: app.reportName,
-    reportUrl: app.reportUrl,
-    url: app.url,
-  };
-}
-
-/**
- * Update arbitrary fields on an existing application row in Postgres.
- * Pass only the fields you want to change.
- */
-export async function patchApplication(
-  id: string,
-  userId: string,
-  fields: Partial<{
-    company: string;
-    role: string;
-    score: string;
-    status: AppStatus;
-    pdf: string;
-    reportName: string;
-    reportUrl: string;
-  }>,
-): Promise<boolean> {
-  try {
-    const { count } = await db.application.updateMany({
-      where: { id, userId },
-      data: { ...fields, updatedAt: new Date() },
-    });
-    return count > 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Allocate the next sequential report number for a single user.
  *
  * This is a per-tenant, atomic counter: a single `UPDATE … RETURNING` bumps
@@ -182,12 +109,8 @@ export async function writeReport(opts: {
 
 /**
  * Map parsed evaluation insights to the Application columns they populate.
- * Exposed for the backfill script, which updates rows without touching the
- * report filename/score cells.
  */
-export function insightColumns(
-  insights: EvaluationInsights,
-): Prisma.ApplicationUpdateManyMutationInput {
+function insightColumns(insights: EvaluationInsights): Prisma.ApplicationUpdateManyMutationInput {
   return {
     scoreNumeric: insights.scoreNumeric,
     recommendation: insights.recommendation,

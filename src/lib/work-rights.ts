@@ -54,16 +54,6 @@ function normaliseVisaStatus(text: string): string {
   return stripVisaPunctuation(text).toLowerCase();
 }
 
-/** `text` without the parts `pattern` matches, and whether any matched. */
-function without(text: string, pattern: RegExp): { text: string; found: boolean } {
-  let found = false;
-  const rest = text.replace(pattern, () => {
-    found = true;
-    return " ";
-  });
-  return { text: rest, found };
-}
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -140,13 +130,12 @@ interface PermitMatch {
  */
 function readPermits(
   text: string,
-  options: { leaveVisaWordVisas?: boolean; onlyNegated?: boolean } = {},
+  options: { onlyNegated?: boolean } = {},
 ): { rest: string; found: PermitMatch[]; negated: PermitMatch[] } {
   let rest = text;
   const found: PermitMatch[] = [];
   const negated: PermitMatch[] = [];
   for (const { permit, pattern } of permitMatchers()) {
-    if (options.leaveVisaWordVisas && permit.needsVisaWord && permit.kind === "visa") continue;
     rest = rest.replace(pattern, (matched: string, answer: string | undefined, index: number) => {
       if (answer !== undefined) {
         negated.push({ permit, index, length: matched.length });
@@ -169,8 +158,6 @@ interface VisaPatterns {
   noVisaNeeded: readonly RegExp[];
   /** Any one of `noVisaNeeded`, for testing: no g flag, so it holds no state. */
   noVisaNeededAny: RegExp;
-  /** A visa that needs a visa word, named as one: "TN visa", "TN status", "on TN". "Nashville, TN" is a US state. */
-  namedVisaWord: RegExp;
 }
 
 let visaPatternSet: VisaPatterns | null = null;
@@ -178,18 +165,15 @@ let visaPatternSet: VisaPatterns | null = null;
 /** The patterns built from the table's visa names, on the text after `normaliseVisaStatus`. */
 function visaPatterns(): VisaPatterns {
   if (visaPatternSet) return visaPatternSet;
-  const keys = (needsVisaWord: boolean): string[] => [
+  const visaNames = [
     ...new Set(
       permitMatchers()
-        .filter(
-          ({ permit }) =>
-            permit.kind === "visa" && (permit.needsVisaWord ?? false) === needsVisaWord,
-        )
+        .filter(({ permit }) => permit.kind === "visa" && !permit.needsVisaWord)
         .map(({ key }) => escapeRegExp(key)),
     ),
-  ];
+  ].join("|");
   // What a "no" can be about: sponsorship, a visa, or a visa type.
-  const visaTopic = String.raw`(?:sponsor\w*|visas?|${keys(false).join("|")})`;
+  const visaTopic = String.raw`(?:sponsor\w*|visas?|${visaNames})`;
   // What an answer ("visa: no", "H-1B: no") can be about: sponsorship or a visa, with or without the
   // permit's name before it ("Skilled Worker visa: No"), or a visa type the table marks as answered.
   // A bare name outside those ("Work permit: No") is answered by the permit reader, which reads nothing.
@@ -200,8 +184,7 @@ function visaPatterns(): VisaPatterns {
         .map(({ key }) => escapeRegExp(key)),
     ),
   ];
-  const answeredTopic = String.raw`(?:(?:(?:${keys(false).join("|")})\s+)?(?:sponsor\w*|visas?)|${answeredKeys.join("|")})`;
-  const visaWordNames = keys(true).join("|");
+  const answeredTopic = String.raw`(?:(?:(?:${visaNames})\s+)?(?:sponsor\w*|visas?)|${answeredKeys.join("|")})`;
   // A status word the "no" can't reach across: "Not a US citizen on F-1" negates the citizenship,
   // never the visa after it.
   const statusWord = [
@@ -228,14 +211,11 @@ function visaPatterns(): VisaPatterns {
   visaPatternSet = {
     noVisaNeeded,
     noVisaNeededAny: new RegExp(noVisaNeeded.map((pattern) => `(?:${pattern.source})`).join("|")),
-    namedVisaWord: new RegExp(
-      String.raw`\b(?:${visaWordNames})\s+(?:visa|status|holder)\b|\bon\s+(?:an?\s+)?(?:${visaWordNames})\b`,
-    ),
   };
   return visaPatternSet;
 }
 
-// --- sponsorshipNeed (moved from eligibility.ts) -----------------------------
+// --- negated statuses ---------------------------------------------------------
 
 /**
  * "not a citizen", "not a US citizen or permanent resident", "non-citizen": says
@@ -246,17 +226,6 @@ const NOT_A_CITIZEN =
 /** "no green card", "don't have a green card", "not a permanent resident". */
 const NOT_A_STATUS =
   /\b(?:no|not|without|never|dont|do not|doesnt|does not|havent|have not)\s+(?:(?:an?|any|the|yet|currently|have|has|got|hold)\s+)*(?:green card|permanent resident\w*)/g;
-const NOT_AUTHORIZED = /\bnot\s+(?:currently\s+)?(?:authori[sz]ed|eligible)\b/g;
-/** Wording that says a visa is needed, including "on a (work) visa". */
-const NEEDS_VISA =
-  /sponsor|visa required|requires? (?:a )?visa|needs? (?:a )?visa|\bon (?:(?:an?|my) )?(?:[a-z0-9]+ ){0,2}visa\b/;
-/** Wording that says the right to work is already held. */
-const HAS_RIGHT_TO_WORK = /green card|permanent resident|\bauthori[sz]ed|\beligible to work/;
-/** Citizenship that is plainly American: "US citizen", "American citizenship", "citizen of the US". */
-const US_CITIZEN =
-  /\b(?:us|usa|united states|american)\s+citizen(?:ship)?\b|\bcitizen(?:ship)? of (?:the )?(?:us|usa|united states)\b/;
-/** A pending application: "H1B, green card in process" still needs sponsorship today. */
-const IN_PROCESS = /\b(?:in process|processing|pending|applied|waiting)\b/;
 /**
  * A negation or an empty answer left over once the recognised phrases are
  * gone: "sponsorship not currently required", "Sponsorship: N/A", "Requires
@@ -265,64 +234,6 @@ const IN_PROCESS = /\b(?:in process|processing|pending|applied|waiting)\b/;
  */
 const NEGATION_OR_EMPTY =
   /\b(?:no|not|none|n\/a|never|nor|false|isnt|dont|doesnt|wont|without|n)\b/;
-
-/**
- * Read whether the user needs visa sponsorship from the free text of their visa
- * status. Each part of the text that says something is a signal: a visa type,
- * "sponsor", "on a work visa" or "not authorized" say the user needs it; a
- * green card, permanent residence, "authorized to work", US citizenship, or a
- * "no" about sponsorship or visas ("sponsorship not required") say they don't.
- * Only one kind of signal gives "needs" or "no_need". Both kinds, or neither,
- * give "unknown", which never blocks, except that a visa type next to a pending
- * application ("H1B, green card in process") still needs sponsorship. A negated
- * citizenship or status ("not a US citizen", "no green card") is no signal at
- * all, and "Indian citizen" says nothing about the right to work in the US.
- *
- * It fails safe: a "needs" that rests only on sponsor or visa wording is
- * "unknown" when the text still holds a negation or an empty answer ("no",
- * "not", "N/A", "false", a lone "N"), as in "Sponsorship not currently
- * required". A named visa type ("F-1", "H-1B", "TN visa") or "not authorized"
- * still says "needs".
- *
- * Visa types and permits come from the shared permit table. A residence permit
- * that holds a visa name ("Open work permit", "Post-study work visa") is taken
- * out first, so it is never read as the visa inside it.
- */
-export function sponsorshipNeed(visaStatus: string): SponsorshipNeed {
-  let text = normaliseVisaStatus(visaStatus);
-  if (text === "") return "unknown";
-  const inProcess = IN_PROCESS.test(text);
-
-  text = without(text, NOT_A_CITIZEN).text;
-  text = without(text, NOT_A_STATUS).text;
-  const notAuthorized = without(text, NOT_AUTHORIZED);
-  text = notAuthorized.text;
-  const { noVisaNeeded, namedVisaWord } = visaPatterns();
-  let noneNeeded = false;
-  for (const pattern of noVisaNeeded) {
-    const removed = without(text, pattern);
-    text = removed.text;
-    noneNeeded ||= removed.found;
-  }
-
-  // A named visa type ("TN visa") that needs its visa word stays in the text: it is matched in place.
-  const permits = readPermits(text, { leaveVisaWordVisas: true });
-  const hasVisaType = permits.found.some(({ permit }) => permit.kind === "visa");
-  const needs = notAuthorized.found || hasVisaType || NEEDS_VISA.test(permits.rest);
-  const onlyVisaWording = !notAuthorized.found && !hasVisaType && !namedVisaWord.test(text);
-  if (needs && onlyVisaWording && NEGATION_OR_EMPTY.test(permits.rest)) return "unknown";
-  const bare = text.replace(/[^a-z0-9 ]/g, "").trim();
-  const noNeed =
-    noneNeeded ||
-    HAS_RIGHT_TO_WORK.test(text) ||
-    US_CITIZEN.test(text) ||
-    bare === "citizen" ||
-    bare === "citizenship";
-
-  if (needs && noNeed) return hasVisaType && inProcess ? "needs" : "unknown";
-  if (needs) return "needs";
-  return noNeed ? "no_need" : "unknown";
-}
 
 // --- word lists ---------------------------------------------------------------
 

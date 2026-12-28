@@ -79,10 +79,7 @@ const reScore = /(\d+\.?\d*)\/5/;
  * loads the entire set into memory on every dashboard render.
  *
  * Insights (archetype / tldr / remote / comp / dimensions / gaps) are read
- * straight from the denormalized columns persisted at evaluate time. The old
- * per-row MinIO fallback for legacy rows was removed after `evaluatedAt` was
- * backfilled (scripts/backfill-evaluations.ts) — see git history — so listing
- * no longer does N object-store reads.
+ * straight from the denormalized columns persisted at evaluate time.
  */
 export async function readApplications(
   userId: string,

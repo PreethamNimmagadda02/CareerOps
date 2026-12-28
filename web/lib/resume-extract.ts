@@ -12,7 +12,6 @@
 import path from "node:path";
 
 import { callLLM, resolveProvider } from "../../src/lib/llm";
-import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
 import { languageCode, languageItems, languageKey, languageName } from "../../src/lib/geo/languages";
@@ -27,13 +26,16 @@ export { deriveMatchingDefaults };
 /**
  * The Next.js process does not load the repo-root `.env` (it only reads
  * `web/.env*`).  Pull in the root file so NVIDIA_API_KEY / OPENCODE_API_KEY /
- * CAREER_OPS_PROVIDER are available.  `loadEnv` never overwrites existing vars
- * and is a no-op when the file is missing, so trying a couple of locations is
- * safe regardless of the working directory.
+ * CAREER_OPS_PROVIDER are available. Never overwrites a variable that is set.
  */
 function ensureEnv() {
-  loadEnv(path.join(process.cwd(), ".env"));
-  loadEnv(path.join(process.cwd(), "..", ".env"));
+  for (const dir of [".", ".."]) {
+    try {
+      process.loadEnvFile(path.join(process.cwd(), dir, ".env"));
+    } catch {
+      // No file there: in production the variables come from the container.
+    }
+  }
 }
 
 // ── Text extraction ──────────────────────────────────────────────────────────

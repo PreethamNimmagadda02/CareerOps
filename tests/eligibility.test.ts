@@ -9,7 +9,6 @@ import {
   readEligibilityFacts,
   replaceEligibilitySection,
   reportWithCheckedEligibility,
-  sponsorshipNeed,
   unknownEligibilityContext,
   type EligibilityFacts,
   type EligibilityJudgement,
@@ -757,104 +756,6 @@ describe("readEligibilityFacts", () => {
     const stored = JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
     mutate(stored);
     expect(readEligibilityFacts(stored)).toBeNull();
-  });
-});
-
-describe("sponsorshipNeed", () => {
-  it.each<[string, SponsorshipNeed]>([
-    ["US Citizen", "no_need"],
-    ["U.S. citizen", "no_need"],
-    ["Citizen", "no_need"],
-    ["H-1B (needs transfer)", "needs"],
-    ["F-1 OPT", "needs"],
-    ["Green card holder", "no_need"],
-    ["Authorized to work, no sponsorship needed", "no_need"],
-    ["", "unknown"],
-    ["Indian citizen", "unknown"],
-    ["Will require visa sponsorship", "needs"],
-    ["Not authorized to work in the US", "needs"],
-    ["Permanent resident", "no_need"],
-    ["H1B, green card in process", "needs"],
-    ["Prefer not to say", "unknown"],
-    ["not a citizen", "unknown"],
-    ["Not a US citizen", "unknown"],
-    ["not an American citizen", "unknown"],
-    ["non-citizen", "unknown"],
-    ["Noncitizen", "unknown"],
-    ["Green card (formerly H-1B)", "unknown"],
-    ["F-1 OPT, US citizen", "unknown"],
-    ["H-1B, permanent resident application pending", "needs"],
-    ["F-1, applied for a green card", "needs"],
-    ["Not a US citizen, on F-1", "needs"],
-    ["Indian citizen in the US on a work visa", "needs"],
-    ["on a visa", "needs"],
-    ["Citizen of India, based in the US", "unknown"],
-    ["Lives in the US", "unknown"],
-    ["American citizen", "no_need"],
-    ["US citizenship", "no_need"],
-    ["Citizen of the United States", "no_need"],
-    ["Citizenship", "no_need"],
-    ["Green card holder (sponsored by employer)", "unknown"],
-    ["US citizen, previously on a student visa", "unknown"],
-    ["Sponsorship not required", "no_need"],
-    ["Visa sponsorship: not needed", "no_need"],
-    ["Requires sponsorship? No", "no_need"],
-    ["No H-1B needed", "no_need"],
-    ["Sponsorship isn't required", "no_need"],
-    ["Visa: no", "no_need"],
-    ["Requires sponsorship? Yes", "needs"],
-    ["H-1B, no green card", "needs"],
-    ["No green card", "unknown"],
-    ["Not a US citizen on F-1", "needs"],
-    ["Not authorized to work in the US without sponsorship", "unknown"],
-    ["Unauthorized", "unknown"],
-    ["Not a US citizen or permanent resident", "unknown"],
-    ["Not a citizen or green card holder", "unknown"],
-    ["Not a citizen, green card holder", "no_need"],
-  ])("reads sponsorship need from free-text visa status: %j is %s", (visaStatus, need) => {
-    expect(sponsorshipNeed(visaStatus)).toBe(need);
-  });
-
-  it("treats a blank status as unknown", () => {
-    expect(sponsorshipNeed("   ")).toBe("unknown");
-  });
-
-  // FR3-I1: sponsor or visa wording next to a negation or an empty answer is unclear, so it never reads as "needs".
-  it.each([
-    "Sponsorship not currently required",
-    "Sponsorship isn't currently needed",
-    "Sponsorship: N/A",
-    "Sponsorship: none",
-    "Visa sponsorship: Not applicable",
-    "Requires sponsorship - No",
-    "Requires sponsorship — no",
-    "Sponsorship needed? Not at the moment",
-    "Will not now or in the future require sponsorship",
-    "Will not now or in the future require visa sponsorship",
-    "Sponsorship required — no",
-    "Needs sponsorship: false",
-    "Need visa sponsorship? N",
-  ])("never reads %j as needing sponsorship", (visaStatus) => {
-    expect(sponsorshipNeed(visaStatus)).not.toBe("needs");
-  });
-
-  it.each([
-    "need visa sponsorship",
-    "Indian citizen; need visa sponsorship for EU/UK",
-    "F-1 OPT",
-    "H-1B",
-    "Not authorized to work in the US",
-    "Requires sponsorship",
-    "Will require sponsorship",
-  ])("still reads %j as needing sponsorship", (visaStatus) => {
-    expect(sponsorshipNeed(visaStatus)).toBe("needs");
-  });
-
-  it("keeps a named visa type as needing sponsorship even next to a negation", () => {
-    expect(sponsorshipNeed("On a TN visa; sponsorship not currently required")).toBe("needs");
-    expect(sponsorshipNeed("H-1B; sponsorship not currently required")).toBe("needs");
-    // "TN" as a US state is not a visa type.
-    expect(sponsorshipNeed("Nashville, TN. Sponsorship: N/A")).toBe("unknown");
   });
 });
 

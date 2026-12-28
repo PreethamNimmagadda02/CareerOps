@@ -1,11 +1,8 @@
 import type { Browser, Page } from "playwright";
 
 import type { Company, Job, ScanResult } from "../types.js";
-import { ashby } from "./sources/ashby.js";
 import { looksLikeJob, pickJobLinks, type PageAnchor } from "./sources/browser-links.js";
-import { greenhouse } from "./sources/greenhouse.js";
 import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "./sources/index.js";
-import { lever } from "./sources/lever.js";
 import type { JobSource } from "./sources/types.js";
 
 export { parsePublishDate } from "./sources/shared.js";
@@ -17,21 +14,6 @@ const PAGE_TIMEOUT_MS = 25_000;
  * it may have been cut short, so it is never proof that a posting is gone.
  */
 export const BROWSER_JOB_CAP = 80;
-
-/** Extract the Ashby board slug from a careers URL, if present. */
-export function slugFromAshby(url: string | undefined): string | null {
-  return ashby.slugFrom(url);
-}
-
-/** Extract the Lever board slug from a careers URL, if present. */
-export function slugFromLever(url: string | undefined): string | null {
-  return lever.slugFrom(url);
-}
-
-/** Extract the Greenhouse board slug from a careers URL, if present. */
-export function slugFromGreenhouse(url: string | undefined): string | null {
-  return greenhouse.slugFrom(url);
-}
 
 /** Whether a company can be scanned via a structured JSON API. */
 export function hasStructuredApi(company: Company): boolean {

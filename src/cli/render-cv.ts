@@ -10,13 +10,12 @@
  * (src/lib/tailor-run.ts); this CLI wires in the stores, the PDF maker and
  * object storage.
  *
- * Usage: career-ops-render-cv --application <id>   (or CAREER_OPS_TARGET=<id>)
+ * Usage: npm run render-cv -- --application <id>   (or CAREER_OPS_TARGET=<id>)
  */
 import "dotenv/config";
 
 import { getCV } from "../lib/cv-store.js";
 import { closeDb } from "../lib/db.js";
-import { loadEnv } from "../lib/env.js";
 import { log } from "../lib/logger.js";
 import { uploadCvPdf } from "../lib/minio.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
@@ -32,8 +31,6 @@ import {
 } from "../lib/tailored-resume-store.js";
 
 async function main(): Promise<void> {
-  loadEnv();
-
   const applicationId = readTarget(process.argv.slice(2), process.env);
   if (!applicationId) {
     log.error("❌ Needs an application id: --application <id> or CAREER_OPS_TARGET");

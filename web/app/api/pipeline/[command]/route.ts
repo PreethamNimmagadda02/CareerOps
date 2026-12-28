@@ -26,8 +26,7 @@ export async function POST(
     return Response.json({ error: `Invalid pipeline command: ${command}` }, { status: 400 });
   }
 
-  // Rate limit — one start of the same command per 10 seconds per user. Redis-backed
-  // when REDIS_URL is set so the limit holds across every web instance. Counted per
+  // Rate limit — one start of the same command per 10 seconds per user. Counted per
   // command: a scan takes a few seconds, and the scoring that follows it by itself
   // was refused when both counted together.
   const RATE_LIMIT_MS = 10_000;

@@ -14,7 +14,6 @@ import { runCli } from "./helpers/run-cli.js";
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
-  loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   getTailoredResume: vi.fn(),
   getApplicationLocation: vi.fn(),
@@ -28,7 +27,6 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
-vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 vi.mock("../src/lib/tailored-resume-store.js", () => ({

@@ -130,8 +130,6 @@ locals {
   secret_arn = aws_secretsmanager_secret.app.arn
   common_secrets = [
     { name = "DATABASE_URL", valueFrom = "${local.secret_arn}:DATABASE_URL::" },
-    # No REDIS_URL: with a single web task the app's in-memory fallback and the
-    # worker's polling loop cover everything Redis did, so it isn't provisioned.
     { name = "AUTH_SECRET", valueFrom = "${local.secret_arn}:AUTH_SECRET::" },
     { name = "AUTH_GOOGLE_ID", valueFrom = "${local.secret_arn}:AUTH_GOOGLE_ID::" },
     { name = "AUTH_GOOGLE_SECRET", valueFrom = "${local.secret_arn}:AUTH_GOOGLE_SECRET::" },

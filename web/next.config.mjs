@@ -9,9 +9,8 @@ const nextConfig = {
   // The repo root (parent of web/) is where route handlers read data/ and reports/.
   outputFileTracingRoot: join(__dirname, ".."),
   // Keep these node-oriented libs out of the webpack bundle — they're loaded at
-  // runtime by route handlers (resume extraction, and ioredis for the shared
-  // KV layer, which uses Node `net`/`tls` and must not be bundled).
-  serverExternalPackages: ["unpdf", "mammoth", "ioredis"],
+  // runtime by route handlers (resume extraction).
+  serverExternalPackages: ["unpdf", "mammoth"],
   experimental: {
     serverActions: {
       bodySizeLimit: "9mb", // cover resume uploads up to 8 MB

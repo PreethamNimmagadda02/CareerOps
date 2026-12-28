@@ -1,16 +1,12 @@
-/**
- * MinIO S3 helpers for binary file storage (resumes, attachments).
- *
- * Mirrors the pattern in src/lib/minio.ts but lives in the web layer so it
- * can be imported by Next.js route handlers without bundler issues.
- */
+/** Object storage for the résumés people upload, and for reading their tailored PDFs. */
 
 import {
   DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
-  S3Client,
 } from "@aws-sdk/client-s3";
+
+import { resolveConfig } from "../../src/lib/minio";
 
 const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 // Kept under API Gateway's 10 MB request cap (the multipart envelope adds to
@@ -18,34 +14,6 @@ const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 const MAX_RESUME_BYTES = 8 * 1024 * 1024; // 8 MB
 
 export const RESUME_MAX_BYTES = MAX_RESUME_BYTES;
-
-function resolveClient(): S3Client {
-  const endpoint = (process.env.MINIO_ENDPOINT ?? "").replace(/\/$/, "");
-  const accessKeyId = process.env.MINIO_ACCESS_KEY ?? "";
-  const secretAccessKey = process.env.MINIO_SECRET_KEY ?? "";
-
-  // Fall back to native AWS SDK credentials (IAM Task Role) if no explicit keys/endpoint are provided
-  if (!endpoint && !accessKeyId && !secretAccessKey) {
-    if (process.env.AWS_REGION || process.env.AWS_EXECUTION_ENV) {
-      return new S3Client({
-        region: process.env.AWS_REGION || "us-east-1",
-      });
-    }
-  }
-
-  if (!endpoint || !accessKeyId || !secretAccessKey) {
-    throw new Error(
-      "MinIO is not configured. Set MINIO_ENDPOINT, MINIO_ACCESS_KEY, and MINIO_SECRET_KEY.",
-    );
-  }
-
-  return new S3Client({
-    endpoint,
-    region: "us-east-1",
-    credentials: { accessKeyId, secretAccessKey },
-    forcePathStyle: true,
-  });
-}
 
 /** Derive the MinIO key for a user's resume. */
 export function resumeObjectKey(userId: string, ext = "pdf"): string {
@@ -62,7 +30,7 @@ export async function uploadResume(
   contentType: string,
   ext: string,
 ): Promise<string> {
-  const client = resolveClient();
+  const client = resolveConfig();
   const key = resumeObjectKey(userId, ext);
 
   await client.send(
@@ -85,7 +53,7 @@ export async function uploadResume(
 export async function downloadResume(
   key: string,
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
-  const client = resolveClient();
+  const client = resolveConfig();
 
   try {
     const res = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
@@ -109,7 +77,7 @@ export async function openCvPdf(
   key: string,
 ): Promise<{ stream: ReadableStream<Uint8Array>; size: number | null } | null> {
   try {
-    const client = resolveClient();
+    const client = resolveConfig();
     const res = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
     if (!res.Body) return null;
     return { stream: res.Body.transformToWebStream(), size: res.ContentLength ?? null };
@@ -123,7 +91,7 @@ export async function openCvPdf(
 
 /** Delete a resume object from MinIO. */
 export async function deleteResume(key: string): Promise<void> {
-  const client = resolveClient();
+  const client = resolveConfig();
   await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
 }
 

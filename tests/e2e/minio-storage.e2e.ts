@@ -3,14 +3,13 @@ import { describe, expect, it, afterAll } from "vitest";
 import {
   uploadReport,
   downloadReport,
-  listReports,
-  migrateReportKey,
+  listUserObjects,
   reportObjectKey,
   reportObjectUrl,
 } from "../../src/lib/minio.js";
 import { uploadResume, downloadResume, deleteResume } from "../../web/lib/storage.ts";
 import { e2eUserId } from "./setup/fixtures.js";
-import { s3Put, s3Exists, s3Delete } from "./setup/clients.js";
+import { s3Delete } from "./setup/clients.js";
 
 const userA = e2eUserId("rep-a");
 const userB = e2eUserId("rep-b");
@@ -41,13 +40,13 @@ describe("MinIO report storage (live)", () => {
     await uploadReport(userA, fileA, "# A");
     await uploadReport(userB, fileB, "# B");
 
-    const listA = await listReports(userA);
-    const listB = await listReports(userB);
+    const listA = await listUserObjects(userA);
+    const listB = await listUserObjects(userB);
 
-    expect(listA).toContain(fileA);
-    expect(listA).not.toContain(fileB);
-    expect(listB).toContain(fileB);
-    expect(listB).not.toContain(fileA);
+    expect(listA).toContain(reportObjectKey(userA, fileA));
+    expect(listA).not.toContain(reportObjectKey(userB, fileB));
+    expect(listB).toContain(reportObjectKey(userB, fileB));
+    expect(listB).not.toContain(reportObjectKey(userA, fileA));
   });
 
   it("returns null when downloading a missing report", async () => {
@@ -57,22 +56,6 @@ describe("MinIO report storage (live)", () => {
   it("builds a browser-resolvable public URL", async () => {
     const url = reportObjectUrl(userA, "001-acme-2026-06-28.md");
     expect(url).toMatch(new RegExp(`/careerops/Reports/${userA}/001-acme-2026-06-28\\.md$`));
-  });
-
-  it("migrates a legacy flat-key report into the user prefix", async () => {
-    const filename = "099-legacy-2026-06-28.md";
-    const flatKey = filename; // legacy reports lived at the bucket root
-    const scopedKey = reportObjectKey(userA, filename);
-    keysToClean.push(flatKey, scopedKey);
-
-    await s3Put(flatKey, "# Legacy report");
-    expect(await s3Exists(flatKey)).toBe(true);
-
-    await migrateReportKey(userA, filename);
-
-    // The flat key is gone and the report is now readable under the user prefix.
-    expect(await s3Exists(flatKey)).toBe(false);
-    expect(await downloadReport(userA, filename)).toBe("# Legacy report");
   });
 });
 

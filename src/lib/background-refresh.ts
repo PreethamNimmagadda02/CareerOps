@@ -17,7 +17,6 @@ import type { Prisma } from "@prisma/client";
 import { db } from "./db.js";
 import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
 import { latestActiveJobForUser } from "./jobs.js";
-import { notifyJobQueued } from "./job-signal.js";
 import { log } from "./logger.js";
 import { TARGETED_COMMANDS } from "./pipeline-commands.js";
 import { matchNewPostingsForUser } from "./user-match.js";
@@ -164,8 +163,7 @@ export async function enqueueBackgroundRefresh(now: Date): Promise<{ queued: num
   const { count } = await db.job.createMany({
     data: users.map((user) => ({ userId: user.id, command: "refresh" })),
   });
-  // Neither throws: a job that isn't noticed now is found by the worker's next poll.
-  await notifyJobQueued();
+  // Never throws: a job that isn't noticed now is found by the worker's next poll.
   await ensureWorkerRunning();
   return { queued: count };
 }

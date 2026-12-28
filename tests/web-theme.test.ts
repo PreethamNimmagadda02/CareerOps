@@ -124,7 +124,7 @@ describe("globals.css", () => {
   it("turns see-through surfaces solid for someone who asked for less transparency", () => {
     const less = css.slice(css.indexOf("@media (prefers-reduced-transparency: reduce)"));
     const rules = less.slice(0, less.indexOf("\n}\n"));
-    for (const surface of [".glass", ".chrome", ".popover", ".float-bar"]) {
+    for (const surface of [".chrome", ".popover", ".float-bar"]) {
       expect(rules, surface).toContain(surface);
     }
     expect(rules).not.toMatch(/backdrop-filter: (?!none)/);

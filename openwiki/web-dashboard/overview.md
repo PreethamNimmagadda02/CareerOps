@@ -247,7 +247,7 @@ Content-Type: application/json
 
 **Request:**
 ```
-POST /api/pipeline/scan
+POST /api/pipeline/scan:fallback
 ```
 
 **Streaming Response:**
@@ -261,11 +261,8 @@ data: {"type": "complete", "status": "success"}
 ```
 
 **Supported commands:**
-- `scan` — Run `npm run scan`
 - `scan:fallback` — Run `npm run scan:fallback`
-- `evaluate` — Run `npm run evaluate`
 - `evaluate:all` — Run `npm run evaluate:all`
-- `evaluate:dry` — Run `npm run evaluate:dry`
 
 ### Profile
 
@@ -457,8 +454,7 @@ AUTH_GOOGLE_SECRET=...
 
 **Fix:**
 1. Run a scan: `npm run scan`
-2. Check Postgres has data: `npm run tracker -- list`
-3. Verify user ID matches: Check browser console for session user ID
+2. Verify user ID matches: Check browser console for session user ID
 
 ### Report viewer shows blank
 
@@ -466,8 +462,7 @@ AUTH_GOOGLE_SECRET=...
 
 **Fix:**
 1. Check MinIO is running: `docker compose ps minio`
-2. Check report exists: `npm run tracker -- list | grep <company>`
-3. Check browser console for network errors
+2. Check browser console for network errors
 
 ## Related Documentation
 

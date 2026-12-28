@@ -8,23 +8,26 @@
  * haven't switched automatic matching off. It reads no flags other than
  * --concurrency; the work lives in `refreshUser` (src/lib/background-refresh.ts).
  *
- * Usage: career-ops-refresh [--concurrency N]
+ * Usage: npm run refresh -- [--concurrency N]
  */
+import { parseArgs } from "node:util";
+
 import "dotenv/config";
 
-import { Args } from "../lib/args.js";
+import { numberOr, TEXT } from "../lib/args.js";
 import { refreshUser } from "../lib/background-refresh.js";
 import { closeDb } from "../lib/db.js";
-import { loadEnv } from "../lib/env.js";
 import { log } from "../lib/logger.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
 
 async function main(): Promise<void> {
-  const args = new Args();
-  loadEnv();
-
+  const { values } = parseArgs({
+    args: process.argv.slice(2),
+    strict: false,
+    options: { concurrency: TEXT },
+  });
   const userId = await resolveOwnerUserId();
-  await refreshUser(userId, new Date(), { concurrency: args.number("--concurrency", 8) });
+  await refreshUser(userId, new Date(), { concurrency: numberOr(values.concurrency, 8) });
 }
 
 main()

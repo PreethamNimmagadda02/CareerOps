@@ -36,8 +36,7 @@ export function stepAfterRun(
 ): ChainStep {
   if (state.evaluateDone) return "done";
   if (outcome !== "succeeded" || !state.scanDone) return "idle";
-  const wasScan = finished === "scan" || finished === "scan:fallback";
-  return wasScan ? "score" : "done";
+  return finished === "scan:fallback" ? "score" : "done";
 }
 
 /**

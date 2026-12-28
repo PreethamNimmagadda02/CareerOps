@@ -297,13 +297,6 @@
   }
 
   /* ── Materials ────────────────────────────────────────────────────────── */
-  /* Frosted chrome that the page scrolls under: it lets the colour behind it through, so the
-     bar belongs to the page instead of sitting on it as a strip. */
-  .glass {
-    background-color: hsl(var(--background) / var(--chrome-alpha));
-    backdrop-filter: saturate(1.8) blur(20px);
-    -webkit-backdrop-filter: saturate(1.8) blur(20px);
-  }
   /* A sticky bar with an edge only while something is under it. At rest it is part of the
      page; once content scrolls beneath, it frosts over and a hairline marks where they meet.
      `data-edge` is set by `useScrollEdge`. */
@@ -416,7 +409,6 @@
 
 /* Someone who asked for less see-through gets solid bars and menus: nothing shows through. */
 @media (prefers-reduced-transparency: reduce) {
-  .glass,
   .chrome,
   .chrome[data-edge="true"] {
     background-color: hsl(var(--background));
@@ -445,7 +437,6 @@
     --input: 225 6% 76%;
     --muted-foreground: 220 9% 88%;
   }
-  .glass,
   .chrome,
   .chrome[data-edge="true"] {
     background-color: hsl(var(--background));
@@ -505,7 +496,6 @@
   .logo-arrow,
   .expand,
   .animate-fade-in-up,
-  .animate-slide-up,
   .animate-scale-in,
   .animate-toast-in,
   .animate-ticker-in,
@@ -518,11 +508,9 @@
   .animate-sheet-out {
     animation: fade-out 160ms ease-out forwards !important;
   }
-  .animate-float,
   .animate-pulse-dot,
   .animate-sweep,
   .animate-ring-pulse,
-  .animate-attention,
   .animate-shimmer,
   .animate-sheen,
   .animate-grow-x,

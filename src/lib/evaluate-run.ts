@@ -16,7 +16,7 @@ import type { AppStatus } from "@prisma/client";
 import { chromium } from "playwright";
 
 import { loadCandidateContext } from "./candidate-loader.js";
-import { createSemaphore } from "./concurrency.js";
+import { mapLimit } from "./concurrency.js";
 import { checkJdReadable, MAX_JD_CHARS } from "./jd.js";
 import { readJobDescription } from "./job-description.js";
 import { callLLM, resolveProvider } from "./llm.js";
@@ -259,8 +259,6 @@ export async function evaluatePending(
     return { status: "nothing_to_do" };
   }
 
-  const sem = createSemaphore(concurrency);
-
   const missing = targets.filter((job) => job.url && !descriptions.has(job.num));
   if (missing.length > 0) {
     if (targets.length > 1) {
@@ -271,25 +269,21 @@ export async function evaluatePending(
     const browser = await chromium.launch({ headless: true });
     let read = 0;
     try {
-      await Promise.all(
-        missing.map((job) =>
-          sem(async () => {
-            const tag = `[#${job.num}]`;
-            const url = job.url as string;
-            log.info(`${tag} 📄 Fetching JD...`);
-            const text = await readJobDescription(browser, { url, source: sources.get(url) });
-            const readable = checkJdReadable(text).ok;
-            log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
-            // Kept either way: what couldn't be read is reported when its turn comes.
-            descriptions.set(job.num, text);
-            if (readable) await setPostingJD(url, text).catch(() => {});
-            read += 1;
-            if (targets.length > 1) {
-              log.info(`📊 Progress: ${read}/${missing.length} descriptions read`);
-            }
-          }),
-        ),
-      );
+      await mapLimit(missing, concurrency, async (job) => {
+        const tag = `[#${job.num}]`;
+        const url = job.url as string;
+        log.info(`${tag} 📄 Fetching JD...`);
+        const text = await readJobDescription(browser, { url, source: sources.get(url) });
+        const readable = checkJdReadable(text).ok;
+        log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
+        // Kept either way: what couldn't be read is reported when its turn comes.
+        descriptions.set(job.num, text);
+        if (readable) await setPostingJD(url, text).catch(() => {});
+        read += 1;
+        if (targets.length > 1) {
+          log.info(`📊 Progress: ${read}/${missing.length} descriptions read`);
+        }
+      });
     } finally {
       await browser.close();
     }
@@ -311,168 +305,163 @@ export async function evaluatePending(
   let completed = 0;
   let stored = 0;
 
-  await Promise.all(
-    targets.map((job) =>
-      sem(async () => {
-        try {
-          const tag = `[#${job.num}]`;
-          log.rule();
-          log.info(`${tag} ${job.company} — ${job.role}`);
+  await mapLimit(targets, concurrency, async (job) => {
+    try {
+      const tag = `[#${job.num}]`;
+      log.rule();
+      log.info(`${tag} ${job.company} — ${job.role}`);
 
-          const url = job.url;
+      const url = job.url;
 
-          if (!url) {
-            log.warn(`${tag} ⚠️  No URL in scan results — skipping. Re-run scan or use --job N.`);
-            results.skipped += 1;
-            return;
-          }
-          log.info(`${tag} 🔗 ${url}`);
+      if (!url) {
+        log.warn(`${tag} ⚠️  No URL in scan results — skipping. Re-run scan or use --job N.`);
+        results.skipped += 1;
+        return;
+      }
+      log.info(`${tag} 🔗 ${url}`);
 
-          const jdText = descriptions.get(job.num) ?? "";
-          if (job.jdText) {
-            log.info(`${tag} 📄 using the pasted job description (${jdText.length} chars)`);
-          } else if (cached.get(url) === jdText) {
-            log.info(`${tag} 📄 using cached JD (${jdText.length} chars)`);
-          }
+      const jdText = descriptions.get(job.num) ?? "";
+      if (job.jdText) {
+        log.info(`${tag} 📄 using the pasted job description (${jdText.length} chars)`);
+      } else if (cached.get(url) === jdText) {
+        log.info(`${tag} 📄 using cached JD (${jdText.length} chars)`);
+      }
 
-          // Never score text nobody could read as a job description (a fetch
-          // error, a sign-in wall, a bot check): the score would look real.
-          // Leave the row unscored and say why, so the candidate can paste it.
-          const readability = job.jdText
-            ? ({ ok: true } as const)
-            : notDescriptions.has(jdText)
-              ? ({ ok: false, reason: "the page is about the company, not this job" } as const)
-              : checkJdReadable(jdText);
-          if (!readability.ok) {
-            log.warn(
-              `${tag} ⚠️  Couldn't read the job description (${readability.reason}) — not scoring it. Paste the description in the dashboard to score it.`,
-            );
-            if (!dryRun)
-              await markJdUnreadable(job.num, userId, readability.reason).catch(() => {});
-            results.unreadable += 1;
-            return;
-          }
+      // Never score text nobody could read as a job description (a fetch
+      // error, a sign-in wall, a bot check): the score would look real.
+      // Leave the row unscored and say why, so the candidate can paste it.
+      const readability = job.jdText
+        ? ({ ok: true } as const)
+        : notDescriptions.has(jdText)
+          ? ({ ok: false, reason: "the page is about the company, not this job" } as const)
+          : checkJdReadable(jdText);
+      if (!readability.ok) {
+        log.warn(
+          `${tag} ⚠️  Couldn't read the job description (${readability.reason}) — not scoring it. Paste the description in the dashboard to score it.`,
+        );
+        if (!dryRun) await markJdUnreadable(job.num, userId, readability.reason).catch(() => {});
+        results.unreadable += 1;
+        return;
+      }
 
-          if (dryRun) {
-            log.info(`${tag} 🧪 Dry-run: skipping AI call.`);
-            results.skipped += 1;
-            return;
-          }
+      if (dryRun) {
+        log.info(`${tag} 🧪 Dry-run: skipping AI call.`);
+        results.skipped += 1;
+        return;
+      }
 
-          log.info(`${tag} 🤖 Evaluating via ${providerLabel}...`);
-          let evaluation = "";
-          try {
-            const prompt = buildPrompt({
-              cv,
-              profileYml,
-              jdText,
-              company: job.company,
-              role: job.role,
-              jobLocation: job.location,
-              candidateCountry,
-              candidateCurrency,
-              candidateYears: person.years,
-            });
-            evaluation = await callLLM({ prompt, apiKey, baseURL: provider.baseURL, model });
-            log.info(`${tag} 🤖 ✓`);
-          } catch (err) {
-            log.info(`${tag} ❌ ${(err as Error).message}`);
-            results.errors += 1;
-            return;
-          }
+      log.info(`${tag} 🤖 Evaluating via ${providerLabel}...`);
+      let evaluation = "";
+      try {
+        const prompt = buildPrompt({
+          cv,
+          profileYml,
+          jdText,
+          company: job.company,
+          role: job.role,
+          jobLocation: job.location,
+          candidateCountry,
+          candidateCurrency,
+          candidateYears: person.years,
+        });
+        evaluation = await callLLM({ prompt, apiKey, baseURL: provider.baseURL, model });
+        log.info(`${tag} 🤖 ✓`);
+      } catch (err) {
+        log.info(`${tag} ❌ ${(err as Error).message}`);
+        results.errors += 1;
+        return;
+      }
 
-          // `jdText` is exactly the posting the model saw (pasted text capped
-          // above, cached and fetched text capped by fetchJD), so a quote that
-          // isn't in it was not in the posting. The prompt's "Location as
-          // listed" line isn't posting text: it is judged from `job.location`.
-          const facts = parseEligibility(evaluation, jdText);
-          const judgement = facts
-            ? judgeEligibility(facts, eligibilityCtx, job.location ?? null)
-            : null;
+      // `jdText` is exactly the posting the model saw (pasted text capped
+      // above, cached and fetched text capped by fetchJD), so a quote that
+      // isn't in it was not in the posting. The prompt's "Location as
+      // listed" line isn't posting text: it is judged from `job.location`.
+      const facts = parseEligibility(evaluation, jdText);
+      const judgement = facts
+        ? judgeEligibility(facts, eligibilityCtx, job.location ?? null)
+        : null;
 
-          // The model rated the job; the score is worked out from its ratings and what can be
-          // counted (scoring.ts).
-          const location = job.location ?? null;
-          const { countries } = placeInfo(location ?? "");
-          const inputs = readScoreInputs(evaluation, {
-            yearsAsked: facts?.minYears.value ?? yearsAsked(jdText),
-            posted: comparablePay(jdText, person.pay, countries.length === 1 ? countries[0] : null),
-          });
-          const result = scoreJob(
-            inputs,
-            standingOn({ location, otherPlaces: job.otherPlaces, facts }, person),
-          );
-          const insights = scoredInsights(
-            parseEvaluation(evaluation),
+      // The model rated the job; the score is worked out from its ratings and what can be
+      // counted (scoring.ts).
+      const location = job.location ?? null;
+      const { countries } = placeInfo(location ?? "");
+      const inputs = readScoreInputs(evaluation, {
+        yearsAsked: facts?.minYears.value ?? yearsAsked(jdText),
+        posted: comparablePay(jdText, person.pay, countries.length === 1 ? countries[0] : null),
+      });
+      const result = scoreJob(
+        inputs,
+        standingOn({ location, otherPlaces: job.otherPlaces, facts }, person),
+      );
+      const insights = scoredInsights(
+        parseEvaluation(evaluation),
+        inputs,
+        result,
+        candidateCountry,
+      );
+      const score = result.score;
+      log.info(`${tag} 📊 Score: ${score ? score + "/5" : "could not parse — check report"}`);
+      if (result.recommendation) {
+        log.info(`${tag} 🎯 Verdict: ${result.recommendation.replace(/_/g, " ")}`);
+      }
+      // The posting's facts, never the verdict: that would show the user's sponsorship need.
+      log.info(`${tag} 🛂 Eligibility: ${describeEligibilityFacts(facts)}`);
+
+      // Report-number allocation is now atomic per-user (a single
+      // `UPDATE … RETURNING` inside nextReportNumber), so concurrent tasks
+      // can each grab a distinct number without the old in-process
+      // `trackerLock` serialization. writeReport / updateTracker below
+      // target distinct rows/objects, so they're safe to run in parallel.
+      //
+      // Guarded like the LLM call above: a DB or MinIO hiccup on ONE job
+      // must not reject the shared `mapLimit` and take down every
+      // other job still mid-flight — it should just count as an error and
+      // let the batch keep going.
+      try {
+        const reportNum = await nextReportNumber(userId);
+        const filename = await writeReport({
+          userId,
+          num: reportNum,
+          company: job.company,
+          role: job.role,
+          url: url as string,
+          // The stored report keeps only the quotes that were checked, and the score that counts.
+          evaluation: reportWithScore(
+            reportWithCheckedEligibility(evaluation, facts),
             inputs,
             result,
-            candidateCountry,
+          ),
+          providerLabel,
+        });
+        log.info(`${tag} ☁️  Uploaded → ${filename}`);
+
+        const updated = await updateTracker(
+          job.num,
+          userId,
+          score || "N/A",
+          reportNum,
+          job.company,
+          date,
+          insights,
+          { facts, status: judgement?.status ?? null },
+        );
+        if (updated) {
+          log.info(
+            `${tag} ✅ Tracker → #${job.num} score=${score}/5  report=[${String(reportNum).padStart(3, "0")}]`,
           );
-          const score = result.score;
-          log.info(`${tag} 📊 Score: ${score ? score + "/5" : "could not parse — check report"}`);
-          if (result.recommendation) {
-            log.info(`${tag} 🎯 Verdict: ${result.recommendation.replace(/_/g, " ")}`);
-          }
-          // The posting's facts, never the verdict: that would show the user's sponsorship need.
-          log.info(`${tag} 🛂 Eligibility: ${describeEligibilityFacts(facts)}`);
-
-          // Report-number allocation is now atomic per-user (a single
-          // `UPDATE … RETURNING` inside nextReportNumber), so concurrent tasks
-          // can each grab a distinct number without the old in-process
-          // `trackerLock` serialization. writeReport / updateTracker below
-          // target distinct rows/objects, so they're safe to run in parallel.
-          //
-          // Guarded like the LLM call above: a DB or MinIO hiccup on ONE job
-          // must not reject the shared `Promise.all` and take down every
-          // other job still mid-flight — it should just count as an error and
-          // let the batch keep going.
-          try {
-            const reportNum = await nextReportNumber(userId);
-            const filename = await writeReport({
-              userId,
-              num: reportNum,
-              company: job.company,
-              role: job.role,
-              url: url as string,
-              // The stored report keeps only the quotes that were checked, and the score that counts.
-              evaluation: reportWithScore(
-                reportWithCheckedEligibility(evaluation, facts),
-                inputs,
-                result,
-              ),
-              providerLabel,
-            });
-            log.info(`${tag} ☁️  Uploaded → ${filename}`);
-
-            const updated = await updateTracker(
-              job.num,
-              userId,
-              score || "N/A",
-              reportNum,
-              job.company,
-              date,
-              insights,
-              { facts, status: judgement?.status ?? null },
-            );
-            if (updated) {
-              log.info(
-                `${tag} ✅ Tracker → #${job.num} score=${score}/5  report=[${String(reportNum).padStart(3, "0")}]`,
-              );
-              stored += 1;
-            }
-
-            results.evaluated += 1;
-          } catch (err) {
-            log.info(`${tag} ❌ Failed to save report/tracker: ${(err as Error).message}`);
-            results.errors += 1;
-          }
-        } finally {
-          completed += 1;
-          log.info(`📊 Progress: ${completed}/${targets.length} roles evaluated`);
+          stored += 1;
         }
-      }),
-    ),
-  );
+
+        results.evaluated += 1;
+      } catch (err) {
+        log.info(`${tag} ❌ Failed to save report/tracker: ${(err as Error).message}`);
+        results.errors += 1;
+      }
+    } finally {
+      completed += 1;
+      log.info(`📊 Progress: ${completed}/${targets.length} roles evaluated`);
+    }
+  });
 
   log.rule("═");
   log.info(

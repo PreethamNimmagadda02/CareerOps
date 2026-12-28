@@ -103,8 +103,6 @@ Entry points that orchestrate library functions. Each is a thin wrapper around p
 |------|---------|--------|---------|
 | `scan.ts` | Discover jobs | Postgres (Portal, FilterKeyword) | Postgres (Application) |
 | `evaluate.ts` | Score jobs | Postgres (Application) + CV/profile | MinIO reports + Postgres updates |
-| `pdf.ts` | Render CV | HTML template | PDF file |
-| `tracker.ts` | List/update apps | Postgres | Console table or JSON |
 | `portals.ts` | Manage scan targets | CLI args or Postgres | Postgres (Portal, FilterKeyword) |
 
 ### Libraries (`src/lib/`)
@@ -138,9 +136,8 @@ Pure, testable building blocks. Each module has a single responsibility.
 
 | File | Purpose |
 |------|---------|
-| `args.ts` | CLI argument parsing |
-| `concurrency.ts` | Parallel execution: `mapLimit()`, semaphores |
-| `env.ts` | Environment variable loading |
+| `args.ts` | CLI argument parsing, on top of Node's `parseArgs` |
+| `concurrency.ts` | Parallel execution: `mapLimit()` |
 | `logger.ts` | Leveled logging (debug, info, warn, error) |
 | `text.ts` | String utilities (slugify, dedup) |
 | `paths.ts` | Project path resolution |
@@ -309,7 +306,7 @@ See [Operations & Maintenance](../operations/overview.md) for deployment details
 
 ### Add a New LLM Provider
 
-1. Add provider config to `src/lib/llm.ts` (`PROVIDERS` dict)
+1. Add provider config to `src/lib/llm.ts` (`BUILTIN_PROVIDERS`)
 2. Implement auth resolution and default model
 3. Test with `npm run evaluate -- --provider newprovider --model model-name`
 

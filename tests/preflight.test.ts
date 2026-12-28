@@ -49,12 +49,12 @@ beforeEach(() => vi.clearAllMocks());
 describe("preflightPipeline — scan", () => {
   it("allows scan when job preferences exist", async () => {
     getProfileMock.mockResolvedValueOnce(fullProfile);
-    expect(await preflightPipeline("scan", "user-1")).toBeNull();
+    expect(await preflightPipeline("scan:fallback", "user-1")).toBeNull();
   });
 
   it("blocks scan when the profile has no job preferences", async () => {
     getProfileMock.mockResolvedValueOnce({ ...fullProfile, matching: undefined });
-    const msg = await preflightPipeline("scan", "user-1");
+    const msg = await preflightPipeline("scan:fallback", "user-1");
     expect(msg).toMatch(/Scan skipped/);
     expect(msg).toContain("Job preferences");
   });
@@ -64,7 +64,7 @@ describe("preflightPipeline — scan", () => {
       ...fullProfile,
       matching: { ...fullProfile.matching, preferred_locations: [], remote_ok: false },
     });
-    const msg = await preflightPipeline("scan", "user-1");
+    const msg = await preflightPipeline("scan:fallback", "user-1");
     expect(msg).toMatch(/Scan skipped/);
     expect(msg).toContain("preferred location");
   });
@@ -80,7 +80,7 @@ describe("preflightPipeline — evaluate", () => {
   it("allows evaluate when the profile and CV are complete", async () => {
     getProfileMock.mockResolvedValueOnce(fullProfile);
     getCVMock.mockResolvedValueOnce(fullCV);
-    expect(await preflightPipeline("evaluate", "user-1")).toBeNull();
+    expect(await preflightPipeline("evaluate:all", "user-1")).toBeNull();
   });
 
   it("blocks evaluate and lists missing fields when the profile is incomplete", async () => {
@@ -90,7 +90,7 @@ describe("preflightPipeline — evaluate", () => {
     });
     getCVMock.mockResolvedValueOnce(fullCV);
 
-    const msg = await preflightPipeline("evaluate", "user-1");
+    const msg = await preflightPipeline("evaluate:all", "user-1");
     expect(msg).toMatch(/Evaluate skipped/);
     expect(msg).toContain("Professional headline (Career Profile)");
   });
@@ -99,15 +99,8 @@ describe("preflightPipeline — evaluate", () => {
     getProfileMock.mockRejectedValueOnce(new Error("database down"));
     getCVMock.mockResolvedValueOnce(fullCV);
 
-    const msg = await preflightPipeline("evaluate", "user-1");
+    const msg = await preflightPipeline("evaluate:all", "user-1");
     expect(msg).toMatch(/Evaluate skipped/);
     expect(msg).toContain("Your profile (not set up yet)");
-  });
-
-  it("applies to evaluate:dry as well", async () => {
-    getProfileMock.mockResolvedValueOnce(null);
-    getCVMock.mockResolvedValueOnce(null);
-    const msg = await preflightPipeline("evaluate:dry", "user-1");
-    expect(msg).toMatch(/Evaluate skipped/);
   });
 });

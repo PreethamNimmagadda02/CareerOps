@@ -13,9 +13,9 @@ ECS Fargate Spot (worker) ← background jobs; started when a job is queued,
 EventBridge (every 6h)   → ECS Fargate (scan-portals, one-shot)
 ```
 
-There is no load balancer and no Redis. API Gateway's HTTP API has no hourly
-charge and provides HTTPS; it caps requests at 30 seconds and 10 MB. The app
-runs without Redis as long as there is a single web task.
+There is no load balancer. API Gateway's HTTP API has no hourly charge and
+provides HTTPS; it caps requests at 30 seconds and 10 MB. Rate limits live in
+the web process's memory, so run a single web task.
 
 **Estimated monthly cost (minimal, Sydney):** ~$45/month
 | Service | Size | ~Cost |
