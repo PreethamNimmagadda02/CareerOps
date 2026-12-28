@@ -161,6 +161,19 @@ describe("the limits", () => {
     expect(score({ ...five, level: { score: 1.5 } }).limit).toBeNull();
   });
 
+  it("keep a job that asks for far more years than the user has out of the jobs to look at", () => {
+    const rated = { ...five, level: { score: 2 }, yearsAsked: 5 };
+    expect(score(rated, { years: 0.4 })).toMatchObject({
+      score: "2.9",
+      recommendation: "SKIP",
+      limit: "Asks for 5+ years; you have less than one.",
+    });
+    // Three years short, or with half the years or more, it is still worth a look.
+    expect(score({ ...rated, yearsAsked: 3 }, { years: 0.4 }).limit).toBeNull();
+    expect(score({ ...rated, yearsAsked: 12 }, { years: 8 }).limit).toBeNull();
+    expect(score(rated, { years: null }).limit).toBeNull();
+  });
+
   it("count the place only when the user didn't list it", () => {
     const wrong = { ...five, location: { score: 2, reason: "It is in Osaka." } };
     expect(score(wrong)).toMatchObject({ score: "5.0", limit: null });

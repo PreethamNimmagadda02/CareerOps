@@ -154,7 +154,11 @@ describe("rescoreJobs", () => {
     // A job scored anew meanwhile has another date, and keeps its new score.
     expect(where).toEqual({ id: "a", userId: "user-1", evaluatedAt });
     expect(data.score).toBe(`${data.scoreNumeric.toFixed(1)}/5`);
-    expect(data.insights).toMatchObject({ gaps: ["Kafka"], inputs: INPUTS, limit: null });
+    expect(data.insights).toMatchObject({
+      gaps: ["Kafka"],
+      inputs: INPUTS,
+      limit: "Asks for 8+ years; you have about 2.",
+    });
     const level = data.insights.dimensions.find((d: { key: string }) => d.key === "level");
     expect(level).toMatchObject({ score: 2.5 });
     expect(level.reason).toContain("Asks for 8+ years; you have about 2.");

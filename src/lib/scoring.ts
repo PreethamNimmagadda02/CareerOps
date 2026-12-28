@@ -91,6 +91,10 @@ function ratingForGap(gap: number): number {
   return gap <= 3 ? 2 : 1;
 }
 
+/** "Asks for 5+ years; you have less than one." */
+const shortfall = (asked: number, has: number): string =>
+  `Asks for ${asked}+ years; you have ${has < 0.75 ? "less than one" : `about ${about(has)}`}.`;
+
 /**
  * The level, with the years counted: when the job asks for more than the user has, the model's
  * rating is brought down by how far short they are. Having more is left to the model.
@@ -98,10 +102,10 @@ function ratingForGap(gap: number): number {
 function levelRating(rated: Rating, asked: number | null, has: number | null): Rating {
   if (asked === null || has === null || has >= asked) return rated;
   const counted = (rated.score + ratingForGap(asked - has)) / 2;
-  const shortfall = `Asks for ${asked}+ years; you have ${has < 0.75 ? "less than one" : `about ${about(has)}`}.`;
+  const short = shortfall(asked, has);
   return {
     score: Math.min(rated.score, counted),
-    reason: rated.reason ? `${shortfall} ${rated.reason}` : shortfall,
+    reason: rated.reason ? `${short} ${rated.reason}` : short,
   };
 }
 
@@ -141,7 +145,7 @@ function limitOn(
   inputs: ScoreInputs,
   standing: Standing,
 ): { most: number; because: string } | null {
-  const { blockedBecause, inListedPlace } = standing;
+  const { blockedBecause, inListedPlace, years } = standing;
   if (blockedBecause) return { most: 2, because: blockedBecause };
   const { level, role } = inputs;
   if (role && role.score <= 1) {
@@ -149,6 +153,10 @@ function limitOn(
   }
   if (level && level.score <= 1) {
     return { most: 2.9, because: level.reason ?? "It is two or more levels away from yours." };
+  }
+  const asked = inputs.yearsAsked;
+  if (asked !== null && years !== null && asked - years > 3 && years < asked / 2) {
+    return { most: 2.9, because: shortfall(asked, years) };
   }
   const place = inListedPlace ? null : inputs.location;
   if (place && place.score <= 3) {
