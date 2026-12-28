@@ -1,4 +1,4 @@
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 
 import { foldText, unicodeWordPattern } from "./geo/fold.js";
 import { checkHost, isPublicIp } from "./job-url.js";
@@ -46,6 +46,19 @@ export interface VisitOptions {
  */
 export async function fetchJD(browser: Browser, url: string): Promise<string> {
   return (await visitJobPage(browser, url)).jd;
+}
+
+/** How much text the page shows outside its menus and footers; 0 while it is reloading. */
+function textLength(page: Page): Promise<number> {
+  return page
+    .evaluate(() => {
+      let length = (document.body?.innerText ?? "").length;
+      for (const el of document.querySelectorAll<HTMLElement>("nav,header,footer")) {
+        length -= el.innerText.length;
+      }
+      return length;
+    })
+    .catch(() => 0);
 }
 
 /** A visit that read nothing, and the sentinel that says why. */
@@ -140,6 +153,14 @@ export async function visitJobPage(
     });
     const status = response?.status() ?? null;
     await page.waitForTimeout(2500);
+    // Some sites check the browser and reload before they show the job (IBM's takes 5 to 11 seconds),
+    // so a page that opened with little text gets up to 12 seconds more. A look at whether the job
+    // is still open doesn't wait: a closed job's page is short.
+    if (!opts.wholePage && (status ?? 0) < 400) {
+      for (let i = 0; i < 6 && (await textLength(page)) < THIN_JD_CHARS; i++) {
+        await page.waitForTimeout(2000);
+      }
+    }
     // Read before the description, which is found by taking the page's menus and footers out.
     const wholeText = opts.wholePage ? await page.locator("body").innerText() : "";
     const text = await page.evaluate((maxChars: number) => {

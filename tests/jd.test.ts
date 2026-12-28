@@ -384,3 +384,59 @@ describe("checkJdReadable in other languages", () => {
     }
   });
 });
+
+describe("a job page that loads late", () => {
+  const DESCRIPTION = "Build and run our services. ".repeat(100);
+
+  /** A page whose text, after so many waits, is `shown(waits)`; null while it is being replaced. */
+  function pageShowing(shown: (waits: number) => string | null) {
+    let waits = 0;
+    const read = () => {
+      const text = shown(waits);
+      if (text === null)
+        throw new Error("Execution context was destroyed, because of a navigation");
+      return text;
+    };
+    const page = {
+      on: () => undefined,
+      routeWebSocket: async () => undefined,
+      route: async () => undefined,
+      goto: async () => ({ status: () => 200 }),
+      waitForTimeout: vi.fn(async () => {
+        waits += 1;
+      }),
+      locator: () => ({ innerText: async () => read() }),
+      // The description is read with a length limit; the check for text only counts it.
+      evaluate: async (_read: unknown, maxChars?: number) =>
+        maxChars === undefined ? read().length : read().slice(0, maxChars),
+      close: async () => undefined,
+    };
+    return { page, browser: { newPage: async () => page } as unknown as Browser };
+  }
+  const URL = "https://93.184.216.34/jobs/1";
+
+  it("waits for the description, through a browser check that reloads the page", async () => {
+    const { browser } = pageShowing((waits) =>
+      waits < 2 ? "" : waits < 3 ? null : waits < 4 ? "Apply now" : DESCRIPTION,
+    );
+    expect(await fetchJD(browser, URL)).toBe(DESCRIPTION);
+  });
+
+  it("doesn't wait longer for a page that has its text", async () => {
+    const { browser, page } = pageShowing(() => DESCRIPTION);
+    await fetchJD(browser, URL);
+    expect(page.waitForTimeout).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up in the end, and returns the short text there is", async () => {
+    const { browser, page } = pageShowing(() => "A short but real job.");
+    expect(await fetchJD(browser, URL)).toBe("A short but real job.");
+    expect(page.waitForTimeout.mock.calls.length).toBeLessThan(10);
+  });
+
+  it("doesn't wait longer when only checking that the job is still open", async () => {
+    const { browser, page } = pageShowing(() => "This job is closed.");
+    await visitJobPage(browser, URL, { wholePage: true });
+    expect(page.waitForTimeout).toHaveBeenCalledTimes(1);
+  });
+});
