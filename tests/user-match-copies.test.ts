@@ -257,3 +257,33 @@ describe("a card that no longer fits the preferences", () => {
     ).toEqual(["Data Engineer", "Search Engineer"]);
   });
 });
+
+describe("a posting whose title or place was corrected", () => {
+  const wrong = { role: "Software Engineering", location: "Platform Engineer, Bengaluru, India" };
+  const right = { title: "Platform Engineer", location: "Bengaluru, India" };
+
+  it("corrects the card the user already has", async () => {
+    m.postings = [post("Bengaluru, India", right)];
+    m.rows = [card("Bengaluru, India", wrong)];
+    expect(await matchNewPostingsForUser("u1")).toMatchObject({ added: 0 });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ role: "Platform Engineer", location: "Bengaluru, India" });
+  });
+
+  it("corrects a scored card too, and keeps its score", async () => {
+    m.postings = [post("Bengaluru, India", right)];
+    m.rows = [card("Bengaluru, India", { ...wrong, scoreNumeric: 4.2 })];
+    await matchNewPostingsForUser("u1");
+    expect(rows()[0]).toMatchObject({ role: "Platform Engineer", scoreNumeric: 4.2 });
+  });
+
+  it.each([
+    ["added by hand", { manual: true }],
+    ["applied to", { status: AppStatus.Applied }],
+  ])("leaves a card that was %s as it is", async (_what, over) => {
+    m.postings = [post("Bengaluru, India", right)];
+    m.rows = [card("Bengaluru, India", { ...wrong, ...over })];
+    await matchNewPostingsForUser("u1");
+    expect(rows()[0]).toMatchObject(wrong);
+  });
+});

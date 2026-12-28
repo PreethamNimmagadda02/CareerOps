@@ -117,6 +117,22 @@ async function trackedCards(
     for (const posting of found) open.set(posting.url, posting);
   }
 
+  // A posting's title or place can be corrected after the job was added, so the card follows it.
+  let corrected = 0;
+  for (const row of rows) {
+    const posting = open.get(row.url as string);
+    if (row.manual || row.status !== AppStatus.Evaluated || !posting?.title) continue;
+    const now = { role: posting.title, location: posting.location || null };
+    if (now.role === row.role && now.location === row.location) continue;
+    Object.assign(row, now);
+    const { count } = await db.application.updateMany({
+      where: { id: row.id, userId, manual: false, status: AppStatus.Evaluated },
+      data: now,
+    });
+    corrected += count;
+  }
+  if (corrected > 0) log.step(`✏️  Corrected the title or place of ${corrected} job(s).`);
+
   const tracked = rows.map((row): TrackedJob => {
     const considering = row.status === AppStatus.Evaluated;
     return {
