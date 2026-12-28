@@ -33,6 +33,48 @@ describe("pickJobLinks", () => {
     ]);
   });
 
+  it("takes the job's name when the link starts with its department", () => {
+    const [job] = pickJobLinks(
+      [
+        a({
+          lines: [
+            "Software Engineering",
+            "Application Developer-IT Automation",
+            "Professional",
+            "Bangalore, IN",
+          ],
+        }),
+      ],
+      ctx,
+    );
+    expect(job).toMatchObject({
+      title: "Application Developer-IT Automation",
+      location: "Professional, Bangalore, IN",
+    });
+  });
+
+  it.each([
+    [["Software Engineering", "Bangalore, IN"], "Software Engineering"],
+    [["Security Engineer", "Platform Engineer team"], "Security Engineer"],
+  ])("keeps the first line of %j", (lines, title) => {
+    expect(pickJobLinks([a({ lines })], ctx)[0]?.title).toBe(title);
+  });
+
+  it("leaves how long ago it was posted, and the button, out of the location", () => {
+    const locations = pickJobLinks(
+      [
+        a({ lines: ["Data Engineer", "Bangalore, India", "Posted 14 hours ago"] }),
+        a({
+          href: "https://acme.com/jobs/124",
+          lines: ["C++ Software Engineer"],
+          parentText: "C++ Software Engineer Gurugram Hybrid Full-time view →",
+        }),
+      ],
+      ctx,
+    ).map((job) => job.location);
+    expect(locations).toEqual(["Bangalore, India", "Gurugram Hybrid Full-time"]);
+  });
+
   it("prefers the list items next to the link for the location", () => {
     const jobs = pickJobLinks(
       [

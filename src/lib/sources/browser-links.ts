@@ -57,6 +57,14 @@ const genericCta =
 // Locale switchers rendered as "<language> (<Language>)" links.
 const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
 
+// A card's first line that is the employer's department, not the job ("Software Engineering" above
+// "Application Developer").
+const department =
+  /^(?:(?:software |hardware |enterprise )?(?:engineering|development|operations)|(?:product |project )?management|data science|research|design|product|architecture|cloud|security|consulting|sales|marketing|finance|legal|support|technology|(?:infrastructure|information) (?:&|and) technology)$/i;
+// When it was posted, and the button that opens it: neither says where the job is.
+const postedWhen = /^posted\b.*\b(?:ago|today|yesterday)$/i;
+const viewButton = /\s*\bview(?: job| role| details)?\s*[→›»]?$/i;
+
 /** What the word lists say about a folded label or path, built on first use. */
 interface OtherLanguages {
   /** A job-title noun, as a whole word. */
@@ -174,6 +182,11 @@ function isGenericLabel(stripped: string): boolean {
   );
 }
 
+/** True when the line names a job ("Application Developer"), so not a department itself. */
+function isJobName(line: string | undefined): boolean {
+  return line !== undefined && strongWords.test(line) && !department.test(line);
+}
+
 /**
  * Decide which of the links a careers page reported are job postings. The page
  * only gathers facts about each link; every judgement lives here, where it can
@@ -191,7 +204,9 @@ export function pickJobLinks(
 ): Job[] {
   const byHref = new Map<string, Job & { fromAnchorText: boolean }>();
   for (const anchor of anchors) {
-    const { href, lines, parentText, samePage, listLevels } = anchor;
+    const { href, parentText, samePage, listLevels } = anchor;
+    const underDepartment = department.test(anchor.lines[0] ?? "") && isJobName(anchor.lines[1]);
+    const lines = underDepartment ? anchor.lines.slice(1) : anchor.lines;
     // Path+query+hash only — a domain like "wise.jobs" or "career.acme.com"
     // would otherwise make every single link on the whole site look
     // job-shaped to the loose href check below.
@@ -199,7 +214,14 @@ export function pickJobLinks(
     const rawText = lines[0] || "";
     const anchorMetaLocation = lines
       .slice(1)
-      .filter((l) => l !== "·" && !genericCta.test(l) && !/^apply\b/i.test(l) && !isButtonLabel(l))
+      .filter(
+        (l) =>
+          l !== "·" &&
+          !genericCta.test(l) &&
+          !/^apply\b/i.test(l) &&
+          !isButtonLabel(l) &&
+          !postedWhen.test(l),
+      )
       .join(", ")
       .slice(0, 120);
 
@@ -259,7 +281,9 @@ export function pickJobLinks(
     const jobLocation =
       listLocation ||
       anchorMetaLocation ||
-      (parentText === title ? "" : parentText.replace(title, "").trim().slice(0, 120));
+      (parentText === title
+        ? ""
+        : parentText.replace(title, "").replace(viewButton, "").trim().slice(0, 120));
 
     const fromAnchorText = !anchorIsGeneric;
     const candidate = {
