@@ -8,6 +8,7 @@ import { readJobDescription } from "../src/lib/job-description.js";
 import { log } from "../src/lib/logger.js";
 import { loadPortals } from "../src/lib/portals-db.js";
 import {
+  companiesWithJobs,
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
   dropSharedJDs,
@@ -17,7 +18,7 @@ import {
   setPostingJD,
   upsertPostings,
 } from "../src/lib/postings.js";
-import { hasStructuredApi, scanCompany } from "../src/lib/scanner.js";
+import { hasStructuredApi, scanCompany, scanCompanyBrowser } from "../src/lib/scanner.js";
 
 vi.mock("playwright", () => ({ chromium: { launch: vi.fn() } }));
 vi.mock("../src/lib/portals-db.js", () => ({ loadPortals: vi.fn() }));
@@ -25,6 +26,7 @@ vi.mock("../src/lib/scanner.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/scanner.js")>()),
   hasStructuredApi: vi.fn(),
   scanCompany: vi.fn(),
+  scanCompanyBrowser: vi.fn(),
 }));
 vi.mock("../src/lib/jd.js", () => ({
   fetchJD: vi.fn(),
@@ -48,6 +50,7 @@ vi.mock("../src/lib/postings.js", () => ({
   setPostingJD: vi.fn(),
   getPostingJD: vi.fn(),
   backfillGroupKeys: vi.fn(),
+  companiesWithJobs: vi.fn(),
   refreshPostingTrust: vi.fn(),
 }));
 
@@ -212,5 +215,73 @@ describe("runGlobalScan description pass", () => {
     await expect(runGlobalScan()).resolves.toMatchObject({ jdFetched: 0 });
     expect(browser.close).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledWith("⚠️  JD prefetch pass failed: browser crashed");
+  });
+});
+
+describe("runGlobalScan: a careers page whose job list didn't load", () => {
+  const acme = { name: "Acme", careers_url: "https://acme.com/careers" };
+  const link = (title: string, url: string) => ({
+    company: "Acme",
+    title,
+    url,
+    location: "",
+    source: acme.careers_url,
+  });
+  const JOB = link("Platform Engineer", "https://acme.com/jobs/platform-engineer");
+  const MENU = link("Turn on Job Alerts", "https://acme.com/careers/JobAlerts");
+  const read = (jobs: ReturnType<typeof link>[], error = "") => ({
+    company: acme,
+    method: "browser" as const,
+    jobs,
+    error,
+  });
+  const scan = () => runGlobalScan({ useFallback: true, fetchJD: false });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(loadPortals).mockResolvedValue([acme]);
+    vi.mocked(hasStructuredApi).mockReturnValue(false);
+    vi.mocked(chromium.launch).mockResolvedValue({ close: vi.fn() } as never);
+    vi.mocked(companiesWithJobs).mockResolvedValue(new Set(["Acme"]));
+    vi.mocked(upsertPostings).mockImplementation(async (jobs) => jobs.length);
+    vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
+    vi.mocked(refreshPostingTrust).mockRejectedValue(new Error("not needed here"));
+  });
+
+  it.each([
+    ["found only menu links", read([MENU])],
+    ["found nothing", read([])],
+    ["failed", read([], "Timeout 25000ms exceeded")],
+  ])("reads it again, patiently, when the first read %s", async (_what, first) => {
+    vi.mocked(scanCompanyBrowser)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(read([JOB]));
+    const stats = await scan();
+    expect(scanCompanyBrowser).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(scanCompanyBrowser).mock.calls[1]![2]).toEqual({ patient: true });
+    expect(vi.mocked(upsertPostings).mock.calls[0]![0]).toEqual([JOB]);
+    expect(vi.mocked(deactivatePostingsNotSeenSince).mock.calls[0]![1]).toEqual(["Acme"]);
+    expect(stats.failed).toBe(0);
+  });
+
+  it("saves nothing and closes nothing when the list never loads, and names the company", async () => {
+    vi.mocked(scanCompanyBrowser).mockResolvedValue(read([MENU]));
+    const stats = await scan();
+    expect(scanCompanyBrowser).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(upsertPostings).mock.calls[0]![0]).toEqual([]);
+    expect(vi.mocked(deactivatePostingsNotSeenSince).mock.calls[0]![1]).toEqual([]);
+    expect(stats.failed).toBe(1);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("Acme"));
+  });
+
+  it("reads a page once when it gave a job, or when it never had one", async () => {
+    vi.mocked(scanCompanyBrowser).mockResolvedValue(read([MENU, JOB]));
+    await scan();
+    expect(scanCompanyBrowser).toHaveBeenCalledTimes(1);
+    vi.mocked(scanCompanyBrowser).mockClear();
+    vi.mocked(companiesWithJobs).mockResolvedValue(new Set());
+    vi.mocked(scanCompanyBrowser).mockResolvedValue(read([MENU]));
+    await scan();
+    expect(scanCompanyBrowser).toHaveBeenCalledTimes(1);
   });
 });

@@ -18,6 +18,7 @@ import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
 import { sharedTexts } from "./job-copies.js";
+import { looksLikeJob } from "./sources/browser-links.js";
 import {
   COMPANY_STALE_AGE_DAYS,
   OPEN_ENDED_JD_PATTERN,
@@ -117,6 +118,16 @@ export async function deactivatePostingsNotSeenSince(
     data: { active: false, closedAt: new Date() },
   });
   return count;
+}
+
+/** Which of these companies have an active posting that is plainly a job, not a menu link. */
+export async function companiesWithJobs(companies: string[]): Promise<Set<string>> {
+  if (companies.length === 0) return new Set();
+  const rows = await db.posting.findMany({
+    where: { active: true, company: { in: companies } },
+    select: { company: true, title: true, url: true },
+  });
+  return new Set(rows.filter(looksLikeJob).map((row) => row.company));
 }
 
 /**

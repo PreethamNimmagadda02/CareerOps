@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pickJobLinks, type PageAnchor } from "../src/lib/sources/browser-links.js";
+import { looksLikeJob, pickJobLinks, type PageAnchor } from "../src/lib/sources/browser-links.js";
 
 /** One link the page reported, with the defaults of an ordinary job card. */
 function a(partial: Partial<PageAnchor> = {}): PageAnchor {
@@ -658,5 +658,45 @@ describe("final fix wave: connexion is a path word, not a title word", () => {
       ctx,
     );
     expect(jobs.map((j) => j.title)).toEqual(["Connexion"]);
+  });
+});
+
+describe("a careers page whose job list hasn't loaded", () => {
+  const link = (title: string, url: string) => ({ title, url });
+
+  it.each([
+    ["DeveloperAccess digital resources", "https://developer.ibm.com/?lnk=L0G"],
+    ["Turn on Job Alerts", "https://careers.ibm.com/en_US/careers/JobAlerts?source=WEB_Search_NA"],
+    ["Search jobs", "https://www.ibm.com/careers/search"],
+    ["Explore our Locations", "https://www.ibm.com/careers/locations"],
+    ["Early careers", "mailto:earlycareers@acme.com"],
+  ])("knows a menu link from a job: %s", (title, url) => {
+    expect(looksLikeJob(link(title, url))).toBe(false);
+  });
+
+  it.each([
+    ["Application Developer-IT Automation", "https://careers.ibm.com/careers/JobDetail?jobId=1"],
+    ["Strategic Account Executive", "https://acme.com/open/strategic-account-executive"],
+    ["Softwareentwickler (m/w/d)", "https://acme.de/stellen/software"],
+    ["Growth, Netherlands", "https://acme.com/jobs/4471823"],
+  ])("knows a job by its title or its job number: %s", (title, url) => {
+    expect(looksLikeJob(link(title, url))).toBe(true);
+  });
+
+  it.each(["javascript:void(0)", "mailto:jobs@acme.com", "tel:+15550100"])(
+    "never takes a link that opens no page as a job: %s",
+    (href) => {
+      const jobs = pickJobLinks([a({ href, lines: ["Software Engineer (21)"] })], ctx);
+      expect(jobs).toEqual([]);
+    },
+  );
+
+  it("reads the job's name under a department for a title without an engineering word", () => {
+    const lines = ["Sales", "Strategic Account Executive - Federal", "Professional", "Austin, US"];
+    const [job] = pickJobLinks([a({ lines, parentText: lines.join(" ") })], ctx);
+    expect(job).toMatchObject({
+      title: "Strategic Account Executive - Federal",
+      location: "Professional, Austin, US",
+    });
   });
 });

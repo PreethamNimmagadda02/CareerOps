@@ -7,7 +7,7 @@
  * collapsing the dominant cost from O(users × portals) to O(portals) and
  * eliminating the ATS-ban risk of every user hammering the same boards.
  */
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
 import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
@@ -15,6 +15,7 @@ import { readJobDescription } from "./job-description.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
+  companiesWithJobs,
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
   dropSharedJDs,
@@ -30,7 +31,8 @@ import {
   scanCompany,
   scanCompanyBrowser,
 } from "./scanner.js";
-import type { Job, ScanResult } from "../types.js";
+import { looksLikeJob } from "./sources/browser-links.js";
+import type { Company, Job, ScanResult } from "../types.js";
 
 export interface GlobalScanOptions {
   concurrency?: number;
@@ -58,6 +60,47 @@ export interface GlobalScanStats {
   jdFailed: number;
   trustAssessed: number;
   seconds: number;
+}
+
+/** The scrape failed, or found only menu links: the page's job list hadn't loaded. */
+function listMissing(result: ScanResult): boolean {
+  return Boolean(result.error) || (result.method === "browser" && !result.jobs.some(looksLikeJob));
+}
+
+/**
+ * Read once more, a few at a time, each careers page that listed jobs before and shows none now. If
+ * the list still doesn't load, the read counts as failed: its menu links aren't saved as jobs, and
+ * the company's jobs aren't taken as closed.
+ */
+async function readAgain(
+  browser: Browser,
+  results: ScanResult[],
+  browserOnly: ReadonlySet<Company>,
+): Promise<ScanResult[]> {
+  const missing = results.filter((r) => browserOnly.has(r.company) && listMissing(r));
+  const hadJobs = await companiesWithJobs(missing.map((r) => r.company.name));
+  const retried = new Map<Company, ScanResult>();
+  await mapLimit(
+    missing.filter((r) => hadJobs.has(r.company.name)),
+    3,
+    async ({ company }) => {
+      const again = await scanCompanyBrowser(browser, company, { patient: true });
+      retried.set(
+        company,
+        listMissing(again)
+          ? { ...again, jobs: [], error: again.error || "the job list didn't load" }
+          : again,
+      );
+    },
+  );
+  const failed = [...retried.values()].filter((r) => r.error);
+  if (failed.length > 0) {
+    log.warn(
+      `⚠️  The job list didn't load on ${failed.length} careers page(s), so their jobs stay as they were: ` +
+        failed.map((r) => r.company.name).join(", "),
+    );
+  }
+  return results.map((r) => retried.get(r.company) ?? r);
 }
 
 export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<GlobalScanStats> {
@@ -91,6 +134,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
         browserResults = await mapLimit(fallback, browserConcurrency, (c) =>
           scanCompanyBrowser(browser, c),
         );
+        browserResults = await readAgain(browser, browserResults, new Set(browserable));
       } finally {
         await browser.close();
       }

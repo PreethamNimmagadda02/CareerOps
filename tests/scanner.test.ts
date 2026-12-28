@@ -6,6 +6,7 @@ import {
   hasStructuredApi,
   parsePublishDate,
   scanCompany,
+  scanCompanyBrowser,
   slugFromAshby,
   slugFromLever,
 } from "../src/lib/scanner.js";
@@ -255,5 +256,67 @@ describe("publish dates", () => {
       "9999-12-31T00:00:00Z",
     ])
       expect(parsePublishDate(v), String(v)).toBeNull();
+  });
+});
+
+describe("scanCompanyBrowser: a job list that loads late", () => {
+  const company = { name: "Acme", careers_url: "https://acme.com/careers" };
+  const anchor = (title: string, href: string) => ({
+    href,
+    lines: [title],
+    parentText: title,
+    samePage: false,
+    listLevels: [],
+  });
+  const menu = anchor("Turn on Job Alerts", "https://acme.com/careers/JobAlerts");
+  const job = anchor("Platform Engineer", "https://acme.com/jobs/platform-engineer");
+
+  /** A browser whose page shows `shown(loads, waits)`: page loads so far, waits since the last one. */
+  function browserShowing(shown: (loads: number, waits: number) => unknown[]) {
+    let loads = 0;
+    let waits = 0;
+    const page = {
+      goto: vi.fn(async () => {
+        loads += 1;
+        waits = 0;
+      }),
+      waitForTimeout: vi.fn(async () => {
+        waits += 1;
+      }),
+      // The page reader runs two functions in the page: one gathers the links, the other only
+      // their addresses, to look for a job board.
+      evaluate: vi.fn(async (read: () => unknown) =>
+        String(read).includes("parentText")
+          ? { pageUrl: company.careers_url, anchors: shown(loads, waits) }
+          : [],
+      ),
+      close: vi.fn(async () => {}),
+    };
+    return { browser: { newPage: async () => page } as never, page };
+  }
+  const titles = (result: ScanResult) => result.jobs.map((j) => j.title);
+
+  it("reads the page once when it isn't asked to be patient", async () => {
+    const { browser, page } = browserShowing((_loads, waits) => (waits > 1 ? [menu, job] : [menu]));
+    expect(titles(await scanCompanyBrowser(browser, company))).toEqual(["Turn on Job Alerts"]);
+    expect(page.goto).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the list when asked to be patient", async () => {
+    const { browser, page } = browserShowing((_loads, waits) => (waits > 4 ? [menu, job] : [menu]));
+    const result = await scanCompanyBrowser(browser, company, { patient: true });
+    expect(titles(result)).toContain("Platform Engineer");
+    expect(page.goto).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the page a second time when the list never comes, then gives up", async () => {
+    const late = browserShowing((loads) => (loads === 2 ? [menu, job] : [menu]));
+    const result = await scanCompanyBrowser(late.browser, company, { patient: true });
+    expect(titles(result)).toContain("Platform Engineer");
+
+    const never = browserShowing(() => [menu]);
+    await scanCompanyBrowser(never.browser, company, { patient: true });
+    expect(never.page.goto).toHaveBeenCalledTimes(2);
+    expect(never.page.close).toHaveBeenCalledTimes(1);
   });
 });

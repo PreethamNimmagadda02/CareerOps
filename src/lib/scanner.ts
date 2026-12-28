@@ -1,8 +1,8 @@
 import type { Browser, Page } from "playwright";
 
-import type { Company, ScanResult } from "../types.js";
+import type { Company, Job, ScanResult } from "../types.js";
 import { ashby } from "./sources/ashby.js";
-import { pickJobLinks, type PageAnchor } from "./sources/browser-links.js";
+import { looksLikeJob, pickJobLinks, type PageAnchor } from "./sources/browser-links.js";
 import { greenhouse } from "./sources/greenhouse.js";
 import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "./sources/index.js";
 import { lever } from "./sources/lever.js";
@@ -97,8 +97,115 @@ async function discoverAtsBoard(page: Page): Promise<{ source: JobSource; slug: 
   return null;
 }
 
-/** Scan a company by scraping its careers page DOM with a headless browser. */
-export async function scanCompanyBrowser(browser: Browser, company: Company): Promise<ScanResult> {
+/** The jobs linked from the page as it looks now. */
+async function jobLinksOn(page: Page, company: Company): Promise<Job[]> {
+  // The page function only gathers facts about each candidate link; which
+  // links are jobs is decided in Node by pickJobLinks, where it can be tested.
+  const { pageUrl, anchors } = await page.evaluate(() => {
+    // A page with real job postings renders many structurally-identical
+    // cards; a marketing/nav link that happens to contain a keyword like
+    // "platform" or "solutions" is a one-off. Require either that repetition
+    // (>=3 anchors sharing a class signature) or a strong, job-specific href
+    // (an ATS domain or an id-bearing job path) before trusting keyword
+    // matches alone — this is what keeps a bare marketing homepage from
+    // fabricating "postings" out of its nav bar.
+    //
+    // NOTE: no named helper functions anywhere in this block — page.evaluate
+    // ships the function body alone (via toString()), and tsx/esbuild's
+    // keepNames mode wraps named function expressions in a `__name(...)`
+    // call that only exists at the enclosing module scope, breaking the
+    // isolated browser context. Everything here is inlined instead.
+    const strongJobHref =
+      /(gh_jid=|jobs\.lever\.co|jobs\.ashbyhq\.com|(?:boards|job-boards)\.greenhouse\.io|myworkdayjobs\.com|smartrecruiters\.com|icims\.com|workable\.com|breezy\.hr|\/jobs?\/[\w-]|\/careers?\/[\w-]+-[\w-]+)/i;
+    const signatureCounts = new Map<string, number>();
+    for (const anchor of document.querySelectorAll("a[href]")) {
+      const ownClass = (anchor.getAttribute("class") || "").trim();
+      const parentClass = anchor.parentElement?.getAttribute("class")?.trim();
+      const sig = ownClass
+        ? `class:${ownClass}`
+        : parentClass
+          ? `pclass:${parentClass}`
+          : `tag:${anchor.tagName}`;
+      signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
+    }
+
+    const anchors: PageAnchor[] = [];
+    for (const anchor of document.querySelectorAll("a[href]")) {
+      const href = new URL(anchor.getAttribute("href") as string, location.href).href;
+      // innerText (not textContent) — it's CSS-aware and inserts a line
+      // break between sibling block elements a browser visually renders on
+      // separate lines. Many card layouts are ONE anchor wrapping title,
+      // location and a CTA as separate <div>/<span> children with no
+      // literal whitespace between them in the markup — textContent would
+      // glue all three into one run-on string, but innerText's line breaks
+      // let us take just the first line as the title and treat the rest as
+      // a location/metadata candidate.
+      const anchorLines = ((anchor as HTMLElement).innerText || anchor.textContent || "")
+        .split("\n")
+        .map((l) => l.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      const rawText = anchorLines[0] || "";
+      const rawParent = anchor.closest("li, article, tr, div") as HTMLElement | null;
+      const parentFullText = rawParent ? rawParent.innerText || rawParent.textContent || "" : "";
+      // A container that spans way more text than one card usually means
+      // we grabbed a wrapper around the whole listing (every other posting
+      // on the page), not this one job's card — better to have no location
+      // than one stuffed with unrelated postings.
+      const parentText =
+        !rawParent || parentFullText.length > 600
+          ? rawText
+          : parentFullText.replace(/\s+/g, " ").trim();
+      const samePage = href.split("#")[0] === location.href.split("#")[0];
+
+      const ownClass = (anchor.getAttribute("class") || "").trim();
+      const parentClass = anchor.parentElement?.getAttribute("class")?.trim();
+      const sig = ownClass
+        ? `class:${ownClass}`
+        : parentClass
+          ? `pclass:${parentClass}`
+          : `tag:${anchor.tagName}`;
+      const repeated = (signatureCounts.get(sig) || 0) >= 3;
+      if (!repeated && !strongJobHref.test(href)) continue;
+
+      // The li texts around the anchor (tags, pills: locations, departments),
+      // one list per level, nearest first.
+      const listLevels: string[][] = [];
+      for (
+        let el: Element | null = anchor, depth = 0;
+        el && depth < 5;
+        el = el.parentElement, depth++
+      ) {
+        if (((el as HTMLElement).innerText || el.textContent || "").length > 2000) break;
+        listLevels.push(
+          [...el.querySelectorAll("li")]
+            .map((li) => (li.innerText || li.textContent || "").replace(/\s+/g, " ").trim())
+            .filter((t) => t && t.length <= 40),
+        );
+      }
+
+      anchors.push({ href, lines: anchorLines, parentText, samePage, listLevels });
+    }
+
+    return { pageUrl: location.href, anchors };
+  });
+  return pickJobLinks(anchors, {
+    company: company.name,
+    pageUrl,
+    cap: BROWSER_JOB_CAP,
+  });
+}
+
+/**
+ * Scan a company by scraping its careers page DOM with a headless browser.
+ *
+ * `patient` is for a page that is known to list jobs but showed none: it waits longer for the list,
+ * and loads the page a second time when the list still doesn't come.
+ */
+export async function scanCompanyBrowser(
+  browser: Browser,
+  company: Company,
+  { patient = false }: { patient?: boolean } = {},
+): Promise<ScanResult> {
   if (!company.careers_url) {
     return { company, method: "browser", jobs: [], error: "missing careers_url" };
   }
@@ -111,106 +218,19 @@ export async function scanCompanyBrowser(browser: Browser, company: Company): Pr
     viewport: { width: 1440, height: 900 },
   });
   try {
-    await page.goto(company.careers_url, {
-      waitUntil: "domcontentloaded",
-      timeout: PAGE_TIMEOUT_MS,
-    });
-    await page.waitForTimeout(3500);
-
-    // The page function only gathers facts about each candidate link; which
-    // links are jobs is decided in Node by pickJobLinks, where it can be tested.
-    const { pageUrl, anchors } = await page.evaluate(() => {
-      // A page with real job postings renders many structurally-identical
-      // cards; a marketing/nav link that happens to contain a keyword like
-      // "platform" or "solutions" is a one-off. Require either that repetition
-      // (>=3 anchors sharing a class signature) or a strong, job-specific href
-      // (an ATS domain or an id-bearing job path) before trusting keyword
-      // matches alone — this is what keeps a bare marketing homepage from
-      // fabricating "postings" out of its nav bar.
-      //
-      // NOTE: no named helper functions anywhere in this block — page.evaluate
-      // ships the function body alone (via toString()), and tsx/esbuild's
-      // keepNames mode wraps named function expressions in a `__name(...)`
-      // call that only exists at the enclosing module scope, breaking the
-      // isolated browser context. Everything here is inlined instead.
-      const strongJobHref =
-        /(gh_jid=|jobs\.lever\.co|jobs\.ashbyhq\.com|(?:boards|job-boards)\.greenhouse\.io|myworkdayjobs\.com|smartrecruiters\.com|icims\.com|workable\.com|breezy\.hr|\/jobs?\/[\w-]|\/careers?\/[\w-]+-[\w-]+)/i;
-      const signatureCounts = new Map<string, number>();
-      for (const anchor of document.querySelectorAll("a[href]")) {
-        const ownClass = (anchor.getAttribute("class") || "").trim();
-        const parentClass = anchor.parentElement?.getAttribute("class")?.trim();
-        const sig = ownClass
-          ? `class:${ownClass}`
-          : parentClass
-            ? `pclass:${parentClass}`
-            : `tag:${anchor.tagName}`;
-        signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
+    let jobs: Job[] = [];
+    for (let load = 0; load < (patient ? 2 : 1) && !jobs.some(looksLikeJob); load++) {
+      await page.goto(company.careers_url, {
+        waitUntil: "domcontentloaded",
+        timeout: PAGE_TIMEOUT_MS,
+      });
+      await page.waitForTimeout(3500);
+      jobs = await jobLinksOn(page, company);
+      for (let wait = 0; patient && wait < 6 && !jobs.some(looksLikeJob); wait++) {
+        await page.waitForTimeout(2000);
+        jobs = await jobLinksOn(page, company);
       }
-
-      const anchors: PageAnchor[] = [];
-      for (const anchor of document.querySelectorAll("a[href]")) {
-        const href = new URL(anchor.getAttribute("href") as string, location.href).href;
-        // innerText (not textContent) — it's CSS-aware and inserts a line
-        // break between sibling block elements a browser visually renders on
-        // separate lines. Many card layouts are ONE anchor wrapping title,
-        // location and a CTA as separate <div>/<span> children with no
-        // literal whitespace between them in the markup — textContent would
-        // glue all three into one run-on string, but innerText's line breaks
-        // let us take just the first line as the title and treat the rest as
-        // a location/metadata candidate.
-        const anchorLines = ((anchor as HTMLElement).innerText || anchor.textContent || "")
-          .split("\n")
-          .map((l) => l.replace(/\s+/g, " ").trim())
-          .filter(Boolean);
-        const rawText = anchorLines[0] || "";
-        const rawParent = anchor.closest("li, article, tr, div") as HTMLElement | null;
-        const parentFullText = rawParent ? rawParent.innerText || rawParent.textContent || "" : "";
-        // A container that spans way more text than one card usually means
-        // we grabbed a wrapper around the whole listing (every other posting
-        // on the page), not this one job's card — better to have no location
-        // than one stuffed with unrelated postings.
-        const parentText =
-          !rawParent || parentFullText.length > 600
-            ? rawText
-            : parentFullText.replace(/\s+/g, " ").trim();
-        const samePage = href.split("#")[0] === location.href.split("#")[0];
-
-        const ownClass = (anchor.getAttribute("class") || "").trim();
-        const parentClass = anchor.parentElement?.getAttribute("class")?.trim();
-        const sig = ownClass
-          ? `class:${ownClass}`
-          : parentClass
-            ? `pclass:${parentClass}`
-            : `tag:${anchor.tagName}`;
-        const repeated = (signatureCounts.get(sig) || 0) >= 3;
-        if (!repeated && !strongJobHref.test(href)) continue;
-
-        // The li texts around the anchor (tags, pills: locations, departments),
-        // one list per level, nearest first.
-        const listLevels: string[][] = [];
-        for (
-          let el: Element | null = anchor, depth = 0;
-          el && depth < 5;
-          el = el.parentElement, depth++
-        ) {
-          if (((el as HTMLElement).innerText || el.textContent || "").length > 2000) break;
-          listLevels.push(
-            [...el.querySelectorAll("li")]
-              .map((li) => (li.innerText || li.textContent || "").replace(/\s+/g, " ").trim())
-              .filter((t) => t && t.length <= 40),
-          );
-        }
-
-        anchors.push({ href, lines: anchorLines, parentText, samePage, listLevels });
-      }
-
-      return { pageUrl: location.href, anchors };
-    });
-    const jobs = pickJobLinks(anchors, {
-      company: company.name,
-      pageUrl,
-      cap: BROWSER_JOB_CAP,
-    });
+    }
 
     // A linked-out ATS board (e.g. a custom domain embedding a Greenhouse
     // board) beats the DOM heuristic — but a coincidental, genuinely SMALLER
