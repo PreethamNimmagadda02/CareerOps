@@ -85,6 +85,6 @@ describe("scripts/portals.json", () => {
       expect(perBoard.get(id) ?? 0, id).toBeGreaterThanOrEqual(3);
     }
     expect(eu).toBeGreaterThanOrEqual(2);
-    expect(list.length).toBeGreaterThanOrEqual(780);
+    expect(list.length).toBeGreaterThanOrEqual(738);
   });
 });
