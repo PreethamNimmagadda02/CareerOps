@@ -53,6 +53,26 @@ describe("POST /api/pipeline/[command]", () => {
     expect(startUserJob).not.toHaveBeenCalled();
   });
 
+  // A scan can be over in four seconds, and scoring starts by itself after it.
+  it("lets scoring start right after a scan, but not the same run twice", async () => {
+    const started = new Set<string>();
+    vi.mocked(rateLimitCooldown).mockImplementation(async (key: string) => {
+      const limited = started.has(key);
+      started.add(key);
+      return { limited, retryAfterMs: limited ? 6_200 : 0 };
+    });
+
+    expect((await start("scan:fallback")).status).toBe(202);
+    expect((await start("evaluate:all")).status).toBe(202);
+
+    const again = await start("evaluate:all");
+    expect(again.status).toBe(429);
+    expect(again.headers.get("Retry-After")).toBe("7");
+    expect(await again.json()).toEqual({
+      error: "You just started this. Try again in 7 seconds.",
+    });
+  });
+
   it("still refuses names that aren't commands", async () => {
     const res = await start("unknown");
 

@@ -26,13 +26,18 @@ export async function POST(
     return Response.json({ error: `Invalid pipeline command: ${command}` }, { status: 400 });
   }
 
-  // Rate limit — one pipeline start per 10 seconds per user. Redis-backed when
-  // REDIS_URL is set so the limit holds across every web instance.
+  // Rate limit — one start of the same command per 10 seconds per user. Redis-backed
+  // when REDIS_URL is set so the limit holds across every web instance. Counted per
+  // command: a scan takes a few seconds, and the scoring that follows it by itself
+  // was refused when both counted together.
   const RATE_LIMIT_MS = 10_000;
-  const { limited, retryAfterMs } = await rateLimitCooldown(`pipeline:${userId}`, RATE_LIMIT_MS);
+  const { limited, retryAfterMs } = await rateLimitCooldown(
+    `pipeline:${userId}:${command}`,
+    RATE_LIMIT_MS,
+  );
   if (limited) {
     return Response.json(
-      { error: "Too many requests – please wait before starting another pipeline." },
+      { error: `You just started this. Try again in ${Math.ceil(retryAfterMs / 1000)} seconds.` },
       { status: 429, headers: { "Retry-After": `${Math.ceil(retryAfterMs / 1000)}` } },
     );
   }
