@@ -148,7 +148,7 @@ export function ruledOutByDescription(
 ): boolean {
   const read = [
     readEligibilityFacts(job.eligibility),
-    refusalFacts(job.jd ?? "", job.title),
+    refusalFacts(job.jd ?? "", job.title, placesOf(job).join("; ")),
   ].filter((facts) => facts !== null);
   if (read.some((facts) => blockedReasons(job, facts, prefs, terms.eligibility).length > 0)) {
     return true;

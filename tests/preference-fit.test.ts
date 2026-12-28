@@ -324,6 +324,13 @@ describe("ruledOutByDescription, from the description's own words", () => {
     expect(ruledOut("Bengaluru, India", "", ABROAD, { title })).toBe(false);
   });
 
+  it("rules out a remote job for US citizens that names no country itself", () => {
+    const citizens = "You must be a U.S. citizen to apply.";
+    expect(ruledOut("Remote", citizens)).toBe(true);
+    expect(ruledOut("Remote", "", ABROAD, { title: "AI Engineer (TS/SCI)" })).toBe(false);
+    expect(ruledOut("Bengaluru, India", citizens)).toBe(false);
+  });
+
   it("keeps the same job where the user needs no sponsor", () => {
     expect(ruledOut("Bengaluru, India", NO_VISA)).toBe(false);
   });
