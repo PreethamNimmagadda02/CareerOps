@@ -243,7 +243,7 @@ export async function cancelBackgroundJobs(userId: string): Promise<number> {
 
 /**
  * A running job whose worker checked in this recently can still write. Workers check
- * in every 2 s (WORKER_HEARTBEAT_MS), so a run quiet this long has lost its worker.
+ * in every 2 s (`HEARTBEAT_MS` in the worker), so a run quiet this long has lost its worker.
  */
 export const LIVE_HEARTBEAT_MS = 30_000;
 

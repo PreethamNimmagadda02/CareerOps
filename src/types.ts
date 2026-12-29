@@ -67,12 +67,6 @@ export interface RelevantJob extends Job {
   locationMatch?: LocationMatch;
 }
 
-export interface FailureInfo {
-  company: string;
-  method: string;
-  error: string;
-}
-
 /** An application row from the Postgres `Application` table. */
 export interface ApplicationRow {
   /** UUID primary key (`Application.id`). */

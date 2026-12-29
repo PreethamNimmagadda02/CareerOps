@@ -36,10 +36,6 @@ docker compose up -d minio minio-init
 open http://localhost:9001  # UI check
 ```
 
-### Profiles Are Empty After Upgrading
-
-They were in DynamoDB before and need copying once. See [Moving from DynamoDB](../storage/profiles-and-cvs.md#moving-from-dynamodb).
-
 ## Scan Issues
 
 ### Scan Is Blocked: Job Preferences Are Missing

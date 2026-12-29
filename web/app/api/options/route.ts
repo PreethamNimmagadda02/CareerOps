@@ -68,8 +68,8 @@ async function find(
     const remote = findOptions([REMOTE], text).map(({ value }) => ({ value }));
     return [...remote, ...findPlaces(text, { near, homes: true })].slice(0, MAX_SHOWN);
   }
-  if (list === "titles") return titleOptions(text, await listedTitles());
-  if (list === "avoid") return avoidOptions(text, await listedTitles());
+  if (list === "titles") return titleOptions(text, listedTitles());
+  if (list === "avoid") return avoidOptions(text, listedTitles());
   if (list === "zones") return findZones(text, near);
   if (list === "skills") return searchSkills(text, readSkillGroup(group), like);
   if (!isListName(list)) return null;

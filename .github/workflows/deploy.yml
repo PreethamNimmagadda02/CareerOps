@@ -106,12 +106,6 @@ jobs:
           echo "Migration exit code: $EXIT_CODE"
           [ "$EXIT_CODE" = "0" ] || exit 1
 
-      # Profiles and CVs lived in DynamoDB before. The new version reads only
-      # Postgres, so it must not start until they are there. Temporary: see
-      # "Dropping the DynamoDB tables" in deploy/AWS_DEPLOY.md.
-      - name: Copy profiles and CVs from DynamoDB
-        run: deploy/copy-from-dynamodb.sh
-
   # ─────────────────────────────────────────────────────────────────────────────
   # Job 3: Update ECS services (rolling deployment)
   # ─────────────────────────────────────────────────────────────────────────────
@@ -154,10 +148,6 @@ jobs:
           aws ecs wait services-stable \
             --cluster $APP_NAME \
             --services $APP_NAME-app
-
-      # The old version kept saving to DynamoDB until just now.
-      - name: Copy what was saved during the switch
-        run: deploy/copy-from-dynamodb.sh
 
       - name: Print app URL
         run: |

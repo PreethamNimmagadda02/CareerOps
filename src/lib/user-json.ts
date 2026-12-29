@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "./db.js";
 
 /** The tables that hold one record per user. */
-export type UserTable = "UserProfile" | "UserCv";
+type UserTable = "UserProfile" | "UserCv";
 
 /**
  * `value` as JSON text that Postgres takes. Its jsonb refuses two things a string can hold: NUL,

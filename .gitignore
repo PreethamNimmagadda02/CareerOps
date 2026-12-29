@@ -24,7 +24,6 @@ config/profile.yml
 modes/_profile.md
 cv.md
 article-digest.md
-interview-prep/story-bank.md
 *.pdf
 output/*.md
 apply-sarvam.mjs

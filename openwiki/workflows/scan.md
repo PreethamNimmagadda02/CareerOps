@@ -46,9 +46,7 @@ Same as above, but also uses Playwright to scrape companies without structured A
 ```bash
 npm run scan -- \
   --compact              # Compact logging (fewer details)
-  --verbose              # Verbose logging (more details)
   --fallback             # Use browser fallback
-  --concurrency 12       # Max parallel API calls (default 12)
   --browser-concurrency 8 # Max parallel browser instances (default 8)
 ```
 
@@ -218,7 +216,7 @@ The browser reads the `careersUrl` and extracts all visible job listings. It's s
 - **Bottleneck:** API rate limits (if any)
 
 ```bash
-npm run scan -- --concurrency 24  # More parallel calls
+npm run scan:portals -- --concurrency 24  # More parallel calls
 ```
 
 ### Browser Scanning (Fallback)
@@ -234,7 +232,7 @@ npm run scan:fallback -- --browser-concurrency 4  # Fewer browsers
 You can combine both limits:
 
 ```bash
-npm run scan:fallback -- --concurrency 12 --browser-concurrency 6
+npm run scan:portals -- --concurrency 12 --browser-concurrency 6
 ```
 
 ## Scan Result Summary

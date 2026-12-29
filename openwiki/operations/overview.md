@@ -65,7 +65,7 @@ Portal health check:
 
 ## Profiles and CVs
 
-They are in Postgres, so the Postgres backup below holds them too. See [Profiles and CVs](../storage/profiles-and-cvs.md) for the commands and for moving from DynamoDB.
+They are in Postgres, so the Postgres backup below holds them too. See [Profiles and CVs](../storage/profiles-and-cvs.md) for how they are stored.
 
 ## Troubleshooting
 

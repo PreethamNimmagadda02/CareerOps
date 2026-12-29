@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Today's listings come from the shared cache; here it holds two titles.
-vi.mock("../web/lib/kv.ts", () => ({
-  cacheGetJSON: vi.fn(async () => ["Développeur Backend", "Backend Engineer"]),
-  cacheSetJSON: vi.fn(),
+vi.mock("../web/lib/listed-titles.ts", () => ({
+  listedTitles: () => ["Développeur Backend", "Backend Engineer"],
 }));
 
 import { GET } from "../web/app/api/options/route.ts";

@@ -4,18 +4,11 @@
  * board wrote them in.
  */
 
+import { decodeEntities } from "../../src/lib/html-text";
+
 /** Shortest and longest title worth suggesting, in characters. */
 const MIN_TITLE_LENGTH = 3;
 const MAX_TITLE_LENGTH = 70;
-
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"');
-}
 
 /**
  * Clean a raw job-title string from either source into a plain, presentable

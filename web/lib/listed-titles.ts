@@ -2,15 +2,13 @@
  * Job titles from today's listings on two free public job boards: We Work Remotely (ten RSS feeds)
  * and RemoteOK (one JSON feed). `/api/options` adds them to its own list of titles.
  *
- * Reading them takes seconds, so nobody waits: a request gets what the shared cache holds, and
- * starts a refresh when that is empty.
+ * Reading them takes seconds, so nobody waits: a request gets the titles this process holds, and
+ * starts a refresh when they are missing or old.
  */
 import { cleanTitle, isUsableTitle } from "./job-titles";
-import { cacheGetJSON, cacheSetJSON } from "./kv";
 
 const UA = "CareerOps/1.0 (job-search dashboard; contact@careerops.dev)";
-const CACHE_TTL_SEC = 6 * 60 * 60; // 6 hours
-const CACHE_KEY = "job-titles:v2";
+const KEEP_MS = 6 * 60 * 60 * 1000;
 const RETRY_MS = 10 * 60 * 1000;
 
 const WWR_CATEGORIES = [
@@ -60,19 +58,22 @@ async function fetchTitles(): Promise<string[]> {
   return [...new Set(raw.map(cleanTitle).filter(isUsableTitle))];
 }
 
-// One refresh at a time on this node, and none for a while after one: a board that is down isn't
-// asked again at every letter typed.
-let refreshed = 0;
+let titles: string[] = [];
+let refreshAt = 0;
 
 /** The titles listed today, as far as they are known now; never waits for the job boards. */
-export async function listedTitles(): Promise<string[]> {
-  const cached = await cacheGetJSON<string[]>(CACHE_KEY);
-  if (cached && cached.length > 0) return cached;
-  if (Date.now() - refreshed > RETRY_MS) {
-    refreshed = Date.now();
+export function listedTitles(): string[] {
+  if (Date.now() >= refreshAt) {
+    // One refresh at a time, and none for a while after one: a board that is down isn't asked again
+    // at every letter typed.
+    refreshAt = Date.now() + RETRY_MS;
     void fetchTitles()
-      .then((titles) => (titles.length > 0 ? cacheSetJSON(CACHE_KEY, titles, CACHE_TTL_SEC) : null))
+      .then((found) => {
+        if (found.length === 0) return;
+        titles = found;
+        refreshAt = Date.now() + KEEP_MS;
+      })
       .catch((err) => console.warn("[listed-titles] fetch failed:", (err as Error).message));
   }
-  return [];
+  return titles;
 }

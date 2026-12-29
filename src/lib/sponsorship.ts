@@ -56,16 +56,6 @@ function latinKey(lower: string): string {
   return tokens.length > 0 ? tokens.join(" ") : words;
 }
 
-/**
- * The key rows were saved under before keys were folded: NFKC and lower case,
- * then only a-z0-9, so accented letters were lost ("Société Générale" →
- * "soci t g n rale") and other scripts gave "". `sponsorHistoryFor` still
- * looks rows up by it, so stored data needs no backfill.
- */
-function legacyEmployerKey(name: string): string {
-  return latinKey(name.normalize("NFKC").toLowerCase());
-}
-
 /** Scripts whose legal forms are often written glued to the name ("株式会社メルカリ"). */
 const GLUED_FORM_SCRIPT = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u;
 const LETTER_OR_DIGIT = /[\p{L}\p{M}\p{N}]/u;
@@ -546,17 +536,13 @@ export interface SponsorHistory {
 /**
  * Each company's newest year in `country`'s rows only, keyed by the company
  * string given. A company is matched through its portal's legal `employerName`
- * when that is set, else through its own name, by its `employerKey` or, in a
- * US lookup, by the key rows were saved under before keys were folded (one
- * query for both; every such row is USCIS H-1B data). Outside the US the
- * company's own name is tried as well: the portal's legal name is the US
- * employer's ("Amazon.com Services LLC"), which another country's list
+ * when that is set, else through its own name, by its `employerKey`. Outside
+ * the US the company's own name is tried as well: the portal's legal name is
+ * the US employer's ("Amazon.com Services LLC"), which another country's list
  * needn't use. Companies with no row in that country, and names that
- * normalise to nothing, get no entry. The newest year wins across the keys.
- * On the same year, the legal name's row wins over the own name's, and
- * today's key over the old key's, whatever order the rows come in; then,
- * within one key, the row first in the query's order (source in alphabetical
- * order).
+ * normalise to nothing, get no entry. The newest year wins across the keys. On
+ * the same year, the legal name's row wins over the own name's; then, within
+ * one key, the row first in the query's order (source in alphabetical order).
  */
 export async function sponsorHistoryFor(
   companies: string[],
@@ -572,25 +558,18 @@ export async function sponsorHistoryFor(
   });
   const legalName = new Map(portals.map((p) => [p.name, p.employerName]));
 
-  // Each company's key, and the legacy key its rows may be stored under (the same for most names).
-  // Every row stored before keys were folded is USCIS H-1B data, so only a US lookup has legacy
-  // rows to find; elsewhere the old key ("lg" for "LG화학") would only meet another employer's row.
-  const withLegacy = country === USCIS_H1B.country;
-  // Each company's keys in the order a tie goes: the legal name, the own name, the legacy key.
+  // Each company's keys in the order a tie goes: the legal name, then the own name.
   const keysOf = new Map<string, string[]>();
   for (const company of unique) {
     const name = legalName.get(company) || company;
-    const own = withLegacy || name === company ? "" : employerKey(company);
-    const keys = [employerKey(name), own, withLegacy ? legacyEmployerKey(name) : ""];
-    if (keys.some((key) => key !== "")) keysOf.set(company, keys);
+    const names = country === USCIS_H1B.country ? [name] : [name, company];
+    const keys = names.map(employerKey).filter((key) => key !== "");
+    if (keys.length > 0) keysOf.set(company, keys);
   }
   if (keysOf.size === 0) return history;
 
-  // Every company's first key, then every second, then every third: today's keys before old ones.
-  const entries = [...keysOf.values()];
-  const lookup = [...new Set([0, 1, 2].flatMap((i) => entries.map((keys) => keys[i] ?? "")))];
   const rows = await db.employerSponsorship.findMany({
-    where: { country, employerKey: { in: lookup.filter((key) => key !== "") } },
+    where: { country, employerKey: { in: [...new Set([...keysOf.values()].flat())] } },
     orderBy: [{ fiscalYear: "desc" }, { source: "asc" }],
   });
   // The newest year per stored key, whatever order the rows arrive in; the first row wins a tie.
@@ -601,11 +580,10 @@ export async function sponsorHistoryFor(
   }
 
   for (const [company, keys] of keysOf) {
-    // The newest of the keys' rows. On the same year the earlier key wins, whatever order the rows
-    // came in: a re-import writes under today's key, and the old key's row is the stale one.
+    // The newest of the keys' rows. On the same year the earlier key wins.
     let row: (typeof rows)[number] | undefined;
     for (const key of keys) {
-      const found = key === "" ? undefined : latest.get(key);
+      const found = latest.get(key);
       if (found && (!row || found.fiscalYear > row.fiscalYear)) row = found;
     }
     if (!row) continue;
