@@ -6,6 +6,7 @@ import { db } from "./db.js";
 import type { PayPeriod } from "./money.js";
 import { withoutRetiredSettings } from "./retired-settings.js";
 import { fromRow, saveUserJson } from "./user-json.js";
+import type { WorkSetup } from "./work-setups.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -100,6 +101,8 @@ export interface MatchingPrefs {
   remote_ok: boolean;
   /** Only remote roles are: an on-site or hybrid job in a listed place doesn't count. */
   remote_only?: boolean;
+  /** How the user wants to work; missing, every way is welcome. Read it with `setupsOf`. */
+  work_setups?: WorkSetup[];
   /**
    * Countries where the candidate is eligible to work. No longer asked: `work_countries` and the
    * visa status say it. A list saved before then counts only while those name no country

@@ -34,6 +34,7 @@ import {
   titleLanguages,
   titleText,
 } from "./title-words.js";
+import { setupsOf, statedThere, WORK_SETUPS, type WorkSetup } from "./work-setups.js";
 import { EXCLUSION_WORDS, HYPHENATED_WORK_WORDS } from "./world-words.js";
 
 /**
@@ -659,6 +660,7 @@ export function normalizeMatchingPrefs(prefs: Partial<MatchingPrefs> | undefined
     preferred_locations: prefs?.preferred_locations ?? [],
     remote_ok: prefs?.remote_ok ?? true,
     ...(prefs?.remote_only ? { remote_only: true } : {}),
+    ...(prefs?.work_setups ? { work_setups: setupsOf(prefs) } : {}),
     visa_status: prefs?.visa_status,
     eligible_locations: prefs?.eligible_locations ?? [],
   };
@@ -832,7 +834,7 @@ function namesCountryIn(token: string, countries: WorkCountries): boolean {
 
 /**
  * Determine location eligibility from a location string, based on the user's
- * preferred locations, remote preference, and (for country-restricted remote
+ * preferred locations, work setups (`fitsSetups`), and (for country-restricted remote
  * roles) the countries the user is eligible to work in without a visa.
  *
  * A job location is read by `placeInfo` (any language, any script) and
@@ -846,7 +848,7 @@ function namesCountryIn(token: string, countries: WorkCountries): boolean {
  *
  * Remote roles come in two flavors:
  *   - Worldwide remote (e.g. "Remote", "Remote, Worldwide") — always eligible
- *     when the user allows remote roles, since no work visa is required.
+ *     when the user wants remote work, since no work visa is required.
  *   - Country-restricted remote (e.g. "Remote (US)", "Remote - India only")
  *     — only eligible when one of the restricted countries is one of the
  *     user's preferred or eligible-to-work-in locations, since otherwise the
@@ -855,10 +857,7 @@ function namesCountryIn(token: string, countries: WorkCountries): boolean {
 export function locationMatch(location: string | undefined, prefs: MatchingPrefs): LocationMatch {
   const text = String(location || "");
   const match = placeMatch(text, prefs);
-  const wanted = prefs.remote_only
-    ? doneRemotely(text, match, prefs)
-    : prefs.remote_ok || !match.remote || doneThere(text, prefs);
-  return wanted ? match : { ...match, eligible: false, preferred: false };
+  return fitsSetups(text, match, prefs) ? match : { ...match, eligible: false, preferred: false };
 }
 
 /** The places a location lists, one by one: "Berlin; Remote - Germany". */
@@ -866,30 +865,58 @@ function placesListed(location: string): string[] {
   return location.split(/[;|•\n]|\s\/\s|\s+or\s+/i).filter((place) => place.trim() !== "");
 }
 
-/** Marks of a job that is at least partly on site, beside the word "remote". */
-const PARTLY_THERE =
-  /\b(?:hybrid|on[- ]?site|in[- ](?:office|person)|office[- ]based|remote[- ](?:friendly|possible|optional|option)|flexible)\b/i;
+/** Marks of a remote job that can also be done from the office. */
+const REMOTE_TOO = /\bremote[- ](?:friendly|possible|optional|option)\b/i;
+const FLEXIBLE = /\bflexible\b/i;
+/** A place that states no setup: boards mark remote jobs, so it isn't one of those. */
+const THERE: readonly WorkSetup[] = ["hybrid", "on_site"];
 
-/** For a user who wants no remote work: one of the user's places is listed as more than "remote". */
-function doneThere(location: string, prefs: MatchingPrefs): boolean {
-  return placesListed(location).some((place) => {
-    const { preferred, remote } = placeMatch(place, prefs);
-    return preferred && (!remote || PARTLY_THERE.test(place));
-  });
+/**
+ * The setups one place of a job may be worked in. A whole country and nothing else may be any:
+ * boards list remote jobs that way too.
+ */
+export function placeSetups(place: string): readonly WorkSetup[] {
+  const stated = statedThere(place);
+  if (stated !== null) return [stated];
+  const { remote } = placeInfo(place);
+  if (REMOTE_TOO.test(place) || (remote && FLEXIBLE.test(place))) return WORK_SETUPS;
+  if (remote) return ["remote"];
+  return listedCountry(place) !== null ? WORK_SETUPS : THERE;
+}
+
+/** True when every place of a job is one that may be hybrid or on site, and doesn't say which. */
+export function setupUnstated(location: string): boolean {
+  const places = placesListed(location);
+  return places.length > 0 && places.every((place) => placeSetups(place) === THERE);
 }
 
 /**
- * For a user who wants only remote work: the job says it is remote. One listed as a whole country
- * stays, since boards list remote jobs that way too; one in a city, or a hybrid one, doesn't.
+ * True when the job can be worked in one of the user's setups. Its text is read as a whole where
+ * it can be, and place by place only where that decides something: "London; United Kingdom" is one
+ * job in the UK, but "Berlin (Hybrid); Munich (On-site)" is on site in Munich alone.
  */
-function doneRemotely(location: string, match: LocationMatch, prefs: MatchingPrefs): boolean {
-  if (/\bhybrid\b/i.test(location)) {
-    return placesListed(location).some((place) => {
-      const { eligible, remote } = placeMatch(place, prefs);
-      return eligible && remote && !/\bhybrid\b/i.test(place);
-    });
+function fitsSetups(text: string, match: LocationMatch, prefs: MatchingPrefs): boolean {
+  const setups = setupsOf(prefs);
+  if (setups.length === WORK_SETUPS.length) return true;
+  const stated = statedThere(text) !== null;
+  const places = placesListed(text);
+  if (setups.includes("remote")) {
+    const remote = stated
+      ? places.some((place) => {
+          const read = placeMatch(place, prefs);
+          return read.eligible && read.remote && placeSetups(place).includes("remote");
+        })
+      : match.remote || places.some((place) => listedCountry(place) !== null);
+    if (remote) return true;
   }
-  return match.remote || placesListed(location).some((place) => listedCountry(place) !== null);
+  const there: readonly WorkSetup[] = setups.filter((setup) => setup !== "remote");
+  if (there.length === 0) return false;
+  if (!match.remote && (there.length === THERE.length || !stated)) return true;
+  return places.some(
+    (place) =>
+      placeMatch(place, prefs).preferred &&
+      placeSetups(place).some((setup) => there.includes(setup)),
+  );
 }
 
 function placeMatch(text: string, prefs: MatchingPrefs): LocationMatch {
@@ -917,7 +944,7 @@ function placeMatch(text: string, prefs: MatchingPrefs): LocationMatch {
     holdsEntry(place, preferredPlaces);
   const remote = job.remote;
   if (preferred) return { eligible: true, preferred, remote };
-  if (!prefs.remote_ok || !remote) return { eligible: false, preferred, remote };
+  if (!remote || !setupsOf(prefs).includes("remote")) return { eligible: false, preferred, remote };
 
   // "Can work there" = a preferred OR an eligible location, or the country of one ("San
   // Francisco" can work in the US). Worldwide remote (no restriction) needs no visa;
