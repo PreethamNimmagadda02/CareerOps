@@ -11,7 +11,7 @@
     "worker": "tsx src/worker/index.ts",
     "worker:prod": "node dist/worker/index.js",
     "scan:portals": "tsx src/cli/scan-portals.ts --fallback --concurrency 12 --browser-concurrency 8",
-    "scan:portals:prod": "node dist/cli/scan-portals.js --fallback --concurrency 12 --browser-concurrency 8",
+    "scan:portals:prod": "node dist/cli/scan-portals.js --fallback --concurrency 12 --browser-concurrency 4 --jd-concurrency 4",
     "scan": "tsx src/cli/scan.ts --compact --concurrency 12",
     "scan:fallback": "tsx src/cli/scan.ts --compact --fallback --concurrency 12 --browser-concurrency 8",
     "evaluate": "tsx src/cli/evaluate.ts --limit 5 --concurrency 8",

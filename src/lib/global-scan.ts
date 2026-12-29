@@ -70,6 +70,34 @@ export interface GlobalScanStats {
  */
 const PAGE_RETRY_MS = 7 * 86_400_000;
 
+/** A browser that leaves pictures out: only text and links are read, and pictures take the most work. */
+const launchBrowser = (): Promise<Browser> =>
+  chromium.launch({ headless: true, args: ["--blink-settings=imagesEnabled=false"] });
+
+/** Workday's robot check turned the request away. It does the same to the board's page. */
+const refused = (r: ScanResult): boolean => r.method === "workday" && r.status === 429;
+
+/** Boards that failed are asked again this many at a time: some fail because they get too much at once. */
+const SECOND_READS_AT_ONCE = 3;
+
+/**
+ * Read the boards through their APIs, and once more, a few at a time, the ones that failed. Not
+ * the ones that aren't there (404, 410), or that `refused`.
+ */
+async function readBoards(companies: Company[], concurrency: number): Promise<ScanResult[]> {
+  const results = await mapLimit(companies, concurrency, (c) => scanCompany(c));
+  const again = results.filter(
+    (r) => r.error && r.status !== 404 && r.status !== 410 && !refused(r),
+  );
+  const second = new Map(
+    (await mapLimit(again, SECOND_READS_AT_ONCE, (r) => scanCompany(r.company))).map((r) => [
+      r.company,
+      r,
+    ]),
+  );
+  return results.map((r) => second.get(r.company) ?? r);
+}
+
 /** The scrape failed, or found only menu links: the page's job list hadn't loaded. */
 function listMissing(result: ScanResult): boolean {
   return Boolean(result.error) || (result.method === "browser" && !result.jobs.some(looksLikeJob));
@@ -130,24 +158,32 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     `🌐 Global scan — ${companies.length} portals (${structured.length} structured, ${browserable.length} browser-only)`,
   );
 
-  const results = await mapLimit(structured, concurrency, (c) => scanCompany(c));
-  const structuredOk = results.filter((r) => !r.error).length;
-
+  // The boards wait for the network and the pages for the processor, so they are read side by side.
+  const reading = readBoards(structured, concurrency);
+  let results: ScanResult[];
   let browserResults: ScanResult[] = [];
   if (opts.useFallback) {
-    const fallback = [...browserable, ...results.filter((r) => r.error).map((r) => r.company)];
-    if (fallback.length) {
-      const browser = await chromium.launch({ headless: true });
-      try {
-        browserResults = await mapLimit(fallback, browserConcurrency, (c) =>
-          scanCompanyBrowser(browser, c),
-        );
-        browserResults = await readAgain(browser, browserResults, new Set(browserable));
-      } finally {
-        await browser.close();
+    let launched: Promise<Browser> | undefined;
+    const openPages = async (pages: Company[]): Promise<ScanResult[]> => {
+      if (pages.length === 0) return [];
+      const browser = await (launched ??= launchBrowser());
+      return mapLimit(pages, browserConcurrency, (c) => scanCompanyBrowser(browser, c));
+    };
+    try {
+      const [boards, pages] = await Promise.all([reading, openPages(browserable)]);
+      results = boards;
+      const failed = boards.filter((r) => r.error && !refused(r)).map((r) => r.company);
+      browserResults = [...pages, ...(await openPages(failed))];
+      if (launched) {
+        browserResults = await readAgain(await launched, browserResults, new Set(browserable));
       }
+    } finally {
+      await (await launched)?.close();
     }
+  } else {
+    results = await reading;
   }
+  const structuredOk = results.filter((r) => !r.error).length;
 
   const all = [...results, ...browserResults];
   const jobs: Job[] = all.flatMap((r) => r.jobs);
@@ -205,7 +241,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
       );
       if (toFetch.length) {
         const jdConcurrency = opts.jdConcurrency ?? 6;
-        const browser = await chromium.launch({ headless: true });
+        const browser = await launchBrowser();
         try {
           await mapLimit(toFetch, jdConcurrency, async (posting) => {
             // From the posting's board when it gives the text, else from the job's page.

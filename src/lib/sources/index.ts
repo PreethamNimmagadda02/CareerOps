@@ -1,6 +1,7 @@
 import type { BoardType, Company, ScanResult } from "../../types.js";
 import { ashby } from "./ashby.js";
 import { fetchGreenhouseJobs, greenhouse } from "./greenhouse.js";
+import { HttpError } from "./http.js";
 import { lever } from "./lever.js";
 import { personio } from "./personio.js";
 import { recruitee } from "./recruitee.js";
@@ -48,7 +49,13 @@ async function settle(
     // An error is never empty: an empty one would read as a full read of no jobs, and put the
     // company on the retire list.
     const message = err instanceof Error ? err.message : String(err);
-    return { company, method, jobs: [], error: message || "board read failed" };
+    return {
+      company,
+      method,
+      jobs: [],
+      error: message || "board read failed",
+      ...(err instanceof HttpError && { status: err.status }),
+    };
   }
 }
 

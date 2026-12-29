@@ -1,14 +1,17 @@
 import type { Job } from "../../types.js";
 import { placeInfo } from "../geo/places.js";
 import { SUBDIVISIONS } from "../geo/subdivisions.js";
+import { htmlToText } from "../html-text.js";
 import { fetchJson } from "./http.js";
 import {
   arr,
   boardLocation,
   countryCodeOf,
+  describedJob,
   isSafeBoardKey,
   joinDistinct,
   parsePublishDate,
+  plainText,
   postingReader,
   rec,
   slugMatch,
@@ -135,4 +138,40 @@ function toJob(item: unknown, id: string, company: string, source: string): Job 
     source,
     postedAt: parsePublishDate(posting.releasedDate),
   };
+}
+
+/** The address a board's jobs are read from, as `apiUrl` makes it, and a job's link, as `toJob` does. */
+const BOARD_API = /^https:\/\/api\.smartrecruiters\.com\/v1\/companies\/([^/?#]+)\/postings$/;
+const JOB_LINK = /^https:\/\/jobs\.smartrecruiters\.com\/([^/?#]+)\/([^/?#]+)$/;
+
+/** The parts of a job's text, in the order they matter: a long text is cut at its end. */
+const SECTIONS = [
+  "jobDescription",
+  "qualifications",
+  "additionalInformation",
+  "companyDescription",
+];
+
+/**
+ * One job's description from SmartRecruiters: title, place, then text. It is one small request,
+ * where the job's page has to be opened in a browser.
+ *
+ * Null when `source` isn't a SmartRecruiters board, `jobUrl` isn't a job on it, or it has no text.
+ * Throws what `fetchJson` throws: a job that was taken down answers 404.
+ */
+export async function fetchSmartRecruitersDescription(
+  source: string,
+  jobUrl: string,
+): Promise<string | null> {
+  const board = BOARD_API.exec(source)?.[1];
+  const link = JOB_LINK.exec(jobUrl);
+  if (board === undefined || link === null || link[1] !== board) return null;
+  const job = rec(await fetchJson(`${source}/${link[2]}`));
+  const sections = rec(rec(job.jobAd).sections);
+  const text = SECTIONS.flatMap((name) => {
+    const section = rec(sections[name]);
+    const body = htmlToText(plainText(section.text)).trim();
+    return body ? [[plainText(section.title), body].filter(Boolean).join("\n")] : [];
+  }).join("\n\n");
+  return describedJob(job.name, rec(job.location).fullLocation, text) ?? null;
 }

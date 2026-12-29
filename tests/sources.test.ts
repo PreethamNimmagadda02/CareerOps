@@ -125,7 +125,7 @@ describe("reading a board through its adapter", () => {
     source: "test",
   };
 
-  it("reports an adapter failure as the board's error, with no jobs", async () => {
+  it("reports an adapter failure as the board's error and status, with no jobs", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("down", { status: 503, statusText: "Service Unavailable" })),
@@ -136,6 +136,7 @@ describe("reading a board through its adapter", () => {
       method: "lever",
       jobs: [],
       error: "503 Service Unavailable: down",
+      status: 503,
     });
   });
 

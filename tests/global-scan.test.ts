@@ -337,3 +337,107 @@ describe("runGlobalScan: a careers page whose job list didn't load", () => {
     expect(scanCompanyBrowser).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("runGlobalScan: boards and careers pages", () => {
+  const board = (name: string) => ({ name, careers_url: `https://jobs.lever.co/${name}` });
+  const page = (name: string) => ({ name, careers_url: `https://${name}.test/careers` });
+  const job = (company: string) => ({
+    company,
+    title: "Engineer",
+    url: `https://jobs.test/${company}/1`,
+    location: "",
+    source: "",
+  });
+  const good = (company: { name: string }) => ({
+    company: company as never,
+    method: "lever" as const,
+    jobs: [job(company.name)],
+    error: "",
+  });
+  const failed = (company: { name: string }, method: "lever" | "workday", status?: number) => ({
+    company: company as never,
+    method,
+    jobs: [],
+    error: "failed",
+    ...(status !== undefined && { status }),
+  });
+  const scan = () => runGlobalScan({ useFallback: true, fetchJD: false });
+  const opened = () => vi.mocked(scanCompanyBrowser).mock.calls.map(([, c]) => c.name);
+  const asked = () => vi.mocked(scanCompany).mock.calls.map(([c]) => c.name);
+  const close = vi.fn();
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(hasStructuredApi).mockImplementation((c) => /lever/.test(c.careers_url ?? ""));
+    vi.mocked(chromium.launch).mockResolvedValue({ close } as never);
+    vi.mocked(companiesWithJobs).mockResolvedValue(new Set());
+    vi.mocked(upsertPostings).mockImplementation(async (jobs) => jobs.length);
+    vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
+    vi.mocked(refreshPostingTrust).mockRejectedValue(new Error("not needed here"));
+    vi.mocked(scanCompany).mockImplementation(async (c) => good(c));
+    vi.mocked(scanCompanyBrowser).mockImplementation(async (_b, c) => ({
+      ...good(c),
+      method: "browser",
+    }));
+  });
+
+  it("opens the careers pages while the boards are still being read", async () => {
+    vi.mocked(loadPortals).mockResolvedValue([board("slow"), page("acme")]);
+    let pageOpened = () => {};
+    const whenPageOpened = new Promise<void>((resolve) => (pageOpened = resolve));
+    // The board answers only once the page was opened: one after the other would never finish.
+    vi.mocked(scanCompany).mockImplementation(async (c) => {
+      await whenPageOpened;
+      return good(c);
+    });
+    vi.mocked(scanCompanyBrowser).mockImplementation(async (_b, c) => {
+      pageOpened();
+      return { ...good(c), method: "browser" };
+    });
+    const stats = await scan();
+    expect(stats).toMatchObject({ structuredOk: 1, fetched: 2, failed: 0 });
+    expect(chromium.launch).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks a failed board once more before it opens its page", async () => {
+    vi.mocked(loadPortals).mockResolvedValue(["busy", "down"].map(board));
+    vi.mocked(scanCompany)
+      .mockImplementationOnce(async (c) => failed(c, "lever", 429))
+      .mockImplementationOnce(async (c) => failed(c, "lever"))
+      .mockImplementation(async (c) => (c.name === "busy" ? good(c) : failed(c, "lever")));
+    const stats = await scan();
+    expect(asked().toSorted()).toEqual(["busy", "busy", "down", "down"]);
+    expect(opened()).toEqual(["down"]);
+    // Read in full the second time, so its missing jobs count as gone; "down" says nothing.
+    expect(vi.mocked(deactivatePostingsNotSeenSince).mock.calls[0]![1]).toEqual(["busy"]);
+    expect(stats).toMatchObject({ structuredOk: 1, failed: 1 });
+  });
+
+  it("doesn't ask a board that isn't there again, and opens its page", async () => {
+    vi.mocked(loadPortals).mockResolvedValue([board("moved")]);
+    vi.mocked(scanCompany).mockImplementation(async (c) => failed(c, "lever", 404));
+    await scan();
+    expect(asked()).toEqual(["moved"]);
+    expect(opened()).toEqual(["moved"]);
+  });
+
+  it("leaves a Workday board that refused alone: not asked again, no page opened", async () => {
+    vi.mocked(loadPortals).mockResolvedValue([board("refused")]);
+    vi.mocked(scanCompany).mockImplementation(async (c) => failed(c, "workday", 429));
+    const stats = await scan();
+    expect(asked()).toEqual(["refused"]);
+    expect(opened()).toEqual([]);
+    expect(chromium.launch).not.toHaveBeenCalled();
+    expect(vi.mocked(deactivatePostingsNotSeenSince).mock.calls[0]![1]).toEqual([]);
+    expect(stats.failed).toBe(1);
+  });
+
+  it("opens pages without their pictures", async () => {
+    vi.mocked(loadPortals).mockResolvedValue([page("acme")]);
+    await scan();
+    expect(vi.mocked(chromium.launch).mock.calls[0]![0]).toMatchObject({
+      args: ["--blink-settings=imagesEnabled=false"],
+    });
+  });
+});

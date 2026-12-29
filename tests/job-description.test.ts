@@ -44,6 +44,29 @@ describe("boardDescription", () => {
     expect(text).toMatch(/^Backend Engineer\n\nAbout the role: you will build payment services/);
   });
 
+  it.each([
+    [
+      "Workday",
+      "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers/jobs",
+      "https://acme.wd3.myworkdayjobs.com/Careers/job/Berlin/Engineer_JR1",
+      "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers/job/Berlin/Engineer_JR1",
+      { jobPostingInfo: { title: "Engineer", jobDescription: "<p>Build things.</p>" } },
+    ],
+    [
+      "SmartRecruiters",
+      "https://api.smartrecruiters.com/v1/companies/Acme/postings",
+      "https://jobs.smartrecruiters.com/Acme/7440",
+      "https://api.smartrecruiters.com/v1/companies/Acme/postings/7440",
+      {
+        name: "Engineer",
+        jobAd: { sections: { jobDescription: { text: "<p>Build things.</p>" } } },
+      },
+    ],
+  ])("gives a %s posting's text from its board", async (_board, source, url, api, body) => {
+    routeFetch({ [api]: { body } });
+    expect(await boardDescription({ url, source })).toBe("Engineer\n\nBuild things.");
+  });
+
   it("cuts the text to what a prompt takes", async () => {
     const long = `&lt;p&gt;${"x".repeat(9000)}&lt;/p&gt;`;
     routeFetch({ [JOB_API]: { body: { title: "Backend Engineer", content: long } } });

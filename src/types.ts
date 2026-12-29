@@ -45,6 +45,8 @@ export interface ScanResult {
   error: string;
   /** false when the board had more jobs than one scan reads; such a read never proves a posting is gone. Absent = read in full. */
   complete?: boolean;
+  /** The HTTP status a failed board answered with, when it answered. */
+  status?: number;
 }
 
 export interface EngineeringMatch {
