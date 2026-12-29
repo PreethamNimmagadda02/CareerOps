@@ -1,6 +1,16 @@
 import type { Job } from "../../types.js";
+import { htmlToText } from "../html-text.js";
 import { fetchJson } from "./http.js";
-import { boardLocation, isSafeBoardKey, postingReader, rec, safeDecode, str } from "./shared.js";
+import {
+  boardLocation,
+  describedJob,
+  isSafeBoardKey,
+  plainText,
+  postingReader,
+  rec,
+  safeDecode,
+  str,
+} from "./shared.js";
 import type { JobSource } from "./types.js";
 
 /** Postings asked for in one request, and so the step between two pages. */
@@ -162,4 +172,30 @@ function toJob(item: unknown, siteUrl: string, company: string, source: string, 
     source,
     postedAt: workdayPostedOn(posting.postedOn, now),
   };
+}
+
+/** The address a board's jobs are read from, as `apiUrl` makes it. */
+const BOARD_API =
+  /^https:\/\/([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com\/wday\/cxs\/\1\/([\w-]+)\/jobs$/;
+
+/**
+ * One job's description from Workday: title, place, then text. It is one small request, where the
+ * job's page is a whole app to load.
+ *
+ * Null when `source` isn't a Workday board, `jobUrl` isn't a job on it, or it has no text. Throws
+ * what `fetchJson` throws: a job that was taken down answers 404.
+ */
+export async function fetchWorkdayDescription(
+  source: string,
+  jobUrl: string,
+): Promise<string | null> {
+  const board = BOARD_API.exec(source);
+  if (board === null) return null;
+  const [, tenant, dataCenter, site] = board;
+  const siteUrl = `https://${tenant}.${dataCenter}.myworkdayjobs.com/${site}`;
+  const path = jobUrl.startsWith(`${siteUrl}/`) ? plainPath(jobUrl.slice(siteUrl.length)) : null;
+  if (path === null) return null;
+  const answer = rec(await fetchJson(`${source.slice(0, -"/jobs".length)}${path}`));
+  const job = rec(answer.jobPostingInfo);
+  return describedJob(job.title, job.location, htmlToText(plainText(job.jobDescription))) ?? null;
 }

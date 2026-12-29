@@ -5,6 +5,7 @@ import { SOURCES, boardFor } from "../src/lib/sources/index.js";
 import {
   WORKDAY_MAX_PAGES,
   WORKDAY_PAGE_SIZE,
+  fetchWorkdayDescription,
   workday,
   workdayLocation,
   workdayPostedOn,
@@ -147,6 +148,11 @@ describe("Workday boards", () => {
 });
 
 describe("reading a Workday board", () => {
+  it("says with which status the board refused", async () => {
+    routeFetch({ [API]: { status: 429, body: "<!DOCTYPE html>" } });
+    expect(await scanCompany(company)).toMatchObject({ method: "workday", jobs: [], status: 429 });
+  });
+
   it("posts Workday's job search and reads each posting", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
@@ -483,6 +489,52 @@ describe("reading a Workday board", () => {
     expect(r.error).not.toBe("");
     expect(r.jobs).toEqual([]);
     expect(mock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a job's description from its Workday board", () => {
+  const JOB = `${SITE}/job/Berlin/Engineer-1_JR1`;
+  const JOB_API =
+    "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/AcmeCareers/job/Berlin/Engineer-1_JR1";
+
+  it("asks for the one job, and gives its title, place and text", async () => {
+    const mock = routeFetch({
+      [JOB_API]: {
+        body: {
+          jobPostingInfo: {
+            title: "Engineer 1",
+            location: "Berlin",
+            jobDescription:
+              "<p>Build <b>payment</b> services.</p><ul><li>Five years of Go</li></ul>",
+          },
+        },
+      },
+    });
+    const text = await fetchWorkdayDescription(API, JOB);
+    expect(text).toMatch(/^Engineer 1\nBerlin\n\nBuild payment services\./);
+    expect(text).toContain("Five years of Go");
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect((mock.mock.calls[0]![1] as RequestInit).method).toBeUndefined();
+  });
+
+  it("is null when Workday gives no text", async () => {
+    routeFetch({ [JOB_API]: { body: { jobPostingInfo: { title: "Engineer 1" } } } });
+    expect(await fetchWorkdayDescription(API, JOB)).toBeNull();
+  });
+
+  it.each([
+    ["another board's address", "https://api.lever.co/v0/postings/acme?mode=json", JOB],
+    ["a job on another host", API, "https://evil.test/AcmeCareers/job/Berlin/Engineer-1_JR1"],
+    [
+      "a job on another site of the same host",
+      API,
+      JOB.replace("AcmeCareers", "AcmeCareersInternal"),
+    ],
+    ["a link that isn't a job's", API, SITE],
+  ])("is null, and asks nothing, for %s", async (_what, source, url) => {
+    const mock = routeFetch({});
+    expect(await fetchWorkdayDescription(source, url)).toBeNull();
+    expect(mock).not.toHaveBeenCalled();
   });
 });
 

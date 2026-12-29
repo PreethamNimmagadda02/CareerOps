@@ -14,6 +14,8 @@ import {
   fetchGreenhouseBoardDescriptions,
   fetchGreenhouseDescription,
 } from "./sources/greenhouse.js";
+import { fetchSmartRecruitersDescription } from "./sources/smartrecruiters.js";
+import { fetchWorkdayDescription } from "./sources/workday.js";
 import type { Job } from "../types.js";
 
 /** What of a posting says where its description can be read. */
@@ -25,13 +27,18 @@ export interface DescribedPosting {
 
 /**
  * The description from the posting's board, without opening its page, cut to what a prompt takes.
- * Null when the posting didn't come from a board that gives one (Greenhouse is the one that is
- * asked), the board has no text for it, or the request failed: the page is then the way to read it.
+ * Null when the posting didn't come from a board that gives one (Greenhouse, SmartRecruiters
+ * and Workday are asked), the board has no text for it, or the request failed: the page is then the
+ * way to read it.
  */
 export async function boardDescription(posting: DescribedPosting): Promise<string | null> {
-  if (!posting.source) return null;
+  const { source, url } = posting;
+  if (!source) return null;
   try {
-    const text = await fetchGreenhouseDescription(posting.source, posting.url);
+    const text =
+      (await fetchGreenhouseDescription(source, url)) ??
+      (await fetchSmartRecruitersDescription(source, url)) ??
+      (await fetchWorkdayDescription(source, url));
     return text === null ? null : text.slice(0, MAX_JD_CHARS);
   } catch {
     return null;

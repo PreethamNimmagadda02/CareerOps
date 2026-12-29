@@ -6,6 +6,7 @@ import { companiesSafeToRetire, scanCompany } from "../src/lib/scanner.js";
 import { SOURCES, boardFor } from "../src/lib/sources/index.js";
 import { isSafeBoardKey } from "../src/lib/sources/shared.js";
 import {
+  fetchSmartRecruitersDescription,
   SMARTRECRUITERS_MAX_PAGES,
   SMARTRECRUITERS_PAGE_SIZE,
   smartrecruiters,
@@ -801,5 +802,56 @@ describe("a body of the wrong shape is an error, not an empty board", () => {
     expect(r.jobs).toEqual([]);
     expect(mock).toHaveBeenCalledTimes(1);
     expect(companiesSafeToRetire([r], [])).toEqual([]);
+  });
+});
+
+describe("a job's description from its SmartRecruiters board", () => {
+  const BOARD = "https://api.smartrecruiters.com/v1/companies/Acme/postings";
+  const JOB = "https://jobs.smartrecruiters.com/Acme/744000169197589";
+  const JOB_API = `${BOARD}/744000169197589`;
+  const section = (title: string, text: string) => ({ title, text });
+
+  it("asks for the one job; what the job is comes first, the company last", async () => {
+    const mock = routeFetch({
+      [JOB_API]: {
+        body: {
+          name: "Buyer",
+          location: { fullLocation: "Shanghai, China" },
+          jobAd: {
+            sections: {
+              companyDescription: section("Company Description", "<p>We make tools.</p>"),
+              jobDescription: section("Job Description", "<ul><li>Buy chips</li></ul>"),
+              qualifications: section("Qualifications", "<p>Five years of buying</p>"),
+              additionalInformation: section("Additional Information", ""),
+            },
+          },
+        },
+      },
+    });
+    const text = (await fetchSmartRecruitersDescription(BOARD, JOB))!;
+    expect(text).toMatch(/^Buyer\nShanghai, China\n\nJob Description\n/);
+    const order = ["Buy chips", "Qualifications", "Five years of buying", "We make tools."];
+    expect(order.map((part) => text.indexOf(part))).toEqual(
+      order.map((part) => text.indexOf(part)).toSorted((a, b) => a - b),
+    );
+    expect(text).toContain("We make tools.");
+    expect(text).not.toContain("Additional Information");
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  it("is null when the board gives no text", async () => {
+    routeFetch({ [JOB_API]: { body: { name: "Buyer", jobAd: { sections: {} } } } });
+    expect(await fetchSmartRecruitersDescription(BOARD, JOB)).toBeNull();
+  });
+
+  it.each([
+    ["another board's address", "https://api.lever.co/v0/postings/acme?mode=json", JOB],
+    ["another company's job", BOARD, "https://jobs.smartrecruiters.com/Other/744000169197589"],
+    ["a job on another host", BOARD, "https://evil.test/Acme/744000169197589"],
+    ["a link with more in it than a job's id", BOARD, `${JOB}/../../x?y=1`],
+  ])("is null, and asks nothing, for %s", async (_what, source, url) => {
+    const mock = routeFetch({});
+    expect(await fetchSmartRecruitersDescription(source, url)).toBeNull();
+    expect(mock).not.toHaveBeenCalled();
   });
 });
