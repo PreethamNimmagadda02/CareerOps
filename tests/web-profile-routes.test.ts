@@ -606,6 +606,22 @@ describe("POST /api/profile/resume/extract", () => {
       expect(savedCountries()).toEqual(["BR", "IN"]);
     });
 
+    it.each(["fill", "replace", "restart"])(
+      "leaves the user's own answers as they are, a yes list emptied by hand too: %s",
+      async (mode) => {
+        resumeSays(["Brazilian", "Indian"], { visa_status: "Indian citizen" });
+        const answers = { work_countries: [], sponsor_countries: ["BR", "IN"] };
+        vi.mocked(getProfile).mockResolvedValue({
+          location: { country: "Brazil", ...answers },
+        } as never);
+
+        const res = await extractResume({ mode });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(patchProfile).mock.calls[0]?.[1]).toMatchObject({ location: answers });
+      },
+    );
+
     describe("a US user who never stated a visa", () => {
       const BLANK_STATUS = { country: "United States", visa_status: "" };
       /** Onsite in Austin; the posting can't sponsor. */

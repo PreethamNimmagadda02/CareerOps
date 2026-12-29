@@ -148,10 +148,25 @@ function languageLines(profile: Profile): string[] {
  * Where the candidate can work without a sponsor, as the eligibility check reads it
  * (`workRights`), or no lines when that isn't known or reaches no country (a work visa: the visa
  * status says so). A saved list comes from the user or from their résumé, so the comment doesn't
- * call it complete; one read from the visa status is a guess, and the comment says so.
+ * call it complete; one read from the visa status is a guess, and the comment says so. Once the
+ * user has answered country by country, the lines give their answers: yes, no, and not said.
  */
 function workRightsLines(profile: Profile): string[] {
   const rights = workRights(profile);
+  if (rights.known && Array.isArray(profile.location.sponsor_countries)) {
+    const list = (key: string, codes: readonly string[]) =>
+      codes.length > 0 ? [`  ${key}:`, ...codes.map((code) => `    - "${countryName(code)}"`)] : [];
+    const no = cleanCountryCodes(profile.location.sponsor_countries);
+    return [
+      "  # The candidate's own answers. Treat a country in none of these lists as needing a sponsor.",
+      ...list("can_work_without_sponsor", rights.countries),
+      ...list(
+        "needs_sponsor_in",
+        no.filter((code) => !rights.countries.includes(code)),
+      ),
+      ...list("has_not_said", rights.unsaid ?? []),
+    ];
+  }
   if (!rights.known || rights.countries.length === 0) return [];
   const saved = cleanCountryCodes(profile.location.work_countries).length > 0;
   return [

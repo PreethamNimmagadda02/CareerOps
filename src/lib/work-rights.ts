@@ -10,7 +10,7 @@
  */
 import { COUNTRY_CODES, countryFromName, demonymCountry } from "./geo/countries.js";
 import { foldTextKeepingCase, nameKey, unicodeWordPattern } from "./geo/fold.js";
-import { FREE_MOVEMENT_AREAS, freeMovementCountries, sovereignOf } from "./geo/free-movement.js";
+import { FREE_MOVEMENT_AREAS, freeMovementCountries } from "./geo/free-movement.js";
 import { placeInfo } from "./geo/places.js";
 import { regionMembers } from "./geo/regions.js";
 import { subdivisionCountriesForCode } from "./geo/subdivisions.js";
@@ -20,6 +20,7 @@ import {
   WORK_RIGHTS_WORDS,
   type WorkPermit,
 } from "./geo/work-permits.js";
+import { ownCountry, pickedPlaces } from "./picked-places.js";
 import type { Profile } from "./profile-store.js";
 
 export type SponsorshipNeed = "needs" | "no_need" | "unknown";
@@ -30,11 +31,12 @@ export interface WorkRights {
   /** False when the profile doesn't say enough; then nothing blocks on sponsorship. */
   known: boolean;
   /**
-   * The user's home countries, when the visa status only talks about needing a visa somewhere else
-   * ("Need an H-1B to work in the US", from someone in India): it says nothing about home, so a job
-   * there never blocks on sponsorship. Absent otherwise.
+   * The countries nothing is said about, so a job there is never blocked for them: those the user
+   * lives in or picked a place in and left unanswered. From an older profile, the home countries,
+   * when the visa status only talks about needing a visa somewhere else ("Need an H-1B to work in
+   * the US", from someone in India). Absent when there are none.
    */
-  homeUnsaid?: string[];
+  unsaid?: string[];
 }
 
 const unknownRights = (): WorkRights => ({ countries: [], known: false });
@@ -2027,12 +2029,43 @@ function readClauses(
  * that, without every list item.
  *
  * When the text reaches no country and every visa and need in it is about somewhere else ("Need an
- * H-1B to work in the US", from India), it says nothing about home: see `homeUnsaid`.
+ * H-1B to work in the US", from India), it says nothing about home: see `unsaid`.
  */
 export function inferWorkRights(visaStatus: string, country: string): WorkRights {
-  if (typeof visaStatus !== "string") return unknownRights();
-  const inputs = statusClauses(visaStatus);
   const home = homeCountries(country);
+  const settled = settledReading(visaStatus, home);
+  if (settled === null) return unknownRights();
+  const { reading, countries } = settled;
+  const rights: WorkRights = {
+    countries: [...countries],
+    known: countries.size > 0 || reading.sawVisa || reading.needsSponsor,
+  };
+  return countries.size === 0 && needsOnlyElsewhere(reading, home)
+    ? { ...rights, unsaid: [...home] }
+    : rights;
+}
+
+/**
+ * The countries a visa status says the user needs a sponsor for: "Need an H-1B to work in the US"
+ * gives the US. Empty when it names none, or contradicts itself.
+ */
+export function visaNeeds(visaStatus: string, country: string): string[] {
+  const settled = settledReading(visaStatus, homeCountries(country));
+  if (settled === null) return [];
+  const needed = new Set(settled.reading.needPlaces.map(ownCountry));
+  return [...needed].filter((code) => !settled.countries.has(code));
+}
+
+/**
+ * What a visa status says, and the countries it reaches, once a clash with a visa is settled; null
+ * when it isn't text or still contradicts itself.
+ */
+function settledReading(
+  visaStatus: string,
+  home: readonly string[],
+): { reading: Reading; countries: Set<string> } | null {
+  if (typeof visaStatus !== "string") return null;
+  const inputs = statusClauses(visaStatus);
   let reading = readClauses(inputs, keepEveryItem, home);
   let countries = reachOf(reading, home);
   if (clashesWithVisa(reading, countries)) {
@@ -2054,14 +2087,8 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
       }
     }
   }
-  if (clashesWithVisa(reading, countries) || authorizedOnlyByNeed(reading)) return unknownRights();
-  const rights: WorkRights = {
-    countries: [...countries],
-    known: countries.size > 0 || reading.sawVisa || reading.needsSponsor,
-  };
-  return countries.size === 0 && needsOnlyElsewhere(reading, home)
-    ? { ...rights, homeUnsaid: [...home] }
-    : rights;
+  if (clashesWithVisa(reading, countries) || authorizedOnlyByNeed(reading)) return null;
+  return { reading, countries };
 }
 
 /**
@@ -2070,9 +2097,8 @@ export function inferWorkRights(visaStatus: string, country: string): WorkRights
  */
 function needsOnlyElsewhere(reading: Reading, home: readonly string[]): boolean {
   if (home.length === 0 || reading.needPlaces.length === 0 || reading.visaUnplaced) return false;
-  const sovereign = (code: string): string => sovereignOf(code) ?? code;
-  const homes = new Set(home.map(sovereign));
-  return !reading.needPlaces.some((code) => homes.has(sovereign(code)));
+  const homes = new Set(home.map(ownCountry));
+  return !reading.needPlaces.some((code) => homes.has(ownCountry(code)));
 }
 
 /**
@@ -2119,7 +2145,36 @@ function profileText(value: unknown): string {
 }
 
 /**
- * Where the profile says the user can work: what `location.visa_status` (or
+ * The countries the profile form asks about one by one: where the user lives, then each country
+ * behind a place they picked. Never a region's: those are ticked in a list.
+ */
+export function askedCountries(country: string, places: readonly string[] | undefined): string[] {
+  const picked = pickedPlaces(places).countries.map(({ code }) => code);
+  return [...new Set([...homeCountries(country).map(ownCountry), ...picked])];
+}
+
+/**
+ * Where the user can work by their own answers alone: a yes (`work_countries`), a no
+ * (`sponsor_countries`), or neither for a country the form asked about (`unsaid`). A country in
+ * both lists is a yes. One in neither that was never asked about counts as a no, once anything is
+ * answered; with nothing answered, nothing is known.
+ */
+function answeredRights(profile: Profile): WorkRights {
+  const countries = cleanCountryCodes(profile.location.work_countries);
+  const no = cleanCountryCodes(profile.location.sponsor_countries);
+  if (countries.length === 0 && no.length === 0) return unknownRights();
+  const answered = new Set([...countries, ...no]);
+  const unsaid = askedCountries(
+    profileText(profile.location.country),
+    profile.matching?.preferred_locations,
+  ).filter((code) => !answered.has(code));
+  return { countries, known: true, ...(unsaid.length > 0 ? { unsaid } : {}) };
+}
+
+/**
+ * Where the profile says the user can work. Once they have answered country by country
+ * (`location.sponsor_countries` is saved, even empty), those answers alone (`answeredRights`).
+ * Before that: what `location.visa_status` (or
  * `matching.visa_status`) says, read with `location.country`, joined with the saved
  * `location.work_countries`. A saved list that names any country is known, and adds to the
  * countries a known visa status reaches (saved first): it never takes away what the status
@@ -2129,6 +2184,7 @@ function profileText(value: unknown): string {
  */
 export function workRights(profile: Profile | null): WorkRights {
   if (!profile) return unknownRights();
+  if (Array.isArray(profile.location?.sponsor_countries)) return answeredRights(profile);
   const saved = cleanCountryCodes(profile.location?.work_countries);
   const visaStatus =
     profileText(profile.location?.visa_status) || profileText(profile.matching?.visa_status);
@@ -2142,7 +2198,7 @@ export function workRights(profile: Profile | null): WorkRights {
  * The countries the profile already grants, as a list to offer to the user: when `workRights`
  * knows where the user can work, those countries (the saved list joined with what the visa status
  * reaches; a work visa alone is known and reaches none: `[]`); else, or when the visa status is only
- * about somewhere else (`homeUnsaid`), the countries `location.country` names. No profile gives `[]`.
+ * about somewhere else (`unsaid`), the countries `location.country` names. No profile gives `[]`.
  * A new list every time.
  *
  * The last step is a guess: someone who says nothing about a visa is read as living and working at
@@ -2155,7 +2211,7 @@ export function workRights(profile: Profile | null): WorkRights {
 export function impliedWorkCountries(profile: Profile | null): string[] {
   if (!profile) return [];
   const rights = workRights(profile);
-  if (rights.known) return [...(rights.homeUnsaid ?? rights.countries)];
+  if (rights.known) return [...(rights.unsaid ?? rights.countries)];
   return homeCountries(profileText(profile.location?.country));
 }
 

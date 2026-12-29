@@ -52,7 +52,7 @@ describe("a visa status about another country", () => {
     expect(inferWorkRights(status, country)).toEqual({
       countries: [],
       known: true,
-      homeUnsaid: open,
+      unsaid: open,
     });
   });
 

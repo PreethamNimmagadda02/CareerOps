@@ -68,6 +68,11 @@ export interface LocationPrefs {
   onsite_availability?: string;
   /** ISO codes of the countries where the user can work without sponsorship; when set, it wins over `visa_status`. */
   work_countries?: string[];
+  /**
+   * ISO codes of the countries where the user said they need a sponsor. Once this is saved, even
+   * empty, it and `work_countries` are the user's answers and decide alone (`workRights`).
+   */
+  sponsor_countries?: string[];
 }
 
 /**

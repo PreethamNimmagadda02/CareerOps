@@ -340,6 +340,17 @@ describe("cleanProfilePatch", () => {
     expect(patch.candidate.languages).toHaveLength(20);
   });
 
+  it("cleans the countries that need a sponsor the same way, and a yes wins over a no", () => {
+    const saved = (location: object) => cleanProfilePatch({ location }).location;
+    expect(saved({ work_countries: ["in"], sponsor_countries: ["de", "XX", "DE", "IN"] })).toEqual({
+      work_countries: ["IN"],
+      sponsor_countries: ["DE"],
+    });
+    // An empty list is an answer too: the form was saved with no "No" in it.
+    expect(saved({ sponsor_countries: [] })).toEqual({ sponsor_countries: [] });
+    expect(saved({ country: "India", sponsor_countries: "DE" })).toEqual({ country: "India" });
+  });
+
   it("drops work_countries when it isn't a list", () => {
     const patch = cleanProfilePatch({ location: { country: "India", work_countries: "IN" } });
     expect(patch).toEqual({ location: { country: "India" } });

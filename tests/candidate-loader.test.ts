@@ -291,6 +291,41 @@ describe("profileToYaml languages and work rights", () => {
     ]);
   });
 
+  it("gives the user's own answers in three lists, each only when it holds something", () => {
+    const answered = (yes: string[], no: string[], places: string[]) => {
+      const base = withRights({ work: yes, country: "India", visa: "Indian citizen" });
+      return profileToYaml({
+        ...base,
+        location: { ...base.location, sponsor_countries: no },
+        matching: { ...base.matching, preferred_locations: places },
+      } as Profile);
+    };
+    const NOTE =
+      "  # The candidate's own answers. Treat a country in none of these lists as needing a sponsor.";
+    const all = answered(["IN"], ["DE"], ["berlin", "paris"]);
+    expect(block(all, "can_work_without_sponsor")).toEqual([
+      NOTE,
+      "  can_work_without_sponsor:",
+      '    - "India"',
+    ]);
+    expect(block(all, "needs_sponsor_in").slice(1)).toEqual([
+      "  needs_sponsor_in:",
+      '    - "Germany"',
+    ]);
+    expect(block(all, "has_not_said").slice(1)).toEqual(["  has_not_said:", '    - "France"']);
+
+    const onlyNo = answered([], ["IN"], []);
+    expect(block(onlyNo, "needs_sponsor_in")).toEqual([
+      NOTE,
+      "  needs_sponsor_in:",
+      '    - "India"',
+    ]);
+    expect(onlyNo).not.toMatch(/can_work_without_sponsor|has_not_said/);
+    expect(answered([], [], ["berlin"])).not.toMatch(
+      /can_work_without_sponsor|needs_sponsor_in|has_not_said/,
+    );
+  });
+
   // The box that filled that list is gone, so it may name a country the user can't work in.
   it("gives the older list of countries only when it knows no better one", () => {
     const listed = (visa: string) =>
