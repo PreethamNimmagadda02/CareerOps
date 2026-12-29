@@ -29,29 +29,6 @@ await patchProfile(userId, { target_roles: { primary: ["Data Engineer"] } });
 
 There is no fallback to local files: a user with no record has no profile.
 
-## Moving from DynamoDB
-
-Profiles and CVs were in DynamoDB before. `npm run db:move-from-dynamodb` copies them. It only reads DynamoDB. A record is copied when Postgres has none or an older one, so running it again is safe, and it never replaces a later save.
-
-Production is covered by "This Release" in [deploy/AWS_DEPLOY.md](../../deploy/AWS_DEPLOY.md). For a local copy:
-
-1. Keep the old `DYNAMODB_*` lines in your `.env`, and check that the old container is running: `docker start dynamodb`.
-2. Create the tables: `npm run db:migrate:deploy`.
-3. See what there is to copy, then copy it:
-
-   ```bash
-   npm run db:move-from-dynamodb:dry
-   npm run db:move-from-dynamodb
-   ```
-
-4. Open the dashboard and check your profile. Then remove the `DYNAMODB_*` lines from `.env`, and the old containers with `docker rm -f dynamodb dynamo-init`. Their data stays in the `dynamodb_data` volume until you delete that too.
-
-It logs a line per table, and user ids where something needs a look:
-
-- **"their account is gone"**: the user was deleted, so the record is left behind.
-- **"from before the app had accounts"**: the single-user copy that the move to accounts kept. If you never ran that move, this is your only copy: fill in the dashboard's Profile page, or upload your résumé there.
-- **"could not be copied as they are"**: it exits with an error. Look at those records before you delete anything.
-
 ## See also
 
 - [Storage overview](./overview.md)

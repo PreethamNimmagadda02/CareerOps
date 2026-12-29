@@ -15,5 +15,4 @@ data/*.tsv
 .DS_Store
 npm-debug.log*
 docs
-interview-prep
 modes

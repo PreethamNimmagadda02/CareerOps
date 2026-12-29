@@ -213,124 +213,31 @@ GitHub Actions will automatically:
 1. Build the Docker image
 2. Push to ECR
 3. Run Prisma migrations
-4. Copy profiles and CVs from DynamoDB into Postgres (temporary: see
-   [Dropping the DynamoDB tables](#dropping-the-dynamodb-tables))
-5. Force-deploy both ECS services, then run the copy once more
+4. Force-deploy both ECS services
 
----
+### 3. Before others use it
 
-## This Release
-
-Do these in order. Steps 1–3 come before the merge to `main` and use this
-release's branch. Steps 5 to 7 come after it and use the merged `main`.
-
-**Profiles and CVs move from DynamoDB to Postgres in this release.** The deploy
-copies them, before the new version starts and again once the old one has
-stopped. It only reads DynamoDB, and if a record can't be copied it stops with
-the old version still running. The tables stay until you drop them.
-
-1. **Plan and apply Terraform.** CI doesn't run it. Deleting an account needs
-   two S3 permissions this release adds, `s3:ListBucketVersions` and
-   `s3:DeleteObjectVersion`. Without them every account deletion fails. Run
-   this from the release's branch: `main` doesn't have the change yet. Use the
-   checkout that holds your `deploy/terraform/terraform.tfstate`, which git
-   ignores.
-
-   ```bash
-   terraform -chdir=deploy/terraform plan
-   terraform -chdir=deploy/terraform apply
-   ```
-
-   The plan should add those two permissions to
-   `aws_iam_role_policy.ecs_task_s3`, make the scanner changes listed under
-   "Background refreshes" if they were never applied, and remove
-   `aws_ecs_task_definition.dynamo_init` with its output, which nothing uses. If
-   it changes anything else, stop and find out why first. **Above all, it must
-   not destroy `aws_dynamodb_table.profiles` or `aws_dynamodb_table.cvs`**: they
-   hold everyone's profile and CV until step 4 has copied them.
-2. **Check `PRIVACY_CONTACT`** in `web/lib/privacy.ts`, on the release's branch:
-   the address people write to about their data, shown on `/privacy`. If you run
-   your own copy of the app, put yours there.
-3. **Read `/privacy`** on the same branch (run `npm run dev` in `web/`, then open
-   http://localhost:3000/privacy) and check that it is true for your setup, such
-   as the AI provider and where the data is stored.
-4. **Merge to `main`.** GitHub Actions builds the image, runs the database
-   migrations, copies the profiles and CVs, and deploys. Wait for "Deploy to
-   AWS" to finish, then check the copy. In the logs of the two copy tasks, no
-   line may say "could not be copied", and "left out" should name only accounts
-   that were deleted:
-
-   ```bash
-   aws logs filter-log-events --log-group-name /ecs/careerops \
-     --start-time $(( ($(date +%s) - 3600) * 1000 )) \
-     --filter-pattern '?DynamoDB ?"left out" ?"could not be copied"' \
-     --query 'events[].message' --output text
-   ```
-
-   Sign in and look at your own Profile page too.
-5. **Add the new companies.** Set up the tunnel and `PROD_DB_URL` with steps 3
-   and 4 of "Load USCIS H-1B data", then check out the merged `main` and run
-   this from the project root. The dry run lists the companies it would add and
-   writes nothing. Companies already there are never changed. The next scheduled
-   scan reads the new ones.
-
-   ```bash
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
-     npm run portals -- import scripts/portals.json --dry-run
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
-     npm run portals -- import scripts/portals.json
-   ```
-
-6. **Import the visa sponsor lists**, also from the merged `main` and each with
-   `--dry-run` first: see "Load USCIS H-1B data" and "Load other countries'
-   sponsor registers".
-7. **Drop the DynamoDB tables** a few days later, once you're sure you won't
-   roll back: see the next section. Don't leave it for long. An account deleted
-   after this release still has its old profile and CV in those tables, and
-   `/privacy` says they are deleted.
-
-### Rolling back
-
-The version before this release reads and writes DynamoDB, which still holds
-every profile and CV as it was at the switch. Changes made after the switch are
-only in Postgres, so an older version won't show them. They aren't lost: going
-forward again brings them back, and the copy keeps whichever save of a profile
-or CV is the later one. Rolling back stops being possible once the tables are
-dropped.
+Read `/privacy` and check that it is true for your setup, such as the AI
+provider and where the data is stored. If you run your own copy of the app, put
+the address people should write to about their data in `PRIVACY_CONTACT`, in
+`web/lib/privacy.ts`.
 
 ### Dropping the DynamoDB tables
 
-This deletes the old copies for good. Before you start, check that every deploy
-since the release has passed its two copy steps.
+Profiles and CVs were in DynamoDB until December 2026. Nothing reads those
+tables any more. If your deployment still has them, wait until the version
+without them is deployed, then run this from the project root. Use the checkout
+that holds your `deploy/terraform/terraform.tfstate`, which git ignores.
 
-1. **Keep a backup** somewhere private. It holds people's details, so delete it
-   when you no longer need it.
+```bash
+terraform -chdir=deploy/terraform plan
+terraform -chdir=deploy/terraform apply
+```
 
-   ```bash
-   for table in Profiles CVs; do
-     aws dynamodb scan --region ap-southeast-2 --table-name "$table" > "dynamodb-$table.json"
-   done
-   ```
-
-2. **Remove the code that reads them**, in one pull request:
-   - in `.github/workflows/deploy.yml`, both steps that run
-     `deploy/copy-from-dynamodb.sh`, and that script;
-   - `src/cli/move-from-dynamodb.ts`, `src/lib/dynamodb-move.ts` and
-     `tests/dynamodb-move.test.ts`, the copy's test in
-     `tests/e2e/profile-cv-store.e2e.ts`, and the three
-     `db:move-from-dynamodb` scripts in `package.json`;
-   - the packages: `npm uninstall @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb`;
-   - `deploy/terraform/dynamodb-retired.tf`, and the three `DYNAMODB_` lines in
-     `deploy/terraform/ecs.tf`.
-3. **Merge it and wait for the deploy**, so that nothing reads the tables.
-4. **Apply Terraform.** The plan should destroy the two tables and the
-   `dynamodb-tables` policy, and give the task definitions new revisions
-   without those variables. If it changes anything else, stop and find out why.
-
-   ```bash
-   terraform -chdir=deploy/terraform plan
-   terraform -chdir=deploy/terraform apply
-   ```
+The plan should destroy the two tables and the `dynamodb-tables` policy, and
+give the task definitions new revisions without the three `DYNAMODB_`
+variables, which the scan's schedule then follows. If it changes anything else,
+stop and find out why. This deletes the old copies for good.
 
 ---
 
@@ -488,12 +395,21 @@ jobs the new code scored, until they are scored again.
    Importing a year again replaces that year's rows for the organisations in
    the file, so a re-run is safe. An organisation that has left the register
    since keeps its row for that year.
-
-   Employer keys now keep accented and non-Latin letters, so re-importing a
-   name such as "Société Générale" (from any source, USCIS too) adds a row
-   beside the one stored under its old key. The dashboard reads both and shows
-   the newest year; when both hold the same year, it shows the re-imported row.
 5. **Close the tunnel** as in step 5 of "Load USCIS H-1B data".
+
+### Add companies
+
+Set up the tunnel and `PROD_DB_URL` with steps 3 and 4 of "Load USCIS H-1B
+data", then run this from the project root. The dry run lists the companies it
+would add and writes nothing. Companies already there are never changed. The
+next scheduled scan reads the new ones.
+
+```bash
+AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+  npm run portals -- import scripts/portals.json --dry-run
+AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+  npm run portals -- import scripts/portals.json
+```
 
 ### Background refreshes (in-app alerts)
 
@@ -507,8 +423,7 @@ To start the worker, the scanner's ECS task needs `ECS_CLUSTER_NAME` and
 `WORKER_SERVICE_NAME`, as the app and worker tasks already have.
 `deploy/terraform/eventbridge.tf` sets them, but CI deploys images and doesn't
 run Terraform. Until someone applies it, refreshes are queued but wait until
-the worker starts for some other reason. Do this once. Step 1 of "This Release"
-is the same plan and apply, so it covers this too:
+the worker starts for some other reason. Do this once:
 
 1. **Preview the change** from the project root.
 
@@ -519,8 +434,7 @@ is the same plan and apply, so it covers this too:
    The scanner task definition (`aws_ecs_task_definition.scanner`) should be
    replaced by a new revision whose only change is the two variables above.
    The schedule (`aws_scheduler_schedule.scan`) follows it to the new
-   revision. The plan can also add the two S3 permissions from "This Release".
-   If it changes anything else, stop and find out why first.
+   revision. If it changes anything else, stop and find out why first.
 2. **Apply it.**
 
    ```bash
@@ -549,4 +463,3 @@ terraform destroy
 | `DATABASE_URL` connection refused | DB not in same VPC | Check security group rules — ECS must be in same VPC |
 | OAuth redirect mismatch | Callback URL wrong | Update provider OAuth app with the exact `app_url` |
 | S3 `AccessDenied` | IAM task role missing policy | Re-run `terraform apply` |
-| Deploy stops at "Copy profiles and CVs" | A table it can't find or read, or a record it couldn't copy | Read the task's log in `/ecs/careerops`. The old version is still running, and nothing in DynamoDB has changed. The copy is safe to run again: `APP_NAME=careerops deploy/copy-from-dynamodb.sh` |

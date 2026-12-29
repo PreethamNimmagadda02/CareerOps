@@ -733,28 +733,8 @@ describe("employerKey in any script", () => {
   });
 });
 
-describe("sponsorHistoryFor with keys stored before folding", () => {
-  it("still finds a row stored under the old key for an accented name", async () => {
-    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
-    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
-      stored("soci t g n rale", 2024, 5),
-    ] as never);
-
-    const history = await sponsorHistoryFor(["Société Générale"], "US");
-
-    expect(history.get("Société Générale")).toMatchObject({
-      fiscalYear: 2024,
-      initialApprovals: 5,
-    });
-    expect(db.employerSponsorship.findMany).toHaveBeenCalledTimes(1);
-    expect(db.employerSponsorship.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { country: "US", employerKey: { in: ["societe generale", "soci t g n rale"] } },
-      }),
-    );
-  });
-
-  it("asks once for every company's keys, today's first, then the old ones that differ", async () => {
+describe("the keys sponsorHistoryFor asks for", () => {
+  it("asks once for every company's key, whatever script its name is in", async () => {
     vi.mocked(db.portal.findMany).mockResolvedValue([
       { name: "SocGen", employerName: "Société Générale" },
     ] as never);
@@ -767,99 +747,20 @@ describe("sponsorHistoryFor with keys stored before folding", () => {
       expect.objectContaining({
         where: {
           country: "US",
-          employerKey: {
-            in: ["societe generale", "stripe", "muller", "メルカリ", "soci t g n rale", "m ller"],
-          },
+          employerKey: { in: ["societe generale", "stripe", "muller", "メルカリ"] },
         },
       }),
     );
   });
 
-  it("takes the newest year from either key, and today's key on a tie", async () => {
-    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
-    const old2025 = stored("soci t g n rale", 2025, 5);
-    const new2024 = stored("societe generale", 2024, 9);
-    const new2025 = stored("societe generale", 2025, 9);
-    const approvals = async (rows: unknown[]) => {
-      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue(rows as never);
-      return (await sponsorHistoryFor(["Société Générale"], "US")).get("Société Générale")
-        ?.initialApprovals;
-    };
-
-    expect(await approvals([old2025, new2024])).toBe(5);
-    expect(await approvals([new2024, old2025])).toBe(5);
-    expect(await approvals([new2025, old2025])).toBe(9);
-    expect(await approvals([old2025, new2025])).toBe(9);
-  });
-
-  it("prefers today's key on a same-year tie in either row order, then the first source", async () => {
-    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
-    const row = (key: string, source: string, initialApprovals: number) => ({
-      ...stored(key, 2025, initialApprovals),
-      id: `${key}-${source}`,
-      source,
-    });
-    const oldGeneric = row("soci t g n rale", "generic", 5);
-    const newGeneric = row("societe generale", "generic", 7);
-    const newRegister = row("societe generale", "uk-register", 9);
-    const picked = async (rows: unknown[]) => {
-      vi.mocked(db.employerSponsorship.findMany).mockResolvedValue(rows as never);
-      return (await sponsorHistoryFor(["Société Générale"], "US")).get("Société Générale")
-        ?.initialApprovals;
-    };
-
-    // The old key's row comes first in source order, but today's key wins the tie.
-    expect(await picked([oldGeneric, newRegister])).toBe(9);
-    expect(await picked([newRegister, oldGeneric])).toBe(9);
-    // Within today's key, the first source still wins.
-    expect(await picked([oldGeneric, newGeneric, newRegister])).toBe(7);
-    expect(await picked([newGeneric, newRegister, oldGeneric])).toBe(7);
-  });
-
-  it("maps a row back to every company whose keys hold it", async () => {
+  it("gives one employer's row to every company that shares its key", async () => {
     vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
     vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
-      stored("soci t g n rale", 2024, 5),
-      stored("societe generale", 2023, 3),
+      stored("societe generale", 2024, 5),
     ] as never);
 
     const history = await sponsorHistoryFor(["Société Générale", "Societe Generale"], "US");
 
-    expect(history.get("Société Générale")?.fiscalYear).toBe(2024);
-    expect(history.get("Societe Generale")?.fiscalYear).toBe(2023);
-  });
-
-  it("asks for old keys only in a US lookup, the one country with rows stored before them", async () => {
-    vi.mocked(db.portal.findMany).mockResolvedValue([] as never);
-    const lgCorp = { ...stored("lg", 2025, 0), id: "lg-kr", country: "KR", source: "generic" };
-    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([lgCorp] as never);
-
-    // "LG Corp" on a Korean list keys "lg", LG화학's old key: a Korean job at LG화학 must not meet it.
-    const korean = await sponsorHistoryFor(["LG화학"], "KR");
-
-    expect(korean.has("LG화학")).toBe(false);
-    expect(db.employerSponsorship.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { country: "KR", employerKey: { in: ["lg화학"] } } }),
-    );
-
-    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([] as never);
-    await sponsorHistoryFor(["Société Générale"], "GB");
-    expect(db.employerSponsorship.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: { country: "GB", employerKey: { in: ["societe generale"] } },
-      }),
-    );
-
-    vi.mocked(db.employerSponsorship.findMany).mockResolvedValue([
-      stored("soci t g n rale", 2024, 5),
-    ] as never);
-    const american = await sponsorHistoryFor(["Société Générale"], "US");
-
-    expect(american.get("Société Générale")?.initialApprovals).toBe(5);
-    expect(db.employerSponsorship.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: { country: "US", employerKey: { in: ["societe generale", "soci t g n rale"] } },
-      }),
-    );
+    expect([...history.keys()]).toEqual(["Société Générale", "Societe Generale"]);
   });
 });

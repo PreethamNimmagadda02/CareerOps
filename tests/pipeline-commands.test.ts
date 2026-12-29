@@ -132,7 +132,7 @@ describe("what each command runs", () => {
   it("scans with the browser fallback and scores every match in production", () => {
     process.env.NODE_ENV = "production";
     expect(resolveCommandProcess("scan:fallback").args.join(" ")).toBe(
-      "dist/cli/scan.js --compact --fallback --concurrency 12 --browser-concurrency 12",
+      "dist/cli/scan.js --compact --fallback --browser-concurrency 12",
     );
     expect(resolveCommandProcess("evaluate:all").args.join(" ")).toBe(
       "dist/cli/evaluate.js --limit 99999 --concurrency 12",

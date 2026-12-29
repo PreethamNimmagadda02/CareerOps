@@ -10,8 +10,6 @@ Discover jobs across configured company portals (API-based only).
 ```bash
 npm run scan \
   --compact              # Compact logging (fewer details)
-  --verbose              # Verbose logging (more details)
-  --concurrency 12       # Max parallel API calls (default 12)
 ```
 
 **Output:** New jobs added to Postgres (status=N/A)
@@ -22,8 +20,7 @@ npm run scan \
 Discover jobs with Playwright browser fallback for non-API portals.
 
 ```bash
-npm run scan:fallback \
-  --concurrency 12       # Max parallel API calls (default 12)
+npm run scan:fallback -- \
   --browser-concurrency 8 # Max parallel browser instances (default 8)
 ```
 
@@ -139,11 +136,6 @@ npm run db:check
 ```
 
 **Output:** Health report (portals, APIs, URLs, enabled status)
-
-## Profile and CV
-
-### npm run db:move-from-dynamodb
-Copy profiles and CVs out of DynamoDB, where they were before. Safe to repeat. See [Profiles and CVs](../storage/profiles-and-cvs.md#moving-from-dynamodb).
 
 ## Web Dashboard
 

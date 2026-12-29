@@ -12,14 +12,8 @@
  * killing the child. A crashed worker's job is reclaimed once its heartbeat
  * goes stale.
  *
- * An idle slot looks for a job every WORKER_POLL_MS: the longest a run waits
- * for a free worker to notice it.
- *
  * Env:
  *   WORKER_CONCURRENCY   parallel job loops per process (default 2)
- *   WORKER_POLL_MS       idle poll interval (default 2000)
- *   WORKER_HEARTBEAT_MS  log-flush / cancel-check cadence (default 2000)
- *   WORKER_STALE_MS      Running heartbeat age before reclaim (default 120000)
  *   ECS_CLUSTER_NAME, WORKER_SERVICE_NAME
  *                        set both to let this worker scale itself to zero when
  *                        idle (optional; see ../lib/worker-scaling.ts)
@@ -48,13 +42,15 @@ import {
 import { scaleToZeroIfDrained, workerScalingEnabled } from "../lib/worker-scaling.js";
 
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2));
-const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_MS ?? 2000);
-const HEARTBEAT_MS = Number(process.env.WORKER_HEARTBEAT_MS ?? 2000);
-const STALE_MS = Number(process.env.WORKER_STALE_MS ?? 120_000);
+// How often an idle slot looks for a job: the longest a run waits for a free worker to notice it.
+const POLL_INTERVAL_MS = 2_000;
+// How often a running job's log is saved and a cancel request noticed.
+const HEARTBEAT_MS = 2_000;
+// A running job whose worker has been quiet this long is put back in the queue.
+const STALE_MS = 120_000;
 // Independent of any slot's claim/run loop, so reclaim isn't delayed by a
-// long-running job occupying slot 0. A fraction of STALE_MS keeps reclaim
-// responsive without polling the table needlessly often.
-const RECLAIM_INTERVAL_MS = Number(process.env.WORKER_RECLAIM_MS ?? Math.max(15_000, STALE_MS / 4));
+// long-running job occupying slot 0.
+const RECLAIM_INTERVAL_MS = 30_000;
 // Scale-to-zero (see ../lib/worker-scaling.ts): how long this worker must have
 // had nothing to do before it asks ECS to stop it. Long enough to stay warm
 // between the jobs of one sitting, since the next start is a ~1 min cold start.

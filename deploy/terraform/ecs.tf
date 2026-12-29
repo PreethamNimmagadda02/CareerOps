@@ -109,10 +109,6 @@ locals {
   common_env = [
     { name = "NODE_ENV", value = "production" },
     { name = "AWS_REGION", value = var.aws_region },
-    # Retired, read only by the copy into Postgres: see dynamodb-retired.tf
-    { name = "DYNAMODB_REGION", value = var.aws_region },
-    { name = "DYNAMODB_TABLE_CV", value = aws_dynamodb_table.cvs.name },
-    { name = "DYNAMODB_TABLE_PROFILE", value = aws_dynamodb_table.profiles.name },
     # S3 replaces MinIO — no endpoint means real AWS S3
     { name = "MINIO_BUCKET", value = aws_s3_bucket.reports.bucket },
   ]

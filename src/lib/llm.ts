@@ -49,42 +49,33 @@ export function resolveProvider(providerArg: string): ProviderConfig {
   );
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const MAX_WAIT_SECONDS = 60;
 
-/** Transient failures worth retrying: rate limits, timeouts, 5xx, network. */
-function isRetryable(err: unknown): boolean {
-  const status = (err as { status?: number })?.status;
-  if (status === 408 || status === 409 || status === 429) return true;
-  if (typeof status === "number" && status >= 500) return true;
-  // Network-level errors from the SDK / undici (no HTTP status).
-  const name = (err as { name?: string })?.name ?? "";
-  const code = (err as { code?: string })?.code ?? "";
-  if (/APIConnection|Timeout/i.test(name)) return true;
-  if (/ECONNRESET|ETIMEDOUT|ECONNREFUSED|EPIPE|EAI_AGAIN/.test(code)) return true;
-  return false;
-}
-
-/** Honor a provider `Retry-After` (seconds or HTTP-date) when present. */
-function retryAfterMs(err: unknown): number | null {
-  const headers = (err as { headers?: Record<string, string> })?.headers;
-  const raw = headers?.["retry-after"];
-  if (!raw) return null;
-  const secs = Number(raw);
-  if (Number.isFinite(secs)) return secs * 1000;
-  const date = Date.parse(raw);
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null;
+/**
+ * `fetch`, marking an answer not to be retried when it asks for a longer wait than
+ * MAX_WAIT_SECONDS. The client waits as long as it is told, and a spent daily quota
+ * can say "tomorrow": the run would hang until then instead of failing.
+ */
+async function fetchWithShortWaits(...request: Parameters<typeof fetch>): Promise<Response> {
+  const res = await fetch(...request);
+  const after = res.headers.get("retry-after") ?? "";
+  const seconds = Number.isNaN(Number(after))
+    ? (Date.parse(after) - Date.now()) / 1000
+    : Number(after);
+  if (!(seconds > MAX_WAIT_SECONDS)) return res;
+  const headers = new Headers(res.headers);
+  headers.set("x-should-retry", "false");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
 /**
  * Send a single-turn chat completion and return the message content.
  *
- * Retries transient failures (429 rate limits, 5xx, timeouts, connection
- * resets) with exponential backoff + jitter, honoring a `Retry-After` header
- * when the provider sends one. This matters at scale: many workers share one
- * provider quota, so rate limits are the common case, not the exception.
- * Tunable via CAREER_OPS_LLM_MAX_RETRIES / CAREER_OPS_LLM_TIMEOUT_MS.
+ * The client retries transient failures (429 rate limits, 5xx, timeouts,
+ * connection resets) with a growing wait, or the provider's `Retry-After` up to
+ * a minute.
+ * This matters at scale: many workers share one provider quota, so rate limits
+ * are the common case, not the exception.
  */
 export async function callLLM(opts: {
   prompt: string;
@@ -94,40 +85,31 @@ export async function callLLM(opts: {
   temperature?: number;
   maxTokens?: number;
 }): Promise<string> {
-  const maxRetries = Number(process.env.CAREER_OPS_LLM_MAX_RETRIES ?? 4);
   const maxTokens = opts.maxTokens ?? 4096;
-  // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
-  // running (6-8k chars of output); 60s cut slower answers off under load.
-  const timeout = Number(process.env.CAREER_OPS_LLM_TIMEOUT_MS ?? 120_000);
-  // We manage retries ourselves (maxRetries: 0) so backoff is explicit + logged.
-  const client = new OpenAI({ apiKey: opts.apiKey, baseURL: opts.baseURL, maxRetries: 0, timeout });
+  const client = new OpenAI({
+    apiKey: opts.apiKey,
+    baseURL: opts.baseURL,
+    maxRetries: 4,
+    // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
+    // running (6-8k chars of output); 60s cut slower answers off under load.
+    timeout: 120_000,
+    fetch: fetchWithShortWaits,
+  });
 
-  let lastErr: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      const resp = await client.chat.completions.create({
-        model: opts.model,
-        messages: [{ role: "user", content: opts.prompt }],
-        temperature: opts.temperature ?? 0.3,
-        max_tokens: maxTokens,
-        ...MODEL_EXTRA_BODY[opts.model],
-      });
-      const choice = resp.choices[0];
-      // OpenAI-style APIs say "length"; some compatible providers say "max_tokens".
-      const finish: string | null | undefined = choice?.finish_reason;
-      if (finish === "length" || finish === "max_tokens") {
-        log.warn(
-          `⚠️  The model's answer was cut off at the ${maxTokens}-token limit; its last sections may be missing.`,
-        );
-      }
-      return choice?.message?.content || "";
-    } catch (err) {
-      lastErr = err;
-      if (attempt === maxRetries || !isRetryable(err)) break;
-      // Prefer the server's Retry-After; else exponential backoff (cap 30s) + jitter.
-      const backoff = retryAfterMs(err) ?? Math.min(30_000, 500 * 2 ** attempt);
-      await sleep(backoff + Math.floor(Math.random() * 250));
-    }
+  const resp = await client.chat.completions.create({
+    model: opts.model,
+    messages: [{ role: "user", content: opts.prompt }],
+    temperature: opts.temperature ?? 0.3,
+    max_tokens: maxTokens,
+    ...MODEL_EXTRA_BODY[opts.model],
+  });
+  const choice = resp.choices[0];
+  // OpenAI-style APIs say "length"; some compatible providers say "max_tokens".
+  const finish: string | null | undefined = choice?.finish_reason;
+  if (finish === "length" || finish === "max_tokens") {
+    log.warn(
+      `⚠️  The model's answer was cut off at the ${maxTokens}-token limit; its last sections may be missing.`,
+    );
   }
-  throw lastErr;
+  return choice?.message?.content || "";
 }

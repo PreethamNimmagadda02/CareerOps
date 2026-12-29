@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getCV, patchCV, putCV } from "../../src/lib/cv-store.js";
 import { db } from "../../src/lib/db.js";
-import { moveItems } from "../../src/lib/dynamodb-move.js";
 import { getProfile, patchProfile, putProfile } from "../../src/lib/profile-store.js";
 import { e2eUserId, makeCV, makeProfile } from "./setup/fixtures.js";
 
@@ -90,34 +89,5 @@ describe("profile store (live)", () => {
 
   it("can't bring back a deleted account", async () => {
     await expect(putProfile(e2eUserId("gone"), makeProfile())).rejects.toThrow();
-  });
-});
-
-describe("the copy from DynamoDB (live)", () => {
-  const item = (id: string, updatedAt: string, headline: string) => ({
-    PK: `PROFILE#${id}`,
-    SK: "v1",
-    ...makeProfile({ narrative: { headline, exit_story: "" } }),
-    updatedAt,
-  });
-  const headline = async (id: string) => (await getProfile(id))?.narrative.headline;
-  const copy = (...items: Record<string, unknown>[]) =>
-    moveItems(items, "UserProfile", { dryRun: false });
-
-  it("copies, does nothing twice, takes a later save and never an earlier one", async () => {
-    await db.userProfile.deleteMany({ where: { userId: { in: USERS } } });
-    const first = item(A, "2026-12-01T10:00:00.123Z", "first");
-    expect(
-      (await copy(first, item(e2eUserId("gone"), "2026-12-01T10:00:00Z", "x"))).copied,
-    ).toEqual([A]);
-    expect((await getProfile(A))!.updatedAt).toBe("2026-12-01T10:00:00.123Z");
-    expect((await copy(first)).same).toEqual([A]);
-    expect((await copy(item(A, "2026-12-02T10:00:00Z", "second"))).copied).toEqual([A]);
-    expect((await copy(first)).newerHere).toEqual([A]);
-    expect(await headline(A)).toBe("second");
-
-    await patchProfile(A, { narrative: { headline: "in the new app", exit_story: "" } });
-    expect((await copy(item(A, "2026-12-03T10:00:00Z", "third"))).newerHere).toEqual([A]);
-    expect(await headline(A)).toBe("in the new app");
   });
 });
