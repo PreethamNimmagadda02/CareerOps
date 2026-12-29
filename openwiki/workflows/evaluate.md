@@ -273,13 +273,13 @@ compensation:
   period: year               # year, month or hour
 location:
   country: Brazil
-  visa_status: Brazilian citizen
   work_countries: [BR]       # where you can work without a visa sponsor
+  sponsor_countries: [PT]    # where you would need one; a country in neither list isn't answered
 matching:
   include_titles: [AI Platform Engineer, LLMOps Engineer]
   exclude_titles: [QA Engineer, Sales Engineer]
   preferred_locations: [São Paulo, Portugal]
-  remote_ok: true
+  work_setups: [remote, hybrid] # any of remote, hybrid and on_site; left out means all three
 ```
 
 Skills and education are part of the CV, not the profile.

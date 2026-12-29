@@ -26,7 +26,7 @@ This document describes the **Profile View** page (`web/components/profile-view.
 | `section-resume` | Résumé / CV file | Upload/replace/delete PDF/Word, auto‑fill button | Drag‑and‑drop area, status notices, download link |
 | `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | Simple form fields |
 | `section-career` | Career Profile | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
-| `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Location**: preferred locations, remote work toggle, a free‑text note (used for scoring only). **Right to work and languages**: country, visa status, countries where the user can work without a visa sponsor, languages. **Pay and time zone**: target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Location while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
+| `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Where you'll work**: remote, hybrid and on‑site (each on its own), country, preferred locations, a yes or no for each country on working there without a visa sponsor, a free‑text note (used for scoring only). **Languages, pay and time zone**: languages, target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Where you'll work while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
 | `section-experience` | Work Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
 | `section-education` | Education | Institution, degree, field, location, period |
 | `section-skills` | Skills | Category + list of items (repeatable) |
@@ -60,7 +60,7 @@ In onboarding, choosing another file always replaces what the one before it fill
 
 ### Matching Defaults (`buildMatchingPrefs`)
 
-- Consolidates user‑entered titles, avoid list, preferred locations, and remote flag into the `matching` object.
+- Consolidates user‑entered titles, avoid list, preferred locations, and work setups into the `matching` object.
 - Handles legacy fields (`exclude_titles`, `seniority_exclusions`) by merging them.
 - Guarantees deterministic output used by the scanner.
 - *Job preferences* sends `matching` only when a role or place box changed (`web/lib/preferences-save.ts`), so saving a new salary never rebuilds these lists.
@@ -78,7 +78,7 @@ Every box with a known set of answers opens a list as the user clicks or types (
 | Company | `companies` (schools too) | Wikidata and our own list |
 | Certification; Issuer; Year | `certificates`, `issuers`, years | our own list and the Microsoft Learn catalog; picking a certificate fills its issuer |
 | Time zone | `zones` | `web/lib/options/zones.ts`, found by zone, country or city |
-| Country; Visa status; Currency; countries to work in; languages | made in the browser | `web/lib/options/built-in.ts`, from the app's own tables; every visa status is worded the way `src/lib/work-rights.ts` reads it |
+| Country; Currency; countries to work in; languages | made in the browser | `web/lib/options/built-in.ts`, from the app's own tables |
 
 - The long lists are searched on the server by `GET /api/options?list=…&q=…&near=…` (at most 60 entries, the user's country first). They are files inside the app (`web/lib/options/*-data.json`), so nothing typed is sent to another service.
 - `scripts/build-place-options.ts` and `scripts/build-profile-options.ts` rebuild those files from the public sources, which `/privacy` credits (`LIST_SOURCES` in `web/lib/privacy.ts`).
