@@ -1037,6 +1037,9 @@ const AppRow = React.memo(function AppRow({
                 <span dir="auto" className="line-clamp-1">{app.location}</span>
               </span>
             )}
+            {app.setupUnstated && (
+              <span className="-ml-1.5 shrink-0 text-xs text-muted-foreground">· Setup not stated</span>
+            )}
             {app.otherPlaces.length > 0 && (
               <span className="num -ml-1.5 shrink-0 text-xs text-muted-foreground">
                 {morePlacesLabel(app.otherPlaces.length)}

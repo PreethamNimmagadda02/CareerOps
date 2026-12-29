@@ -57,6 +57,7 @@ import {
 } from "./quote-evidence.js";
 import { fold, hasEnglishWords, isInAnotherLanguage } from "./text-language.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
+import { setupsOf, type WorkSetup } from "./work-setups.js";
 import {
   EXCLUSION_CUE_WORDS,
   EXCLUSION_WORDS,
@@ -1078,6 +1079,8 @@ export interface EligibilityContext {
   home: string[];
   /** The years of work on their CV (`yearsWorked`); null or left out when it doesn't say. */
   years?: number | null;
+  /** The ways they want to work (`setupsOf`); left out without a job search. No rule reads them. */
+  setups?: WorkSetup[];
 }
 
 /** A fresh context that knows nothing: no profile, or a profile that can't be read. */
@@ -1512,5 +1515,6 @@ export function eligibilityContext(
     languages: candidateLanguages(profile, cv),
     home: homeCountries(profileText(profile.location?.country)),
     ...(cv?.experience ? { years: yearsWorked(cv.experience, new Date()) } : {}),
+    ...(profile.matching ? { setups: setupsOf(profile.matching) } : {}),
   };
 }

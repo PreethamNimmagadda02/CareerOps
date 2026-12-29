@@ -29,6 +29,7 @@ import {
   sponsorHistoryLine,
   type SponsorHistory,
 } from "../src/lib/sponsorship.js";
+import type { WorkSetup } from "../src/lib/work-setups.js";
 import { toEligibilityView } from "../web/lib/eligibility-view.ts";
 import {
   addManualApplication,
@@ -629,6 +630,26 @@ describe("readApplications: dates and the taken-down notice", () => {
     ]);
     // Nothing is sent at all for a job with nothing to add.
     expect(JSON.stringify(applications[1])).not.toContain("cityNames");
+  });
+
+  it.each<[WorkSetup[] | undefined, string | null, boolean]>([
+    [["hybrid"], "Berlin", true],
+    [["remote", "on_site"], "Berlin", true],
+    [["hybrid"], "Berlin (Hybrid)", false],
+    [["hybrid"], "Remote - Germany", false],
+    [["hybrid"], null, false],
+    // It makes no difference to someone who wants both, or neither.
+    [["hybrid", "on_site"], "Berlin", false],
+    [["remote"], "Berlin", false],
+    [undefined, "Berlin", false],
+  ])("for someone who wants %j, says of %j that its setup isn't stated: %s", async (...given) => {
+    const [setups, location, unstated] = given;
+    pageIs([row("a1", null, { location })]);
+
+    const eligibility = { ...unknownEligibilityContext(), setups };
+    const { applications } = await readApplications(USER, { eligibility });
+
+    expect(applications[0]?.setupUnstated).toBe(unstated);
   });
 
   it("sends the other places a job is open in, without anything that isn't one", async () => {

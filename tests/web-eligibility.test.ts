@@ -131,6 +131,12 @@ describe("loadEligibilityContext", () => {
     expect(String(log.mock.calls[0]?.join(" "))).toContain("database down");
   });
 
+  it("knows the ways of working they chose, when they have a job search", async () => {
+    const read = vi.fn().mockResolvedValue({ location: {}, matching: { work_setups: ["hybrid"] } });
+
+    expect(await loadEligibilityContext("u", read)).toMatchObject({ setups: ["hybrid"] });
+  });
+
   it("reads the visa need and country from the profile", async () => {
     const read = vi.fn().mockResolvedValue({
       location: { visa_status: "H-1B, needs sponsorship", country: "India" },

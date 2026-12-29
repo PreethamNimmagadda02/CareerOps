@@ -9,6 +9,7 @@ import {
 } from "../../src/lib/eligibility";
 import { sovereignOf } from "../../src/lib/geo/free-movement";
 import { readOtherPlaces } from "../../src/lib/job-copies";
+import { setupUnstated } from "../../src/lib/matching";
 import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
 import { otherCityNames } from "./city-names";
@@ -62,8 +63,7 @@ function readInsights(value: unknown): StoredInsights {
   return {
     dimensions: Array.isArray(v.dimensions) ? (v.dimensions as ScoreDimensionView[]) : undefined,
     gaps: Array.isArray(v.gaps) ? (v.gaps as string[]) : undefined,
-    recommendationNote:
-      typeof v.recommendationNote === "string" ? v.recommendationNote : undefined,
+    recommendationNote: typeof v.recommendationNote === "string" ? v.recommendationNote : undefined,
   };
 }
 
@@ -168,6 +168,8 @@ export async function readApplications(
     ),
   );
 
+  const { setups = [] } = eligibility;
+  const wantsOneOfTwo = setups.includes("hybrid") !== setups.includes("on_site");
   const apps: Application[] = [];
 
   for (const app of pageRows) {
@@ -208,6 +210,7 @@ export async function readApplications(
       reportUrl: app.reportUrl ?? null,
       jobUrl: app.url ?? null,
       location: app.location ?? null,
+      setupUnstated: wantsOneOfTwo && setupUnstated(app.location ?? ""),
       cityNames: otherCityNames(app.location ?? null),
       otherPlaces: readOtherPlaces(app.otherPlaces),
       notes: app.notes ?? null,
@@ -482,9 +485,7 @@ export async function saveJobDescription(opts: {
   return count > 0;
 }
 
-export type AddJobResult =
-  | { ok: true; id: string }
-  | { ok: false; status: number; error: string };
+export type AddJobResult = { ok: true; id: string } | { ok: false; status: number; error: string };
 
 const ALREADY_TRACKED = "You're already tracking this job.";
 
