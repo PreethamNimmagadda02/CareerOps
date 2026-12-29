@@ -45,7 +45,8 @@ import { placeInfo } from "../../src/lib/geo/places";
 import { subdivisionIdForCode } from "../../src/lib/geo/subdivisions";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { splitTitle } from "../../src/lib/title-words";
-import { placesOnly, plainAddress, workSetup } from "./resume-preferences";
+import { setupsOf, type WorkSetup } from "../../src/lib/work-setups";
+import { placesOnly, plainAddress, statedSetups } from "./resume-preferences";
 
 /**
  * The relocation places as entries to store. The clause splits "Austin, TX" at its comma, so a
@@ -154,10 +155,8 @@ export function buildMatchingPrefs(input: {
   avoid?: string[];
   /** Locations the candidate can work from. */
   locations: string[];
-  /** Whether remote roles are acceptable. */
-  remoteOk: boolean;
-  /** Whether only remote roles are. */
-  remoteOnly?: boolean;
+  /** The ways they want to work; an empty list is every way. */
+  setups: readonly WorkSetup[];
   /** Countries the candidate is eligible to work in without a visa (optional). */
   eligibleLocations?: string[];
 }): MatchingPrefs {
@@ -179,8 +178,7 @@ export function buildMatchingPrefs(input: {
     strong_titles: [],
     seniority_exclusions: cleanAvoid,
     preferred_locations: uniqueLower(input.locations),
-    remote_ok: input.remoteOk,
-    ...(input.remoteOk && input.remoteOnly ? { remote_only: true } : {}),
+    work_setups: setupsOf({ work_setups: input.setups }),
     eligible_locations: uniqueLower(input.eligibleLocations ?? []),
   };
 }
@@ -266,7 +264,7 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
  * `engineeringMatch`: "Backend Engineer" + "Data Scientist" admit "Engineer,
  * Backend Platform" but not "Data Engineer", which has to be listed itself.
  *
- * Whether they want remote work, and places they name without a word about
+ * How they want to work, and places they name without a word about
  * moving, come from the same free text (`resume-preferences.ts`).
  */
 export function deriveMatchingDefaults(profile: {
@@ -298,13 +296,10 @@ export function deriveMatchingDefaults(profile: {
   const places = wantsWholeCountry(moves, homeCountry)
     ? home.filter((entry) => countryNamed(entry) !== null)
     : withTownInCountry(home.filter((entry) => homeCountry !== null || !narrows(entry, moves)));
-  const locations = [...places, ...moves];
-  const setup = workSetup(flexibility);
   return buildMatchingPrefs({
     titles,
     avoid,
-    locations,
-    remoteOk: setup !== "on_site",
-    remoteOnly: setup === "remote",
+    locations: [...places, ...moves],
+    setups: statedSetups(flexibility),
   });
 }

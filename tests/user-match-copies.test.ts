@@ -78,7 +78,11 @@ vi.mock("../src/lib/db.js", () => ({
 }));
 vi.mock("../src/lib/profile-store.js", () => ({
   getProfile: async () => ({
-    matching: { include_titles: ["engineer"], preferred_locations: ["Bengaluru"], remote_ok: true },
+    matching: {
+      include_titles: ["engineer"],
+      preferred_locations: ["Bengaluru"],
+      work_setups: ["remote", "hybrid", "on_site"],
+    },
     location: { country: "India", visa_status: "Indian citizen" },
   }),
 }));

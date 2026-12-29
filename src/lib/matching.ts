@@ -658,9 +658,7 @@ export function normalizeMatchingPrefs(prefs: Partial<MatchingPrefs> | undefined
     strong_titles: prefs?.strong_titles ?? [],
     seniority_exclusions: prefs?.seniority_exclusions ?? [],
     preferred_locations: prefs?.preferred_locations ?? [],
-    remote_ok: prefs?.remote_ok ?? true,
-    ...(prefs?.remote_only ? { remote_only: true } : {}),
-    ...(prefs?.work_setups ? { work_setups: setupsOf(prefs) } : {}),
+    work_setups: setupsOf(prefs),
     visa_status: prefs?.visa_status,
     eligible_locations: prefs?.eligible_locations ?? [],
   };

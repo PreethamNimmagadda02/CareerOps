@@ -5,9 +5,9 @@ import {
   levelsToAvoid,
   placesOnly,
   plainAddress,
+  statedSetups,
   withHeldTitle,
   withStatedSetup,
-  workSetup,
 } from "../web/lib/resume-preferences.ts";
 
 describe("withHeldTitle", () => {
@@ -64,26 +64,29 @@ describe("levelsToAvoid", () => {
   });
 });
 
-describe("workSetup", () => {
+describe("statedSetups", () => {
+  const ALL = ["remote", "hybrid", "on_site"];
+  const REMOTE = ["remote"];
+  const THERE = ["hybrid", "on_site"];
   it.each([
-    ["Remote only", "remote"],
-    ["Only open to remote roles", "remote"],
-    ["Fully remote roles only", "remote"],
-    ["Nur Homeoffice", "remote"],
-    ["Solo remoto", "remote"],
-    ["No remote work", "on_site"],
-    ["Hybrid or on-site only", "on_site"],
-    ["Not interested in remote roles", "on_site"],
-    ["Keine Remote-Arbeit", "on_site"],
-    ["vor Ort oder hybrid in Berlin, keine reine Remote-Arbeit", "on_site"],
-    ["Hybrid in Leeds, no purely remote roles", "on_site"],
-    ["Remote, hybrid or on site", "either"],
-    ["Open to relocating to Berlin", "either"],
-    ["No preference between remote and office", "either"],
-    ["", "either"],
-    [undefined, "either"],
-  ])("%s: %s", (text, setup) => {
-    expect(workSetup(text)).toBe(setup);
+    ["Remote only", REMOTE],
+    ["Only open to remote roles", REMOTE],
+    ["Fully remote roles only", REMOTE],
+    ["Nur Homeoffice", REMOTE],
+    ["Solo remoto", REMOTE],
+    ["No remote work", THERE],
+    ["Hybrid or on-site only", THERE],
+    ["Not interested in remote roles", THERE],
+    ["Keine Remote-Arbeit", THERE],
+    ["vor Ort oder hybrid in Berlin, keine reine Remote-Arbeit", THERE],
+    ["Hybrid in Leeds, no purely remote roles", THERE],
+    ["Remote, hybrid or on site", ALL],
+    ["Open to relocating to Berlin", ALL],
+    ["No preference between remote and office", ALL],
+    ["", ALL],
+    [undefined, ALL],
+  ])("%s: %s", (text, setups) => {
+    expect(statedSetups(text)).toEqual(setups);
   });
 });
 

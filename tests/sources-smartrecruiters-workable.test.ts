@@ -275,7 +275,7 @@ describe("reading a SmartRecruiters board", () => {
     const canadaOnly = normalizeMatchingPrefs({
       include_titles: ["engineer"],
       preferred_locations: ["canada"],
-      remote_ok: false,
+      work_setups: ["hybrid", "on_site"],
     });
     expect(r.jobs.map((j) => locationMatch(j.location, canadaOnly).eligible)).toEqual([
       false,
@@ -628,7 +628,7 @@ describe("reading a Workable board", () => {
       const prefs = normalizeMatchingPrefs({
         include_titles: ["analyst"],
         preferred_locations: [city],
-        remote_ok: false,
+        work_setups: ["hybrid", "on_site"],
       });
       expect(locationMatch(r.jobs[0]?.location, prefs).preferred, city).toBe(true);
     }

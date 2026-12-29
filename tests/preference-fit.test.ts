@@ -36,7 +36,7 @@ const MATCHING = {
   exclude_titles: ["senior"],
   seniority_exclusions: ["senior"],
   preferred_locations: ["bengaluru"],
-  remote_ok: true,
+  work_setups: ["remote", "hybrid", "on_site"],
 };
 
 /** Lives in India and can work there only. */

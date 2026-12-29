@@ -24,7 +24,7 @@ const PREFS: MatchingPrefs = normalizeMatchingPrefs({
   strong_titles: ["ai engineer", "software engineer", "machine learning", "backend engineer"],
   seniority_exclusions: ["senior", "staff", "principal", "lead", "manager", "director", "head"],
   preferred_locations: ["india", "bengaluru", "bangalore", "hyderabad", "mumbai"],
-  remote_ok: true,
+  work_setups: ["remote", "hybrid", "on_site"],
   eligible_locations: ["india"],
 });
 
@@ -59,7 +59,7 @@ describe("locationMatch", () => {
   });
 
   it("rejects remote when the user does not allow it", () => {
-    const onsiteOnly = { ...PREFS, remote_ok: false };
+    const onsiteOnly = { ...PREFS, work_setups: ["hybrid", "on_site"] };
     expect(locationMatch("Remote", onsiteOnly).eligible).toBe(false);
     expect(locationMatch("Bengaluru, India", onsiteOnly).eligible).toBe(true);
   });
@@ -196,7 +196,7 @@ describe("isHighSignal", () => {
 describe("normalizeMatchingPrefs", () => {
   it("fills defaults for a missing record", () => {
     const p = normalizeMatchingPrefs(undefined);
-    expect(p.remote_ok).toBe(true);
+    expect(p.work_setups).toEqual(["remote", "hybrid", "on_site"]);
     expect(p.preferred_locations).toEqual([]);
     expect(p.exclude_titles).toEqual([]);
   });
@@ -224,12 +224,12 @@ describe("titles in any language", () => {
 
 describe("locationMatch in any language", () => {
   const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
-  const prefs = (preferred: string[], eligible: string[] = [], remote_ok = true) =>
+  const prefs = (preferred: string[], eligible: string[] = [], remoteOk = true) =>
     normalizeMatchingPrefs({
       ...roles,
       preferred_locations: preferred,
       eligible_locations: eligible,
-      remote_ok,
+      work_setups: remoteOk ? ["remote", "hybrid", "on_site"] : ["hybrid", "on_site"],
     });
 
   it("matches a city under any of its names", () => {
@@ -292,7 +292,7 @@ describe("locationMatch in any language", () => {
     expect(locationMatch(job, prefs(["india"])).preferred).toBe(false);
   });
 
-  it("remote limits in any language follow remote_ok and the user's countries", () => {
+  it("remote limits in any language follow the setups and the user's countries", () => {
     const cases: [string, string[], string[], boolean, boolean][] = [
       ["Remoto - México", [], ["mexico"], true, true],
       ["Remoto - México", [], ["india"], true, false],
@@ -309,7 +309,7 @@ describe("locationMatch in any language", () => {
     for (const [job, preferred, eligible, remoteOk, expected] of cases) {
       expect(
         locationMatch(job, prefs(preferred, eligible, remoteOk)).eligible,
-        `${job} / ${preferred} / ${eligible} / remote_ok=${remoteOk}`,
+        `${job} / ${preferred} / ${eligible} / remote=${remoteOk}`,
       ).toBe(expected);
     }
   });
@@ -348,12 +348,12 @@ describe("locationMatch in any language", () => {
 
 describe("a read limit and a named place win over a region and the legacy worldwide", () => {
   const roles = { role_domains: ["software"], role_nouns: ["engineer"], include_titles: [] };
-  const prefs = (preferred: string[], eligible: string[] = [], remote_ok = true) =>
+  const prefs = (preferred: string[], eligible: string[] = [], remoteOk = true) =>
     normalizeMatchingPrefs({
       ...roles,
       preferred_locations: preferred,
       eligible_locations: eligible,
-      remote_ok,
+      work_setups: remoteOk ? ["remote", "hybrid", "on_site"] : ["hybrid", "on_site"],
     });
 
   it("a limit in a script the legacy reader can't parse is not worldwide", () => {
@@ -408,7 +408,7 @@ describe("US remote limits and exclusions for a user in the US", () => {
       ...roles,
       preferred_locations: preferred,
       eligible_locations: eligible,
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
 
   const US_LIMITS = [
@@ -477,7 +477,7 @@ describe("a limit the tables read isn't widened by a name inside a longer name",
       ...roles,
       preferred_locations: [],
       eligible_locations: eligible,
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
 
   it("doesn't read 'america' in Latin, South or Central America as the US", () => {
@@ -552,7 +552,7 @@ describe("an exclusion's clause", () => {
       ...roles,
       preferred_locations: [],
       eligible_locations: eligible,
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
 
   const WORLDWIDE_EXCEPT = [
@@ -603,7 +603,7 @@ describe("a user whose lists name only cities or states (Ruling final I1)", () =
       ...roles,
       preferred_locations: preferred,
       eligible_locations: eligible,
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
 
   it("can take remote roles limited to the country its cities are in", () => {
@@ -668,7 +668,7 @@ describe("Latin words glued to Han, kana, Hangul or Thai (Ruling final I4)", () 
       role_nouns: ["engineer"],
       preferred_locations: [],
       eligible_locations: ["united states"],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
     expect(locationMatch("東京remote勤務", us).remote).toBe(true);
     expect(locationMatch("Remote勤務可", us).eligible).toBe(true);
@@ -682,7 +682,7 @@ describe("Part 2 Task 3 fix round 1: a place the reading leaves unpinned still m
       role_nouns: ["engineer"],
       preferred_locations: preferred,
       eligible_locations: eligible,
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
 
   for (const [location, preferred] of [
@@ -717,7 +717,7 @@ describe("Part 2 Task 3 fix round 2: Ontario, CA may be California", () => {
       role_nouns: ["engineer"],
       preferred_locations: preferred,
       eligible_locations: [],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
 
   it.each(["Ontario, CA", "Ontario, CA 91761"])(
@@ -807,7 +807,7 @@ describe("the work setup", () => {
     ["Hybrid - Berlin; Remote - Germany", true],
     ["Remote - Japan", false],
   ])("remote only: %s is %s", (location, fits) => {
-    expect(locationMatch(location, prefs({ remote_only: true })).eligible).toBe(fits);
+    expect(locationMatch(location, prefs({ work_setups: ["remote"] })).eligible).toBe(fits);
   });
 
   it.each([
@@ -819,12 +819,16 @@ describe("the work setup", () => {
     ["Remote - Germany", false],
     ["Berlin (Remote)", false],
   ])("no remote work: %s is %s", (location, fits) => {
-    expect(locationMatch(location, prefs({ remote_ok: false })).eligible).toBe(fits);
+    expect(locationMatch(location, prefs({ work_setups: ["hybrid", "on_site"] })).eligible).toBe(
+      fits,
+    );
   });
 
-  it("keeps remote_only only when it is on", () => {
-    expect(prefs({ remote_only: true })).toMatchObject({ remote_only: true });
-    expect(prefs({ remote_only: false })).not.toHaveProperty("remote_only");
+  it("fills in every setup when none is chosen, and reads the two older answers", () => {
+    expect(prefs({}).work_setups).toEqual(["remote", "hybrid", "on_site"]);
+    const old = prefs({ remote_ok: false } as Partial<MatchingPrefs>);
+    expect(old.work_setups).toEqual(["hybrid", "on_site"]);
+    expect(old).not.toHaveProperty("remote_ok");
   });
 });
 

@@ -97,10 +97,6 @@ export interface MatchingPrefs {
   seniority_exclusions: string[];
   /** Location keywords where the candidate can work (cities, regions, countries). */
   preferred_locations: string[];
-  /** Whether remote roles are acceptable. */
-  remote_ok: boolean;
-  /** Only remote roles are: an on-site or hybrid job in a listed place doesn't count. */
-  remote_only?: boolean;
   /** How the user wants to work; missing, every way is welcome. Read it with `setupsOf`. */
   work_setups?: WorkSetup[];
   /**

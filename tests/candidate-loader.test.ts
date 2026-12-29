@@ -305,11 +305,14 @@ describe("profileToYaml languages and work rights", () => {
     ]);
   });
 
-  it("says when only remote work will do", () => {
-    const yaml = (extra: object) =>
-      profileToYaml({ ...profile, matching: { ...profile.matching, ...extra } } as Profile);
-    expect(yaml({ remote_ok: true, remote_only: true })).toContain("  remote_only: true");
-    expect(yaml({ remote_ok: true })).not.toContain("remote_only");
+  it("lists the ways they want to work", () => {
+    const yaml = (matching: object) => profileToYaml({ ...profile, matching } as Profile);
+    const { matching } = profile;
+    const chosen = yaml({ ...matching, work_setups: ["remote", "hybrid"] });
+    expect(chosen).toContain('  work_setups:\n    - "remote"\n    - "hybrid"');
+    expect(chosen).not.toMatch(/on_site|remote_ok|remote_only/);
+    // Nothing chosen is every way.
+    expect(yaml({ ...matching, work_setups: undefined })).toContain('    - "on_site"');
   });
 
   it("adds nothing when neither is known", () => {

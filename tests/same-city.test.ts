@@ -8,7 +8,10 @@ import type { Job } from "../src/types.js";
 
 /** Whether a job there is one of the places a user with this one preferred place asked for. */
 function preferred(place: string, job: string): boolean {
-  const prefs = normalizeMatchingPrefs({ preferred_locations: [place], remote_ok: false });
+  const prefs = normalizeMatchingPrefs({
+    preferred_locations: [place],
+    work_setups: ["hybrid", "on_site"],
+  });
   const match = locationMatch(job, prefs);
   expect(match.eligible, `${place} / ${job}: eligible`).toBe(match.preferred);
   return match.preferred;
@@ -88,7 +91,7 @@ describe("two cities of one name in different states are different places", () =
     const user = normalizeMatchingPrefs({
       preferred_locations: ["Portland, OR"],
       include_titles: ["software engineer"],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
       eligible_locations: ["United States", "Portland, OR"],
     });
     const none = { eligible: false, preferred: false, remote: false };

@@ -52,7 +52,7 @@ const matching = (preferred: string[], eligible: string[] = []) => ({
   include_titles: ["engineer"],
   preferred_locations: preferred,
   eligible_locations: eligible,
-  remote_ok: true,
+  work_setups: ["remote", "hybrid", "on_site"],
 });
 
 beforeEach(() => {

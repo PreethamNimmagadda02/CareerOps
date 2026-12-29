@@ -17,6 +17,7 @@ import { cleanLanguages, wantedTitles } from "./profile-validation.js";
 import { oneLine } from "./text.js";
 import { profileSalary } from "./user-locale.js";
 import { cleanCountryCodes, workRights } from "./work-rights.js";
+import { setupsOf } from "./work-setups.js";
 
 export interface CandidateContext {
   cv: string;
@@ -236,8 +237,7 @@ export function profileToYaml(profile: Profile): string {
     list("strong_titles", m.strong_titles);
     list("seniority_exclusions", m.seniority_exclusions);
     list("preferred_locations", m.preferred_locations);
-    lines.push(`  remote_ok: ${m.remote_ok !== false}`);
-    if (m.remote_only) lines.push("  remote_only: true");
+    list("work_setups", setupsOf(m));
     // Saved before the profile asked where the user can work: `can_work_without_sponsor` replaces it.
     if (canWork.length === 0) list("eligible_locations", m.eligible_locations);
   }

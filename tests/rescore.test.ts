@@ -23,7 +23,7 @@ const PROFILE = {
   matching: {
     include_titles: ["backend engineer"],
     preferred_locations: ["bengaluru", "berlin"],
-    remote_ok: true,
+    work_setups: ["remote", "hybrid", "on_site"],
   },
   compensation: { min_amount: 3_000_000, currency_code: "INR", period: "year" },
 } as unknown as Profile;

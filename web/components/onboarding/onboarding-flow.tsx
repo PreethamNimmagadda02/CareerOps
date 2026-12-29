@@ -43,10 +43,10 @@ import {
   type WorkLanguage,
 } from "@/lib/work-rights-options";
 import { matchingAfterEdit, onboardingWorkSave, type WorkProblem } from "@/lib/work-save";
-import { setupOf, type WorkSetup } from "@/lib/work-setup";
 import { localTimeZone } from "../../../src/lib/dates";
 import { FACTOR_WEIGHTS } from "../../../src/lib/scoring";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
+import { setupsOf, type WorkSetup } from "../../../src/lib/work-setups";
 import type { OnboardingState } from "@/lib/types";
 import {
   canFinish,
@@ -1474,8 +1474,8 @@ export function WorkPrefsCard({
     [savedProfile, visa],
   );
   const [relocate, setRelocate] = React.useState<string>(savedRelocate);
-  const savedSetup = setupOf(savedProfile?.matching);
-  const [setup, setSetup] = React.useState<WorkSetup>(savedSetup);
+  const savedSetups = setupsOf(savedProfile?.matching).join(",");
+  const [setups, setSetups] = React.useState<WorkSetup[]>(() => savedSetups.split(",") as WorkSetup[]);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
@@ -1509,7 +1509,7 @@ export function WorkPrefsCard({
   React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages, saves]);
   React.useEffect(() => setVisa(savedVisa), [savedVisa]);
   React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
-  React.useEffect(() => setSetup(savedSetup), [savedSetup]);
+  React.useEffect(() => setSetups(savedSetups.split(",") as WorkSetup[]), [savedSetups]);
   React.useEffect(() => {
     const stored: SalaryDraft = JSON.parse(savedSalary);
     // A period is stored only with an amount; without one, keep what was picked.
@@ -1528,7 +1528,7 @@ export function WorkPrefsCard({
         {
           salary: { value: salary, changed: salaryChanged },
           relocate,
-          setup,
+          setups,
           visaStatus: visa,
           countries: { value: countries, changed: countriesChanged, text: countryText },
           languages: { value: languages, changed: languagesChanged, text: languageText },
@@ -1566,7 +1566,11 @@ export function WorkPrefsCard({
       </p>
       <SavingFieldset saving={saving || busy}>
       <div className="mt-5">
-        <WorkSetupField value={setup} onChange={(next) => { setSetup(next); edited(); }} />
+        <WorkSetupField
+          value={setups}
+          onChange={(next) => { setSetups(next); edited("setups"); }}
+          error={problem?.box === "setups" ? problem.error : null}
+        />
       </div>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
         <WorkCountriesField

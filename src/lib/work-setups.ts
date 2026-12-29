@@ -15,14 +15,18 @@ export interface StoredSetups {
   remote_only?: unknown;
 }
 
+/** The setups a stored or sent list names, each once and in order; anything else gives none. */
+export function knownSetups(listed: unknown): WorkSetup[] {
+  return Array.isArray(listed) ? WORK_SETUPS.filter((setup) => listed.includes(setup)) : [];
+}
+
 /**
  * The setups a user wants, from their stored job preferences. With no list, the two older answers
  * decide: `remote_ok` turned off left hybrid and on-site jobs, and `remote_only` left remote ones.
  * With none of them, or a list that names no setup, every setup is welcome.
  */
 export function setupsOf(matching: StoredSetups | null | undefined): WorkSetup[] {
-  const listed = matching?.work_setups;
-  const chosen = Array.isArray(listed) ? WORK_SETUPS.filter((setup) => listed.includes(setup)) : [];
+  const chosen = knownSetups(matching?.work_setups);
   if (chosen.length > 0) return chosen;
   if (matching?.remote_ok === false) return ["hybrid", "on_site"];
   return matching?.remote_only ? ["remote"] : [...WORK_SETUPS];

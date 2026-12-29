@@ -13,7 +13,7 @@ describe("buildMatchingPrefs", () => {
     const m = buildMatchingPrefs({
       titles: ["Backend Engineer", "Machine Learning Engineer"],
       locations: ["Bengaluru", "India"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.role_domains.sort()).toEqual(["backend", "machine learning"]);
     expect(m.role_nouns).toEqual(["engineer"]);
@@ -26,7 +26,7 @@ describe("buildMatchingPrefs", () => {
     const m = buildMatchingPrefs({
       titles: ["Senior Backend Engineer"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.role_domains).toEqual(["backend"]);
     expect(m.role_nouns).toEqual(["engineer"]);
@@ -38,7 +38,7 @@ describe("buildMatchingPrefs", () => {
     const m = buildMatchingPrefs({
       titles: ["Staff Machine Learning Engineer"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.role_domains).toEqual(["machine learning"]);
   });
@@ -47,7 +47,7 @@ describe("buildMatchingPrefs", () => {
     const m = buildMatchingPrefs({
       titles: ["Junior Data Engineer", "Data Engineer", "Principal Data Engineer"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.role_domains).toEqual(["data"]);
   });
@@ -55,13 +55,21 @@ describe("buildMatchingPrefs", () => {
   it("keeps a seniority word that is itself the trailing role noun", () => {
     // "lead" is stripped from a domain, but "Tech Lead" ends in it — there the
     // word is the role noun and must survive.
-    const m = buildMatchingPrefs({ titles: ["Tech Lead"], locations: [], remoteOk: true });
+    const m = buildMatchingPrefs({
+      titles: ["Tech Lead"],
+      locations: [],
+      setups: ["remote", "hybrid", "on_site"],
+    });
     expect(m.role_domains).toEqual(["tech"]);
     expect(m.role_nouns).toEqual(["lead"]);
   });
 
   it("falls back to include_titles only when a title has no recognized trailing noun", () => {
-    const m = buildMatchingPrefs({ titles: ["Founder"], locations: [], remoteOk: true });
+    const m = buildMatchingPrefs({
+      titles: ["Founder"],
+      locations: [],
+      setups: ["remote", "hybrid", "on_site"],
+    });
     expect(m.role_domains).toEqual([]);
     expect(m.role_nouns).toEqual([]);
     expect(m.include_titles).toEqual(["founder"]);
@@ -72,14 +80,18 @@ describe("buildMatchingPrefs", () => {
       titles: ["Software Engineer"],
       avoid: ["Sales", "Senior", "Staff"],
       locations: ["Remote"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.exclude_titles).toEqual(["sales", "senior", "staff"]);
     expect(m.seniority_exclusions).toEqual(["sales", "senior", "staff"]);
   });
 
   it("defaults avoid to an empty list when omitted", () => {
-    const m = buildMatchingPrefs({ titles: ["Engineer"], locations: [], remoteOk: true });
+    const m = buildMatchingPrefs({
+      titles: ["Engineer"],
+      locations: [],
+      setups: ["remote", "hybrid", "on_site"],
+    });
     expect(m.exclude_titles).toEqual([]);
     expect(m.seniority_exclusions).toEqual([]);
   });
@@ -91,7 +103,7 @@ describe("buildMatchingPrefs", () => {
       titles: ["Lead Data Engineer"],
       avoid: ["lead", "intern", "director"],
       locations: ["Remote"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.exclude_titles).toEqual(["intern", "director"]);
     expect(m.seniority_exclusions).toEqual(["intern", "director"]);
@@ -104,7 +116,7 @@ describe("buildMatchingPrefs", () => {
       titles: ["Backend Engineer"],
       avoid: ["engine"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.exclude_titles).toEqual(["engine"]);
   });
@@ -114,7 +126,7 @@ describe("buildMatchingPrefs", () => {
       titles: ["Senior Backend Engineer"],
       avoid: ["SENIOR", "junior"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.exclude_titles).toEqual(["junior"]);
   });
@@ -124,7 +136,7 @@ describe("buildMatchingPrefs", () => {
       titles: ["Backend Engineer"],
       avoid: ["senior"],
       locations: ["India"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.strong_titles).toEqual([]);
     expect(m.eligible_locations).toEqual([]);
@@ -134,7 +146,7 @@ describe("buildMatchingPrefs", () => {
     const m = buildMatchingPrefs({
       titles: ["Backend Engineer"],
       locations: ["India"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
       eligibleLocations: ["India", " india", "UNITED STATES"],
     });
     expect(m.eligible_locations).toEqual(["india", "united states"]);
@@ -145,7 +157,7 @@ describe("buildMatchingPrefs", () => {
       titles: [" Backend Engineer ", "backend engineer", "Backend Engineer"],
       avoid: ["Senior", "senior "],
       locations: ["India", " india", "INDIA"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.include_titles).toEqual(["backend engineer"]);
     expect(m.exclude_titles).toEqual(["senior"]);
@@ -156,21 +168,26 @@ describe("buildMatchingPrefs", () => {
     const m = buildMatchingPrefs({
       titles: ["", "  ", "Engineer"],
       locations: ["", "India"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.include_titles).toEqual(["engineer"]);
     expect(m.preferred_locations).toEqual(["india"]);
   });
 
-  it("passes remoteOk straight through", () => {
-    expect(buildMatchingPrefs({ titles: [], locations: [], remoteOk: false }).remote_ok).toBe(
-      false,
-    );
-    expect(buildMatchingPrefs({ titles: [], locations: [], remoteOk: true }).remote_ok).toBe(true);
+  it("keeps the setups, once each and in one order", () => {
+    const setups = ["on_site", "remote", "remote"] as const;
+    expect(buildMatchingPrefs({ titles: [], locations: [], setups }).work_setups).toEqual([
+      "remote",
+      "on_site",
+    ]);
   });
 
   it("returns a fully-formed object with empty lists when given no titles or locations", () => {
-    const m = buildMatchingPrefs({ titles: [], locations: [], remoteOk: true });
+    const m = buildMatchingPrefs({
+      titles: [],
+      locations: [],
+      setups: ["remote", "hybrid", "on_site"],
+    });
     expect(m).toEqual({
       role_domains: [],
       role_nouns: [],
@@ -179,7 +196,7 @@ describe("buildMatchingPrefs", () => {
       strong_titles: [],
       seniority_exclusions: [],
       preferred_locations: [],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
       eligible_locations: [],
     });
   });
@@ -308,7 +325,10 @@ describe("places filled from a résumé", () => {
     ["Gary, IN", ["gary", "in"], "Gary, IN"],
   ])("leaves the code of %s open when no country is given", (location, stored, job) => {
     expect(fill(location)).toEqual(stored);
-    const prefs = normalizeMatchingPrefs({ preferred_locations: stored, remote_ok: true });
+    const prefs = normalizeMatchingPrefs({
+      preferred_locations: stored,
+      work_setups: ["remote", "hybrid", "on_site"],
+    });
     expect(locationMatch(job, prefs).eligible).toBe(true);
     expect(locationMatch("Remote - US", prefs).eligible).toBe(false);
     expect(locationMatch("Wilmington, Delaware", prefs).eligible).toBe(false);
@@ -401,7 +421,7 @@ describe("titles in any language", () => {
     const m = buildMatchingPrefs({
       titles: ["Sécurité Engineer"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.role_domains).toEqual(["sécurité"]);
   });
@@ -414,7 +434,11 @@ describe("titles in any language", () => {
       ["ソフトウェアエンジニア", "シニアソフトウェアエンジニア"],
     ] as const;
     for (const [target, job] of pairs) {
-      const prefs = buildMatchingPrefs({ titles: [target], locations: [], remoteOk: true });
+      const prefs = buildMatchingPrefs({
+        titles: [target],
+        locations: [],
+        setups: ["remote", "hybrid", "on_site"],
+      });
       expect(engineeringMatch(job, prefs).engineering, `${target} → ${job}`).toBe(true);
     }
   });
@@ -424,7 +448,7 @@ describe("titles in any language", () => {
       titles: ["Developpeur Backend"],
       avoid: ["développeur", "intern"],
       locations: [],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
     });
     expect(m.exclude_titles).toEqual(["intern"]);
   });

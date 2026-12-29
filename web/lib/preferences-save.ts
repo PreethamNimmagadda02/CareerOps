@@ -3,6 +3,7 @@
  * boxes open with. Pure, so tests can run a save without a browser.
  */
 import type { MatchingPrefs } from "../../src/lib/profile-store";
+import { setupsOf } from "../../src/lib/work-setups";
 import { matchingSave, type MatchingDraft, type MatchingSave } from "./matching-save";
 import {
   profileWorkSave,
@@ -11,7 +12,6 @@ import {
   type WorkProblem,
   type WorkSave,
 } from "./work-save";
-import { setupOf } from "./work-setup";
 
 /** The boxes that decide which jobs a scan finds. */
 export type RolesAndPlaces = Omit<MatchingDraft, "eligible">;
@@ -45,14 +45,14 @@ export function openRolesAndPlaces(stored: Partial<MatchingPrefs> | undefined): 
     avoid: [
       ...new Set([...(stored?.exclude_titles ?? []), ...(stored?.seniority_exclusions ?? [])]),
     ],
-    setup: setupOf(stored),
+    setups: setupsOf(stored),
     locations: { value: stored?.preferred_locations ?? [], text: "" },
   };
 }
 
 function sameBoxes(a: RolesAndPlaces, b: RolesAndPlaces): boolean {
-  const key = ({ titles, avoid, setup, locations }: RolesAndPlaces) =>
-    JSON.stringify([titles, avoid, setup, locations.value, locations.text.trim()]);
+  const key = ({ titles, avoid, setups, locations }: RolesAndPlaces) =>
+    JSON.stringify([titles, avoid, setups, locations.value, locations.text.trim()]);
   return key(a) === key(b);
 }
 

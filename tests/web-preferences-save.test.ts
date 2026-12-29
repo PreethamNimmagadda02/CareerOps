@@ -31,7 +31,7 @@ const STORED = {
     strong_titles: ["data engineer"],
     seniority_exclusions: ["principal"],
     preferred_locations: ["berlin"],
-    remote_ok: false,
+    work_setups: ["hybrid", "on_site"],
     eligible_locations: ["germany"],
   },
 } satisfies StoredWork;
@@ -73,7 +73,7 @@ describe("openRolesAndPlaces", () => {
     ).toEqual({
       titles: ["data engineer"],
       avoid: ["sales", "senior", "staff"],
-      setup: "on_site",
+      setups: ["hybrid", "on_site"],
       locations: { value: ["berlin"], text: "" },
     });
   });
@@ -82,7 +82,7 @@ describe("openRolesAndPlaces", () => {
     expect(openRolesAndPlaces(undefined)).toEqual({
       titles: [],
       avoid: [],
-      setup: "either",
+      setups: ["remote", "hybrid", "on_site"],
       locations: { value: [], text: "" },
     });
   });
@@ -110,8 +110,7 @@ describe("preferencesSave", () => {
       { titles: ["Data Engineer", "ML Engineer"] },
     ],
     ["a role to avoid", { avoid: ["sales"] }, { avoid: ["sales"] }],
-    ["the work setup", { setup: "either" }, { remoteOk: true }],
-    ["the work setup, to remote only", { setup: "remote" }, { remoteOk: true, remoteOnly: true }],
+    ["the work setup", { setups: ["remote", "hybrid"] }, { setups: ["remote", "hybrid"] }],
     [
       "a place",
       { locations: { value: ["berlin", "Paris"], text: "" } },
@@ -128,7 +127,7 @@ describe("preferencesSave", () => {
       buildMatchingPrefs({
         titles: ["data engineer"],
         avoid: ["sales", "principal"],
-        remoteOk: false,
+        setups: ["hybrid", "on_site"],
         locations: ["berlin"],
         // Kept, though no box shows them any more.
         eligibleLocations: ["germany"],
@@ -137,6 +136,14 @@ describe("preferencesSave", () => {
     );
     expect(profile.location.country).toBe("France");
     expect(profile.compensation).toEqual(STORED.compensation);
+  });
+
+  it("saves nothing while no work setup is ticked", () => {
+    expect(preferencesSave(STORED, page({ roles: { setups: [] } }))).toEqual({
+      ok: false,
+      box: "setups",
+      error: "Pick at least one.",
+    });
   });
 
   it("saves nothing while a box is wrong, and names the first one down the page", () => {

@@ -316,7 +316,11 @@ describe("PATCH /api/profile salary", () => {
           country: "Germany",
         }),
       "the onboarding card": () =>
-        onboardingWorkSave(stored, { ...edits, relocate: "", setup: "either" }, "Asia/Tokyo"),
+        onboardingWorkSave(
+          stored,
+          { ...edits, relocate: "", setups: ["remote", "hybrid", "on_site"] },
+          "Asia/Tokyo",
+        ),
     };
 
     it.each(Object.entries(forms))("keeps them all: %s", async (_form, build) => {

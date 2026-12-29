@@ -26,7 +26,6 @@ vi.mock("@/lib/matching-hints", () => import("../web/lib/matching-hints.ts"));
 vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts"));
 vi.mock("@/lib/salary", () => import("../web/lib/salary.ts"));
 vi.mock("@/lib/work-save", () => import("../web/lib/work-save.ts"));
-vi.mock("@/lib/work-setup", () => import("../web/lib/work-setup.ts"));
 vi.mock("@/lib/scan-telemetry", () => import("../web/lib/scan-telemetry.ts"));
 vi.mock("@/components/saving-fieldset", () => import("../web/components/saving-fieldset.tsx"));
 vi.mock("@/components/salary-fields", () => import("../web/components/salary-fields.tsx"));
@@ -79,6 +78,7 @@ import { locationMatch } from "../src/lib/matching.js";
 import type { Profile } from "../src/lib/profile-store.js";
 import { OnboardingFlow, WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
 import { WorkCountriesField, WorkLanguagesField } from "../web/components/work-rights-fields.tsx";
+import { WorkSetupField } from "../web/components/work-setup-field.tsx";
 import { SavingFieldset } from "../web/components/saving-fieldset.tsx";
 import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
 import { savedWorkCountries, workCountrySources } from "../web/lib/work-rights-options.ts";
@@ -211,6 +211,57 @@ describe("a save the boxes refuse", () => {
   it("shows no error that is about another box", () => {
     const other = { ...problem, box: "languages" };
     expect(countriesField({}, true, { problem: other })).toBe(countriesField({}));
+  });
+});
+
+describe("WorkSetupField", () => {
+  const field = (props: object) =>
+    readable(
+      createElement(WorkSetupField, { value: ["remote", "on_site"], onChange: () => {}, ...props }),
+    );
+  const ticked = (html: string) =>
+    (html.match(/<input[^>]*>/g) ?? []).map((box) => [
+      /type="(\w+)"/.exec(box)?.[1],
+      box.includes('checked=""'),
+    ]);
+
+  it("is three boxes, each ticked on its own", () => {
+    const html = field({});
+    expect(html).toMatch(/<legend[^>]*>How do you want to work\?<\/legend>/);
+    expect(ticked(html)).toEqual([
+      ["checkbox", true],
+      ["checkbox", false],
+      ["checkbox", true],
+    ]);
+    expect(text(html)).toMatch(/Remote .*Hybrid .*On-site/);
+  });
+
+  it.each([
+    [["remote"], "Remote jobs open to where you live or to a place you picked."],
+    [["hybrid"], "Hybrid jobs in the places you picked."],
+    [["on_site"], "On-site jobs in the places you picked."],
+    [
+      ["remote", "hybrid", "on_site"],
+      "Remote jobs open to where you live or to a place you picked. Hybrid and on-site jobs in the places you picked.",
+    ],
+  ])("says what %j brings", (value, line) => {
+    expect(text(field({ value })).trim()).toMatch(
+      new RegExp(`On-site ${line.replace(/\./g, "\\.")}$`),
+    );
+  });
+
+  it("ties an error to the boxes, in place of the line under them", () => {
+    const html = field({ value: [], error: "Pick at least one." });
+    const id = /<p[^>]*id="([^"]+)"[^>]*role="alert"[^>]*>Pick at least one\.<\/p>/.exec(html)?.[1];
+    expect(id).toBeDefined();
+    expect(html).toMatch(new RegExp(`<fieldset[^>]*aria-describedby="${id}"`));
+    expect(html).toContain('aria-invalid="true"');
+  });
+
+  it("lists the chosen ones when not editing", () => {
+    const html = field({ editing: false });
+    expect(html).not.toContain("<input");
+    expect(text(html)).toContain("Remote, On-site");
   });
 });
 

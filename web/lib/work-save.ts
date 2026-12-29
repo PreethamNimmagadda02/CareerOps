@@ -5,7 +5,9 @@
  * with it. A country or language typed but not added is added first, as "Add" would.
  */
 import type { Compensation, LocationPrefs, MatchingPrefs } from "../../src/lib/profile-store";
+import type { WorkSetup } from "../../src/lib/work-setups";
 import { deriveMatchingDefaults, withRelocationPlaces } from "./matching-defaults";
+import { SETUPS_ERROR } from "./matching-save";
 import { compensationToSave, type SalaryBox, type SalaryDraft } from "./salary";
 import {
   addCountry,
@@ -14,7 +16,6 @@ import {
   type FieldEdit,
   type WorkLanguage,
 } from "./work-rights-options";
-import { withSetup, type WorkSetup } from "./work-setup";
 
 /** The stored profile as the forms hold it: every field may be missing. */
 export interface StoredWork {
@@ -47,14 +48,14 @@ export interface ProfileWorkDraft extends WorkDraft {
 export interface OnboardingWorkDraft extends WorkDraft {
   /** Places to move to, as typed. */
   relocate: string;
-  /** Remote, on site or either. */
-  setup: WorkSetup;
+  /** The ways they want to work, as ticked. */
+  setups: WorkSetup[];
 }
 
 /** What stops a save: the box to fix, and the message to show with it. */
 export interface WorkProblem {
   ok: false;
-  box: SalaryBox | "countries" | "languages";
+  box: SalaryBox | "setups" | "countries" | "languages";
   error: string;
 }
 
@@ -143,7 +144,7 @@ function carried(saved: string[] | undefined, before: string[], after: string[])
 /**
  * The job preferences once a setup form changes titles or places: `next` is the profile as edited,
  * `stored` as it was. Both are worked out from the profile (`deriveMatchingDefaults`), and only
- * what differs is carried over, so a choice made elsewhere stays: remote only, or a place or a
+ * what differs is carried over, so a choice made elsewhere stays: the work setups, or a place or a
  * word to avoid added on the profile page.
  */
 export function matchingAfterEdit(stored: StoredWork, next: StoredWork): MatchingPrefs {
@@ -171,6 +172,7 @@ export function onboardingWorkSave(
   draft: OnboardingWorkDraft,
   timeZone: string,
 ): WorkSave {
+  if (draft.setups.length === 0) return { ok: false, box: "setups", error: SETUPS_ERROR };
   const typed = listsToSave(draft);
   if (!typed.ok) return typed;
   const { lists } = typed;
@@ -202,7 +204,7 @@ export function onboardingWorkSave(
         ? { candidate: { ...stored.candidate, languages: lists.languages } }
         : {}),
       ...(stored.matching
-        ? { matching: withSetup({ ...stored.matching, preferred_locations }, draft.setup) }
+        ? { matching: { ...stored.matching, preferred_locations, work_setups: draft.setups } }
         : {}),
     },
   };

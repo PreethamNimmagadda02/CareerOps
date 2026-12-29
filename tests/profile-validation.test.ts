@@ -158,7 +158,7 @@ const MATCHING_OK: MatchingPrefs = {
   strong_titles: [],
   seniority_exclusions: [],
   preferred_locations: ["berlin"],
-  remote_ok: true,
+  work_setups: ["remote", "hybrid", "on_site"],
   eligible_locations: [],
 };
 
@@ -216,7 +216,9 @@ describe("validateMatchingReadiness", () => {
 
   it("reports when neither preferred locations nor remote are allowed", () => {
     const r = validateMatchingReadiness(
-      makeProfile({ matching: { ...MATCHING_OK, preferred_locations: [], remote_ok: false } }),
+      makeProfile({
+        matching: { ...MATCHING_OK, preferred_locations: [], work_setups: ["hybrid", "on_site"] },
+      }),
     );
     expect(r.ok).toBe(false);
     expect(r.missing).toContain(
@@ -224,11 +226,15 @@ describe("validateMatchingReadiness", () => {
     );
   });
 
-  it("accepts remote_ok without preferred locations", () => {
-    const r = validateMatchingReadiness(
-      makeProfile({ matching: { ...MATCHING_OK, preferred_locations: [] } }),
-    );
-    expect(r.ok).toBe(true);
+  it("accepts remote work without preferred locations", () => {
+    for (const work_setups of [undefined, ["remote"], ["remote", "hybrid"]] as const) {
+      const matching = {
+        ...MATCHING_OK,
+        preferred_locations: [],
+        work_setups: work_setups?.slice(),
+      };
+      expect(validateMatchingReadiness(makeProfile({ matching })).ok).toBe(true);
+    }
   });
 
   it("accumulates both role and location errors when both are missing", () => {
@@ -242,7 +248,7 @@ describe("validateMatchingReadiness", () => {
           strong_titles: [],
           seniority_exclusions: [],
           preferred_locations: [],
-          remote_ok: false,
+          work_setups: ["hybrid", "on_site"],
           eligible_locations: [],
         },
       }),
@@ -253,6 +259,16 @@ describe("validateMatchingReadiness", () => {
 });
 
 describe("cleanProfilePatch", () => {
+  it("keeps the work setups it knows, and none that would leave no way to work", () => {
+    const saved = (matching: object) => cleanProfilePatch({ matching }).matching;
+    expect(saved({ work_setups: ["remote", 5, "office"] })).toEqual({ work_setups: ["remote"] });
+    for (const work_setups of [[], ["office"], "remote", null]) {
+      expect(saved({ role_nouns: ["cook"], work_setups })).toEqual({ role_nouns: ["cook"] });
+    }
+    // A tab opened before the setups were a list.
+    expect(saved({ remote_ok: true, remote_only: true })).toEqual({ work_setups: ["remote"] });
+  });
+
   it("keeps only real country codes, upper-cased and once each, and leaves the country alone", () => {
     const patch = cleanProfilePatch({
       location: { country: "India", work_countries: ["in", "XX", "IN", "gb"] },

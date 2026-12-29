@@ -53,7 +53,7 @@ describe("preflight gate (live)", () => {
           strong_titles: [],
           seniority_exclusions: [],
           preferred_locations: [],
-          remote_ok: true,
+          work_setups: ["remote", "hybrid", "on_site"],
           eligible_locations: [],
         },
       }),

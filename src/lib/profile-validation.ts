@@ -14,6 +14,7 @@ import { PAY_PERIODS, type PayPeriod } from "./money.js";
 import type { Profile } from "./profile-store.js";
 import { withoutRetiredSettings } from "./retired-settings.js";
 import { cleanCountryCodes } from "./work-rights.js";
+import { knownSetups, setupsOf } from "./work-setups.js";
 
 export interface ReadinessResult {
   ok: boolean;
@@ -99,7 +100,8 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
     );
   }
 
-  const hasLocationConfig = (m.preferred_locations?.length ?? 0) > 0 || m.remote_ok !== false;
+  const hasLocationConfig =
+    (m.preferred_locations?.length ?? 0) > 0 || setupsOf(m).includes("remote");
   if (!hasLocationConfig) {
     missing.push(
       "At least one preferred location — or allow remote roles (Job preferences section)",
@@ -193,7 +195,8 @@ function cleanCompensation(value: Record<string, unknown>): Record<string, unkno
  * location.work_countries → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
  * entries: strings accepted as names, blanks dropped, one per languageCode (or folded name), at
  * most 20. A non-array value for either drops the key. compensation → cleanCompensation, or dropped
- * when it isn't an object. Every other field is untouched.
+ * when it isn't an object. matching.work_setups → the setups the app knows; a list of none is
+ * dropped, since it would fit no job. Every other field is untouched.
  */
 export function cleanProfilePatch(patch: Record<string, unknown>): Record<string, unknown> {
   const profile = withoutRetiredSettings(patch);
@@ -211,6 +214,12 @@ export function cleanProfilePatch(patch: Record<string, unknown>): Record<string
     out.candidate = Array.isArray(languages)
       ? { ...rest, languages: cleanLanguages(languages) }
       : rest;
+  }
+
+  if (isRecord(profile.matching) && "work_setups" in profile.matching) {
+    const { work_setups, ...rest } = profile.matching;
+    const setups = knownSetups(work_setups);
+    out.matching = setups.length > 0 ? { ...rest, work_setups: setups } : rest;
   }
 
   if (isRecord(profile.compensation)) out.compensation = cleanCompensation(profile.compensation);

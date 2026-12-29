@@ -34,7 +34,11 @@ const STORED = {
     onsite_availability: "",
     work_countries: ["DE"],
   },
-  matching: { preferred_locations: ["bonn"], role_nouns: ["engineer"], remote_ok: true },
+  matching: {
+    preferred_locations: ["bonn"],
+    role_nouns: ["engineer"],
+    work_setups: ["remote", "hybrid", "on_site"],
+  },
 } satisfies StoredWork;
 
 const salary = (edits: Partial<SalaryDraft> | null, stored: StoredWork = STORED) => ({
@@ -59,7 +63,7 @@ const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
 const card = (edits: Partial<OnboardingWorkDraft> = {}): OnboardingWorkDraft => ({
   salary: salary(null),
   relocate: "Berlin",
-  setup: "either",
+  setups: ["remote", "hybrid", "on_site"],
   visaStatus: STORED.location.visa_status,
   countries: untouched,
   languages: untouched,
@@ -273,10 +277,21 @@ describe("onboardingWorkSave", () => {
       work_countries: ["DE", "FR"],
     });
     expect(candidate).toEqual({ full_name: "A", languages: [{ name: "French" }] });
-    expect(matching).toMatchObject({ role_nouns: ["engineer"], remote_ok: true });
+    expect(matching).toMatchObject({
+      role_nouns: ["engineer"],
+      work_setups: ["remote", "hybrid", "on_site"],
+    });
     const places = matching?.preferred_locations?.join(" ").toLowerCase();
     expect(places).toContain("paris");
     expect(places).not.toContain("berlin");
+  });
+
+  it("saves nothing while no work setup is ticked", () => {
+    expect(onboardingWorkSave(STORED, card({ setups: [] }), "Asia/Tokyo")).toEqual({
+      ok: false,
+      box: "setups",
+      error: "Pick at least one.",
+    });
   });
 
   it("fills in the time zone only when none is stored, and sends no matching without any", () => {
@@ -384,7 +399,7 @@ describe("the job preferences after an edit during setup", () => {
       ...deriveMatchingDefaults(résumé),
       preferred_locations: ["germany", "osaka"], // "bonn" removed, "osaka" added
       exclude_titles: ["sales", "crypto"],
-      remote_only: true,
+      work_setups: ["remote"],
     },
   } satisfies StoredWork;
 
@@ -401,7 +416,7 @@ describe("the job preferences after an edit during setup", () => {
     });
     expect(after.include_titles).toEqual(["data scientist"]);
     expect(after.preferred_locations).toEqual(["germany", "osaka", "köln"]);
-    expect(after.remote_only).toBe(true);
+    expect(after.work_setups).toEqual(["remote"]);
   });
 
   it("drops an avoided word that is now part of a wanted title", () => {
@@ -419,11 +434,11 @@ describe("the job preferences after an edit during setup", () => {
   it("keeps places set by hand when the onboarding card is saved", () => {
     const saved = onboardingWorkSave(
       stored,
-      card({ setup: "either", relocate: "Berlin" }),
+      card({ setups: ["hybrid", "on_site"], relocate: "Berlin" }),
       "Europe/Berlin",
     );
     if (!saved.ok) throw new Error(saved.error);
     expect(saved.profile.matching?.preferred_locations).toEqual(["germany", "osaka", "berlin"]);
-    expect(saved.profile.matching?.remote_only).toBeUndefined();
+    expect(saved.profile.matching?.work_setups).toEqual(["hybrid", "on_site"]);
   });
 });

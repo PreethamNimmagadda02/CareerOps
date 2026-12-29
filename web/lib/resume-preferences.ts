@@ -8,7 +8,7 @@
 import { foldText } from "../../src/lib/geo/fold";
 import { placeInfo } from "../../src/lib/geo/places";
 import { oneSpelling, sameNouns, splitTitle, withoutLevel } from "../../src/lib/title-words";
-import type { WorkSetup } from "./work-setup";
+import { WORK_SETUPS, type WorkSetup } from "../../src/lib/work-setups";
 
 // ─── Titles ──────────────────────────────────────────────────────────────────
 
@@ -91,11 +91,11 @@ const NO_REMOTE = new RegExp(
 
 const NOT_ONLY = /\b(?:not|nicht|no|nao|pas|non|niet) (?:only|just|nur|solo|so|uniquement|alleen)\b/g;
 
-/** Whether the text asks for remote work only, for none, or leaves both open. */
-export function workSetup(text: string | undefined): WorkSetup {
+/** The setups the text asks for: remote work only, none of it, or every one when it says neither. */
+export function statedSetups(text: string | undefined): WorkSetup[] {
   const folded = foldText(text ?? "").replace(NOT_ONLY, "");
-  if (NO_REMOTE.test(folded)) return "on_site";
-  return REMOTE_ONLY.test(folded) ? "remote" : "either";
+  if (NO_REMOTE.test(folded)) return ["hybrid", "on_site"];
+  return REMOTE_ONLY.test(folded) ? ["remote"] : [...WORK_SETUPS];
 }
 
 /** Said of an employer or a team, not of what the writer wants. */
@@ -106,15 +106,16 @@ const ABOUT_OTHERS = /\b(?:teams?|compan(?:y|ies)|startups?|start-ups?|organi[sz
  * about "keine reine Remote-Arbeit", it answered "Remote or on site" one time in two.
  */
 export function withStatedSetup(flexibility: string, summary: string): string {
-  if (workSetup(flexibility) !== "either") return flexibility;
+  const settled = (setups: WorkSetup[]) => setups.length < WORK_SETUPS.length;
+  if (settled(statedSetups(flexibility))) return flexibility;
   const stated = summary
     .split(/[.;\n]/)
     .filter((sentence) => !ABOUT_OTHERS.test(sentence))
-    .map(workSetup)
-    .find((setup) => setup !== "either");
+    .map(statedSetups)
+    .find(settled);
   if (stated === undefined) return flexibility;
   const rest = flexibility.replace(/\bremote(?:,| or) (?:hybrid or )?on[- ]site\b[;,.]?\s*/i, "").trim();
-  return [stated === "remote" ? "Remote only" : "On site or hybrid only", rest].filter(Boolean).join("; ");
+  return [stated.includes("remote") ? "Remote only" : "On site or hybrid only", rest].filter(Boolean).join("; ");
 }
 
 /** A name and nothing else: "Abu Dhabi", "Rio de Janeiro", "東京", but not "the Berlin office". */

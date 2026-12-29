@@ -168,7 +168,11 @@ describe("places", () => {
     ];
     expect(sample.length).toBeGreaterThan(1500);
     const missed = sample.filter(({ value, kind }) => {
-      const prefs = buildMatchingPrefs({ titles: ["x"], locations: [value], remoteOk: false });
+      const prefs = buildMatchingPrefs({
+        titles: ["x"],
+        locations: [value],
+        setups: ["hybrid", "on_site"],
+      });
       const job = kind === "city" ? value : `Smalltown, ${value}`;
       return !locationMatch(job, prefs).preferred;
     });
@@ -185,7 +189,11 @@ describe("job titles", () => {
 
   it("offers only titles that find a job with that title", () => {
     const lost = COMMON_TITLES.filter(({ value }) => {
-      const prefs = buildMatchingPrefs({ titles: [value], locations: [], remoteOk: true });
+      const prefs = buildMatchingPrefs({
+        titles: [value],
+        locations: [],
+        setups: ["remote", "hybrid", "on_site"],
+      });
       return !engineeringMatch(value, prefs).engineering;
     });
     expect(values(lost)).toEqual([]);
@@ -197,7 +205,7 @@ describe("job titles", () => {
         titles: ["data engineer"],
         avoid: [value],
         locations: [],
-        remoteOk: true,
+        setups: ["remote", "hybrid", "on_site"],
       });
       return engineeringMatch(`Data Engineer, ${value}`, prefs).engineering;
     });

@@ -6,7 +6,7 @@ import { matchingSave, placeError, type MatchingDraft } from "../web/lib/matchin
 const draft = (edits: Partial<MatchingDraft> = {}): MatchingDraft => ({
   titles: ["Data Engineer"],
   avoid: ["sales"],
-  setup: "either",
+  setups: ["remote", "hybrid", "on_site"],
   locations: { value: ["Berlin"], text: "" },
   eligible: ["Germany"],
   ...edits,
@@ -18,7 +18,7 @@ describe("the roles and places Job preferences saves", () => {
     matching: buildMatchingPrefs({
       titles: ["Data Engineer"],
       avoid: ["sales"],
-      remoteOk: true,
+      setups: ["remote", "hybrid", "on_site"],
       locations,
       eligibleLocations,
     }),
@@ -47,6 +47,15 @@ describe("the roles and places Job preferences saves", () => {
       box: "locations",
       error,
     });
+  });
+});
+
+describe("the work setups Job preferences saves", () => {
+  it("saves nothing with none ticked, and asks for one before a place", () => {
+    const error = "Pick at least one.";
+    const bad = { value: [], text: "94107" };
+    expect(matchingSave(draft({ setups: [], locations: bad }))).toMatchObject({ box: "locations" });
+    expect(matchingSave(draft({ setups: [] }))).toEqual({ ok: false, box: "setups", error });
   });
 });
 
