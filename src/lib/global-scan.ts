@@ -7,20 +7,33 @@
  * collapsing the dominant cost from O(users × portals) to O(portals) and
  * eliminating the ATS-ban risk of every user hammering the same boards.
  */
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
-import { checkJdReadable, fetchJD } from "./jd.js";
+import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
+import { readJobDescription, readListedDescriptions } from "./job-description.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
+  companiesWithJobs,
   deactivatePostingsNotSeenSince,
+  dropCachedJDs,
+  dropSharedJDs,
+  fillPostingJDs,
   getPostingsNeedingJD,
+  markPostingJDTried,
+  refreshPostingTrust,
   setPostingJD,
   upsertPostings,
 } from "./postings.js";
-import { hasStructuredApi, scanCompany, scanCompanyBrowser } from "./scanner.js";
-import type { Job, ScanResult } from "../types.js";
+import {
+  companiesSafeToRetire,
+  hasStructuredApi,
+  scanCompany,
+  scanCompanyBrowser,
+} from "./scanner.js";
+import { looksLikeJob } from "./sources/browser-links.js";
+import type { Company, Job, ScanResult } from "../types.js";
 
 export interface GlobalScanOptions {
   concurrency?: number;
@@ -32,8 +45,9 @@ export interface GlobalScanOptions {
   fetchJD?: boolean;
   /** Concurrent JD page fetches. Default 6. */
   jdConcurrency?: number;
-  /** Max postings to fetch JD for per run — caps runtime; the backlog drains
-   * FIFO across scheduled runs. Default 300. */
+  /** Max postings whose JD is read one at a time per run, after the boards' lists
+   * gave theirs — caps runtime; the backlog drains FIFO across scheduled runs.
+   * Default 300. */
   jdLimit?: number;
 }
 
@@ -46,7 +60,55 @@ export interface GlobalScanStats {
   deactivated: number;
   jdFetched: number;
   jdFailed: number;
+  trustAssessed: number;
   seconds: number;
+}
+
+/**
+ * How long a job page that couldn't be read is left alone. Such pages take the longest, up to a
+ * timeout each, and most fail again: read on every scan, they would be most of what it reads.
+ */
+const PAGE_RETRY_MS = 7 * 86_400_000;
+
+/** The scrape failed, or found only menu links: the page's job list hadn't loaded. */
+function listMissing(result: ScanResult): boolean {
+  return Boolean(result.error) || (result.method === "browser" && !result.jobs.some(looksLikeJob));
+}
+
+/**
+ * Read once more, a few at a time, each careers page that listed jobs before and shows none now. If
+ * the list still doesn't load, the read counts as failed: its menu links aren't saved as jobs, and
+ * the company's jobs aren't taken as closed.
+ */
+async function readAgain(
+  browser: Browser,
+  results: ScanResult[],
+  browserOnly: ReadonlySet<Company>,
+): Promise<ScanResult[]> {
+  const missing = results.filter((r) => browserOnly.has(r.company) && listMissing(r));
+  const hadJobs = await companiesWithJobs(missing.map((r) => r.company.name));
+  const retried = new Map<Company, ScanResult>();
+  await mapLimit(
+    missing.filter((r) => hadJobs.has(r.company.name)),
+    3,
+    async ({ company }) => {
+      const again = await scanCompanyBrowser(browser, company, { patient: true });
+      retried.set(
+        company,
+        listMissing(again)
+          ? { ...again, jobs: [], error: again.error || "the job list didn't load" }
+          : again,
+      );
+    },
+  );
+  const failed = [...retried.values()].filter((r) => r.error);
+  if (failed.length > 0) {
+    log.warn(
+      `⚠️  The job list didn't load on ${failed.length} careers page(s), so their jobs stay as they were: ` +
+        failed.map((r) => r.company.name).join(", "),
+    );
+  }
+  return results.map((r) => retried.get(r.company) ?? r);
 }
 
 export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<GlobalScanStats> {
@@ -80,6 +142,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
         browserResults = await mapLimit(fallback, browserConcurrency, (c) =>
           scanCompanyBrowser(browser, c),
         );
+        browserResults = await readAgain(browser, browserResults, new Set(browserable));
       } finally {
         await browser.close();
       }
@@ -90,11 +153,12 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   const jobs: Job[] = all.flatMap((r) => r.jobs);
   const upserted = await upsertPostings(jobs, scanStartedAt);
 
-  // Retire postings that didn't reappear — but only for boards we successfully
-  // scanned this run (skip entirely on a capped/test scan, which is partial).
+  // Retire postings that didn't reappear — but only for boards we are sure we
+  // read in full this run (see `companiesSafeToRetire`). Skip entirely on a
+  // capped/test scan, which is partial.
   let deactivated = 0;
   if (!opts.limitPortals) {
-    const scannedOkCompanies = [...new Set(all.filter((r) => !r.error).map((r) => r.company.name))];
+    const scannedOkCompanies = companiesSafeToRetire(results, browserResults);
     deactivated = await deactivatePostingsNotSeenSince(scanStartedAt, scannedOkCompanies);
   }
 
@@ -105,19 +169,54 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   let jdFetched = 0;
   let jdFailed = 0;
   if (opts.fetchJD ?? true) {
+    // A robot check or an error page cached before the check knew it is read again, and so is a
+    // careers page cached as the description of several jobs.
     try {
-      const toFetch = await getPostingsNeedingJD(opts.jdLimit ?? 300);
+      const forgotten =
+        (await dropCachedJDs(JD_CHECK_CHARS, (jd) => checkJdReadable(jd).ok)) +
+        (await dropSharedJDs());
+      if (forgotten > 0) {
+        log.info(`   🧹 Dropped ${forgotten} cached page(s) that weren't job descriptions.`);
+      }
+    } catch (err) {
+      log.warn(`⚠️  Checking the cached job descriptions failed: ${(err as Error).message}`);
+    }
+    // Most boards give the text of all their jobs at once; what is left needs a page each.
+    try {
+      const { saved, failedBoards } = await readListedDescriptions(
+        await getPostingsNeedingJD(),
+        jobs,
+        fillPostingJDs,
+      );
+      jdFetched += saved;
+      if (saved > 0) log.info(`   📄 ${saved} description(s) came with the boards' job lists.`);
+      if (failedBoards > 0) {
+        log.warn(
+          `⚠️  ${failedBoards} board(s) didn't give their descriptions; the next scan asks again.`,
+        );
+      }
+    } catch (err) {
+      log.warn(`⚠️  Reading descriptions from the boards' lists failed: ${(err as Error).message}`);
+    }
+    try {
+      const toFetch = await getPostingsNeedingJD(
+        opts.jdLimit ?? 300,
+        new Date(Date.now() - PAGE_RETRY_MS),
+      );
       if (toFetch.length) {
         const jdConcurrency = opts.jdConcurrency ?? 6;
         const browser = await chromium.launch({ headless: true });
         try {
-          await mapLimit(toFetch, jdConcurrency, async ({ url }) => {
-            const jd = await fetchJD(browser, url);
+          await mapLimit(toFetch, jdConcurrency, async (posting) => {
+            // From the posting's board when it gives the text, else from the job's page.
+            const jd = await readJobDescription(browser, posting);
             // Cache only real job text — never a sign-in wall or bot check.
             if (checkJdReadable(jd).ok) {
-              await setPostingJD(url, jd);
+              await setPostingJD(posting.url, jd);
               jdFetched += 1;
             } else {
+              // To the back of the queue, so the next run tries others first.
+              await markPostingJDTried(posting.url);
               jdFailed += 1;
             }
           });
@@ -130,6 +229,22 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     }
   }
 
+  // ── Listing trust: rate every active posting once the corpus is up to date
+  // (saved, closed, JDs cached). It reads the whole corpus, so it also runs on
+  // capped scans. Best-effort — a failure is logged and the scan still finishes.
+  let trustAssessed = 0;
+  let trustNote = "";
+  try {
+    const trust = await refreshPostingTrust(new Date());
+    trustAssessed = trust.assessed;
+    const { high, medium, low } = trust.levels;
+    trustNote =
+      ` (${trust.changed} changed, ${trust.backfilled} newly grouped; ` +
+      `${high} high · ${medium} medium · ${low} low)`;
+  } catch (err) {
+    log.warn(`⚠️  Listing trust pass failed: ${(err as Error).message}`);
+  }
+
   const stats: GlobalScanStats = {
     portals: companies.length,
     structuredOk,
@@ -139,13 +254,15 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     deactivated,
     jdFetched,
     jdFailed,
+    trustAssessed,
     seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
   };
 
   log.step(
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
       `${stats.upserted} upserted, ${stats.deactivated} retired, ${stats.failed} board(s) failed, ` +
-      `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed`,
+      `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
+      `${stats.trustAssessed} listing(s) rated${trustNote}`,
   );
   return stats;
 }

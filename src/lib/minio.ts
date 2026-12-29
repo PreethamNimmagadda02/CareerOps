@@ -3,7 +3,8 @@
  *
  * Key layout (inside the "careerops" bucket):
  *   Reports/<userId>/<filename>   ← evaluation reports (per-user namespace)
- *   Resumes/<userId>.<ext>        ← resumes (handled in web/lib/storage.ts)
+ *   Resumes/<userId>/resume.<ext> ← resumes (handled in web/lib/storage.ts)
+ *   cv/<userId>/<applicationId>.pdf ← tailored résumé PDFs
  *
  * Uploads report markdown files to a MinIO bucket using the AWS S3 SDK
  * (MinIO is S3-compatible). Reads connection details from environment variables:
@@ -15,12 +16,13 @@
  */
 
 import {
-  CopyObjectCommand,
-  DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
+  ListObjectVersionsCommand,
   PutObjectCommand,
   S3Client,
+  type ObjectIdentifier,
 } from "@aws-sdk/client-s3";
 
 const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
@@ -49,6 +51,11 @@ export function reportObjectUrl(userId: string, filename: string): string {
   }
 
   return `${endpoint}/${BUCKET}/${reportObjectKey(userId, filename)}`;
+}
+
+/** Build the MinIO object key for a tailored résumé PDF. */
+export function cvPdfObjectKey(userId: string, applicationId: string): string {
+  return `cv/${userId}/${applicationId}.pdf`;
 }
 
 export function resolveConfig(): S3Client {
@@ -108,6 +115,35 @@ export async function uploadReport(
 }
 
 /**
+ * Upload a tailored résumé PDF to MinIO, scoped under the user's prefix.
+ *
+ * @param userId        — the owner's user id
+ * @param applicationId — the job the résumé was tailored for
+ * @param pdf           — the rendered PDF bytes
+ * @returns the full S3 object key of the uploaded file
+ */
+export async function uploadCvPdf(
+  userId: string,
+  applicationId: string,
+  pdf: Buffer,
+): Promise<string> {
+  const client = resolveConfig();
+  const key = cvPdfObjectKey(userId, applicationId);
+
+  await client.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: pdf,
+      ContentType: "application/pdf",
+      ContentLength: pdf.length,
+    }),
+  );
+
+  return key;
+}
+
+/**
  * Download a report markdown file from MinIO by its filename.
  *
  * @param userId   — the owner's user id
@@ -126,43 +162,90 @@ export async function downloadReport(userId: string, filename: string): Promise<
   }
 }
 
+// ─── One user's files ─────────────────────────────────────────────────────────
+
+/** DeleteObjects accepts at most this many keys per request. */
+const DELETE_BATCH_SIZE = 1000;
+
 /**
- * List all report filenames for a specific user.
+ * The three folders that hold everything the app stores for one user:
+ * `["Reports/<id>/", "Resumes/<id>/", "cv/<id>/"]`.
  *
- * @param userId — the owner's user id
- * @returns array of filenames (not full keys), e.g. ["001-acme.md", …]
+ * Throws `Error("Unsafe user id")` unless the id is only letters, digits, `_` and `-`,
+ * so an odd id can't make a listing or a delete reach another user's files.
  */
-export async function listReports(userId: string): Promise<string[]> {
+export function userObjectPrefixes(userId: string): string[] {
+  if (!/^[A-Za-z0-9_-]+$/.test(userId)) throw new Error("Unsafe user id");
+  return [`Reports/${userId}/`, `Resumes/${userId}/`, `cv/${userId}/`];
+}
+
+/** Keys of the user's current objects (not old versions) in all three folders, sorted. */
+export async function listUserObjects(userId: string): Promise<string[]> {
+  const prefixes = userObjectPrefixes(userId);
   const client = resolveConfig();
-  const prefix = `Reports/${userId}/`;
+  const keys: string[] = [];
 
-  const res = await client.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix }));
+  for (const prefix of prefixes) {
+    let token: string | undefined;
+    do {
+      const res = await client.send(
+        new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const obj of res.Contents ?? []) if (obj.Key) keys.push(obj.Key);
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
+  }
 
-  return (res.Contents ?? [])
-    .map((obj) => obj.Key ?? "")
-    .filter(Boolean)
-    .map((key) => key.slice(prefix.length)); // strip prefix → just the filename
+  return keys.sort();
 }
 
 /**
- * Copy a flat-key report (legacy) to the user-scoped prefix.
- * Used by the migration script only.
+ * Delete every version and delete marker in the user's three folders, so nothing is
+ * left behind in a bucket that keeps old versions. Returns how many it deleted.
  *
- * @param userId   — destination user id
- * @param filename — e.g. "001-acme-2026-06-22.md" (flat key in the bucket)
+ * Deleting a key without its version id would only add a delete marker, so each
+ * object goes by the version id it was listed with (`"null"` for one stored while
+ * versioning was off). Throws if the store reports that it couldn't delete any.
  */
-export async function migrateReportKey(userId: string, filename: string): Promise<void> {
+export async function deleteUserObjects(userId: string): Promise<number> {
+  const prefixes = userObjectPrefixes(userId);
   const client = resolveConfig();
-  const srcKey = filename;
-  const dstKey = reportObjectKey(userId, filename);
 
-  await client.send(
-    new CopyObjectCommand({
-      Bucket: BUCKET,
-      CopySource: `${BUCKET}/${srcKey}`,
-      Key: dstKey,
-    }),
-  );
+  // Pass 1: collect every version and delete marker.
+  const objects: ObjectIdentifier[] = [];
+  for (const prefix of prefixes) {
+    let keyMarker: string | undefined;
+    let versionIdMarker: string | undefined;
+    let more = false;
+    do {
+      const res = await client.send(
+        new ListObjectVersionsCommand({
+          Bucket: BUCKET,
+          Prefix: prefix,
+          KeyMarker: keyMarker,
+          VersionIdMarker: versionIdMarker,
+        }),
+      );
+      for (const item of [...(res.Versions ?? []), ...(res.DeleteMarkers ?? [])]) {
+        if (item.Key) objects.push({ Key: item.Key, VersionId: item.VersionId });
+      }
+      more = res.IsTruncated === true;
+      keyMarker = res.NextKeyMarker;
+      versionIdMarker = res.NextVersionIdMarker;
+    } while (more);
+  }
 
-  await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: srcKey }));
+  // Pass 2: delete them, at most 1,000 to a request.
+  for (let i = 0; i < objects.length; i += DELETE_BATCH_SIZE) {
+    const res = await client.send(
+      new DeleteObjectsCommand({
+        Bucket: BUCKET,
+        Delete: { Objects: objects.slice(i, i + DELETE_BATCH_SIZE), Quiet: true },
+      }),
+    );
+    const errors = res.Errors ?? [];
+    if (errors.length > 0) throw new Error(`Couldn't delete ${errors.length} stored file(s)`);
+  }
+
+  return objects.length;
 }

@@ -46,8 +46,10 @@ GET /api/applications
       "jobUrl": "https://jobs.anthropic.com/...",
       "archetype": "AI Platform",
       "tldr": "Build AI infrastructure for model training",
-      "remote": true,
-      "comp": "$180–220K + equity"
+      "remote": "Hybrid, 2 days in the office",
+      "comp": "EUR 85,000–105,000 a year",
+      "location": "Berlin, Germany",
+      "appliedAt": null
     }
   ]
 }
@@ -59,7 +61,7 @@ GET /api/applications
 **Filters:** (implemented in component)
 - Status tab (Evaluated, Applied, Interview, etc.)
 - Sort (score, date, company, status)
-- Search (company name)
+- Search (company, role, location, notes, status; accents ignored)
 
 #### PATCH /api/applications
 
@@ -161,15 +163,12 @@ GET /api/reports/001-anthropic-2024-01-15.md
 Run a pipeline command (scan, evaluate, etc.) with streaming output.
 
 **Commands:**
-- `scan` — Run `npm run scan`
 - `scan:fallback` — Run `npm run scan:fallback`
-- `evaluate` — Run `npm run evaluate`
 - `evaluate:all` — Run `npm run evaluate:all`
-- `evaluate:dry` — Run `npm run evaluate:dry`
 
 **Request:**
 ```
-POST /api/pipeline/scan
+POST /api/pipeline/scan:fallback
 Content-Type: application/json
 
 {
@@ -263,6 +262,53 @@ file: <pdf-file>
 { "error": "File must be a PDF" }  // 400
 { "error": "File too large (max 10MB)" }  // 413
 ```
+
+#### GET /api/options
+
+What a dropdown on the profile page lists (`web/app/api/options/route.ts`). Signed-in users only.
+
+```http
+GET /api/options?list=places&q=hyd&near=India
+```
+
+- `list`: `places`, `homes`, `workplaces`, `titles`, `avoid`, `zones`, `skills`, `skill-groups`, `fields`, `schools`, `companies`, `certificates`, `issuers` or `degrees`. Any other name is a 404.
+- `q`: what is typed; blank gives the likeliest entries.
+- `near`: where the user lives (a country, or "City, Country"), whose entries come first.
+- `group`: for `skills`, the kinds the skill group is for (`databases,cloud`, read from its heading by `skillGroupOf` in `web/lib/options/skill-headings.ts`), whose skills come first.
+- `like`: for `skills` without a `group`, a skill already in the group, once per skill (up to 20). Their kinds come first instead. With neither, a blank `q` gives one of every kind in turn.
+
+Returns at most 60 entries, best first:
+
+```json
+[{ "value": "Hyderabad, India", "label": "Hyderabad", "detail": "Telangana, India" }]
+```
+
+`value` goes in the box, `label` and `detail` are shown, and `starts` marks an entry the text is the start of by another name ("k8" for Kubernetes). Every list is a file inside the app, so the text is sent nowhere else.
+
+### Your data
+
+#### GET /api/account/export
+
+Download everything kept about the signed-in user as one JSON file. The résumé, reports and tailored PDFs are listed by name. One download per 10 seconds.
+
+#### POST /api/account/delete
+
+Delete the signed-in user's account and everything in it: files, profile, CV and database rows. It can't be undone.
+
+**Request:**
+```
+POST /api/account/delete
+Content-Type: application/json
+
+{ "confirm": "DELETE" }
+```
+
+**Response:** `200 OK`
+```json
+{ "ok": true }
+```
+
+`409` means a run is still stopping and nothing was deleted. `500` means it stopped part-way: send it again to finish.
 
 ### Keywords
 

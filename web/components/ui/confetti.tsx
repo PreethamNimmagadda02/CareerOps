@@ -13,13 +13,13 @@ import { createPortal } from "react-dom";
  * fade instead of a shower — the moment is still marked, never jarring.
  */
 
+// The signal colour, the ink and two quiet tints: a celebration in the app's own palette.
 const COLORS = [
-  "hsl(var(--brand-from))",
-  "hsl(var(--brand-to))",
   "hsl(var(--primary))",
-  "hsl(var(--ctp-yellow))",
-  "hsl(var(--ctp-mauve))",
-  "hsl(var(--ctp-sky))",
+  "hsl(var(--primary) / 0.55)",
+  "hsl(var(--foreground))",
+  "hsl(var(--foreground) / 0.35)",
+  "hsl(var(--brand-to))",
 ];
 
 interface Shard {
@@ -100,7 +100,7 @@ export function Confetti({
       className="pointer-events-none fixed inset-0 z-[60] animate-fade-in"
       style={{
         background:
-          "radial-gradient(ellipse 60% 40% at 50% 30%, hsl(var(--brand-to)/0.18), transparent 70%)",
+          "radial-gradient(ellipse 60% 40% at 50% 30%, hsl(var(--primary)/0.14), transparent 70%)",
       }}
     />
   ) : shards ? (

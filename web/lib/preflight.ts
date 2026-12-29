@@ -14,7 +14,7 @@ async function safe<T>(fn: () => Promise<T>): Promise<T | null> {
  * Pre-flight gate for the pipeline. Returns an error message when the command
  * must NOT run, or `null` when it's allowed.
  *
- *  • scan      → requires the profile's Job Matching preferences to be filled
+ *  • scan      → requires the profile's Job preferences to be filled
  *                in (they drive the matchers).
  *  • evaluate  → requires the profile/CV to have the minimum required details.
  */
@@ -22,20 +22,19 @@ export async function preflightPipeline(
   command: PipelineCommand,
   userId: string,
 ): Promise<string | null> {
-  if (command === "scan" || command === "scan:fallback") {
+  if (command === "scan:fallback") {
     const profile = await safe(() => getProfile(userId));
     const matching = validateMatchingReadiness(profile);
     if (!matching.ok) {
       return (
-        "Scan skipped — your job matching preferences are missing:\n" +
+        "Scan skipped — your job preferences are missing:\n" +
         matching.missing.map((m) => `  • ${m}`).join("\n") +
-        '\nFill in the "Job Matching" section on your profile page, then try again.'
+        '\nFill in the "Job preferences" section on your profile page, then try again.'
       );
     }
     return null;
   }
 
-  // evaluate / evaluate:all / evaluate:dry
   const [profile, cv] = await Promise.all([
     safe(() => getProfile(userId)),
     safe(() => getCV(userId)),

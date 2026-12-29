@@ -49,7 +49,7 @@ npm run evaluate \
 **See:** [Evaluate Workflow](../workflows/evaluate.md)
 
 ### npm run evaluate:all
-Evaluate up to 50 pending N/A jobs with LLM.
+Evaluate every pending N/A job with LLM, the best fits first.
 
 ```bash
 npm run evaluate:all \
@@ -70,49 +70,6 @@ npm run evaluate:dry \
 **Output:** Dry-run report (no Postgres updates)
 
 **See:** [Evaluate Workflow](../workflows/evaluate.md)
-
-### npm run pdf
-Generate ATS-friendly PDF from HTML template.
-
-```bash
-npm run pdf input.html output.pdf \
-  --format a4            # Paper format (a4 or letter, default a4)
-```
-
-**Input:** HTML file (usually `templates/cv-template.html`)
-**Output:** PDF file
-
-**See:** [Workflows Overview](../workflows/overview.md)
-
-## Application Tracking
-
-### npm run tracker -- list
-List all applications for the current user.
-
-```bash
-npm run tracker -- list \
-  --json                 # JSON output (machine-readable)
-  --limit 10             # Show first N (default: all)
-  --status Applied       # Filter by status
-```
-
-**Output:** Table or JSON list of applications
-
-### npm run tracker -- update
-Update an application's status.
-
-```bash
-npm run tracker -- update \
-  --num <uuid>           # Application UUID
-  --status Applied       # New status
-```
-
-**Output:** Updated application row
-
-### npm run tracker -- save
-Save a new application and report to Postgres and MinIO.
-
-⚠️ **Deprecated** — Use evaluate workflow instead.
 
 ## Portal Management
 
@@ -170,80 +127,9 @@ Disable scanning for a portal.
 npm run portals -- disable --name "Acme Corp"
 ```
 
-### npm run portals -- keywords list
-List title-filter keywords.
-
-```bash
-npm run portals -- keywords list
-```
-
-**Output:** Positive and negative keywords
-
-### npm run portals -- keywords add
-Add a keyword.
-
-```bash
-npm run portals -- keywords add \
-  --kind positive \
-  --value "software engineer"
-```
-
-### npm run portals -- keywords del
-Delete a keyword.
-
-```bash
-npm run portals -- keywords del \
-  --kind positive \
-  --value "software engineer"
-```
+There is no command for job titles. Set the ones to find or avoid on the dashboard's Profile page, under **Job preferences**.
 
 ## Database Maintenance
-
-### npm run db:backfill
-Update all applications with new score calculations.
-
-```bash
-npm run db:backfill           # Apply changes
-npm run db:backfill:dry       # Preview (dry-run)
-```
-
-**Use:** After changing score weighting
-
-**See:** [Operations: Maintenance](./maintenance.md)
-
-### npm run db:normalize-keywords
-Deduplicate and normalize keywords.
-
-```bash
-npm run db:normalize-keywords          # Apply
-npm run db:normalize-keywords:dry      # Preview
-```
-
-**See:** [Operations: Maintenance](./maintenance.md)
-
-### npm run db:migrate-multitenant
-Initialize multi-user schema (first-time setup).
-
-```bash
-npm run db:migrate-multitenant         # Apply
-npm run db:migrate-multitenant:dry     # Preview
-```
-
-### npm run db:migrate-bucket
-Migrate reports to different MinIO bucket.
-
-```bash
-npm run db:migrate-bucket              # Migrate
-npm run db:migrate-bucket:dry          # Preview
-```
-
-### npm run db:restore
-Restore applications from backup.
-
-```bash
-npm run db:restore                     # Restore
-npm run db:restore:dry                 # Preview
-```
 
 ### npm run db:check
 Validate portal configurations.
@@ -254,36 +140,10 @@ npm run db:check
 
 **Output:** Health report (portals, APIs, URLs, enabled status)
 
-## DynamoDB Management
+## Profile and CV
 
-### npm run dynamo:init
-Initialize DynamoDB tables (CVs, Profiles).
-
-```bash
-npm run dynamo:init
-```
-
-**Use:** First-time setup or reset
-
-### npm run dynamo:cv
-Upload CV to DynamoDB from local file.
-
-```bash
-npm run dynamo:cv
-```
-
-**Source:** `/cv.md`
-**Destination:** DynamoDB `CVs` table
-
-### npm run dynamo:profile
-Upload profile to DynamoDB from local file.
-
-```bash
-npm run dynamo:profile
-```
-
-**Source:** `/config/profile.yml`
-**Destination:** DynamoDB `Profiles` table
+### npm run db:move-from-dynamodb
+Copy profiles and CVs out of DynamoDB, where they were before. Safe to repeat. See [Profiles and CVs](../storage/profiles-and-cvs.md#moving-from-dynamodb).
 
 ## Web Dashboard
 
@@ -361,21 +221,18 @@ cp .env.example .env
 docker compose up -d
 
 # 4. Initialize database
-npm run db:migrate:multitenant
-npm run dynamo:init
-npm run dynamo:cv
-npm run dynamo:profile
+npm run db:migrate:deploy
 
-# 5. Add portals and keywords
+# 5. Add portals
 npm run portals -- add --name "Acme" --url "https://..."
-npm run portals -- keywords add --kind positive --value "engineer"
 
-# 6. Run first scan
-npm run scan
-
-# 7. Start web dashboard
+# 6. Start web dashboard, and set your job titles and locations
+#    on the Profile page, under Job preferences
 cd web
 npm run dev
+
+# 7. Run first scan (in another terminal, from the repository root)
+npm run scan
 ```
 
 ### Daily Workflow
@@ -387,10 +244,7 @@ npm run scan
 # 2. Evaluate pending jobs
 npm run evaluate:all
 
-# 3. View results (CLI)
-npm run tracker -- list
-
-# 4. Or browse web dashboard
+# 3. View the results on the web dashboard
 cd web
 npm run dev
 # http://localhost:3000
@@ -402,11 +256,8 @@ npm run dev
 # Check portal health
 npm run db:check
 
-# List all applications (JSON)
-npm run tracker -- list --json | jq '.'
-
 # Dry-run an evaluation
-npm run evaluate:dry --limit 1
+npm run evaluate:dry -- --limit 1
 
 # View logs
 npm run scan -- --verbose

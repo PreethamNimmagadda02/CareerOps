@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 
+import { touchLastActive } from "../../../../src/lib/alerts";
+import { timeZoneFromCookies } from "../../../../src/lib/dates";
 import {
   addManualApplication,
   readApplications,
+  recordFollowUp,
+  recordReferralDraft,
   saveJobDescription,
   updateApplicationNotes,
   updateApplicationStatus,
 } from "@/lib/tracker";
+import { loadEligibilityContext } from "@/lib/eligibility-view";
 import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
 import { requireUserId } from "@/lib/session";
 import { STATUS_OPTIONS } from "@/lib/status";
@@ -45,10 +50,24 @@ export async function GET(request: Request) {
     const cursor = searchParams.get("cursor");
     const limit = limitParam ? Number(limitParam) : undefined;
 
-    const { applications, nextCursor } = await readApplications(userId, {
-      limit: Number.isFinite(limit) ? limit : undefined,
-      cursor,
-    });
+    // Recording that the user is here runs beside the read, so it adds no wait,
+    // and a failure to record it never fails the read.
+    const [{ applications, nextCursor }] = await Promise.all([
+      loadEligibilityContext(userId).then((eligibility) =>
+        readApplications(userId, {
+          limit: Number.isFinite(limit) ? limit : undefined,
+          cursor,
+          eligibility,
+        }),
+      ),
+      touchLastActive(userId, new Date()).catch((err) => {
+        console.error(
+          `[alerts] could not record activity for user ${userId}:`,
+          err instanceof Error ? err.message : "unknown error",
+        );
+        return false;
+      }),
+    ]);
     return NextResponse.json({ applications, nextCursor });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
@@ -66,15 +85,27 @@ export async function PATCH(request: Request) {
       newStatus?: string;
       notes?: unknown;
       jdText?: unknown;
+      followUp?: unknown;
+      referralCopied?: unknown;
     };
-    // Any combination of the three updates may arrive in one request.
+    // A `num` that isn't a string counts as no `num` at all.
+    const num = typeof body.num === "string" ? body.num : undefined;
+    // Any combination of the updates may arrive in one request.
     const notes = bodyText(body.notes) ?? null;
     const jdText = bodyText(body.jdText) ?? null;
     const newStatus = body.newStatus || null;
+    const followUp = body.followUp ?? null;
+    const referralCopied = body.referralCopied === true;
 
-    if (newStatus === null && notes === null && jdText === null) {
+    if (
+      newStatus === null &&
+      notes === null &&
+      jdText === null &&
+      followUp === null &&
+      !referralCopied
+    ) {
       return NextResponse.json(
-        { error: "Send newStatus, notes or jdText to update." },
+        { error: "Send newStatus, notes, jdText, followUp or referralCopied to update." },
         { status: 400 },
       );
     }
@@ -84,13 +115,13 @@ export async function PATCH(request: Request) {
         { status: 400 },
       );
     }
-    if (newStatus !== null && body.num === undefined && !body.reportNumber) {
-      return NextResponse.json(
-        { error: "Provide either num or reportNumber" },
-        { status: 400 },
-      );
+    if (followUp !== null && followUp !== "done" && followUp !== "dismiss") {
+      return NextResponse.json({ error: "Unknown follow-up action." }, { status: 400 });
     }
-    if ((notes !== null || jdText !== null) && !body.num) {
+    if (newStatus !== null && num === undefined && !body.reportNumber) {
+      return NextResponse.json({ error: "Provide either num or reportNumber" }, { status: 400 });
+    }
+    if ((notes !== null || jdText !== null || followUp !== null || referralCopied) && !num) {
       return NextResponse.json({ error: "num is required" }, { status: 400 });
     }
     if (notes !== null && notes.length > NOTES_MAX_CHARS) {
@@ -103,23 +134,36 @@ export async function PATCH(request: Request) {
     if (jdProblem) return NextResponse.json({ error: jdProblem }, { status: 400 });
 
     const notFound = () => NextResponse.json({ error: "Application not found" }, { status: 404 });
+    // One response for every field that was sent; each field adds its own key.
+    const response: { ok: true; appliedAt?: string | null; lastFollowUpAt?: string } = {
+      ok: true,
+    };
     if (newStatus !== null) {
-      const ok = await updateApplicationStatus({
+      const changed = await updateApplicationStatus({
         userId,
-        num: body.num,
+        num,
         reportNumber: body.reportNumber,
         newStatus: newStatus as AppStatus,
       });
-      if (!ok) return notFound();
+      if (!changed) return notFound();
+      response.appliedAt = changed.appliedAt?.toISOString() ?? null;
     }
-    if (notes !== null && !(await updateApplicationNotes({ userId, num: body.num!, notes }))) {
+    if (notes !== null && !(await updateApplicationNotes({ userId, num: num!, notes }))) {
       return notFound();
     }
-    if (jdText !== null && !(await saveJobDescription({ userId, num: body.num!, jdText }))) {
+    if (jdText !== null && !(await saveJobDescription({ userId, num: num!, jdText }))) {
+      return notFound();
+    }
+    if (followUp !== null) {
+      const stamped = await recordFollowUp({ userId, num: num!, action: followUp });
+      if (!stamped) return notFound();
+      response.lastFollowUpAt = stamped.toISOString();
+    }
+    if (referralCopied && !(await recordReferralDraft({ userId, num: num! }))) {
       return notFound();
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(response);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
@@ -153,6 +197,8 @@ export async function POST(request: Request) {
       role: bodyText(body.role),
       location: bodyText(body.location),
       jdText,
+      // The day the row is stamped with is the user's, not the server's.
+      timeZone: timeZoneFromCookies(request.headers.get("cookie")) ?? undefined,
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ id: result.id }, { status: 201 });

@@ -49,7 +49,7 @@ web/
 │   ├── pipeline-provider.tsx  Real-time pipeline execution
 │   ├── keywords-manager.tsx   Keywords UI
 │   ├── profile-view.tsx       Profile editor + resume upload
-│   ├── metrics-cards.tsx      Metric cards (totals, scores, etc.)
+│   ├── pipeline-funnel.tsx    The pipeline as a funnel (found → offers)
 │   ├── status-badge.tsx       Status display component
 │   ├── status-menu.tsx        Status selector dropdown
 │   └── ui/                    Primitives (modal, button, table, etc.)
@@ -164,8 +164,8 @@ The dashboard exposes REST endpoints for all operations. Most endpoints require 
       "jobUrl": "https://jobs.anthropic.com/...",
       "archetype": "AI Platform",
       "tldr": "Build AI infrastructure",
-      "remote": true,
-      "comp": "$180–220K + equity"
+      "remote": "Hybrid, 2 days in the office",
+      "comp": "EUR 85,000–105,000 a year"
     },
     // ... more applications
   ]
@@ -247,7 +247,7 @@ Content-Type: application/json
 
 **Request:**
 ```
-POST /api/pipeline/scan
+POST /api/pipeline/scan:fallback
 ```
 
 **Streaming Response:**
@@ -261,11 +261,8 @@ data: {"type": "complete", "status": "success"}
 ```
 
 **Supported commands:**
-- `scan` — Run `npm run scan`
 - `scan:fallback` — Run `npm run scan:fallback`
-- `evaluate` — Run `npm run evaluate`
 - `evaluate:all` — Run `npm run evaluate:all`
-- `evaluate:dry` — Run `npm run evaluate:dry`
 
 ### Profile
 
@@ -387,7 +384,6 @@ Manage title-filter keywords:
 User profile management:
 - **Resume upload** (to MinIO S3)
 - **Profile editor** (target roles, compensation, location, skills)
-- **DynamoDB sync** (save to DynamoDB Profiles table)
 
 ## Styling
 
@@ -458,8 +454,7 @@ AUTH_GOOGLE_SECRET=...
 
 **Fix:**
 1. Run a scan: `npm run scan`
-2. Check Postgres has data: `npm run tracker -- list`
-3. Verify user ID matches: Check browser console for session user ID
+2. Verify user ID matches: Check browser console for session user ID
 
 ### Report viewer shows blank
 
@@ -467,8 +462,7 @@ AUTH_GOOGLE_SECRET=...
 
 **Fix:**
 1. Check MinIO is running: `docker compose ps minio`
-2. Check report exists: `npm run tracker -- list | grep <company>`
-3. Check browser console for network errors
+2. Check browser console for network errors
 
 ## Related Documentation
 

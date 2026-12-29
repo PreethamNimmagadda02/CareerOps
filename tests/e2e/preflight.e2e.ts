@@ -6,7 +6,6 @@ import { preflightPipeline } from "../../web/lib/preflight.ts";
 import { putProfile } from "../../src/lib/profile-store.js";
 import { putCV } from "../../src/lib/cv-store.js";
 import { makeProfile, makeCV } from "./setup/fixtures.js";
-import { deleteProfileItem, deleteCVItem } from "./setup/clients.js";
 
 let userId: string;
 
@@ -18,18 +17,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.user.delete({ where: { id: userId } });
-  await deleteProfileItem(userId);
-  await deleteCVItem(userId);
+  await db.user.delete({ where: { id: userId } }); // and with it the profile and CV
   await db.$disconnect();
 });
 
-describe("preflight gate (live, DynamoDB profile)", () => {
-  it("blocks evaluate when DynamoDB has no profile/CV for the user", async () => {
-    await deleteProfileItem(userId);
-    await deleteCVItem(userId);
-
-    const msg = await preflightPipeline("evaluate", userId);
+describe("preflight gate (live)", () => {
+  it("blocks evaluate when the user has no profile or CV", async () => {
+    const msg = await preflightPipeline("evaluate:all", userId);
     expect(msg).toMatch(/Evaluate skipped/);
   });
 
@@ -37,17 +31,17 @@ describe("preflight gate (live, DynamoDB profile)", () => {
     await putProfile(userId, makeProfile());
     await putCV(userId, makeCV());
 
-    expect(await preflightPipeline("evaluate", userId)).toBeNull();
+    expect(await preflightPipeline("evaluate:all", userId)).toBeNull();
   });
 
-  it("blocks scan when the profile has no job matching preferences", async () => {
+  it("blocks scan when the profile has no job preferences", async () => {
     await putProfile(userId, makeProfile());
 
-    const msg = await preflightPipeline("scan", userId);
+    const msg = await preflightPipeline("scan:fallback", userId);
     expect(msg).toMatch(/Scan skipped/);
   });
 
-  it("allows scan once job matching preferences are seeded", async () => {
+  it("allows scan once job preferences are seeded", async () => {
     await putProfile(
       userId,
       makeProfile({
@@ -65,6 +59,6 @@ describe("preflight gate (live, DynamoDB profile)", () => {
       }),
     );
 
-    expect(await preflightPipeline("scan", userId)).toBeNull();
+    expect(await preflightPipeline("scan:fallback", userId)).toBeNull();
   });
 });

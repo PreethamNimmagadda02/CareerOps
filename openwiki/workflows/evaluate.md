@@ -7,11 +7,13 @@ The evaluate workflow fetches job descriptions, scores them against your CV usin
 ```
 Postgres Application (status=N/A)
     ↓
-Fetch up to N pending jobs
+Sort the pending jobs, the best fit first, and take up to N
+    ↓
+Read the descriptions that aren't stored yet (Playwright), and sort again
     ↓
 For each job:
-  1. Extract job description from URL (Playwright)
-  2. Load CV + profile from DynamoDB
+  1. Take its description: pasted by the user, stored, or just read
+  2. Load CV + profile from Postgres
   3. Build evaluation prompt (A–F structure)
   4. Call LLM (NVIDIA, Zen, or custom)
   5. Parse score (weighted average 1–5)
@@ -20,6 +22,17 @@ For each job:
     ↓
 Summary (evaluated count, average score, errors)
 ```
+
+## Which Jobs Are Scored First
+
+A run scores the jobs that fit the CV best first, so a limited run (`--limit`, or the daily background refresh) spends its AI calls on them. The fit is worked out without AI, in `src/lib/job-fit.ts`, half from each of:
+
+- **Skills** — the share of the skills a description names that the CV has. The skills come from the list the profile page suggests (`src/lib/common-skills.ts`); one that few of the pending jobs name counts for more. General ones, such as "Teamwork" or "Agile", don't count.
+- **Years of experience** — the years a description asks for against the years the CV's jobs cover, internships left out.
+
+A job without a stored description lands mid-list, and jobs that fit the same keep their order (oldest first; newest first in the background refresh). The fit only sets the order: no job is dropped for it, and it isn't shown.
+
+Most descriptions are stored already: the shared scan reads some, and a user's scan stores the description of each new job when it checks that the job is still open.
 
 ## Running an Evaluation
 
@@ -37,7 +50,7 @@ Evaluates up to 5 pending N/A jobs. Safe for frequent runs.
 npm run evaluate:all
 ```
 
-Evaluates up to 50 pending jobs. Use for batch processing.
+Evaluates every pending job, the best fits first. Use for batch processing.
 
 ### Dry-Run (Fetch Only)
 
@@ -99,27 +112,6 @@ OPENCODE_API_KEY=sk-xxxxx
 npm run evaluate -- --provider zen --model deepseek-v4-flash-free
 ```
 
-### Custom Providers
-
-Configure a custom OpenAI-compatible provider in `~/.config/opencode/opencode.jsonc`:
-
-```jsonc
-{
-  "providers": {
-    "custom": {
-      "baseUrl": "https://api.custom.com/v1",
-      "defaultModel": "my-model-v1",
-      "authEnvVar": "CUSTOM_API_KEY"
-    }
-  }
-}
-```
-
-Then run:
-```bash
-npm run evaluate -- --provider custom --model my-model-v1
-```
-
 ## Evaluation Structure (A–F)
 
 Each job is evaluated across six dimensions:
@@ -174,14 +166,14 @@ Assessment: Downleveled by 1 level. Acceptable because:
 
 ### **D) Compensation**
 
-- **Estimated salary range** for the role, location, and seniority
+- **Estimated pay range** for the role in the job's country and currency, with your own currency beside it when it differs
 - **Does it match your target?** (from your profile)
 - **Total comp estimate** (salary + equity/bonus)
 
 Example:
 ```
-Estimated Range: $180–220K base + 20% bonus + RSUs
-Your Target: $200K base + equity
+Estimated Range: EUR 85,000–105,000 a year (about CHF 80,000–99,000)
+Your Target: CHF 90,000 a year
 Assessment: ✓ Meets target, upper end
 ```
 
@@ -255,49 +247,42 @@ Examples:
 
 ## Candidate Context
 
-The evaluation prompt includes your CV and profile. These are loaded from:
+The evaluation prompt includes your CV and profile. Both come from Postgres (see [Profiles and CVs](../storage/profiles-and-cvs.md)). A run stops with an error when either is missing.
 
-### CV (DynamoDB or Local File)
+### CV
 
-**Priority:**
-1. DynamoDB (`Profiles` table, key = userId, field = `cv`)
-2. Local file: `/cv.md` (fallback)
+The user's `UserCv` record, given to the AI as Markdown.
 
-**Upload CV to DynamoDB:**
-```bash
-npm run dynamo:cv  # Reads from /cv.md and uploads to DynamoDB
-```
+### Profile
 
-### Profile (DynamoDB or Config File)
-
-**Priority:**
-1. DynamoDB (`Profiles` table, field = `profile`)
-2. Local file: `/config/profile.yml` (fallback)
+The user's `UserProfile` record, given to the AI as YAML.
 
 **Example profile (YAML):**
 ```yaml
-name: John Doe
+candidate:
+  full_name: John Doe
+  location: São Paulo, Brazil
 target_roles:
-  - AI Platform Engineer
-  - LLMOps Engineer
-target_salary: 200000
-target_location: Remote or San Francisco
-excluded_roles:
-  - QA Engineer
-  - Sales Engineer
-skills:
-  - Python
-  - Rust
-  - Kubernetes
-  - LLMs
-education:
-  - BS Computer Science, MIT
+  primary: [AI Platform Engineer, LLMOps Engineer]
+narrative:
+  headline: Platform engineer for AI teams
+compensation:
+  min_amount: 240000
+  max_amount: 300000
+  currency_code: BRL
+  period: year               # year, month or hour
+location:
+  country: Brazil
+  visa_status: Brazilian citizen
+  work_countries: [BR]       # where you can work without a visa sponsor
+matching:
+  include_titles: [AI Platform Engineer, LLMOps Engineer]
+  exclude_titles: [QA Engineer, Sales Engineer]
+  preferred_locations: [São Paulo, Portugal]
+  remote_ok: true
 ```
 
-**Upload profile to DynamoDB:**
-```bash
-npm run dynamo:profile  # Reads from /config/profile.yml and uploads
-```
+Skills and education are part of the CV, not the profile.
 
 ## Performance & Cost
 
@@ -368,7 +353,7 @@ No N/A applications found for user.
 
 **Fix:**
 1. Run scan first: `npm run scan`
-2. Verify scan added jobs: `npm run tracker -- list | grep "N/A"`
+2. Verify on the dashboard that the scan added jobs
 3. Check user email: `echo $CAREER_OPS_USER_EMAIL`
 
 ### "Job description extraction failed"
@@ -433,21 +418,10 @@ echo $MINIO_ENDPOINT $MINIO_ACCESS_KEY $MINIO_SECRET_KEY
 # 1. Scan for new jobs
 npm run scan:fallback
 
-# 2. View shortlist
-npm run tracker -- list | grep "N/A"
-
-# 3. Evaluate top 10
+# 2. Evaluate the 10 best fits
 npm run evaluate -- --limit 10
 
-# 4. View scores
-npm run tracker -- list --json | jq '.[] | select(.score != null)' | head -5
-
-# 5. Read full evaluation for top candidate
-npm run tracker -- list | grep "highest score" | awk '{print $1}' > num.txt
-# Open the report URL in browser
-
-# 6. Update status based on evaluation
-npm run tracker -- update --num <uuid> --status Applied
+# 3. On the dashboard: read the scores and reports, and update each job's status
 ```
 
 ## Key Files

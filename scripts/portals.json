@@ -11,8 +11,8 @@
   },
   {
     "name": "Abnormal Security",
-    "careersUrl": "https://job-boards.greenhouse.io/abnormalsecurity",
-    "api": "https://boards-api.greenhouse.io/v1/boards/abnormalsecurity/jobs"
+    "careersUrl": "https://abnormal.ai/careers/open-roles",
+    "api": null
   },
   {
     "name": "Abridge",
@@ -116,8 +116,8 @@
   },
   {
     "name": "Amplitude",
-    "careersUrl": "https://job-boards.greenhouse.io/amplitude",
-    "api": "https://boards-api.greenhouse.io/v1/boards/amplitude/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/amplitude",
+    "api": null
   },
   {
     "name": "Anduril",
@@ -230,11 +230,6 @@
     "api": null
   },
   {
-    "name": "Atomicwork",
-    "careersUrl": "https://job-boards.greenhouse.io/atomicwork",
-    "api": "https://boards-api.greenhouse.io/v1/boards/atomicwork/jobs"
-  },
-  {
     "name": "Attio",
     "careersUrl": "https://jobs.ashbyhq.com/attio",
     "api": null
@@ -266,8 +261,8 @@
   },
   {
     "name": "Black Forest Labs",
-    "careersUrl": "https://job-boards.greenhouse.io/blackforestlabs",
-    "api": "https://boards-api.greenhouse.io/v1/boards/blackforestlabs/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/black-forest-labs",
+    "api": null
   },
   {
     "name": "Bland AI",
@@ -301,7 +296,7 @@
   },
   {
     "name": "Browserbase",
-    "careersUrl": "https://jobs.ashbyhq.com/browserbase",
+    "careersUrl": "https://job-boards.greenhouse.io/browserbaseinc",
     "api": null
   },
   {
@@ -356,7 +351,7 @@
   },
   {
     "name": "Cedar",
-    "careersUrl": "https://jobs.ashbyhq.com/cedar",
+    "careersUrl": "https://job-boards.greenhouse.io/careportalinc",
     "api": null
   },
   {
@@ -420,11 +415,6 @@
     "api": null
   },
   {
-    "name": "Clari",
-    "careersUrl": "https://jobs.lever.co/clari",
-    "api": null
-  },
-  {
     "name": "Clay",
     "careersUrl": "https://www.clay.com/careers",
     "api": null
@@ -441,8 +431,8 @@
   },
   {
     "name": "ClickHouse",
-    "careersUrl": "https://job-boards.greenhouse.io/clickhouse",
-    "api": "https://boards-api.greenhouse.io/v1/boards/clickhouse/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/clickhouse",
+    "api": null
   },
   {
     "name": "ClickUp",
@@ -510,11 +500,6 @@
     "api": null
   },
   {
-    "name": "Common Room",
-    "careersUrl": "https://jobs.ashbyhq.com/commonroom",
-    "api": null
-  },
-  {
     "name": "Commure",
     "careersUrl": "https://jobs.ashbyhq.com/commure",
     "api": null
@@ -540,16 +525,6 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/contentful/jobs"
   },
   {
-    "name": "Contextual AI",
-    "careersUrl": "https://job-boards.greenhouse.io/contextualai",
-    "api": "https://boards-api.greenhouse.io/v1/boards/contextualai/jobs"
-  },
-  {
-    "name": "Continue",
-    "careersUrl": "https://jobs.ashbyhq.com/continue",
-    "api": null
-  },
-  {
     "name": "Convex Dev",
     "careersUrl": "https://jobs.ashbyhq.com/convex-dev",
     "api": null
@@ -570,16 +545,6 @@
     "api": null
   },
   {
-    "name": "Count",
-    "careersUrl": "https://jobs.ashbyhq.com/count",
-    "api": null
-  },
-  {
-    "name": "Coursera",
-    "careersUrl": "https://job-boards.greenhouse.io/coursera",
-    "api": "https://boards-api.greenhouse.io/v1/boards/coursera/jobs"
-  },
-  {
     "name": "Credal",
     "careersUrl": "https://jobs.ashbyhq.com/credal",
     "api": null
@@ -591,8 +556,8 @@
   },
   {
     "name": "Cribl",
-    "careersUrl": "https://job-boards.greenhouse.io/cribl",
-    "api": "https://boards-api.greenhouse.io/v1/boards/cribl/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/cribl",
+    "api": null
   },
   {
     "name": "Crusoe",
@@ -602,11 +567,6 @@
   {
     "name": "Cube",
     "careersUrl": "https://jobs.ashbyhq.com/cube",
-    "api": null
-  },
-  {
-    "name": "Cursor",
-    "careersUrl": "https://jobs.ashbyhq.com/cursor",
     "api": null
   },
   {
@@ -623,11 +583,6 @@
     "name": "Dagger",
     "careersUrl": "https://job-boards.greenhouse.io/dagger",
     "api": "https://boards-api.greenhouse.io/v1/boards/dagger/jobs"
-  },
-  {
-    "name": "Dagster Labs",
-    "careersUrl": "https://job-boards.greenhouse.io/dagsterlabs",
-    "api": "https://boards-api.greenhouse.io/v1/boards/dagsterlabs/jobs"
   },
   {
     "name": "Databricks",
@@ -655,11 +610,6 @@
     "api": null
   },
   {
-    "name": "Deel",
-    "careersUrl": "https://jobs.ashbyhq.com/deel",
-    "api": null
-  },
-  {
     "name": "DeepL",
     "careersUrl": "https://jobs.ashbyhq.com/deepl",
     "api": null
@@ -671,7 +621,7 @@
   },
   {
     "name": "Deepnote",
-    "careersUrl": "https://jobs.ashbyhq.com/deepnote",
+    "careersUrl": "https://deepnote.com/join-us",
     "api": null
   },
   {
@@ -725,11 +675,6 @@
     "api": null
   },
   {
-    "name": "Docsumo",
-    "careersUrl": "https://jobs.lever.co/docsumo",
-    "api": null
-  },
-  {
     "name": "Doppler",
     "careersUrl": "https://jobs.ashbyhq.com/doppler",
     "api": null
@@ -762,11 +707,6 @@
   {
     "name": "Dust",
     "careersUrl": "https://jobs.ashbyhq.com/dust",
-    "api": null
-  },
-  {
-    "name": "Dynamic",
-    "careersUrl": "https://jobs.ashbyhq.com/dynamic",
     "api": null
   },
   {
@@ -821,8 +761,8 @@
   },
   {
     "name": "Etched",
-    "careersUrl": "https://job-boards.greenhouse.io/etchedai",
-    "api": "https://boards-api.greenhouse.io/v1/boards/etchedai/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/etched",
+    "api": null
   },
   {
     "name": "Extend",
@@ -891,8 +831,8 @@
   },
   {
     "name": "Fireworks AI",
-    "careersUrl": "https://job-boards.greenhouse.io/fireworksai",
-    "api": "https://boards-api.greenhouse.io/v1/boards/fireworksai/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/fireworks",
+    "api": null
   },
   {
     "name": "Fivetran",
@@ -960,14 +900,9 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/gemini/jobs"
   },
   {
-    "name": "Genmo",
-    "careersUrl": "https://jobs.ashbyhq.com/genmo",
-    "api": null
-  },
-  {
     "name": "GetYourGuide",
-    "careersUrl": "https://job-boards.greenhouse.io/getyourguide",
-    "api": "https://boards-api.greenhouse.io/v1/boards/getyourguide/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/getyourguide",
+    "api": null
   },
   {
     "name": "Ghost",
@@ -1026,7 +961,7 @@
   },
   {
     "name": "Graphite",
-    "careersUrl": "https://jobs.ashbyhq.com/graphite",
+    "careersUrl": "https://graphite.com/careers",
     "api": null
   },
   {
@@ -1121,8 +1056,8 @@
   },
   {
     "name": "Hightouch",
-    "careersUrl": "https://job-boards.greenhouse.io/hightouch",
-    "api": "https://boards-api.greenhouse.io/v1/boards/hightouch/jobs"
+    "careersUrl": "https://hightouch.com/careers",
+    "api": null
   },
   {
     "name": "Honeycomb",
@@ -1271,7 +1206,7 @@
   },
   {
     "name": "Kraken",
-    "careersUrl": "https://jobs.ashbyhq.com/kraken",
+    "careersUrl": "https://jobs.ashbyhq.com/kraken.com",
     "api": null
   },
   {
@@ -1292,11 +1227,6 @@
   {
     "name": "Lacework",
     "careersUrl": "https://www.lacework.com/careers",
-    "api": null
-  },
-  {
-    "name": "Lago",
-    "careersUrl": "https://jobs.ashbyhq.com/lago",
     "api": null
   },
   {
@@ -1370,11 +1300,6 @@
     "api": null
   },
   {
-    "name": "LinkedIn",
-    "careersUrl": "https://job-boards.greenhouse.io/linkedin",
-    "api": "https://boards-api.greenhouse.io/v1/boards/linkedin/jobs"
-  },
-  {
     "name": "Liquid AI",
     "careersUrl": "https://jobs.ashbyhq.com/liquid-ai",
     "api": null
@@ -1431,8 +1356,8 @@
   },
   {
     "name": "Marqeta",
-    "careersUrl": "https://job-boards.greenhouse.io/marqeta",
-    "api": "https://boards-api.greenhouse.io/v1/boards/marqeta/jobs"
+    "careersUrl": "https://www.marqeta.com/company/careers",
+    "api": null
   },
   {
     "name": "Marshall Wace",
@@ -1526,7 +1451,7 @@
   },
   {
     "name": "Mistral AI",
-    "careersUrl": "https://jobs.lever.co/mistral",
+    "careersUrl": "https://jobs.ashbyhq.com/mistral.ai",
     "api": null
   },
   {
@@ -1596,8 +1521,8 @@
   },
   {
     "name": "Nanonets",
-    "careersUrl": "https://job-boards.greenhouse.io/nanonets",
-    "api": "https://boards-api.greenhouse.io/v1/boards/nanonets/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/nanonets",
+    "api": null
   },
   {
     "name": "Navi",
@@ -1771,8 +1696,8 @@
   },
   {
     "name": "Parloa",
-    "careersUrl": "https://job-boards.greenhouse.io/parloa",
-    "api": "https://boards-api.greenhouse.io/v1/boards/parloa/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/parloa",
+    "api": null
   },
   {
     "name": "Path Robotics",
@@ -1821,8 +1746,8 @@
   },
   {
     "name": "PhonePe",
-    "careersUrl": "https://job-boards.greenhouse.io/phonepe",
-    "api": "https://boards-api.greenhouse.io/v1/boards/phonepe/jobs"
+    "careersUrl": "https://careers.smartrecruiters.com/PHONEPELIMITED",
+    "api": null
   },
   {
     "name": "Phonely",
@@ -1891,8 +1816,8 @@
   },
   {
     "name": "Pleo",
-    "careersUrl": "https://job-boards.greenhouse.io/pleo",
-    "api": "https://boards-api.greenhouse.io/v1/boards/pleo/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/pleo",
+    "api": null
   },
   {
     "name": "Point72",
@@ -1921,8 +1846,8 @@
   },
   {
     "name": "Postman",
-    "careersUrl": "https://job-boards.greenhouse.io/postman",
-    "api": "https://boards-api.greenhouse.io/v1/boards/postman/jobs"
+    "careersUrl": "https://postman.wd108.myworkdayjobs.com/careers",
+    "api": null
   },
   {
     "name": "Prefect",
@@ -1931,8 +1856,8 @@
   },
   {
     "name": "Prisma",
-    "careersUrl": "https://job-boards.greenhouse.io/prisma",
-    "api": "https://boards-api.greenhouse.io/v1/boards/prisma/jobs"
+    "careersUrl": "https://ats.rippling.com/prisma-careers/jobs",
+    "api": null
   },
   {
     "name": "Pulley",
@@ -1941,7 +1866,7 @@
   },
   {
     "name": "Push Security",
-    "careersUrl": "https://jobs.lever.co/pushsecurity",
+    "careersUrl": "https://pushsecurity.com/careers",
     "api": null
   },
   {
@@ -2000,11 +1925,6 @@
     "api": null
   },
   {
-    "name": "Raycast",
-    "careersUrl": "https://jobs.ashbyhq.com/raycast",
-    "api": null
-  },
-  {
     "name": "Read AI",
     "careersUrl": "https://jobs.ashbyhq.com/read-ai",
     "api": null
@@ -2038,11 +1958,6 @@
     "name": "Regard",
     "careersUrl": "https://jobs.ashbyhq.com/regard",
     "api": null
-  },
-  {
-    "name": "Regie.ai",
-    "careersUrl": "https://job-boards.greenhouse.io/regie",
-    "api": "https://boards-api.greenhouse.io/v1/boards/regie/jobs"
   },
   {
     "name": "Relay",
@@ -2125,11 +2040,6 @@
     "api": null
   },
   {
-    "name": "Robin AI",
-    "careersUrl": "https://jobs.ashbyhq.com/robin-ai",
-    "api": null
-  },
-  {
     "name": "Robinhood",
     "careersUrl": "https://job-boards.greenhouse.io/robinhood",
     "api": "https://boards-api.greenhouse.io/v1/boards/robinhood/jobs"
@@ -2146,8 +2056,8 @@
   },
   {
     "name": "RunPod",
-    "careersUrl": "https://job-boards.greenhouse.io/runpod",
-    "api": "https://boards-api.greenhouse.io/v1/boards/runpod/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/runpod",
+    "api": null
   },
   {
     "name": "Runway",
@@ -2226,7 +2136,7 @@
   },
   {
     "name": "Secureframe",
-    "careersUrl": "https://jobs.lever.co/secureframe",
+    "careersUrl": "https://jobs.ashbyhq.com/secureframe",
     "api": null
   },
   {
@@ -2321,8 +2231,8 @@
   },
   {
     "name": "Speechmatics",
-    "careersUrl": "https://job-boards.greenhouse.io/speechmatics",
-    "api": "https://boards-api.greenhouse.io/v1/boards/speechmatics/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/speechmatics",
+    "api": null
   },
   {
     "name": "Spendesk",
@@ -2351,7 +2261,7 @@
   },
   {
     "name": "Spring Health",
-    "careersUrl": "https://jobs.ashbyhq.com/spring-health",
+    "careersUrl": "https://jobs.ashbyhq.com/deaa6ad2-d184-436b-b69e-17f761da1d94",
     "api": null
   },
   {
@@ -2398,11 +2308,6 @@
     "name": "Starburst",
     "careersUrl": "https://job-boards.greenhouse.io/starburst",
     "api": "https://boards-api.greenhouse.io/v1/boards/starburst/jobs"
-  },
-  {
-    "name": "Statsig",
-    "careersUrl": "https://jobs.ashbyhq.com/statsig",
-    "api": null
   },
   {
     "name": "Storyblok",
@@ -2466,7 +2371,7 @@
   },
   {
     "name": "Synthflow",
-    "careersUrl": "https://jobs.ashbyhq.com/synthflow",
+    "careersUrl": "https://jobs.deel.com/synthflow-ai",
     "api": null
   },
   {
@@ -2611,8 +2516,8 @@
   },
   {
     "name": "TrueLayer",
-    "careersUrl": "https://job-boards.greenhouse.io/truelayer",
-    "api": "https://boards-api.greenhouse.io/v1/boards/truelayer/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/truelayer",
+    "api": null
   },
   {
     "name": "Trunk",
@@ -2725,11 +2630,6 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/vast/jobs"
   },
   {
-    "name": "Vellum",
-    "careersUrl": "https://jobs.ashbyhq.com/vellum",
-    "api": null
-  },
-  {
     "name": "Veracode",
     "careersUrl": "https://job-boards.greenhouse.io/veracode",
     "api": "https://boards-api.greenhouse.io/v1/boards/veracode/jobs"
@@ -2751,12 +2651,7 @@
   },
   {
     "name": "Volopay",
-    "careersUrl": "https://jobs.ashbyhq.com/volopay",
-    "api": null
-  },
-  {
-    "name": "Warmly",
-    "careersUrl": "https://jobs.lever.co/warmly",
+    "careersUrl": "https://jobs.dover.com/dover/careers/ebed3959-fa8a-4719-b143-0730e1223ec8",
     "api": null
   },
   {
@@ -2781,8 +2676,8 @@
   },
   {
     "name": "Wayve",
-    "careersUrl": "https://job-boards.greenhouse.io/wayve",
-    "api": "https://boards-api.greenhouse.io/v1/boards/wayve/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/wayve",
+    "api": null
   },
   {
     "name": "Weaviate",
@@ -2811,7 +2706,7 @@
   },
   {
     "name": "Windmill",
-    "careersUrl": "https://jobs.ashbyhq.com/windmill",
+    "careersUrl": "https://www.windmill.dev/careers",
     "api": null
   },
   {
@@ -2880,11 +2775,6 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/zencoder/jobs"
   },
   {
-    "name": "Zero Sync",
-    "careersUrl": "https://job-boards.greenhouse.io/zero",
-    "api": "https://boards-api.greenhouse.io/v1/boards/zero/jobs"
-  },
-  {
     "name": "Zilch",
     "careersUrl": "https://jobs.ashbyhq.com/zilch",
     "api": null
@@ -2916,8 +2806,8 @@
   },
   {
     "name": "fal",
-    "careersUrl": "https://job-boards.greenhouse.io/fal",
-    "api": "https://boards-api.greenhouse.io/v1/boards/fal/jobs"
+    "careersUrl": "https://jobs.ashbyhq.com/fal-ai",
+    "api": null
   },
   {
     "name": "n8n",
@@ -2925,13 +2815,8 @@
     "api": null
   },
   {
-    "name": "xAI",
-    "careersUrl": "https://job-boards.greenhouse.io/xai",
-    "api": "https://boards-api.greenhouse.io/v1/boards/xai/jobs"
-  },
-  {
     "name": "Retool",
-    "careersUrl": "https://jobs.ashbyhq.com/retool",
+    "careersUrl": "https://retool.com/careers",
     "api": null
   },
   {
@@ -2976,12 +2861,7 @@
   },
   {
     "name": "Island",
-    "careersUrl": "https://jobs.ashbyhq.com/island",
-    "api": null
-  },
-  {
-    "name": "Covariant",
-    "careersUrl": "https://jobs.ashbyhq.com/covariant",
+    "careersUrl": "https://www.island.io/careers",
     "api": null
   },
   {
@@ -2991,7 +2871,7 @@
   },
   {
     "name": "Twelve Labs",
-    "careersUrl": "https://jobs.ashbyhq.com/twelvelabs",
+    "careersUrl": "https://jobs.ashbyhq.com/twelve-labs",
     "api": null
   },
   {
@@ -3001,7 +2881,7 @@
   },
   {
     "name": "Hippocratic AI",
-    "careersUrl": "https://jobs.ashbyhq.com/hippocratic",
+    "careersUrl": "https://jobs.ashbyhq.com/Hippocratic%20AI",
     "api": null
   },
   {
@@ -3016,22 +2896,17 @@
   },
   {
     "name": "Aidoc",
-    "careersUrl": "https://jobs.ashbyhq.com/aidoc",
+    "careersUrl": "https://job-boards.eu.greenhouse.io/aidocmedical",
     "api": null
   },
   {
     "name": "Viz.ai",
-    "careersUrl": "https://jobs.ashbyhq.com/vizai",
-    "api": null
-  },
-  {
-    "name": "Paige AI",
-    "careersUrl": "https://jobs.ashbyhq.com/paige-ai",
+    "careersUrl": "https://jobs.ashbyhq.com/Viz.ai",
     "api": null
   },
   {
     "name": "Monte Carlo",
-    "careersUrl": "https://jobs.ashbyhq.com/monte-carlo",
+    "careersUrl": "https://jobs.ashbyhq.com/montecarlodata",
     "api": null
   },
   {
@@ -3040,58 +2915,33 @@
     "api": null
   },
   {
-    "name": "Metaplane",
-    "careersUrl": "https://jobs.ashbyhq.com/metaplane",
-    "api": null
-  },
-  {
-    "name": "Secoda",
-    "careersUrl": "https://jobs.ashbyhq.com/secoda",
-    "api": null
-  },
-  {
     "name": "Alation",
-    "careersUrl": "https://jobs.ashbyhq.com/alation",
+    "careersUrl": "https://alation.wd503.myworkdayjobs.com/ExternalSite",
     "api": null
   },
   {
     "name": "Rill Data",
-    "careersUrl": "https://jobs.ashbyhq.com/rilldata",
+    "careersUrl": "https://www.rilldata.com/careers",
     "api": null
   },
   {
     "name": "Hasura",
-    "careersUrl": "https://jobs.ashbyhq.com/hasura",
-    "api": null
-  },
-  {
-    "name": "Buf Technologies",
-    "careersUrl": "https://jobs.ashbyhq.com/buf",
-    "api": null
-  },
-  {
-    "name": "Stainless",
-    "careersUrl": "https://jobs.ashbyhq.com/stainless-api",
-    "api": null
-  },
-  {
-    "name": "Fern",
-    "careersUrl": "https://jobs.ashbyhq.com/fern",
+    "careersUrl": "https://jobs.gem.com/promptql",
     "api": null
   },
   {
     "name": "Liveblocks",
-    "careersUrl": "https://jobs.ashbyhq.com/liveblocks",
+    "careersUrl": "https://liveblocks.io/careers",
     "api": null
   },
   {
     "name": "Zuplo",
-    "careersUrl": "https://jobs.ashbyhq.com/zuplo",
+    "careersUrl": "https://zuplo.com/careers",
     "api": null
   },
   {
     "name": "Unkey",
-    "careersUrl": "https://jobs.ashbyhq.com/unkey",
+    "careersUrl": "https://www.unkey.com/careers",
     "api": null
   },
   {
@@ -3105,18 +2955,8 @@
     "api": null
   },
   {
-    "name": "Humanitec",
-    "careersUrl": "https://jobs.ashbyhq.com/humanitec",
-    "api": null
-  },
-  {
-    "name": "Novu",
-    "careersUrl": "https://jobs.ashbyhq.com/novu",
-    "api": null
-  },
-  {
     "name": "Ably",
-    "careersUrl": "https://jobs.ashbyhq.com/ably",
+    "careersUrl": "https://job-boards.eu.greenhouse.io/ably30",
     "api": null
   },
   {
@@ -3126,22 +2966,12 @@
   },
   {
     "name": "Stream",
-    "careersUrl": "https://jobs.ashbyhq.com/stream-io",
-    "api": null
-  },
-  {
-    "name": "Appsmith",
-    "careersUrl": "https://jobs.ashbyhq.com/appsmith",
+    "careersUrl": "https://jobs.ashbyhq.com/stream",
     "api": null
   },
   {
     "name": "Budibase",
-    "careersUrl": "https://jobs.ashbyhq.com/budibase",
-    "api": null
-  },
-  {
-    "name": "Activepieces",
-    "careersUrl": "https://jobs.ashbyhq.com/activepieces",
+    "careersUrl": "https://budibase.bamboohr.com/careers",
     "api": null
   },
   {
@@ -3156,32 +2986,27 @@
   },
   {
     "name": "Jeeves",
-    "careersUrl": "https://jobs.ashbyhq.com/jeeves",
+    "careersUrl": "https://jobs.lever.co/tryjeeves",
     "api": null
   },
   {
     "name": "Payhawk",
-    "careersUrl": "https://jobs.ashbyhq.com/payhawk",
+    "careersUrl": "https://job-boards.eu.greenhouse.io/payhawkio",
     "api": null
   },
   {
     "name": "Papaya Global",
-    "careersUrl": "https://jobs.ashbyhq.com/papayaglobal",
-    "api": null
-  },
-  {
-    "name": "Oyster HR",
-    "careersUrl": "https://jobs.ashbyhq.com/oysterhr",
+    "careersUrl": "https://www.papayaglobal.com/careers/",
     "api": null
   },
   {
     "name": "Pilot",
-    "careersUrl": "https://jobs.ashbyhq.com/pilot",
+    "careersUrl": "https://job-boards.greenhouse.io/pilothq",
     "api": null
   },
   {
     "name": "Moov Financial",
-    "careersUrl": "https://jobs.ashbyhq.com/moov",
+    "careersUrl": "https://ats.rippling.com/moov/jobs",
     "api": null
   },
   {
@@ -3196,7 +3021,7 @@
   },
   {
     "name": "Signifyd",
-    "careersUrl": "https://jobs.ashbyhq.com/signifyd",
+    "careersUrl": "https://job-boards.greenhouse.io/signifyd95",
     "api": null
   },
   {
@@ -3211,17 +3036,17 @@
   },
   {
     "name": "Symbotic",
-    "careersUrl": "https://jobs.ashbyhq.com/symbotic",
+    "careersUrl": "https://www.symbotic.com/careers/jobs",
     "api": null
   },
   {
     "name": "Machina Labs",
-    "careersUrl": "https://jobs.ashbyhq.com/machinalabs",
+    "careersUrl": "https://jobs.ashbyhq.com/machina-labs",
     "api": null
   },
   {
     "name": "Gatik AI",
-    "careersUrl": "https://jobs.ashbyhq.com/gatik",
+    "careersUrl": "https://job-boards.greenhouse.io/gatikaiinc",
     "api": null
   },
   {
@@ -3245,11 +3070,6 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/jumio/jobs"
   },
   {
-    "name": "Onfido",
-    "careersUrl": "https://jobs.ashbyhq.com/onfido",
-    "api": null
-  },
-  {
     "name": "Censys",
     "careersUrl": "https://job-boards.greenhouse.io/censys",
     "api": "https://boards-api.greenhouse.io/v1/boards/censys/jobs"
@@ -3261,7 +3081,7 @@
   },
   {
     "name": "Claroty",
-    "careersUrl": "https://jobs.ashbyhq.com/claroty",
+    "careersUrl": "https://claroty.com/open-positions",
     "api": null
   },
   {
@@ -3271,12 +3091,12 @@
   },
   {
     "name": "Obsidian Security",
-    "careersUrl": "https://jobs.ashbyhq.com/obsidian",
+    "careersUrl": "https://job-boards.greenhouse.io/obsidiansecurity",
     "api": null
   },
   {
     "name": "Grip Security",
-    "careersUrl": "https://jobs.ashbyhq.com/gripsecurity",
+    "careersUrl": "https://www.comeet.com/jobs/grip/A8.001",
     "api": null
   },
   {
@@ -3286,23 +3106,18 @@
   },
   {
     "name": "Harness",
-    "careersUrl": "https://jobs.ashbyhq.com/harness",
+    "careersUrl": "https://job-boards.greenhouse.io/harnessinc",
     "api": null
   },
   {
     "name": "Prime Intellect",
-    "careersUrl": "https://jobs.ashbyhq.com/prime-intellect",
+    "careersUrl": "https://jobs.ashbyhq.com/primeintellect",
     "api": null
   },
   {
     "name": "Exa AI",
     "careersUrl": "https://jobs.ashbyhq.com/exa",
     "api": null
-  },
-  {
-    "name": "Instabase",
-    "careersUrl": "https://job-boards.greenhouse.io/instabase",
-    "api": "https://boards-api.greenhouse.io/v1/boards/instabase/jobs"
   },
   {
     "name": "Modern Health",
@@ -3316,7 +3131,7 @@
   },
   {
     "name": "Brightline",
-    "careersUrl": "https://jobs.ashbyhq.com/brightline",
+    "careersUrl": "https://jobs.ashbyhq.com/hellobrightline",
     "api": null
   },
   {
@@ -3326,17 +3141,12 @@
   },
   {
     "name": "Beehiiv",
-    "careersUrl": "https://jobs.ashbyhq.com/beehiiv",
-    "api": null
-  },
-  {
-    "name": "Spiff",
-    "careersUrl": "https://jobs.ashbyhq.com/spiff",
+    "careersUrl": "https://beehiiv.bamboohr.com/careers",
     "api": null
   },
   {
     "name": "Loops",
-    "careersUrl": "https://jobs.ashbyhq.com/loops",
+    "careersUrl": "https://loops.so/careers",
     "api": null
   },
   {
@@ -3346,12 +3156,12 @@
   },
   {
     "name": "Gladly",
-    "careersUrl": "https://jobs.ashbyhq.com/gladly",
+    "careersUrl": "https://job-boards.greenhouse.io/sagansystems",
     "api": null
   },
   {
     "name": "Front",
-    "careersUrl": "https://jobs.ashbyhq.com/front",
+    "careersUrl": "https://jobs.ashbyhq.com/frontcareers",
     "api": null
   },
   {
@@ -3360,18 +3170,8 @@
     "api": null
   },
   {
-    "name": "Dixa",
-    "careersUrl": "https://jobs.ashbyhq.com/dixa",
-    "api": null
-  },
-  {
     "name": "Bigeye",
     "careersUrl": "https://jobs.ashbyhq.com/atlan",
-    "api": null
-  },
-  {
-    "name": "DoltHub",
-    "careersUrl": "https://jobs.ashbyhq.com/dolthub",
     "api": null
   },
   {
@@ -3381,12 +3181,12 @@
   },
   {
     "name": "Bright Data",
-    "careersUrl": "https://jobs.ashbyhq.com/brightdata",
+    "careersUrl": "https://brightdata.com/careers",
     "api": null
   },
   {
     "name": "Uniphore",
-    "careersUrl": "https://jobs.ashbyhq.com/uniphore",
+    "careersUrl": "https://uniphore.wd503.myworkdayjobs.com/Uniphore",
     "api": null
   },
   {
@@ -3396,22 +3196,17 @@
   },
   {
     "name": "Mend.io",
-    "careersUrl": "https://jobs.ashbyhq.com/mend",
+    "careersUrl": "https://jobs.ashbyhq.com/mend-io",
     "api": null
   },
   {
     "name": "Nerdio",
-    "careersUrl": "https://jobs.ashbyhq.com/nerdio",
+    "careersUrl": "https://ats.rippling.com/nerdio-careers/jobs",
     "api": null
   },
   {
     "name": "Seemplicity",
-    "careersUrl": "https://jobs.ashbyhq.com/seemplicity",
-    "api": null
-  },
-  {
-    "name": "Tray.io",
-    "careersUrl": "https://jobs.ashbyhq.com/tray",
+    "careersUrl": "https://seemplicity.ai/careers/",
     "api": null
   },
   {
@@ -3420,8 +3215,478 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/klaviyo/jobs"
   },
   {
-    "name": "Attic Labs",
-    "careersUrl": "https://jobs.ashbyhq.com/atticlabs",
+    "name": "Scalable Capital",
+    "careersUrl": "https://careers.smartrecruiters.com/scalablegmbh",
+    "api": null
+  },
+  {
+    "name": "Flink",
+    "careersUrl": "https://careers.smartrecruiters.com/Flink3",
+    "api": null
+  },
+  {
+    "name": "Delivery Hero",
+    "careersUrl": "https://careers.smartrecruiters.com/DeliveryHero",
+    "api": null
+  },
+  {
+    "name": "Bosch",
+    "careersUrl": "https://careers.smartrecruiters.com/BoschGroup",
+    "api": null
+  },
+  {
+    "name": "Ubisoft",
+    "careersUrl": "https://careers.smartrecruiters.com/Ubisoft2",
+    "api": null
+  },
+  {
+    "name": "XTB",
+    "careersUrl": "https://jobs.eu.lever.co/xtb",
+    "api": null
+  },
+  {
+    "name": "CarOnSale",
+    "careersUrl": "https://job-boards.greenhouse.io/caronsale",
+    "api": null
+  },
+  {
+    "name": "Finom",
+    "careersUrl": "https://jobs.eu.lever.co/pnlfin",
+    "api": null
+  },
+  {
+    "name": "TomTom",
+    "careersUrl": "https://jobs.eu.lever.co/tomtom",
+    "api": null
+  },
+  {
+    "name": "Gymshark",
+    "careersUrl": "https://job-boards.greenhouse.io/gymshark",
+    "api": null
+  },
+  {
+    "name": "Zopa",
+    "careersUrl": "https://jobs.lever.co/zopa",
+    "api": null
+  },
+  {
+    "name": "Kraken Technologies",
+    "careersUrl": "https://jobs.ashbyhq.com/krakentech",
+    "api": null
+  },
+  {
+    "name": "LemFi",
+    "careersUrl": "https://jobs.ashbyhq.com/lemfi",
+    "api": null
+  },
+  {
+    "name": "Razorpay",
+    "careersUrl": "https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited",
+    "api": null
+  },
+  {
+    "name": "Xendit",
+    "careersUrl": "https://job-boards.greenhouse.io/xendit",
+    "api": null
+  },
+  {
+    "name": "ShopBack",
+    "careersUrl": "https://jobs.lever.co/shopback-2",
+    "api": null
+  },
+  {
+    "name": "Ninja Van",
+    "careersUrl": "https://jobs.lever.co/ninjavan",
+    "api": null
+  },
+  {
+    "name": "UOB",
+    "careersUrl": "https://uobgroup.wd3.myworkdayjobs.com/UOBExternal",
+    "api": null
+  },
+  {
+    "name": "SingPost",
+    "careersUrl": "https://singpost.wd3.myworkdayjobs.com/externalCareersSite",
+    "api": null
+  },
+  {
+    "name": "Tamara",
+    "careersUrl": "https://job-boards.eu.greenhouse.io/tamara",
+    "api": null
+  },
+  {
+    "name": "Careem",
+    "careersUrl": "https://job-boards.greenhouse.io/careem",
+    "api": null
+  },
+  {
+    "name": "Culture Amp",
+    "careersUrl": "https://job-boards.greenhouse.io/cultureamp",
+    "api": null
+  },
+  {
+    "name": "Canva",
+    "careersUrl": "https://careers.smartrecruiters.com/Canva",
+    "api": null
+  },
+  {
+    "name": "Takealot",
+    "careersUrl": "https://job-boards.greenhouse.io/takealotcom",
+    "api": null
+  },
+  {
+    "name": "M-KOPA",
+    "careersUrl": "https://jobs.ashbyhq.com/m-kopa",
+    "api": null
+  },
+  {
+    "name": "FairMoney",
+    "careersUrl": "https://apply.workable.com/fairmoney",
+    "api": null
+  },
+  {
+    "name": "Access Bank",
+    "careersUrl": "https://apply.workable.com/access-bank",
+    "api": null
+  },
+  {
+    "name": "Genesis Analytics",
+    "careersUrl": "https://apply.workable.com/genesis-analytics",
+    "api": null
+  },
+  {
+    "name": "Absa",
+    "careersUrl": "https://absa.wd3.myworkdayjobs.com/ABSAcareersite",
+    "api": null
+  },
+  {
+    "name": "Old Mutual",
+    "careersUrl": "https://oldmutual.wd3.myworkdayjobs.com/Old_Mutual_Careers",
+    "api": null
+  },
+  {
+    "name": "Aurecon",
+    "careersUrl": "https://aurecongroup.wd3.myworkdayjobs.com/aurecon",
+    "api": null
+  },
+  {
+    "name": "Allens",
+    "careersUrl": "https://allens.wd3.myworkdayjobs.com/Allens",
+    "api": null
+  },
+  {
+    "name": "Prewave",
+    "careersUrl": "https://prewave.jobs.personio.com",
+    "api": null
+  },
+  {
+    "name": "Aily Labs",
+    "careersUrl": "https://ailylabs.jobs.personio.com",
+    "api": null
+  },
+  {
+    "name": "Autarc",
+    "careersUrl": "https://autarcenergy.jobs.personio.de",
+    "api": null
+  },
+  {
+    "name": "Fixico",
+    "careersUrl": "https://fixico.recruitee.com",
+    "api": null
+  },
+  {
+    "name": "Wix",
+    "careersUrl": "https://careers.smartrecruiters.com/Wix2",
+    "api": null
+  },
+  {
+    "name": "Air New Zealand",
+    "careersUrl": "https://careers.smartrecruiters.com/airnewzealand",
+    "api": null
+  },
+  {
+    "name": "The Warehouse Group",
+    "careersUrl": "https://careers.smartrecruiters.com/TheWarehouseGroup1",
+    "api": null
+  },
+  {
+    "name": "Megaport",
+    "careersUrl": "https://jobs.lever.co/megaport",
+    "api": null
+  },
+  {
+    "name": "Despegar",
+    "careersUrl": "https://jobs.lever.co/despegar",
+    "api": null
+  },
+  {
+    "name": "Stone",
+    "careersUrl": "https://job-boards.greenhouse.io/stone",
+    "api": null
+  },
+  {
+    "name": "Agibank",
+    "careersUrl": "https://job-boards.greenhouse.io/agibank",
+    "api": null
+  },
+  {
+    "name": "Clara",
+    "careersUrl": "https://job-boards.greenhouse.io/clara",
+    "api": null
+  },
+  {
+    "name": "Kavak",
+    "careersUrl": "https://jobs.lever.co/kavak",
+    "api": null
+  },
+  {
+    "name": "QuintoAndar",
+    "careersUrl": "https://job-boards.greenhouse.io/quintoandar",
+    "api": null
+  },
+  {
+    "name": "VTEX",
+    "careersUrl": "https://job-boards.greenhouse.io/vtex",
+    "api": null
+  },
+  {
+    "name": "Cobre",
+    "careersUrl": "https://job-boards.greenhouse.io/cobre",
+    "api": null
+  },
+  {
+    "name": "CI&T",
+    "careersUrl": "https://jobs.lever.co/ciandt",
+    "api": null
+  },
+  {
+    "name": "ixigo",
+    "careersUrl": "https://careers.smartrecruiters.com/ixigo",
+    "api": null
+  },
+  {
+    "name": "Swiggy",
+    "careersUrl": "https://careers.smartrecruiters.com/Swiggy",
+    "api": null
+  },
+  {
+    "name": "Paytm",
+    "careersUrl": "https://jobs.lever.co/paytm",
+    "api": null
+  },
+  {
+    "name": "Plotline",
+    "careersUrl": "https://jobs.ashbyhq.com/plotlineso",
+    "api": null
+  },
+  {
+    "name": "Proximity Works",
+    "careersUrl": "https://apply.workable.com/prox-works",
+    "api": null
+  },
+  {
+    "name": "Tylko",
+    "careersUrl": "https://tylko.recruitee.com",
+    "api": null
+  },
+  {
+    "name": "Aikido Security",
+    "careersUrl": "https://aikidosecurity.recruitee.com",
+    "api": null
+  },
+  {
+    "name": "Perk",
+    "careersUrl": "https://jobs.ashbyhq.com/Perk",
+    "api": null
+  },
+  {
+    "name": "Docplanner",
+    "careersUrl": "https://jobs.ashbyhq.com/docplanner",
+    "api": null
+  },
+  {
+    "name": "Swile",
+    "careersUrl": "https://jobs.lever.co/swile",
+    "api": null
+  },
+  {
+    "name": "Bitpanda",
+    "careersUrl": "https://job-boards.greenhouse.io/bitpanda",
+    "api": null
+  },
+  {
+    "name": "Mirakl",
+    "careersUrl": "https://job-boards.greenhouse.io/mirakl",
+    "api": null
+  },
+  {
+    "name": "Shift Technology",
+    "careersUrl": "https://job-boards.greenhouse.io/shifttechnology",
+    "api": null
+  },
+  {
+    "name": "Agicap",
+    "careersUrl": "https://jobs.lever.co/agicap",
+    "api": null
+  },
+  {
+    "name": "Scaleway",
+    "careersUrl": "https://jobs.lever.co/scaleway",
+    "api": null
+  },
+  {
+    "name": "Malt",
+    "careersUrl": "https://jobs.lever.co/malt",
+    "api": null
+  },
+  {
+    "name": "EQT Group",
+    "careersUrl": "https://job-boards.greenhouse.io/eqtpartners",
+    "api": null
+  },
+  {
+    "name": "Moss",
+    "careersUrl": "https://jobs.ashbyhq.com/moss",
+    "api": null
+  },
+  {
+    "name": "voize",
+    "careersUrl": "https://jobs.ashbyhq.com/voize",
+    "api": null
+  },
+  {
+    "name": "Veepee",
+    "careersUrl": "https://jobs.lever.co/veepee",
+    "api": null
+  },
+  {
+    "name": "Deliveroo",
+    "careersUrl": "https://job-boards.greenhouse.io/deliveroo",
+    "api": null
+  },
+  {
+    "name": "Baringa",
+    "careersUrl": "https://job-boards.greenhouse.io/baringa",
+    "api": null
+  },
+  {
+    "name": "Waracle",
+    "careersUrl": "https://waracle.recruitee.com",
+    "api": null
+  },
+  {
+    "name": "Clifford Chance",
+    "careersUrl": "https://careers.smartrecruiters.com/CliffordChance",
+    "api": null
+  },
+  {
+    "name": "Mulberry",
+    "careersUrl": "https://jobs.lever.co/mulberry",
+    "api": null
+  },
+  {
+    "name": "Triple Point",
+    "careersUrl": "https://job-boards.greenhouse.io/triplepointllp",
+    "api": null
+  },
+  {
+    "name": "Ryft",
+    "careersUrl": "https://jobs.ashbyhq.com/ryftpay",
+    "api": null
+  },
+  {
+    "name": "Commencis",
+    "careersUrl": "https://jobs.lever.co/commencis",
+    "api": null
+  },
+  {
+    "name": "Midas",
+    "careersUrl": "https://jobs.lever.co/getmidas",
+    "api": null
+  },
+  {
+    "name": "Ziina",
+    "careersUrl": "https://jobs.ashbyhq.com/ziina",
+    "api": null
+  },
+  {
+    "name": "Check Point",
+    "careersUrl": "https://careers.smartrecruiters.com/CheckPointSoftwareTechnologies2",
+    "api": null
+  },
+  {
+    "name": "Strategic Gears",
+    "careersUrl": "https://jobs.lever.co/strategicgears",
+    "api": null
+  },
+  {
+    "name": "CYE",
+    "careersUrl": "https://jobs.lever.co/CYE",
+    "api": null
+  },
+  {
+    "name": "Portcast",
+    "careersUrl": "https://jobs.lever.co/portcast",
+    "api": null
+  },
+  {
+    "name": "SimplifyNext",
+    "careersUrl": "https://job-boards.greenhouse.io/simplifynext",
+    "api": null
+  },
+  {
+    "name": "GoTo Group",
+    "careersUrl": "https://jobs.lever.co/GoToGroup",
+    "api": null
+  },
+  {
+    "name": "MoneyHero Group",
+    "careersUrl": "https://job-boards.greenhouse.io/moneyherogroup",
+    "api": null
+  },
+  {
+    "name": "Bybit",
+    "careersUrl": "https://job-boards.greenhouse.io/bybit",
+    "api": null
+  },
+  {
+    "name": "Webber Wentzel",
+    "careersUrl": "https://webberwentzel.wd3.myworkdayjobs.com/WW_Opportunities",
+    "api": null
+  },
+  {
+    "name": "FamPay",
+    "careersUrl": "https://jobs.lever.co/fampay",
+    "api": null
+  },
+  {
+    "name": "Lakshya Digital",
+    "careersUrl": "https://apply.workable.com/lakshyadigitalglobal",
+    "api": null
+  },
+  {
+    "name": "Glomopay",
+    "careersUrl": "https://jobs.ashbyhq.com/glomo",
+    "api": null
+  },
+  {
+    "name": "Tech Mahindra",
+    "careersUrl": "https://careers.smartrecruiters.com/TechMahindraLtd1",
+    "api": null
+  },
+  {
+    "name": "Maxwell Energy Systems",
+    "careersUrl": "https://apply.workable.com/maxwellenergy",
+    "api": null
+  },
+  {
+    "name": "Zeta",
+    "careersUrl": "https://jobs.lever.co/zeta",
+    "api": null
+  },
+  {
+    "name": "Mobiik",
+    "careersUrl": "https://job-boards.greenhouse.io/mobiik",
     "api": null
   }
 ]

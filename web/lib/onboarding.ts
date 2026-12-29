@@ -99,7 +99,8 @@ export async function getOnboardingState(userId: string): Promise<OnboardingStat
   // `isComplete` check, which this mirrors: a role only counts once it has a
   // parseable numeric score — or once scoring found its page unreadable, which
   // waits on the candidate (paste the description), not on another run.
-  const evaluateDone = scanDone && evaluatedRoles + unreadableRoles >= totalRoles;
+  const pendingRoles = Math.max(0, totalRoles - evaluatedRoles - unreadableRoles);
+  const evaluateDone = scanDone && pendingRoles === 0;
 
   let nextStep: OnboardingStep | "done" = "done";
   if (!profileDone) nextStep = "profile";
@@ -111,7 +112,12 @@ export async function getOnboardingState(userId: string): Promise<OnboardingStat
     profile: { done: profileDone, missing: readiness.missing, started: Boolean(profile || cv) },
     keywords: { done: keywordsDone, count: roleIndicatorCount },
     scan: { done: scanDone, count: totalRoles },
-    evaluate: { done: evaluateDone, count: evaluatedRoles, strong: strongMatches },
+    evaluate: {
+      done: evaluateDone,
+      count: evaluatedRoles,
+      strong: strongMatches,
+      pending: pendingRoles,
+    },
     topScore,
     nextStep,
     complete: nextStep === "done",

@@ -1,0 +1,6 @@
+Line by line	Fiscal Year   	Employer (Petitioner) Name	Tax ID	Industry (NAICS) Code	Petitioner City	Petitioner State	Petitioner Zip Code	New Employment Approval	New Employment Denial	Continuation Approval	Continuation Denial	Change with Same Employer Approval	Change with Same Employer Denial	New Concurrent Approval	New Concurrent Denial	Change of Employer Approval	Change of Employer Denial	Amended Approval	Amended Denial
+1	2025	STRIPE, INC.	1234	54 - Professional, Scientific, and Technical Services	SOUTH SAN FRANCISCO	CA	94080	90	2	50	0	5	0	10	0	30	1	10	0
+2	2025	STRIPE INC	1234	54 - Professional, Scientific, and Technical Services	SEATTLE	WA	98101	30	0	1,200	0	0	0	10	0	0	0	0	0
+3	2024	STRIPE INC	1234	54 - Professional, Scientific, and Technical Services	SOUTH SAN FRANCISCO	CA	94080	80	0	40	0	0	0	0	0	20	0	0	0
+4	2025	0 AGE MEDICAL SPA LLC	0132	81 - Other Services (except Public Administration)	KATY	TX	77494	1	0	0	0	0	0	0	0	0	0	0	0
+5	2025		9999	99				3	0	0	0	0	0	0	0	0	0	0	0

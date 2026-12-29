@@ -1,5 +1,7 @@
 import NextAuth from "next-auth";
 
+import { isPublicPage } from "@/lib/public-paths";
+
 import { authConfig } from "./auth.config";
 
 // Edge-safe instance (no Prisma adapter) used purely for route gating.
@@ -11,6 +13,9 @@ export default auth((req) => {
 
   // Auth.js endpoints must always be reachable (sign-in, callback, csrf…).
   if (nextUrl.pathname.startsWith("/api/auth")) return;
+
+  // Pages anyone can read, signed in or not: no redirect either way.
+  if (isPublicPage(nextUrl.pathname)) return;
 
   const isLoginPage = nextUrl.pathname === "/login";
 

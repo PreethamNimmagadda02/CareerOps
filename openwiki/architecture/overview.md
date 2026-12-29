@@ -42,14 +42,6 @@ This document explains how CareerOps is structured, how data flows through the s
 │ - Keywords   │          │ - Profiles       │
 │ - Sessions   │          └──────────────────┘
 └──────────────┘
-   │
-   ▼ (optional)
-┌──────────────┐
-│  DynamoDB    │
-│              │
-│ - CVs        │
-│ - Profiles   │
-└──────────────┘
 ```
 
 ## Data Flow
@@ -59,7 +51,8 @@ This document explains how CareerOps is structured, how data flows through the s
 ```
 Postgres (Portal + FilterKeyword) 
     ↓
-scanner.ts (Greenhouse/Ashby/Lever/Playwright)
+scanner.ts + sources/ (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday;
+  Playwright for the rest)
     ↓
 Title matching (matching.ts: title, location, engineering)
     ↓
@@ -75,7 +68,7 @@ Postgres Application (status = "N/A")
     ↓
 fetchJD (extract job description from URL)
     ↓
-buildPrompt (src/lib/prompt.ts + CV/profile from DynamoDB)
+buildPrompt (src/lib/prompt.ts + CV/profile from Postgres)
     ↓
 callLLM (OpenAI-compatible: NVIDIA or Zen)
     ↓
@@ -110,8 +103,6 @@ Entry points that orchestrate library functions. Each is a thin wrapper around p
 |------|---------|--------|---------|
 | `scan.ts` | Discover jobs | Postgres (Portal, FilterKeyword) | Postgres (Application) |
 | `evaluate.ts` | Score jobs | Postgres (Application) + CV/profile | MinIO reports + Postgres updates |
-| `pdf.ts` | Render CV | HTML template | PDF file |
-| `tracker.ts` | List/update apps | Postgres | Console table or JSON |
 | `portals.ts` | Manage scan targets | CLI args or Postgres | Postgres (Portal, FilterKeyword) |
 
 ### Libraries (`src/lib/`)
@@ -135,9 +126,9 @@ Pure, testable building blocks. Each module has a single responsibility.
 |------|---------|---|
 | `db.ts` | Prisma client | Exports `db` instance |
 | `minio.ts` | MinIO S3 storage | `uploadReport()`, `downloadReport()`, `getReportUrl()` |
-| `dynamo.ts` | DynamoDB client | Exports initialized DynamoDB DocumentClient |
-| `cv-store.ts` | CV storage (DynamoDB) | `getCV()`, `putCV()` |
-| `profile-store.ts` | Profile storage (DynamoDB) | `getProfile()`, `putProfile()` |
+| `user-json.ts` | One JSON record per user | `saveUserJson()`: atomic replace or merge |
+| `cv-store.ts` | CV storage (Postgres) | `getCV()`, `putCV()`, `patchCV()` |
+| `profile-store.ts` | Profile storage (Postgres) | `getProfile()`, `putProfile()`, `patchProfile()` |
 | `owner.ts` | User resolution | `resolveOwnerUserId()` |
 | `portals-db.ts` | Portal + keyword loading | `loadConfigFromDb()` |
 
@@ -145,11 +136,10 @@ Pure, testable building blocks. Each module has a single responsibility.
 
 | File | Purpose |
 |------|---------|
-| `args.ts` | CLI argument parsing |
-| `concurrency.ts` | Parallel execution: `mapLimit()`, semaphores |
-| `env.ts` | Environment variable loading |
+| `args.ts` | CLI argument parsing, on top of Node's `parseArgs` |
+| `concurrency.ts` | Parallel execution: `mapLimit()` |
 | `logger.ts` | Leveled logging (debug, info, warn, error) |
-| `text.ts` | String utilities (slugify, dedup, normalize URLs) |
+| `text.ts` | String utilities (slugify, dedup) |
 | `paths.ts` | Project path resolution |
 | `pdf.ts` | Chromium-based PDF rendering |
 | `candidate-loader.ts` | Load CV + profile for evaluation context |
@@ -230,7 +220,7 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
 3. Fetch pending N/A applications from Postgres
 4. For each app:
    a. Fetch JD from URL (Playwright)
-   b. Load CV + profile from DynamoDB
+   b. Load CV + profile from Postgres
    c. Build evaluation prompt (src/lib/prompt.ts)
    d. Call LLM (OpenAI-compatible)
    e. Parse score (A–F + weighted 1–5)
@@ -257,12 +247,12 @@ Evaluation reports (markdown) are stored in MinIO S3, not Postgres. This allows:
 - Cost-effective storage (S3 is cheaper than Postgres for large text blobs)
 - Postgres just stores the reference (reportName, reportUrl)
 
-### 3. **DynamoDB for Candidate Context**
+### 3. **JSON Records for Profiles and CVs**
 
-CV and profile data live in DynamoDB, not Postgres. This allows:
-- Flexibility (JSON-like schema, easy schema evolution)
-- Quick iteration (no schema migrations for candidate data)
-- Future multi-region scaling (DynamoDB Global Tables)
+Each user's profile and CV are one `jsonb` record each in Postgres (`UserProfile`, `UserCv`), not a table per section. This gives:
+- New settings without a migration
+- One database to run, back up and restore, and one delete that removes a user
+- Saves of one section that can't undo another ([details](../storage/profiles-and-cvs.md))
 
 ### 4. **Library-First Architecture**
 
@@ -289,7 +279,7 @@ npm run dev (web)
 npm run scan (CLI)
 ↓
 localhost:3000 (web) + localhost:5432 (Postgres)
-+ localhost:9000 (MinIO) + localhost:8000 (DynamoDB)
++ localhost:9000 (MinIO)
 ```
 
 ### Production (Docker)
@@ -297,7 +287,6 @@ localhost:3000 (web) + localhost:5432 (Postgres)
 ```
 - Postgres: RDS or managed
 - MinIO: Hosted S3 or compatible
-- DynamoDB: AWS DynamoDB
 - Web: Next.js on container/serverless
 - CLI: Cron jobs or GitHub Actions
 ```
@@ -310,14 +299,14 @@ See [Operations & Maintenance](../operations/overview.md) for deployment details
 
 ### Add a New Job Board Scanner
 
-1. Add scanner logic to `src/lib/scanner.ts` (new `case "boardName":` in `scanCompany()`)
-2. Add test in `tests/scanner.test.ts`
-3. Register the board in `Portal.api` column or auto-detect from domain
+1. Add a reader in `src/lib/sources/` (a `JobSource`; `lever.ts` is a short one) and its name to `BoardType` in `src/types.ts`
+2. List it in `SOURCES` in `src/lib/sources/index.ts`; its `slugFrom()` recognises the board's careers URLs
+3. Add tests in `tests/`, next to `sources.test.ts`
 4. Run `npm run scan` to test
 
 ### Add a New LLM Provider
 
-1. Add provider config to `src/lib/llm.ts` (`PROVIDERS` dict)
+1. Add provider config to `src/lib/llm.ts` (`BUILTIN_PROVIDERS`)
 2. Implement auth resolution and default model
 3. Test with `npm run evaluate -- --provider newprovider --model model-name`
 
@@ -341,7 +330,7 @@ See [Operations & Maintenance](../operations/overview.md) for deployment details
 | Layer | Tool | Coverage |
 |-------|------|----------|
 | Libraries | Vitest | ~80% (unit tests in `/tests/*.test.ts`) |
-| E2E | Vitest + fixtures | Integration with real Postgres/DynamoDB |
+| E2E | Vitest + fixtures | Integration with real Postgres and MinIO |
 | Web | Manual (no automated frontend tests yet) | Ad-hoc in dev |
 
 Run tests with `npm run test`, `npm run test:watch`, or `npm run test:e2e`.

@@ -38,3 +38,11 @@ A skill is a task playbook: read its `SKILL.md` before the task it covers. All d
 - **Improve Animations**: [.agents/skills/improve-animations/SKILL.md](.agents/skills/improve-animations/SKILL.md) — Audit motion across a codebase and build an improvement plan.
 - **Find Animation Opportunities**: [.agents/skills/find-animation-opportunities/SKILL.md](.agents/skills/find-animation-opportunities/SKILL.md) — Identify candidates for purposeful motion.
 
+## Engineering & Simplification Skills (Ponytail)
+
+Installed locally in `.agents/skills/` and mirrored in `.claude/skills/` (gitignored local agent tooling).
+
+- **Ponytail**: [.agents/skills/ponytail/SKILL.md](.agents/skills/ponytail/SKILL.md) — Forces the simplest, most minimal solution that works (YAGNI, reuse existing code, stdlib/native first; `/ponytail [lite|full|ultra]`).
+- **Ponytail Review**: [.agents/skills/ponytail-review/SKILL.md](.agents/skills/ponytail-review/SKILL.md) — Diff review focused exclusively on over-engineering: one line per finding with what to cut and replace (`/ponytail-review`).
+- **Ponytail Audit**: [.agents/skills/ponytail-audit/SKILL.md](.agents/skills/ponytail-audit/SKILL.md) — Whole-repo audit for bloat and over-engineering, ranked biggest cut first (`/ponytail-audit`).
+

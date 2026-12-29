@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { db } from "../../../../../src/lib/db";
-import { requireUserId } from "@/lib/session";
+import { requireUserId, userStillExists } from "@/lib/session";
 import {
   deleteResume,
   downloadResume,
@@ -46,6 +46,11 @@ export async function POST(request: Request) {
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const ext = extFromMime(file.type);
+    // Reading the upload can take a while: if the account was deleted meanwhile, a put now would
+    // leave a file that nothing would ever delete.
+    if (!(await userStillExists(userId))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const resumeKey = await uploadResume(userId, buffer, file.type, ext);
     const resumeUpdatedAt = new Date();
 

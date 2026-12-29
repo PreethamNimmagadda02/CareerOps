@@ -41,7 +41,7 @@ Job applications, the core data entity.
 **Fields:**
 - `id` (UUID, PK) — UUID primary key
 - `userId` (String, FK) — Owner user
-- `date` (String) — Application date (YYYY-MM-DD)
+- `date` (String) — The day the job was added (YYYY-MM-DD); `appliedAt` is when the user applied
 - `company` (String) — Company name
 - `role` (String) — Job title
 - `score` (String) — Score string (e.g., "4.5/5")
@@ -94,6 +94,19 @@ Title-filter keywords, scoped per user.
 **Indexes:**
 - `(userId, kind, value)` — UNIQUE (prevent duplicate keywords per user)
 - `userId` — For efficient listing per user
+
+### UserProfile and UserCv
+
+One JSON record per user each, deleted with the user. See [Profiles and CVs](./profiles-and-cvs.md).
+
+```prisma
+model UserProfile {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+```
 
 ### Account (Auth.js)
 OAuth account linkage, managed by NextAuth.

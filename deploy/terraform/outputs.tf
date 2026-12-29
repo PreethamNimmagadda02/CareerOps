@@ -34,11 +34,6 @@ output "migrate_task_definition" {
   value       = aws_ecs_task_definition.migrate.arn
 }
 
-output "dynamo_init_task_definition" {
-  description = "ECS task definition ARN for initialising DynamoDB tables"
-  value       = aws_ecs_task_definition.dynamo_init.arn
-}
-
 output "bastion_instance_id" {
   description = "Instance ID of the SSM bastion — use as --target for `aws ssm start-session`"
   value       = aws_instance.bastion.id

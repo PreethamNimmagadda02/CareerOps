@@ -258,11 +258,10 @@ This prevents linking; users must use the same provider each time.
 ### Delete User
 
 ```typescript
-// Delete user and all associated data
-await db.user.delete({
-  where: { id: userId },
-  // Cascades delete Account, Application, FilterKeyword
-});
+// src/lib/account.ts: stops the user's runs, then deletes their stored files, and
+// last the User row with everything under it, the profile and CV included.
+// Deleting only the row would leave the files behind.
+await deleteAccount(userId);
 ```
 
 ## Testing Authentication Locally

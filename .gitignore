@@ -3,6 +3,8 @@
 # old build or git op can never resurrect/track it again.
 data/applications.md
 data/pipeline.md
+data/uscis/
+data/sponsors/
 data/scan-history.tsv
 output/*
 !output/.gitkeep
@@ -89,10 +91,9 @@ deploy/terraform/tfplan
 deploy/terraform/.terraform.tfstate.lock.info
 
 # Local agent tooling — installed design skills and review history, not part of
-# the app. The project's own career-ops skill stays tracked.
+# the app.
 .agents/
 .claude/skills/*
-!.claude/skills/career-ops/
 .impeccable/
 
 # Generated diagrams and screenshots (kept locally, not referenced by the docs)

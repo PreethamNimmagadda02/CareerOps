@@ -4,8 +4,7 @@
  * 1. extractResumeText()  — pull plain text out of a PDF / DOCX buffer.
  * 2. structureResume()    — ask an LLM to map that text onto the Profile + CV
  *                           JSON shapes used by the app.
- * 3. fillEmpty()          — deep-merge that only fills missing / empty fields,
- *                           so extraction never clobbers data the user typed.
+ * Putting the result with what is already saved is `mergeResume()` in ./resume-merge.
  *
  * The route handler that uses this runs with `runtime = "nodejs"`.
  */
@@ -13,9 +12,12 @@
 import path from "node:path";
 
 import { callLLM, resolveProvider } from "../../src/lib/llm";
-import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
+import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
+import { languageCode, languageItems, languageKey, languageName } from "../../src/lib/geo/languages";
+import { yearsWorked } from "../../src/lib/job-fit";
 import { deriveMatchingDefaults } from "./matching-defaults";
+import { avoidWords, withHeldTitle, withStatedSetup } from "./resume-preferences";
 
 export { deriveMatchingDefaults };
 
@@ -24,35 +26,54 @@ export { deriveMatchingDefaults };
 /**
  * The Next.js process does not load the repo-root `.env` (it only reads
  * `web/.env*`).  Pull in the root file so NVIDIA_API_KEY / OPENCODE_API_KEY /
- * CAREER_OPS_PROVIDER are available.  `loadEnv` never overwrites existing vars
- * and is a no-op when the file is missing, so trying a couple of locations is
- * safe regardless of the working directory.
+ * CAREER_OPS_PROVIDER are available. Never overwrites a variable that is set.
  */
 function ensureEnv() {
-  loadEnv(path.join(process.cwd(), ".env"));
-  loadEnv(path.join(process.cwd(), "..", ".env"));
+  for (const dir of [".", ".."]) {
+    try {
+      process.loadEnvFile(path.join(process.cwd(), dir, ".env"));
+    } catch {
+      // No file there: in production the variables come from the container.
+    }
+  }
 }
 
 // ── Text extraction ──────────────────────────────────────────────────────────
+
+/** A résumé file no text can be read from. Its message is for the user. */
+export class UnreadableResumeError extends Error {}
+
+/** What `read` returns; a failure becomes one the user can act on, with the reader's own as its cause. */
+async function opened(read: () => Promise<string>): Promise<string> {
+  try {
+    return (await read()).trim();
+  } catch (cause) {
+    throw new UnreadableResumeError(
+      "We couldn't open this file. It may be damaged or locked with a password. Save it again as a PDF or DOCX, then upload the new copy.",
+      { cause },
+    );
+  }
+}
 
 export async function extractResumeText(buffer: Buffer, ext: string): Promise<string> {
   const lower = ext.toLowerCase();
 
   if (lower === "pdf") {
     const { extractText, getDocumentProxy } = await import("unpdf");
-    const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    const { text } = await extractText(pdf, { mergePages: true });
-    return (Array.isArray(text) ? text.join("\n") : text).trim();
+    return opened(async () => {
+      const pdf = await getDocumentProxy(new Uint8Array(buffer));
+      const { text } = await extractText(pdf, { mergePages: true });
+      return Array.isArray(text) ? text.join("\n") : text;
+    });
   }
 
   if (lower === "docx") {
     const mammoth = await import("mammoth");
-    const { value } = await mammoth.extractRawText({ buffer });
-    return value.trim();
+    return opened(async () => (await mammoth.extractRawText({ buffer })).value);
   }
 
   // Legacy .doc (binary) is not supported by mammoth.
-  throw new Error(
+  throw new UnreadableResumeError(
     `Cannot extract text from a .${ext} file. Please upload a PDF or DOCX résumé.`,
   );
 }
@@ -62,19 +83,22 @@ export async function extractResumeText(buffer: Buffer, ext: string): Promise<st
 export interface ExtractedProfile {
   candidate: {
     full_name: string; email: string; phone: string; location: string;
-    linkedin: string; portfolio_url: string; github: string; twitter: string;
+    linkedin: string; portfolio_url: string;
+    languages: Array<{ name: string; level: string }>;
   };
   target_roles: {
     primary: string[];
-    archetypes: Array<{ name: string; level: string; fit: string }>;
     avoid?: string[];
   };
   narrative: {
-    headline: string; exit_story: string; superpowers: string[];
-    proof_points: Array<{ name: string; url: string; hero_metric: string }>;
+    headline: string; exit_story: string;
   };
-  compensation: { target_range: string; currency: string; minimum: string; location_flexibility: string };
-  location: { country: string; city: string; timezone: string; visa_status: string; onsite_availability: string };
+  compensation: { target_range: string; currency: string; location_flexibility: string };
+  location: {
+    country: string; city: string; timezone: string; visa_status: string; onsite_availability: string;
+    /** ISO codes read from the résumé's stated citizenship and residence; [] when it says nothing. */
+    work_countries: string[];
+  };
   /**
    * Not produced by the LLM (omitted from SCHEMA_HINT) — filled in
    * deterministically by `deriveMatchingDefaults()` at the end of
@@ -103,22 +127,28 @@ export interface ExtractionResult {
 // until there is at least one role indicator AND one location indicator.
 // Rather than asking the LLM to invent keyword lists — unreliable and hard to
 // validate — defaults are derived deterministically in `./matching-defaults`
-// (shared with the manual "Job Matching" form) from fields the LLM already
+// (shared with the manual "Job preferences" form) from fields the LLM already
 // extracts reliably (target_roles, candidate/location). See that module for
 // details; `deriveMatchingDefaults` is re-exported above for callers of this
 // module (and existing tests).
 
-const SCHEMA_HINT = `{
+/**
+ * The shape the model fills in. The parts it has to work out itself hold "<…>" examples, not empty
+ * values: shown `"primary": []`, it sometimes copies that and the rest of the shape back as they
+ * are, and a profile with no titles matches no jobs. `cleanStr` drops an example copied back.
+ */
+export const SCHEMA_HINT = `{
+  "resume_language": "",
   "profile": {
-    "candidate": { "full_name": "", "email": "", "phone": "", "location": "", "linkedin": "", "portfolio_url": "", "github": "", "twitter": "" },
-    "target_roles": { "primary": [], "archetypes": [{ "name": "", "level": "", "fit": "primary|secondary|adjacent" }], "avoid": [] },
-    "narrative": { "headline": "", "exit_story": "", "superpowers": [], "proof_points": [{ "name": "", "url": "", "hero_metric": "" }] },
-    "compensation": { "target_range": "", "currency": "", "minimum": "", "location_flexibility": "" },
-    "location": { "country": "", "city": "", "timezone": "", "visa_status": "", "onsite_availability": "" }
+    "candidate": { "full_name": "", "email": "", "phone": "", "location": "", "linkedin": "", "portfolio_url": "" },
+    "target_roles": { "primary": ["<job title>", "<job title>"], "avoid": ["<title word>", "<title word>"] },
+    "narrative": { "headline": "<job title and specialty>", "exit_story": "<summary>" },
+    "compensation": { "target_range": "", "currency": "", "location_flexibility": "" },
+    "location": { "country": "", "city": "", "timezone": "", "visa_status": "", "onsite_availability": "", "citizenship": [], "permanent_residence": [] }
   },
   "cv": {
-    "summary": "",
-    "skills": [{ "category": "", "items": [] }],
+    "summary": "<summary>",
+    "skills": [{ "category": "<skill group>", "items": ["<skill>", "<skill>"] }],
     "experience": [{ "company": "", "role": "", "location": "", "period": "", "highlights": [] }],
     "education": [{ "institution": "", "degree": "", "field": "", "period": "", "details": "" }],
     "certifications": [{ "name": "", "issuer": "", "year": "" }],
@@ -163,24 +193,34 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     "Rules:",
     "- Output ONLY the JSON object. No markdown, no commentary.",
     "- Return EVERY key shown in the shape, even when its value is empty.",
+    '- Each "<...>" shows what goes there. Replace it with what the résumé says; never copy it.',
     "- Use only information explicitly present in the résumé; never fabricate.",
     '- For any field you cannot determine, use an empty string "" or an empty array [].',
     "- Do NOT invent compensation, visa status, or timezone if they are not stated.",
     "- But DO capture them when the résumé states them, e.g. in the summary or objective:",
     '  "open to relocating to Berlin or London with visa sponsorship" → compensation.location_flexibility',
     '  "Open to relocating to Berlin, London; needs visa sponsorship"; a stated work permit or',
-    '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range.',
+    '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range,',
+    '  with its currency and period as written ("€75,000 - 92,000", "AED 28,000 - 36,000 per month").',
+    "- compensation.location_flexibility also says, in English and in these words when the résumé",
+    '  does: "Remote only" when they refuse any other work ("I only take remote roles"); "No remote',
+    '  work" when they turn down fully remote jobs or ask for on-site or hybrid work and nothing else;',
+    '  "Remote or on site" when they would take either ("remote, or in Berlin"). "Open to relocating',
+    '  to Dubai, Abu Dhabi" is for cities or countries they want a job in other than where they live.',
+    '  Join several with "; ".',
+    "- citizenship / permanent_residence: countries the résumé says the person is a citizen or",
+    '  permanent resident of ("Indian citizen", "Canadian PR", "EU passport"); [] if not stated.',
+    "  Never infer them from where the person lives, studied or worked.",
     "- Keep dates/periods exactly as written in the résumé (e.g. \"Jan 2021 – Present\").",
     "- Do not duplicate the same entry across sections; each role/school/skill appears once.",
     "",
     "Contact & links:",
-    '- "email"/"phone": copy verbatim. "linkedin"/"github"/"portfolio_url": full URLs if present.',
+    '- "email"/"phone": copy verbatim. "linkedin"/"portfolio_url": full URLs if present.',
+    '- "portfolio_url": their own website or portfolio; if there is none, their GitHub page.',
     "",
     "Narrative:",
     '- "exit_story" / cv "summary": the résumé\'s professional-summary/objective text (may be identical).',
     '- "headline": a one-line title (job title + specialty).',
-    '- "superpowers": 3-6 short strength phrases inferred from the résumé.',
-    '- "proof_points": standout achievements with a concrete metric where available.',
     "",
     "Roles:",
     '- "target_roles.primary": 3-6 concise job titles the candidate should be matched against.',
@@ -203,43 +243,16 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     '  lists Docker once does not make the candidate a "DevOps Engineer". Prefer specific titles',
     '  over bare generics like "Engineer"; a one-word title matches almost everything.',
     '  NO SENIORITY PREFIX: write "Data Engineer", not "Senior Data Engineer" or "Staff Data',
-    '  Engineer". Level is captured separately in archetypes[].level and enforced through',
-    "  target_roles.avoid; baking it into the title only narrows the match for no benefit.",
+    '  Engineer". The app works the level out from the dates; in the title it only narrows the',
+    "  match for no benefit.",
     "  Always fill this when the résumé shows any work history.",
-    '- "target_roles.archetypes": 2-5 entries covering the distinct role families in',
-    '  target_roles.primary (do not repeat near-identical naming variants), each with a "level"',
-    '  inferred from years of experience (e.g. "Entry-Level", "Mid", "Senior", "Staff+") and a',
-    '  "fit": "primary" for the core role, "secondary" for a strong equivalent, "adjacent" for a',
-    "  neighbouring role reachable with their current skills.",
-    '- archetype "fit" MUST be exactly one of: primary, secondary, adjacent.',
+    "  Cover every distinct role family the evidence supports before adding naming variants.",
     '- "target_roles.avoid": title keywords the candidate should NOT be matched against.',
     "  A posting whose title contains ANY of these words is dropped from the scan, so every",
     "  entry must be a word that only ever appears in roles that are wrong for this candidate.",
     "",
-    "  Seniority — be exhaustive here, this is the main purpose of the field:",
-    "  1. Total the years of professional experience in \"experience\" (exclude internships)",
-    "     and place the candidate in exactly one band:",
-    "       0-2 yrs → Entry | 2-5 → Mid | 5-8 → Senior | 8-12 → Staff/Principal | 12+ → Leadership",
-    "  2. Emit the marker words for EVERY band the candidate is not in, except the single band",
-    "     directly above theirs (a reasonable stretch). Every band below theirs is always",
-    "     excluded — never leave a lower band off the list. Marker words per band:",
-    '       Entry: "intern", "internship", "junior", "graduate", "trainee", "apprentice"',
-    "       Mid: (none — a mid-level title normally carries no seniority prefix)",
-    '       Senior: "senior", "sr"',
-    '       Staff/Principal: "staff", "principal", "distinguished", "fellow"',
-    '       Leadership: "manager", "head of", "director", "vp", "vice president", "chief", "cto"',
-    '  3. Example — 3 yrs of experience (Mid): avoid ["intern", "internship", "junior",',
-    '     "graduate", "trainee", "apprentice", "staff", "principal", "distinguished", "fellow",',
-    '     "manager", "head of", "director", "vp", "vice president", "chief", "cto"].',
-    '     "senior" is the one band up and is deliberately NOT excluded.',
-    '  4. Example — 10 yrs (Staff/Principal): avoid the Entry, Mid-below markers and "senior"',
-    '     is NOT excluded (it is below but still commonly used for staff-level work); do exclude',
-    '     "intern", "internship", "junior", "graduate", "trainee", "apprentice". Leadership is',
-    "     the one band up, so leave its markers off.",
-    "",
-    "  Beyond seniority, also add:",
-    "  - Management/people-leadership words when experience, projects, and skills are all",
-    "    individual-contributor and technical with no reports or org ownership mentioned.",
+    "  Leave out words for a level (\"junior\", \"senior\", \"manager\"): the app works those out.",
+    "  Add:",
     "  - Words for domains the résumé shows NO evidence in at all. This is the mirror of the",
     "    evidence rule above: a neighbouring role the skills genuinely support belongs in",
     "    target_roles.primary, while a domain with zero supporting skills, projects, or",
@@ -258,6 +271,7 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     '- "projects": notable personal, side, or open-source projects with a short description.',
     '- "languages": spoken/written languages with a proficiency label',
     '  (e.g. "Native", "Fluent", "Professional", "Conversational") when stated.',
+    '- "resume_language": the language the résumé itself is written in, by its English name (e.g. "English").',
     "",
     "RÉSUMÉ:",
     text,
@@ -293,16 +307,17 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
 // field-by-field so the output ALWAYS matches the declared shape and types,
 // deterministically — the single biggest lever on extraction consistency.
 
-const FIT_VALUES = new Set(["primary", "secondary", "adjacent"]);
+/** An example from SCHEMA_HINT, copied back instead of filled in. */
+const isExample = (text: string): boolean => /^\s*<[^<>]*>\s*$/.test(text);
 
 /** Trim + collapse internal whitespace on a single-line string. */
 function cleanStr(v: unknown): string {
-  return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  return typeof v === "string" && !isExample(v) ? v.replace(/\s+/g, " ").trim() : "";
 }
 
 /** Trim while preserving paragraph breaks — for summaries / descriptions. */
 function cleanMultiline(v: unknown): string {
-  if (typeof v !== "string") return "";
+  if (typeof v !== "string" || isExample(v)) return "";
   return v
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
@@ -368,9 +383,18 @@ function cleanUrl(v: unknown): string {
   return s;
 }
 
-function cleanFit(v: unknown): "primary" | "secondary" | "adjacent" {
-  const s = cleanStr(v).toLowerCase();
-  return (FIT_VALUES.has(s) ? s : "primary") as "primary" | "secondary" | "adjacent";
+/**
+ * ISO codes, A–Z, for the countries a résumé's stated citizenship and permanent residence name.
+ * Each entry is read twice and the codes joined: as a bare country or nationality ("Indian",
+ * "Canada"), and as visa status text ("Indian citizen", "Canadian PR", "EU passport", "Green card"),
+ * which is how a model tends to copy the examples in the prompt. Entries read neither way add nothing.
+ */
+function workCountriesFrom(citizenship: string[], residence: string[]): string[] {
+  const codes = new Set(countriesFromStatus(citizenship, residence));
+  for (const entry of [...citizenship, ...residence]) {
+    for (const code of inferWorkRights(entry, "").countries) codes.add(code);
+  }
+  return [...codes].sort();
 }
 
 export function normalizeProfile(raw: unknown): ExtractedProfile {
@@ -389,21 +413,14 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
       location: cleanStr(c.location),
       linkedin: cleanUrl(c.linkedin),
       portfolio_url: cleanUrl(c.portfolio_url),
-      github: cleanUrl(c.github),
-      twitter: cleanUrl(c.twitter),
+      // Filled from the CV's languages by normalizeExtraction.
+      languages: [],
     },
     target_roles: {
       // Primary is the search funnel, not just the held titles — it carries
       // naming variants and adjacent roles too, so the cap is well above the
       // 3-6 the prompt asks for.
       primary: cleanStrArray(tr.primary, 12),
-      archetypes: asArray(tr.archetypes)
-        .map((a) => {
-          const o = rec(a);
-          return { name: cleanStr(o.name), level: cleanStr(o.level), fit: cleanFit(o.fit) };
-        })
-        .filter((a) => a.name)
-        .slice(0, 8),
       // Cap is generous: a full seniority-ladder exclusion is ~17 words on its
       // own, before any domain terms.
       avoid: cleanStrArray(tr.avoid, 30),
@@ -411,23 +428,10 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
     narrative: {
       headline: cleanStr(nar.headline),
       exit_story: cleanMultiline(nar.exit_story),
-      superpowers: cleanStrArray(nar.superpowers, 8),
-      proof_points: asArray(nar.proof_points)
-        .map((pp) => {
-          const o = rec(pp);
-          return {
-            name: cleanStr(o.name),
-            url: cleanUrl(o.url),
-            hero_metric: cleanStr(o.hero_metric ?? o.metric),
-          };
-        })
-        .filter((pp) => pp.name || pp.hero_metric)
-        .slice(0, 6),
     },
     compensation: {
       target_range: cleanStr(comp.target_range),
       currency: cleanStr(comp.currency),
-      minimum: cleanStr(comp.minimum),
       location_flexibility: cleanStr(comp.location_flexibility),
     },
     location: {
@@ -436,6 +440,10 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
       timezone: cleanStr(loc.timezone),
       visa_status: cleanStr(loc.visa_status),
       onsite_availability: cleanStr(loc.onsite_availability),
+      work_countries: workCountriesFrom(
+        cleanStrArray(loc.citizenship, 10),
+        cleanStrArray(loc.permanent_residence, 10),
+      ),
     },
   };
 }
@@ -529,46 +537,41 @@ export function normalizeCv(raw: unknown): ExtractedCV {
  * anything the model may have guessed for `matching` (it isn't asked for one —
  * see SCHEMA_HINT — but this keeps the contract airtight either way).
  */
-export function normalizeExtraction(raw: unknown): ExtractionResult {
+export function normalizeExtraction(raw: unknown, now = new Date()): ExtractionResult {
   const obj = rec(raw);
-  const profile = normalizeProfile(obj.profile);
+  const cv = normalizeCv(obj.cv);
+  const base = normalizeProfile(obj.profile);
+  const languages = cv.languages.map((l) => ({ name: l.language, level: l.proficiency }));
+  const { avoid } = base.target_roles;
+  const primary = withHeldTitle(base.target_roles.primary, cv.experience[0]?.role);
+  const titles = [...primary, ...cv.experience.map((job) => job.role)];
+  const flexibility = withStatedSetup(base.compensation.location_flexibility, cv.summary);
+  const profile = {
+    ...base,
+    compensation: { ...base.compensation, location_flexibility: flexibility },
+    target_roles: { primary, avoid: avoidWords(avoid ?? [], yearsWorked(cv.experience, now), titles) },
+    candidate: { ...base.candidate, languages: withResumeLanguage(languages, obj.resume_language) },
+  };
   return {
     profile: { ...profile, matching: deriveMatchingDefaults(profile) },
-    cv: normalizeCv(obj.cv),
+    cv,
   };
 }
 
-// ── Fill-empty merge ─────────────────────────────────────────────────────────
-
-function isEmptyVal(v: unknown): boolean {
-  if (v == null) return true;
-  if (typeof v === "string") return v.trim() === "";
-  if (Array.isArray(v)) return v.length === 0;
-  if (typeof v === "object") return Object.values(v as Record<string, unknown>).every(isEmptyVal);
-  return false;
-}
-
 /**
- * Deep-merge `source` into `target`, only filling values that are missing or
- * empty in `target`. Existing non-empty user data always wins.
+ * The résumé's languages plus the one it is written in ("English and Spanish" is two), when that is
+ * a known language the list lacks (compared by `languageKey`, an entry like "Hindi, English" read as
+ * two). Writing a résumé in a language shows the user works in it.
  */
-export function fillEmpty<T>(target: T, source: T): T {
-  if (source == null) return target;
-  if (target == null) return source;
-
-  if (Array.isArray(target) || Array.isArray(source)) {
-    const t = target as unknown as unknown[];
-    return (Array.isArray(t) && t.length > 0 ? target : (source ?? target)) as T;
+function withResumeLanguage(
+  languages: Array<{ name: string; level: string }>,
+  written: unknown,
+): Array<{ name: string; level: string }> {
+  const listed = languages.flatMap((l) => languageItems(l.name).map(languageKey));
+  const added = new Set<string>();
+  for (const item of typeof written === "string" ? languageItems(written) : []) {
+    const code = languageCode(item);
+    if (code !== null && !listed.includes(code)) added.add(code);
   }
-
-  if (typeof target === "object" && typeof source === "object") {
-    const out: Record<string, unknown> = { ...(target as Record<string, unknown>) };
-    for (const k of Object.keys(source as Record<string, unknown>)) {
-      const sv = (source as Record<string, unknown>)[k];
-      out[k] = k in out ? fillEmpty(out[k], sv) : sv;
-    }
-    return out as T;
-  }
-
-  return (isEmptyVal(target) ? source : target) as T;
+  return [...languages, ...[...added].map((code) => ({ name: languageName(code), level: "" }))];
 }

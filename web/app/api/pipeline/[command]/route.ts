@@ -1,5 +1,5 @@
-import { enqueueJob, latestActiveJobForUser } from "../../../../../src/lib/jobs";
-import { isPipelineCommand } from "../../../../../src/lib/pipeline-commands";
+import { startUserJob } from "../../../../../src/lib/jobs";
+import { isUserCommand } from "../../../../../src/lib/pipeline-commands";
 import { rateLimitCooldown } from "@/lib/kv";
 import { preflightPipeline } from "@/lib/preflight";
 import { requireUserId } from "@/lib/session";
@@ -21,17 +21,22 @@ export async function POST(
   if (!userId) return new Response("Unauthorized\n", { status: 401 });
 
   const { command } = await params;
-  if (!isPipelineCommand(command)) {
+  // `refresh` is the worker's own background command: a user can't start it.
+  if (!isUserCommand(command)) {
     return Response.json({ error: `Invalid pipeline command: ${command}` }, { status: 400 });
   }
 
-  // Rate limit — one pipeline start per 10 seconds per user. Redis-backed when
-  // REDIS_URL is set so the limit holds across every web instance.
+  // Rate limit — one start of the same command per 10 seconds per user. Counted per
+  // command: a scan takes a few seconds, and the scoring that follows it by itself
+  // was refused when both counted together.
   const RATE_LIMIT_MS = 10_000;
-  const { limited, retryAfterMs } = await rateLimitCooldown(`pipeline:${userId}`, RATE_LIMIT_MS);
+  const { limited, retryAfterMs } = await rateLimitCooldown(
+    `pipeline:${userId}:${command}`,
+    RATE_LIMIT_MS,
+  );
   if (limited) {
     return Response.json(
-      { error: "Too many requests – please wait before starting another pipeline." },
+      { error: `You just started this. Try again in ${Math.ceil(retryAfterMs / 1000)} seconds.` },
       { status: 429, headers: { "Retry-After": `${Math.ceil(retryAfterMs / 1000)}` } },
     );
   }
@@ -43,16 +48,13 @@ export async function POST(
     return Response.json({ error: blocked }, { status: 422 });
   }
 
-  // Single-flight: a user can only have one active (Queued/Running) job at a
-  // time. Without this, a double-click or a slow round trip (the client-side
-  // guard only engages after this request resolves) can queue duplicate,
-  // expensive scan/evaluate runs. Reuse the existing job instead of erroring
-  // so a retried click just reattaches to what's already in flight.
-  const active = await latestActiveJobForUser(userId);
-  if (active) {
-    return Response.json({ jobId: active.id, status: active.status }, { status: 202 });
-  }
-
-  const job = await enqueueJob(userId, command);
+  // Single-flight: a user can only have one active (Queued/Running) run of their
+  // own at a time. Without this, a double-click or a slow round trip (the
+  // client-side guard only engages after this request resolves) can queue
+  // duplicate, expensive scan/evaluate runs. `startUserJob` reuses the user's
+  // own run instead of erroring, so a retried click just reattaches to what's
+  // already in flight. It gives way only over background refreshes: those are
+  // canceled so the user's run goes first.
+  const { job } = await startUserJob(userId, command);
   return Response.json({ jobId: job.id, status: job.status }, { status: 202 });
 }

@@ -1,0 +1,208 @@
+/**
+ * What a quote from a job posting proves: whether it is in the posting at all, whether it refuses
+ * to sponsor visas. `eligibility.ts` uses it before it believes a fact.
+ */
+import { countryFromName } from "./geo/countries.js";
+import { fold, usesOtherLanguageWords } from "./text-language.js";
+
+// --- finding a quote --------------------------------------------------------
+
+/** `fold`, then one space around every dash and one space between words. */
+function withPlainSpaces(text: string): string {
+  return fold(text)
+    .replace(/\s*-+\s*/g, " - ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Han, kana, Hangul and Thai: scripts whose words are short or written without spaces. */
+const DENSE_SCRIPTS =
+  "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}]";
+/** A space beside such a letter, where a posting may break the line and a quote not. */
+const DENSE_SPACE = new RegExp(
+  ` (?=(?=[\\p{L}\\p{M}])${DENSE_SCRIPTS})|(?<=(?=[\\p{L}\\p{M}])${DENSE_SCRIPTS}) `,
+  "gu",
+);
+
+/** A posting as quotes are looked for in it: `withPlainSpaces`, without `DENSE_SPACE`s. */
+export function normaliseForQuote(text: string): string {
+  return withPlainSpaces(text).replace(DENSE_SPACE, "");
+}
+
+const BROKEN_WORD =
+  /(?<=(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])\s+(?=(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu;
+
+/** The text without the line breaks and spaces between two Han or kana letters, which mean nothing. */
+export function joinBrokenWords(text: string): string {
+  return text.replace(BROKEN_WORD, "");
+}
+
+/** Punctuation around a quote, which a model often adds or drops. */
+const EDGE_PUNCTUATION = /^["'.,;:!? 。、「」『』・-]+|["'.,;:!? 。、「」『』・-]+$/gu;
+
+/** Letters of those scripts, without Thai's vowel and tone marks. */
+const DENSE_LETTER = new RegExp(`(?=\\p{L})${DENSE_SCRIPTS}`, "gu");
+const THAI_LETTER = /(?=\p{L})\p{scx=Thai}/u;
+
+/** The fewest letters, or characters over at least two words, that make a quote worth finding. */
+const MIN_QUOTE_LENGTH = 8;
+/** Thai spells a word with more letters: ประเทศไทย, "Thailand", has 9. */
+const MIN_THAI_LETTERS = 10;
+/** "Country", which Thai writes before a country's name. */
+const THAI_COUNTRY = /^ประเทศ/u;
+
+/**
+ * Whether the text is long enough to prove something: 8 characters over 2 words, or 8 letters of a
+ * script that needs no spaces (10 in Thai), where 日本国内在住の方のみ is a whole condition and a
+ * country's name alone isn't.
+ */
+function isLongEnough(text: string): boolean {
+  if (text.length < MIN_QUOTE_LENGTH) return false;
+  if (text.includes(" ")) return true;
+  const letters = (text.match(DENSE_LETTER) ?? []).length;
+  if (letters < (THAI_LETTER.test(text) ? MIN_THAI_LETTERS : MIN_QUOTE_LENGTH)) return false;
+  return countryFromName(text.replace(THAI_COUNTRY, "")) === null;
+}
+
+/** `quoteFound`, against a source already folded with `normaliseForQuote`. */
+export function foundIn(quote: string, normalisedSource: string): boolean {
+  const q = withPlainSpaces(quote).replace(EDGE_PUNCTUATION, "");
+  return isLongEnough(q) && normalisedSource.includes(q.replace(DENSE_SPACE, ""));
+}
+
+/**
+ * True when `quote` appears in `source`, ignoring case, spacing, smart quotes
+ * and dashes. A quote of fewer than 2 words or 8 characters proves nothing and
+ * is never found, except in Han, kana, Hangul or Thai, where 8 letters need no space.
+ */
+export function quoteFound(quote: string, source: string): boolean {
+  return foundIn(quote, normaliseForQuote(source));
+}
+
+// --- refusing to sponsor -----------------------------------------------------
+
+/**
+ * What a quote must be about to count as evidence for `SPONSORSHIP: NO`. Each
+ * term starts a word and isn't glued to a hyphen on its left, so
+ * "company-sponsored lunches" and "advisable" aren't about sponsorship.
+ */
+const SPONSORSHIP_TOPIC =
+  /(?:^|[^\w-])(?:sponsor\w*|visas?|h-?1b|citizen\w*|permanent\s+resident\w*|green\s+card|authori[sz]ed\s+to\s+work|work\s+authori[sz]ation|eligible\s+to\s+work|right\s+to\s+work|work\s+permit|immigration)\b/;
+
+/**
+ * What a quote must also say to count as evidence for `SPONSORSHIP: NO`: a word
+ * that restricts. "We offer visa sponsorship" is on topic and found in the
+ * posting, but it says the opposite.
+ */
+const RESTRICTIVE_CUE =
+  /\b(?:not|no|never|unable|unavailable|ineligible|cannot|can't|cant|won't|wont|don't|dont|doesn't|doesnt|isn't|isnt|aren't|arent|will\s+not|without|only|must|requires?|required|requirement)\b/;
+
+/**
+ * Equal-opportunity wording. It often mentions citizenship or visas ("does not
+ * discriminate on the basis of ... citizenship status", "visa status will not
+ * be a factor"), which is about hiring fairly, not about sponsoring visas.
+ */
+const EQUAL_OPPORTUNITY =
+  /discriminat|equal opportunity|without regard|regardless of|\b(?:citizenship|immigration|visa)\s+status\b/;
+
+/** A quote that names sponsorship itself; only this keeps an equal-opportunity sentence as evidence. */
+const NAMES_SPONSORSHIP = /(?:^|[^\w-])sponsor\w*\b/;
+
+/**
+ * Work-authorization boilerplate: "must be authorized to work in the US",
+ * "valid work authorization is required". Postings that do sponsor say it too.
+ */
+const WORK_AUTHORIZATION_WORDING =
+  /authori[sz]ed\s+to\s+work|eligible\s+to\s+work|work\s+authori[sz]ation|right\s+to\s+work|work\s+permit/;
+
+/** What makes that boilerplate a refusal: "without sponsorship", "US citizens", "green card holders". */
+const BEYOND_WORK_AUTHORIZATION = /sponsor|without|citizen|permanent\s+resident|green\s+card/;
+
+/** Where one statement ends and another may begin. Kept in the split, so each break is known. */
+const CLAUSE_BREAK = /([.,;:!?]|\b(?:but|however|although|though|while|and)\b)/;
+/** The breaks that may also stand inside one statement: "we do not, at this time, offer visas". */
+const WEAK_BREAKS: readonly string[] = [",", "and"];
+/** How a statement of its own begins after a weak break. */
+const NEW_STATEMENT = /^\s*(?:we|our|the|full|visas?|work|h-?1b|sponsorship|immigration)\b/;
+
+/** Wording that gives something: "we offer", "we can sponsor", "sponsorship is available". */
+const OFFER =
+  /\b(?:offers?|offering|offered|provides?|providing|provided|covers?|we\s+(?:(?:do|can|will|also)\s+)?sponsor|(?:happy|able)\s+to\s+sponsor|(?:sponsorship|support)\s+(?:is\s+)?(?:available|possible|included))\b/;
+
+/** What else a posting refuses or requires next to an offer to sponsor. */
+const OTHER_SUBJECT =
+  /\b(?:relocat\w*|cars?|vehicles?|housing|accommodation|travel|remote\w*|hybrid|agenc\w+|recruiters?|part-time|freelanc\w*|overtime|degrees?|experience|english|fluen\w*)\b/;
+
+/** A restriction that points back at the offer: "but not for this role", "is not eligible". */
+const POINTS_BACK =
+  /\b(?:(?:not|unavailable|only)\s+(?:currently\s+)?(?:available\s+|offered\s+|provided\s+)?(?:for|at|in|to)|eligible|ineligible|qualify)\b/;
+
+/**
+ * True when the sentence offers sponsorship and every restriction in it is about something else:
+ * "We offer visa sponsorship but no relocation". Anything less clear is left as a refusal.
+ */
+function offersBesideRefusal(evidence: string): boolean {
+  const parts = evidence.split(CLAUSE_BREAK);
+  let offers = false;
+  for (let at = 0; at < parts.length; at += 2) {
+    const clause = parts[at] ?? "";
+    const isRestricted = RESTRICTIVE_CUE.test(clause);
+    if (SPONSORSHIP_TOPIC.test(clause)) {
+      if (isRestricted) return false;
+      const stands = !WEAK_BREAKS.includes(parts[at - 1] ?? "") || NEW_STATEMENT.test(clause);
+      offers ||= stands && OFFER.test(clause);
+    } else if (isRestricted && (!OTHER_SUBJECT.test(clause) || POINTS_BACK.test(clause))) {
+      return false;
+    }
+  }
+  return offers;
+}
+
+const EVERY_CUE = new RegExp(RESTRICTIVE_CUE.source, "g");
+/** English cues that are also words of other languages: Spanish "no", French "dont" ("whose"). */
+const SHARED_CUES: readonly string[] = ["no", "dont"];
+/** "No" right before what it refuses, which is a refusal whatever else the sentence holds. */
+const REFUSES_IT =
+  /\bno\s+(?:(?:work|h-?1b|us|u\.s\.|employment|immigration|current|future|new)\s+){0,3}(?:visas?|sponsor\w*)\b/;
+/**
+ * "No" as the whole answer about sponsorship ("Sponsorship available: No. Contact: Tu Nguyen"),
+ * which is one too. After anything else it may answer that: "Reubicación: no."
+ */
+const ANSWERS_NO =
+  /\b(?:sponsor\w*|h-?1b)(?:\s+(?:available|offered|provided|possible|support|transfer))?\s*[:?|-]\s*no\s*(?:$|[.;|)])/;
+
+/**
+ * True when the only cue is a word another language shares ("Ofrecemos patrocinio de visa, no
+ * importa tu país") and the sentence is in that other language, so it is no English refusal.
+ */
+function isForeignCue(evidence: string): boolean {
+  const cues = evidence.match(EVERY_CUE) ?? [];
+  return (
+    cues.every((cue) => SHARED_CUES.includes(cue)) &&
+    !REFUSES_IT.test(evidence) &&
+    !ANSWERS_NO.test(evidence) &&
+    usesOtherLanguageWords(evidence)
+  );
+}
+
+/**
+ * What holds a "no" that isn't English's: an e-mail or web address in Norway ("jobs@firma.no"),
+ * Spanish "no hay", "no te preocupes", "no patrocinamos", and Portuguese "no Brasil" ("in").
+ */
+const FOREIGN_NO =
+  /[\w.+-]{1,64}@[\w.-]{1,255}|\b(?:https?:\/\/|www\.)\S{1,255}|\bno\s+(?:hay|te|se|lo|me|nos|le|les|[a-z]{3,20}[aei]mos|brasil|canadá|méxico|reino)(?![\p{L}\p{N}])/gu;
+
+/**
+ * True when the quote says, in English, that the employer won't sponsor a visa. An offer never
+ * does, nor does a refusal of something else, such as relocation. A refusal in another language
+ * isn't read: the job then says "check".
+ */
+export function refusesSponsorship(quote: string): boolean {
+  const evidence = fold(quote).replace(FOREIGN_NO, " ");
+  if (!SPONSORSHIP_TOPIC.test(evidence) || !RESTRICTIVE_CUE.test(evidence)) return false;
+  if (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)) return false;
+  if (WORK_AUTHORIZATION_WORDING.test(evidence) && !BEYOND_WORK_AUTHORIZATION.test(evidence)) {
+    return false;
+  }
+  return !isForeignCue(evidence) && !offersBesideRefusal(evidence);
+}

@@ -7,7 +7,7 @@ This document describes the **Profile View** page (`web/components/profile-view.
 ## Overview
 
 - **Entry point**: `/profile/page.tsx` renders `ProfileView`.
-- **Purpose**: Let the user manage personal data, career information, work preferences, job‑matching settings, and CV details.
+- **Purpose**: Let the user manage personal data, career information, job preferences, and CV details.
 - **Key UI features**:
   - Profile‑completeness banner with a progress bar.
   - Sticky quick‑section navigation bar.
@@ -26,12 +26,12 @@ This document describes the **Profile View** page (`web/components/profile-view.
 | `section-resume` | Résumé / CV file | Upload/replace/delete PDF/Word, auto‑fill button | Drag‑and‑drop area, status notices, download link |
 | `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | Simple form fields |
 | `section-career` | Career Profile | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
-| `section-work` | Work Preferences | Compensation (target range, minimum, currency), location flexibility, timezone, visa status, remote/open‑to‑hybrid flag | Grouped input rows, combined “flexibility” text field |
-| `section-matching` | Job Matching | Desired job titles, preferred locations, remote ok toggle, titles to avoid | Chips input, badge *“Required for scans”* when incomplete |
+| `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Location**: preferred locations, remote work toggle, a free‑text note (used for scoring only). **Right to work and languages**: country, visa status, countries where the user can work without a visa sponsor, languages. **Pay and time zone**: target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Location while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
 | `section-experience` | Work Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
 | `section-education` | Education | Institution, degree, field, location, period |
 | `section-skills` | Skills | Category + list of items (repeatable) |
 | `section-certLang` | Certifications & Languages | Certification name/issuer/date, language + proficiency |
+| `section-data` | Your data | “Download my data” and “Delete my account” (type DELETE to confirm) | Link to `/privacy` |
 
 ### Profile Completeness Banner
 
@@ -48,24 +48,48 @@ This document describes the **Profile View** page (`web/components/profile-view.
 ### Auto‑Fill from Résumé
 
 1. User uploads a résumé file.
-2. Backend extracts profile + CV data (`/api/profile/resume/extract`).
-3. `onExtracted` updates UI state, populating fields such as:
+2. If a name or anything on the CV is saved, the page asks what the file should do. **Replace my details** makes the name, contact details, headline, summary and every CV section what the résumé says, and leaves the job preferences alone. **Only fill empty boxes** adds what is missing and keeps the rest.
+3. Backend extracts profile + CV data (`/api/profile/resume/extract`) and merges it (`web/lib/resume-merge.ts`).
+4. `onExtracted` updates UI state, populating fields such as:
    - `headline`
    - `professional summary` (`exit_story` ↔ `cv.summary`)
-   - Target roles, location, etc.
-4. Users can re‑run the extractor at any time via the **Auto‑fill** button.
+   - Target roles, location, etc. (only while they are empty)
+5. Users can re‑run the extractor at any time via the **Auto‑fill** button, which asks the same question.
+
+In onboarding, choosing another file always replaces what the one before it filled in, job titles and home included.
 
 ### Matching Defaults (`buildMatchingPrefs`)
 
 - Consolidates user‑entered titles, avoid list, preferred locations, and remote flag into the `matching` object.
 - Handles legacy fields (`exclude_titles`, `seniority_exclusions`) by merging them.
 - Guarantees deterministic output used by the scanner.
+- *Job preferences* sends `matching` only when a role or place box changed (`web/lib/preferences-save.ts`), so saving a new salary never rebuilds these lists.
+
+### Dropdowns
+
+Every box with a known set of answers opens a list as the user clicks or types (`web/components/ui/combobox.tsx`). The box still takes any text, except a country, a language, a currency and a time zone, where only the list's entries mean something. In a box of chips, Enter adds the entry the text is the start of; text left in the box is added when the form is saved (`web/lib/typed-chips.ts`).
+
+| Box | List | Where it comes from |
+|-----|------|---------------------|
+| Preferred locations; Location (Basics); a job's location | `places`, `homes`, `workplaces` | `web/lib/options/places.ts`: countries, regions, states and cities (GeoNames), each written the way `src/lib/matching.ts` reads it best |
+| Job titles you want; Avoid these roles; Headline; a job's role | `titles`, `avoid` | `web/lib/options/title-search.ts`: our common titles, O*NET and ESCO, then today's listings |
+| Skills; skill group | `skills`, `skill-groups` | `web/lib/options/lists.ts` and `common.ts`. The group's heading decides which skills come first: `skill-headings.ts` reads it ("Databases & Cloud"), and `SKILL_GROUPS` in `common.ts` says what each kind lists. When the heading doesn't say ("Core Skills"), the kinds of the skills already in the group come first |
+| Institution; Degree; Field of study | `schools`, `degrees`, `fields` | ROR, our own list, CIP 2020 |
+| Company | `companies` (schools too) | Wikidata and our own list |
+| Certification; Issuer; Year | `certificates`, `issuers`, years | our own list and the Microsoft Learn catalog; picking a certificate fills its issuer |
+| Time zone | `zones` | `web/lib/options/zones.ts`, found by zone, country or city |
+| Country; Visa status; Currency; countries to work in; languages | made in the browser | `web/lib/options/built-in.ts`, from the app's own tables; every visa status is worded the way `src/lib/work-rights.ts` reads it |
+
+- The long lists are searched on the server by `GET /api/options?list=…&q=…&near=…` (at most 60 entries, the user's country first). They are files inside the app (`web/lib/options/*-data.json`), so nothing typed is sent to another service.
+- `scripts/build-place-options.ts` and `scripts/build-profile-options.ts` rebuild those files from the public sources, which `/privacy` credits (`LIST_SOURCES` in `web/lib/privacy.ts`).
+- Highlights, periods, project names and notes have no list: they are the user's own words.
 
 ### Removed / Consolidated Fields
 
+- **Work Preferences** and **Job Matching** are one section, *Job preferences*. Links to `#section-work` and `#section-matching` open it (`web/lib/profile-sections.ts`).
 - **Twitter** field removed from `candidate` (no longer displayed).
 - **Archetype `level`** and **fit** UI collapsed; only `name` and a simplified `fit` selection remain.
-- Duplicate location fields merged – city/country lives solely in *Personal Info*; onsite availability merged into a free‑form *flexibility* field.
+- Duplicate location fields merged – *Personal Info* has the location shown on the CV, *Job preferences* the country the user lives in; onsite availability merged into the free‑text location note.
 
 ---
 

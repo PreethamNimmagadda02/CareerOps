@@ -2,12 +2,16 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+/**
+ * A quiet panel: one hairline and a whisper of depth. Use it where a group of
+ * things needs an edge; a list or a heading on the page needs none.
+ */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
       className={cn(
-        "rounded-xl border border-border/80 bg-card text-card-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]",
+        "rounded-2xl border border-border/70 bg-card text-card-foreground shadow-soft",
         className,
       )}
       {...props}

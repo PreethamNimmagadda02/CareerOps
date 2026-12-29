@@ -1,47 +1,28 @@
-/** Lightweight argv parsing helpers (no external dependency). */
-export class Args {
-  private readonly argv: string[];
+import { parseArgs, type ParseArgsConfig } from "node:util";
 
-  constructor(argv: string[] = process.argv.slice(2)) {
-    this.argv = argv;
-  }
+/** An option that takes a value, and a switch that doesn't, for `parseArgs`. */
+export const TEXT = { type: "string" } as const;
+export const SWITCH = { type: "boolean" } as const;
 
-  /** Whether a boolean flag (e.g. `--dry-run`) is present. */
-  has(flag: string): boolean {
-    return this.argv.includes(flag);
-  }
+/** One dash of any kind (`\p{Pd}`: the hyphen, en and em dashes, …) or the minus sign. */
+const ONE_DASH = /^(?!--)[\p{Pd}\u2212]/u;
 
-  /** The string value following `--name`, or undefined. */
-  get(name: string): string | undefined {
-    const i = this.argv.indexOf(name);
-    if (i === -1) return undefined;
-    return this.argv[i + 1];
-  }
+/**
+ * Node's `parseArgs` for a CLI that must not run on a mistyped flag: it throws at any it doesn't
+ * know. "–dry-run", with a dash pasted from a document, is refused too: Node would take it for a
+ * file, and the run would be for real. A file whose name starts with a dash is given as "./-name".
+ */
+export function strictArgs<T extends NonNullable<ParseArgsConfig["options"]>>(
+  args: string[],
+  options: T,
+) {
+  const odd = args.find((arg) => arg === "--" || ONE_DASH.test(arg));
+  if (odd !== undefined) throw new Error(`"${odd}" isn't an option.`);
+  return parseArgs({ args, options, allowPositionals: true });
+}
 
-  /** The numeric value following `--name`, or the provided fallback. */
-  number(name: string, fallback: number): number {
-    const value = this.get(name);
-    if (value === undefined) return fallback;
-    const n = Number(value);
-    return Number.isNaN(n) ? fallback : n;
-  }
-
-  /** The string value following `--name`, or the provided fallback. */
-  string(name: string, fallback: string): string {
-    return this.get(name) ?? fallback;
-  }
-
-  /** Positional (non-flag, non-option-value) arguments. */
-  positionals(optionNames: string[] = []): string[] {
-    const out: string[] = [];
-    for (let i = 0; i < this.argv.length; i += 1) {
-      const arg = this.argv[i] as string;
-      if (arg.startsWith("--")) {
-        if (optionNames.includes(arg)) i += 1; // skip its value
-        continue;
-      }
-      out.push(arg);
-    }
-    return out;
-  }
+/** An option's number, or `fallback` when it wasn't given or isn't one. */
+export function numberOr(value: unknown, fallback: number): number {
+  const n = typeof value === "string" ? Number(value) : NaN;
+  return Number.isNaN(n) ? fallback : n;
 }

@@ -6,12 +6,12 @@ Welcome to CareerOps, an AI-powered job-search pipeline that automates repetitiv
 
 CareerOps helps you manage a structured job search by automating four core workflows:
 
-1. **Scan** — Discover relevant roles across job boards, company portals, and APIs (Greenhouse, Ashby, Lever, or Playwright browser fallback)
+1. **Scan** — Discover relevant roles across job boards, company portals, and APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday, or Playwright browser fallback)
 2. **Evaluate** — Fetch each job description and run a structured A–F evaluation through an LLM (OpenAI-compatible), storing scored reports in MinIO
 3. **PDF** — Render a personalized, ATS-parseable CV from an HTML template
 4. **Track** — Manage applications in Postgres; view and edit the pipeline through the CLI or Next.js web dashboard
 
-All data lives in **Postgres** (applications, companies, filter keywords) and **MinIO** (evaluation reports), with optional DynamoDB storage for CV and profile information.
+All data lives in **Postgres** (applications, companies, profiles and CVs) and **MinIO** (evaluation reports, résumé files).
 
 ---
 
@@ -20,7 +20,7 @@ All data lives in **Postgres** (applications, companies, filter keywords) and **
 ```
 CareerOps/
 ├── src/                 Core CLI and library code (TypeScript)
-│   ├── cli/            Executable entrypoints: scan, evaluate, pdf, tracker, portals
+│   ├── cli/            Executable entrypoints: scan, evaluate, refresh, tailor, render-cv, portals
 │   └── lib/            Pure, unit-tested building blocks
 │
 ├── web/                Next.js web dashboard (App Router, Tailwind, shadcn UI)
@@ -28,14 +28,11 @@ CareerOps/
 │   ├── components/     Reusable React components: dashboard, report viewer, pipeline runner
 │   └── lib/            Server utilities: tracker integration, reporting, auth
 │
-├── prisma/             Database schema (User, Application, Portal, FilterKeyword, etc.)
+├── prisma/             Database schema (User, Application, Portal, etc.)
 ├── tests/              Vitest unit and e2e tests
-├── scripts/            Utility scripts: backfill, migrate, validation
-├── docker-compose.yml  Local development services: Postgres, MinIO, DynamoDB
-│
-├── modes/              Claude Code workflow files (scan.md, evaluate.md, etc.)
-├── .github/            GitHub Copilot agents, prompts, instructions
-└── docs/               Legacy architecture docs (consider linking from openwiki instead)
+├── scripts/            Utility scripts: portal check, option lists
+├── docker-compose.yml  Local development services: Postgres, MinIO
+└── .github/            CI and deploy workflows
 ```
 
 ---
@@ -53,10 +50,10 @@ cp .env.example .env
 # Fill in: OPENCODE_API_KEY or NVIDIA_API_KEY, auth provider secrets (optional for CLI-only usage)
 
 # Start local services
-docker compose up -d  # Postgres, MinIO, DynamoDB
+docker compose up -d  # Postgres, MinIO
 
 # Run migrations
-npm run db:migrate:multitenant  # If this is the first time
+npm run db:migrate:deploy
 ```
 
 ### 2. Configure Scan Targets
@@ -69,11 +66,9 @@ npm run portals -- list
 
 # Add a new portal
 npm run portals -- add --name "Acme Corp" --url "https://jobs.acme.com"
-
-# Add title-filter keywords (required for scanning)
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run portals -- keywords add --kind negative --value "sales engineer"
 ```
+
+Then set the job titles and locations you want (required for scanning) on the dashboard's Profile page, under **Job preferences**.
 
 ### 3. Run the Pipeline
 
@@ -83,13 +78,6 @@ npm run scan
 
 # Evaluate pending N/A roles (uses LLM)
 npm run evaluate
-
-# Generate ATS-friendly PDF
-npm run pdf -- templates/cv-template.html output.pdf
-
-# Track applications (view/update in Postgres)
-npm run tracker -- list
-npm run tracker -- update --num <uuid> --status Applied
 ```
 
 ### 4. Browse the Web Dashboard
@@ -125,7 +113,7 @@ The system supports multiple users (via NextAuth):
 
 - **CLI pipelines** run under a configured user (set by `CAREER_OPS_USER_EMAIL`)
 - **Web dashboard** injects the signed-in user automatically
-- All applications, keywords, and reports are scoped to a `userId`
+- All applications and reports are scoped to a `userId`
 
 ### **Data Integrity**
 
@@ -163,7 +151,7 @@ Next.js app for browsing and managing applications:
 How data is organized and persisted:
 - [Database schema](./storage/schema.md) — Postgres tables and relationships
 - [MinIO integration](./storage/minio.md) — Report storage and retrieval
-- [DynamoDB](./storage/dynamodb.md) — CV and profile storage
+- [Profiles and CVs](./storage/profiles-and-cvs.md) — CV and profile storage
 
 ### [Operations & Maintenance](./operations/overview.md)
 
@@ -237,22 +225,6 @@ npm run test:e2e      # E2E tests
 
 ---
 
-## Integration with AI Tools
-
-### Claude Code
-
-CareerOps includes mode files in `/modes/` (e.g., `scan.md`, `evaluate.md`) that provide Claude with workflow guidance. Run:
-
-```bash
-claude -p < modes/scan.md
-```
-
-### GitHub Copilot
-
-Agent files in `/.github/agents/` and prompts in `/.github/prompts/` guide Copilot through common workflows. See `/.github/copilot-instructions.md` for setup.
-
----
-
 ## Key Files and Where to Look
 
 | Goal | File(s) |
@@ -283,7 +255,6 @@ Agent files in `/.github/agents/` and prompts in `/.github/prompts/` guide Copil
 
 **Storage services:**
 - `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` — MinIO S3 storage
-- `DYNAMODB_ENDPOINT`, `DYNAMODB_REGION`, `DYNAMODB_TABLE_CV`, `DYNAMODB_TABLE_PROFILE` — DynamoDB
 
 See `.env.example` for all options and defaults.
 
@@ -291,7 +262,7 @@ See `.env.example` for all options and defaults.
 
 ## Troubleshooting & Support
 
-- **Scan fails with "No positive keywords"** → Add title-filter keywords: `npm run portals -- keywords add --kind positive --value "..."`
+- **Scan fails with "job preferences are missing"** → Add a job title and a location on the dashboard's Profile page, under **Job preferences**
 - **LLM evaluation fails** → Check `OPENCODE_API_KEY` or `NVIDIA_API_KEY` is set and valid
 - **Web dashboard won't start** → Ensure `cd web && npm install` was run; check `AUTH_SECRET` and `DATABASE_URL`
 - **Docker services won't start** → Run `docker compose down && docker compose up -d` to reset

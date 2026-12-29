@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, NotebookPen } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -22,6 +22,7 @@ export function ApplicationNotes({
   const [saving, setSaving] = React.useState(false);
   const [savedValue, setSavedValue] = React.useState(initial ?? "");
   const dirty = value !== savedValue;
+  const fieldId = React.useId();
 
   async function save() {
     setSaving(true);
@@ -36,24 +37,28 @@ export function ApplicationNotes({
   }
 
   return (
-    <div className="mt-4 border-t border-border/50 pt-3">
-      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        <NotebookPen className="h-3.5 w-3.5" /> Your notes
+    <div className="mt-5 border-t border-border/70 pt-4">
+      <label htmlFor={fieldId} className="label mb-1.5 block">
+        Your notes
       </label>
       <textarea
+        id={fieldId}
+        dir="auto"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         maxLength={NOTES_MAX_CHARS}
         rows={3}
         placeholder="Recruiter, interview dates, what they asked, salary discussed…"
-        className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+        className="field resize-y"
       />
-      <div className="mt-1.5 flex items-center gap-2">
-        <Button size="sm" onClick={save} disabled={!dirty || saving}>
+      <div className="mt-2 flex items-center gap-3">
+        <Button size="sm" variant="outline" onClick={save} disabled={!dirty || saving}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
           Save notes
         </Button>
-        {!dirty && savedValue && <span className="text-xs text-muted-foreground">Saved</span>}
+        {!dirty && savedValue && (
+          <span className="animate-fade-in text-xs text-muted-foreground">Saved</span>
+        )}
       </div>
     </div>
   );

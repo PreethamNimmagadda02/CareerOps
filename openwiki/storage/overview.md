@@ -1,12 +1,11 @@
 # Storage & Data Models Overview
 
-CareerOps uses three data stores, each optimized for its use case:
+CareerOps uses two data stores:
 
 | Store | Technology | Purpose | Scope |
 |-------|-----------|---------|-------|
-| **Applications & Config** | PostgreSQL (Prisma) | Applications, users, portals, keywords, sessions | Multi-user |
+| **Everything but files** | PostgreSQL (Prisma) | Applications, users, profiles, CVs, portals, jobs | Multi-user |
 | **Evaluation Reports** | MinIO (S3-compatible) | Full A–F evaluation reports (markdown) | Per-application |
-| **Candidate Context** | DynamoDB | CV and profile data (JSON) | Per-user |
 
 ## PostgreSQL (Prisma)
 
@@ -32,7 +31,6 @@ model User {
   accounts       Account[]
   sessions       Session[]
   applications   Application[]    // User owns these apps
-  filterKeywords FilterKeyword[]  // User's title-filter keywords
 }
 ```
 
@@ -52,6 +50,7 @@ model Application {
   reportName    String  // MinIO object name: "001-anthropic-2024-01-15.md"
   reportUrl String?   // Public MinIO URL or presigned URL
   url       String?   @unique(map: "unique_user_url") // Job posting URL
+  otherPlaces Json?   // The same job's other postings: [{ "url": "...", "place": "Berlin" }]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   
@@ -86,26 +85,6 @@ model Portal {
 - `npm run portals -- list` queries this table
 - `npm run scan` reads all enabled Portals
 - Each Portal maps to one company/job board
-
-#### FilterKeyword
-Title-filter keywords. Scoped per user (allow different users to have different filters).
-
-```prisma
-model FilterKeyword {
-  id     String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId String @index
-  kind   String // "positive" or "negative"
-  value  String // "software engineer", "sales engineer", etc.
-  
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@unique([userId, kind, value])
-}
-```
-
-**Usage:**
-- `npm run portals -- keywords list` queries this table
-- `npm run scan` loads keywords and uses them to filter jobs
-- Positive keywords are required (at least one); negative keywords are optional
 
 #### Account, Session (Auth.js)
 NextAuth v5 tables for OAuth session management. Auto-managed by NextAuth.
@@ -145,10 +124,6 @@ Key indexes for performance:
 Application:
   - (userId, url) UNIQUE — Deduplication
   - (userId, createdAt DESC) — List/sort by user
-
-FilterKeyword:
-  - (userId, kind, value) UNIQUE — Dedup keywords per user
-  - userId — Find keywords for a user
 ```
 
 ### Migrations
@@ -240,97 +215,22 @@ const url = getReportUrl("001-acme-2024-01-15.md");
 
 - [MinIO Integration](./minio.md) — Detailed guide
 
-## DynamoDB (Optional, Candidate Context)
+## Profiles and CVs (Postgres)
 
-DynamoDB stores CV and profile data (optional). Falls back to local files if not configured.
-
-### Tables
-
-#### CVs Table
-
-Stores candidate CV as JSON.
-
-```
-Partition Key: userId (String)
-Attributes:
-  cv (String): Full CV markdown
-  uploadedAt (Number): Unix timestamp
-```
-
-**Usage:**
-```typescript
-import { getCV, putCV } from "@/lib/cv-store";
-
-// Load CV
-const cv = await getCV(userId);
-
-// Update CV
-await putCV(userId, cvMarkdown);
-```
-
-#### Profiles Table
-
-Stores candidate profile (target roles, compensation, location, etc.) as JSON.
-
-```
-Partition Key: userId (String)
-Attributes:
-  profile (String): YAML or JSON profile data
-  updatedAt (Number): Unix timestamp
-```
-
-**Usage:**
-```typescript
-import { getProfile, putProfile } from "@/lib/profile-store";
-
-// Load profile
-const profile = await getProfile(userId);
-
-// Update profile
-await putProfile(userId, profileYaml);
-```
-
-### Configuration
-
-```bash
-# .env
-DYNAMODB_ENDPOINT=http://localhost:8000    # DynamoDB Local (dev)
-DYNAMODB_REGION=us-east-1
-DYNAMODB_TABLE_CV=CVs                      # Table name
-DYNAMODB_TABLE_PROFILE=Profiles            # Table name
-AWS_ACCESS_KEY_ID=local                    # Dummy for local dev
-AWS_SECRET_ACCESS_KEY=local                # Dummy for local dev
-```
-
-### Local Development
-
-DynamoDB Local is included in `docker-compose.yml`:
-
-```bash
-docker compose up dynamodb
-npm run dynamo:init  # Initialize tables
-npm run dynamo:cv    # Upload CV to DynamoDB
-npm run dynamo:profile  # Upload profile to DynamoDB
-```
-
-### See Also
-
-- [DynamoDB Integration](./dynamodb.md) — Detailed guide
+Each user's profile and CV are one JSON record each, in `UserProfile` and `UserCv`. A save sets only the sections it is given, in one statement. See [Profiles and CVs](./profiles-and-cvs.md).
 
 ## Data Flow Summary
 
 ```
 Scan Pipeline:
-  Postgres (Portal, FilterKeyword)
+  Postgres (Portal, UserProfile)
     ↓
   Scanner finds jobs
     ↓
   Postgres (Application, status=N/A)
 
 Evaluate Pipeline:
-  Postgres (Application, N/A)
-    ↓
-  DynamoDB (CV, Profile)
+  Postgres (Application, N/A; UserCv, UserProfile)
     ↓
   LLM evaluation
     ↓
@@ -342,8 +242,6 @@ Web Dashboard:
   Postgres (Application) — list/update
     ↓
   MinIO (reports) — view
-    ↓
-  DynamoDB (CV, Profile) — optional enrichment
 ```
 
 ## Migration & Backup
@@ -365,17 +263,9 @@ psql -h localhost -U careerops careerops < backup.sql
 mc cp --recursive minio/careerops ./backup-reports/
 ```
 
-### Backup DynamoDB
-
-```bash
-# Export table (boto3 / AWS SDK)
-aws dynamodb scan --table-name CVs > cvs-backup.json
-aws dynamodb scan --table-name Profiles > profiles-backup.json
-```
-
 ## Related Documentation
 
 - [Schema Details](./schema.md) — Full Prisma schema
 - [MinIO Integration](./minio.md) — Report storage guide
-- [DynamoDB Integration](./dynamodb.md) — CV/profile storage
+- [Profiles and CVs](./profiles-and-cvs.md) — CV/profile storage
 - [Architecture Overview](../architecture/overview.md) — How storage fits in the system

@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 
 import { db } from "../../../../src/lib/db";
-import { ddb } from "../../../../src/lib/dynamo";
-import { ListTablesCommand } from "@aws-sdk/client-dynamodb";
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { resolveConfig as resolveMinioConfig } from "../../../../src/lib/minio";
 
@@ -21,14 +19,7 @@ export async function GET() {
     errors.push("postgres");
   }
 
-  // 2️⃣ DynamoDB – list tables (lightweight) to ensure the client works.
-  try {
-    await ddb.send(new ListTablesCommand({}));
-  } catch (e) {
-    errors.push("dynamodb");
-  }
-
-  // 3️⃣ MinIO – attempt to list a single object (bucket must exist).
+  // 2️⃣ MinIO – attempt to list a single object (bucket must exist).
   try {
     const client = resolveMinioConfig(); // throws if config missing
     await client.send(new ListObjectsV2Command({ Bucket: process.env.MINIO_BUCKET ?? "careerops", MaxKeys: 1 }));

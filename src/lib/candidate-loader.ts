@@ -1,20 +1,22 @@
 /**
  * candidate-loader.ts
  *
- * DynamoDB is the single source of truth for candidate CV and profile data.
- * Run `npm run dynamo:init` once to seed from cv.md / config/profile.yml.
+ * Postgres is the single source of truth for candidate CV and profile data. The user fills them
+ * in on the dashboard.
  *
  * loadCandidateContext() — used by the evaluate CLI.
- *   Reads CV + Profile from DynamoDB and serializes them to the string format
+ *   Reads CV + Profile and serializes them to the string format
  *   that buildPrompt() expects. Throws if either record is missing.
- *
- * cvToMarkdown() / profileToYaml() — exported for scripts/get-cv.ts, get-profile.ts.
  */
 
 import { getCV, type CV } from "./cv-store.js";
 import { getProfile, type Profile } from "./profile-store.js";
-import { TABLE_CV, TABLE_PROFILE } from "./dynamo.js";
+import { countryName } from "./geo/countries.js";
 import { log } from "./logger.js";
+import { cleanLanguages, wantedTitles } from "./profile-validation.js";
+import { oneLine } from "./text.js";
+import { profileSalary } from "./user-locale.js";
+import { cleanCountryCodes, workRights } from "./work-rights.js";
 
 export interface CandidateContext {
   cv: string;
@@ -24,7 +26,7 @@ export interface CandidateContext {
 // ─── Public loader ────────────────────────────────────────────────────────────
 
 /**
- * Load CV + Profile from DynamoDB for a specific user and return them as
+ * Load CV + Profile for a specific user and return them as
  * prompt-ready strings. Throws with an actionable message if either record
  * is not found.
  *
@@ -36,13 +38,11 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
   if (!cvRecord || !profileRecord) {
     const missing = [!cvRecord && "CV", !profileRecord && "Profile"].filter(Boolean).join(" and ");
     throw new Error(
-      `DynamoDB is missing: ${missing}.\n` +
-        `CV table: "${TABLE_CV}", Profile table: "${TABLE_PROFILE}".\n` +
-        `Run \`npm run dynamo:init\` to create and seed both tables.`,
+      `No ${missing} saved for this user. Fill them in on the dashboard's Profile page.`,
     );
   }
 
-  log.info("📦 CV + Profile loaded from DynamoDB");
+  log.info("📦 CV + Profile loaded");
   return {
     cv: cvToMarkdown(cvRecord, profileRecord.candidate.full_name),
     profileYml: profileToYaml(profileRecord),
@@ -51,10 +51,7 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
 
 // ─── CV → Markdown ────────────────────────────────────────────────────────────
 
-/**
- * Serialize a CV record to Markdown (mirrors the cv.md format).
- * Exported so `scripts/get-cv.ts` can print it to stdout for AI agents.
- */
+/** A CV record as Markdown, for the prompt. */
 export function cvToMarkdown(cv: CV, candidateName?: string): string {
   const lines: string[] = [];
 
@@ -130,10 +127,42 @@ export function cvToMarkdown(cv: CV, candidateName?: string): string {
 
 // ─── Profile → YAML ───────────────────────────────────────────────────────────
 
+/** A name, its level in brackets, on one line and with no quote that would end the value early. */
+function languageItem({ name, level }: { name: string; level?: string }): string {
+  return oneLine(level ? `${name} (${level})` : name, 120).replaceAll('"', "'");
+}
+
+/** The candidate's languages, or no lines when the profile lists none. */
+function languageLines(profile: Profile): string[] {
+  const languages = cleanLanguages(profile.candidate.languages);
+  if (languages.length === 0) return [];
+  return [
+    "  # Every language the candidate can work in. Where the CV differs, this list is right.",
+    "  languages:",
+    ...languages.map((language) => `    - "${languageItem(language)}"`),
+  ];
+}
+
 /**
- * Serialize a Profile record to YAML (mirrors config/profile.yml format).
- * Exported so `scripts/get-profile.ts` can print it to stdout for AI agents.
+ * Where the candidate can work without a sponsor, as the eligibility check reads it
+ * (`workRights`), or no lines when that isn't known or reaches no country (a work visa: the visa
+ * status says so). A saved list comes from the user or from their résumé, so the comment doesn't
+ * call it complete; one read from the visa status is a guess, and the comment says so.
  */
+function workRightsLines(profile: Profile): string[] {
+  const rights = workRights(profile);
+  if (!rights.known || rights.countries.length === 0) return [];
+  const saved = cleanCountryCodes(profile.location.work_countries).length > 0;
+  return [
+    saved
+      ? "  # Countries the profile lists as open to the candidate without a visa sponsor. Treat other countries as needing one."
+      : "  # A guess from the visa status, so countries may be missing. If they disagree, trust the visa status.",
+    "  can_work_without_sponsor:",
+    ...rights.countries.map((code) => `    - "${countryName(code)}"`),
+  ];
+}
+
+/** A Profile record as YAML, for the prompt. */
 export function profileToYaml(profile: Profile): string {
   const lines: string[] = [];
 
@@ -145,40 +174,39 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  location: "${c.location}"`);
   lines.push(`  linkedin: "${c.linkedin}"`);
   lines.push(`  portfolio_url: "${c.portfolio_url}"`);
-  lines.push(`  github: "${c.github}"`);
-  if (c.twitter) lines.push(`  twitter: "${c.twitter}"`);
+  lines.push(...languageLines(profile));
   lines.push("");
 
   lines.push("target_roles:");
   lines.push("  primary:");
-  for (const r of profile.target_roles.primary) lines.push(`    - "${r}"`);
-  lines.push("  archetypes:");
-  for (const a of profile.target_roles.archetypes) {
-    lines.push(`    - name: "${a.name}"`);
-    lines.push(`      level: "${a.level}"`);
-    lines.push(`      fit: "${a.fit}"`);
-  }
+  for (const r of wantedTitles(profile)) lines.push(`    - "${r}"`);
   lines.push("");
 
   lines.push("narrative:");
   const n = profile.narrative;
   lines.push(`  headline: "${n.headline}"`);
   lines.push(`  exit_story: "${n.exit_story}"`);
-  lines.push("  superpowers:");
-  for (const s of n.superpowers) lines.push(`    - "${s}"`);
-  lines.push("  proof_points:");
-  for (const p of n.proof_points) {
-    lines.push(`    - name: "${p.name}"`);
-    if (p.url) lines.push(`      url: "${p.url}"`);
-    lines.push(`      hero_metric: "${p.hero_metric}"`);
-  }
   lines.push("");
 
   lines.push("compensation:");
-  const comp = profile.compensation;
-  lines.push(`  target_range: "${comp.target_range}"`);
+  // A damaged profile can hold no compensation at all.
+  const comp = (profile.compensation as Profile["compensation"] | null | undefined) ?? {
+    target_range: "",
+    currency: "",
+    location_flexibility: "",
+  };
+  // The structured salary as the app reads it, so a damaged or injected value never reaches the AI.
+  const salary = profileSalary(profile);
+  if (salary) {
+    lines.push("  # The target salary is min_amount to max_amount.");
+    if (salary.min !== undefined) lines.push(`  min_amount: ${salary.min}`);
+    if (salary.max !== undefined) lines.push(`  max_amount: ${salary.max}`);
+    if (salary.currency) lines.push(`  currency_code: "${salary.currency}"`);
+    if (salary.period) lines.push(`  period: "${salary.period}"`);
+  } else {
+    lines.push(`  target_range: "${comp.target_range}"`);
+  }
   lines.push(`  currency: "${comp.currency}"`);
-  lines.push(`  minimum: "${comp.minimum}"`);
   lines.push(`  location_flexibility: "${comp.location_flexibility}"`);
   lines.push("");
 
@@ -189,6 +217,8 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  timezone: "${loc.timezone}"`);
   lines.push(`  visa_status: "${loc.visa_status}"`);
   if (loc.onsite_availability) lines.push(`  onsite_availability: "${loc.onsite_availability}"`);
+  const canWork = workRightsLines(profile);
+  lines.push(...canWork);
 
   const m = profile.matching;
   if (m) {
@@ -207,7 +237,9 @@ export function profileToYaml(profile: Profile): string {
     list("seniority_exclusions", m.seniority_exclusions);
     list("preferred_locations", m.preferred_locations);
     lines.push(`  remote_ok: ${m.remote_ok !== false}`);
-    list("eligible_locations", m.eligible_locations);
+    if (m.remote_only) lines.push("  remote_only: true");
+    // Saved before the profile asked where the user can work: `can_work_without_sponsor` replaces it.
+    if (canWork.length === 0) list("eligible_locations", m.eligible_locations);
   }
 
   return lines.join("\n");

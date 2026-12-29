@@ -36,32 +36,19 @@ docker compose up -d minio minio-init
 open http://localhost:9001  # UI check
 ```
 
-### DynamoDB Won't Connect
+### Profiles Are Empty After Upgrading
 
-**Error:**
-```
-Could not connect to the endpoint URL: http://localhost:8000
-```
-
-**Fix:**
-```bash
-docker compose up -d dynamodb
-npm run dynamo:init
-```
+They were in DynamoDB before and need copying once. See [Moving from DynamoDB](../storage/profiles-and-cvs.md#moving-from-dynamodb).
 
 ## Scan Issues
 
-### Scan Fails with "No positive keywords"
+### Scan Is Blocked: Job Preferences Are Missing
 
 ```
-❌ No title-filter keywords configured
+❌ Scan blocked — job preferences are missing:
 ```
 
-**Fix:**
-```bash
-npm run portals -- keywords add --kind positive --value "software engineer"
-npm run scan
-```
+**Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ### Scan Fails with "No portals"
 
@@ -71,7 +58,7 @@ npm run scan
 
 **Fix:**
 ```bash
-npm run portals -- add --name "Acme" --url "https://acme.ashbyhq.com"
+npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
 npm run scan
 ```
 
@@ -81,24 +68,20 @@ npm run scan
 
 **Diagnosis:**
 ```bash
-# Check keywords
-npm run portals -- keywords list
-
 # Check portals
 npm run portals -- list
 
 # Check if jobs exist on websites
-curl "https://acme.ashbyhq.com"
+curl "https://jobs.ashbyhq.com/acme"
 ```
 
 **Fix:**
 ```bash
-# Add positive keywords if missing
-npm run portals -- keywords add --kind positive --value "engineer"
-
 # Try with browser fallback
 npm run scan:fallback
 ```
+
+If the portals are fine, look at the job titles, avoided roles and locations on the dashboard's Profile page, under **Job preferences**: they may be too narrow.
 
 ### Browser Crashes During Scan
 
@@ -121,7 +104,7 @@ npx playwright install chromium
 
 ### Job Count Lower Than Expected
 
-**Cause:** Some jobs filtered by title keywords.
+**Cause:** Some jobs' titles don't match the ones in your profile.
 
 **Check:**
 ```bash
@@ -131,13 +114,7 @@ npm run scan -- --verbose
 # Look for "skipped by title" count
 ```
 
-**Fix:**
-```bash
-# Review and adjust keywords
-npm run portals -- keywords list
-npm run portals -- keywords add --kind positive --value "platform"  # Add broader keyword
-npm run scan
-```
+**Fix:** Add broader job titles, or take words out of "Avoid these roles", on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
 
 ## Evaluation Issues
 
@@ -153,8 +130,7 @@ No N/A applications found for user
 # Run scan first
 npm run scan:fallback
 
-# Check applications exist
-npm run tracker -- list | grep "N/A"
+# Check that the dashboard lists jobs without a score
 
 # Verify user email
 echo $CAREER_OPS_USER_EMAIL
@@ -223,8 +199,7 @@ npx playwright install chromium
 # Try different browser mode (headless vs headed)
 # Edit src/lib/jd.ts: headless: false (temporary for debugging)
 
-# If site blocks, skip this job manually
-npm run tracker -- update --num <uuid> --status Discarded
+# If the site blocks, paste the description on the dashboard, or mark the job Discarded there
 ```
 
 ### Report Upload Fails
@@ -248,9 +223,7 @@ npm run evaluate -- --limit 1  # Retry
 
 **Fix:**
 ```bash
-# Check the actual report format
-npm run tracker -- list --json | jq '.[0].reportPath'
-# Then view report in browser
+# Open the report on the dashboard to check its actual format
 
 # Update parseScore() regex in src/lib/prompt.ts if format changed
 # Test with:
@@ -358,13 +331,9 @@ Unique constraint failed on the fields: (`userId`,`url`)
 
 **Fix:**
 ```bash
-# Check if application already exists
-npm run tracker -- list | grep "Company Name"
+# Check on the dashboard whether the application already exists, and update it there
 
-# If yes, update instead of creating
-npm run tracker -- update --num <uuid> --status Applied
-
-# If not, there's a database state issue
+# If it doesn't, there's a database state issue
 # Contact admin or check Postgres directly
 ```
 
@@ -438,7 +407,6 @@ wait
 ```bash
 npm run scan -- --verbose
 npm run evaluate -- --verbose
-npm run tracker -- list --json | jq '.'
 ```
 
 ### View Docker Logs
@@ -446,7 +414,6 @@ npm run tracker -- list --json | jq '.'
 ```bash
 docker compose logs postgres    # Postgres
 docker compose logs minio       # MinIO
-docker compose logs dynamodb    # DynamoDB
 docker compose logs -f          # Follow all
 ```
 
@@ -456,7 +423,6 @@ docker compose logs -f          # Follow all
 env | grep CAREER_OPS
 env | grep DATABASE_URL
 env | grep MINIO
-env | grep DYNAMODB
 ```
 
 ### Test Individual Components
@@ -467,9 +433,6 @@ npm run portals -- list
 
 # Test MinIO
 npm run evaluate:dry -- --limit 1
-
-# Test DynamoDB
-npm run dynamo:cv
 
 # Test LLM
 npm run evaluate -- --dry-run --limit 1

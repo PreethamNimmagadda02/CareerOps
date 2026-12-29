@@ -1,11 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-
 import OpenAI from "openai";
 
 import type { ProviderConfig } from "../types.js";
-import { paths } from "./paths.js";
+import { log } from "./logger.js";
 
-/** Built-in providers, always available without extra config. */
+// Adding a provider here? Name it in AI_PROVIDERS in web/lib/privacy.ts; tests/privacy.test.ts checks.
 const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
   zen: {
     baseURL: "https://opencode.ai/zen/v1",
@@ -20,6 +18,9 @@ const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
     authEnvVar: "NVIDIA_API_KEY",
   },
 };
+
+/** The ids of the built-in providers; the privacy notice names each one. */
+export const BUILTIN_PROVIDER_IDS: readonly string[] = Object.keys(BUILTIN_PROVIDERS);
 
 /**
  * Extra request-body fields a specific model needs, keyed by model id.
@@ -39,42 +40,12 @@ const MODEL_EXTRA_BODY: Record<string, Record<string, unknown>> = {
   "nvidia/nemotron-3-super-120b-a12b": THINKING_OFF,
 };
 
-/** Read and parse `~/.config/opencode/opencode.jsonc`, stripping comments. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function loadOpencodeConfig(configPath: string = paths.opencodeConfig): Record<string, any> {
-  if (!existsSync(configPath)) return {};
-  try {
-    const raw = readFileSync(configPath, "utf8")
-      .replace(/\/\/[^\n]*/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Resolve a provider by name. Checks built-ins first, then custom providers
- * defined in the user's opencode config. Throws if the provider is unknown.
- */
+/** Resolve a provider by name. Throws if the provider is unknown. */
 export function resolveProvider(providerArg: string): ProviderConfig {
-  const builtin = BUILTIN_PROVIDERS[providerArg];
-  if (builtin) return builtin;
-
-  const cfg = loadOpencodeConfig();
-  const custom = cfg.provider?.[providerArg];
-  if (custom) {
-    const models = Object.keys(custom.models || {});
-    return {
-      baseURL: custom.options?.baseURL,
-      defaultModel: models[0] || "default",
-      authEnvVar: "OPENCODE_API_KEY",
-    };
-  }
-
-  const available = [...Object.keys(BUILTIN_PROVIDERS), ...Object.keys(cfg.provider || {})];
+  const provider = BUILTIN_PROVIDERS[providerArg];
+  if (provider) return provider;
   throw new Error(
-    `Unknown provider "${providerArg}". Available: ${available.join(", ") || "(none)"}`,
+    `Unknown provider "${providerArg}". Available: ${BUILTIN_PROVIDER_IDS.join(", ")}`,
   );
 }
 
@@ -124,6 +95,7 @@ export async function callLLM(opts: {
   maxTokens?: number;
 }): Promise<string> {
   const maxRetries = Number(process.env.CAREER_OPS_LLM_MAX_RETRIES ?? 4);
+  const maxTokens = opts.maxTokens ?? 4096;
   // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
   // running (6-8k chars of output); 60s cut slower answers off under load.
   const timeout = Number(process.env.CAREER_OPS_LLM_TIMEOUT_MS ?? 120_000);
@@ -137,10 +109,18 @@ export async function callLLM(opts: {
         model: opts.model,
         messages: [{ role: "user", content: opts.prompt }],
         temperature: opts.temperature ?? 0.3,
-        max_tokens: opts.maxTokens ?? 4096,
+        max_tokens: maxTokens,
         ...MODEL_EXTRA_BODY[opts.model],
       });
-      return resp.choices[0]?.message?.content || "";
+      const choice = resp.choices[0];
+      // OpenAI-style APIs say "length"; some compatible providers say "max_tokens".
+      const finish: string | null | undefined = choice?.finish_reason;
+      if (finish === "length" || finish === "max_tokens") {
+        log.warn(
+          `⚠️  The model's answer was cut off at the ${maxTokens}-token limit; its last sections may be missing.`,
+        );
+      }
+      return choice?.message?.content || "";
     } catch (err) {
       lastErr = err;
       if (attempt === maxRetries || !isRetryable(err)) break;

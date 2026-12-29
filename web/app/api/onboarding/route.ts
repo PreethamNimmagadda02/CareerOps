@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { canFinish } from "@/lib/onboarding-chain";
 import { requireUserId } from "@/lib/session";
 import {
   getOnboardingState,
@@ -28,8 +29,8 @@ export async function GET() {
 /**
  * Mark the guided onboarding flow as complete for the signed-in user. Called
  * when the user leaves the flow for the command center. Idempotent and gated on
- * having actually finished the funnel, so a client can't unlock the dashboard
- * early by POSTing directly.
+ * having actually been through the funnel (`canFinish`), so a client can't
+ * unlock the dashboard early by POSTing directly.
  */
 export async function POST() {
   const userId = await requireUserId();
@@ -37,7 +38,7 @@ export async function POST() {
 
   try {
     const state = await getOnboardingState(userId);
-    if (!state.complete) {
+    if (!canFinish(state)) {
       return NextResponse.json(
         { error: "Onboarding is not complete yet", onboarding: state },
         { status: 422 },

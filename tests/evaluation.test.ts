@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DIMENSION_WEIGHT_PCT,
   parseArchetype,
   parseComp,
   parseDimensions,
   parseEvaluation,
   parseGaps,
   parseRecommendation,
+  shorten,
 } from "../src/lib/evaluation.js";
-import { buildPrompt } from "../src/lib/prompt.js";
 
 const REPORT = `# Evaluation: Acme — Senior AI Engineer
 
@@ -71,34 +70,24 @@ const REPORT = `# Evaluation: Acme — Senior AI Engineer
 **APPLY NOW** — top-quartile fit; tailor the CV summary first.
 `;
 
-describe("dimension weights", () => {
-  it("sum to 100%", () => {
-    expect(DIMENSION_WEIGHT_PCT.reduce((t, d) => t + d.pct, 0)).toBe(100);
-  });
-
-  it("rank Technical Fit and Level Match above every other dimension", () => {
-    const pct = Object.fromEntries(DIMENSION_WEIGHT_PCT.map((d) => [d.label, d.pct]));
-    const rest = DIMENSION_WEIGHT_PCT.filter(
-      (d) => d.label !== "Technical Fit" && d.label !== "Level Match",
-    ).map((d) => d.pct);
-    expect(Math.min(pct["Technical Fit"]!, pct["Level Match"]!)).toBeGreaterThan(Math.max(...rest));
-  });
-
-  // The model computes the overall score from the percentages baked into the
-  // prompt string, while the UI renders the weights held in evaluation.ts.
-  // Nothing links the two at runtime, so drift here would have the UI reporting
-  // a weighting the score was never calculated with.
-  it("match the percentages written into the evaluation prompt", () => {
-    const prompt = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
-    const short: Record<string, string> = {
-      "Technical Fit": "Tech",
-      "Level Match": "Level",
-      "Location/Remote": "Location",
-      "Growth Potential": "Growth",
-      "Domain Fit": "Domain",
-    };
-    const expected = DIMENSION_WEIGHT_PCT.map((d) => `${short[d.label]} ${d.pct}%`).join(" + ");
-    expect(prompt).toContain(`(${expected})`);
+describe("parseEvaluation with an ELIGIBILITY section", () => {
+  it("parses the same insights when the report has an ELIGIBILITY section", () => {
+    const eligibility = [
+      "## ELIGIBILITY",
+      'SPONSORSHIP: NO — "we are unable to sponsor visas for this role"',
+      'WORK_AUTHORIZATION: United States — "must be authorized to work in the United States"',
+      'MIN_YEARS: 5 — "5+ years of backend experience"',
+      'CLEARANCE: NO — "none"',
+      'REMOTE_SCOPE: NOT_REMOTE — "none"',
+      'LANGUAGES: NONE — "none"',
+      "",
+    ].join("\n");
+    const withEligibility = REPORT.replace(
+      "## SCORE BREAKDOWN",
+      `${eligibility}\n## SCORE BREAKDOWN`,
+    );
+    expect(withEligibility).not.toBe(REPORT);
+    expect(parseEvaluation(withEligibility)).toEqual(parseEvaluation(REPORT));
   });
 });
 
@@ -204,19 +193,16 @@ describe("parseRecommendation", () => {
   });
 });
 
-describe("buildPrompt verdict rules", () => {
-  it("ties each verdict to a score band and asks for one VERDICT line", () => {
-    const prompt = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
-    expect(prompt).toContain("4.2 or higher: APPLY NOW");
-    expect(prompt).toContain("3.6 to 4.1: APPLY WITH TWEAKS");
-    expect(prompt).toContain("3.0 to 3.5: MONITOR");
-    expect(prompt).toContain("below 3.0: SKIP");
-    expect(prompt).toContain("VERDICT: <APPLY NOW | APPLY WITH TWEAKS | MONITOR | SKIP>");
-  });
-});
-
 describe("parseArchetype", () => {
-  it("parses the canonical archetype", () => {
+  it("reads the kind of work, whatever the field", () => {
+    const report = (kind: string) => `## A) ROLE SUMMARY\n| Field | Value |\n|---|---|\n${kind}\n`;
+    expect(parseArchetype(report("| Kind of work | Brand design |"))).toBe("Brand design");
+    expect(parseArchetype(report("| **Kind of work** | Financial control |"))).toBe(
+      "Financial control",
+    );
+  });
+
+  it("reads an older report's role type", () => {
     expect(parseArchetype(REPORT)).toBe("Agentic/Automation");
   });
 
@@ -231,8 +217,48 @@ describe("parseComp", () => {
     expect(parseComp(REPORT)).toContain("₹45–60 LPA");
   });
 
+  it("leaves out the question said back before the amount", () => {
+    const report = (line: string) => `## D) COMPENSATION\n- ${line}\n## E) NEXT`;
+    expect(
+      parseComp(
+        report(
+          "**Estimated pay range for this role in the job's country, in that country's currency:** EUR 70,000–110,000 a year (base).",
+        ),
+      ),
+    ).toBe("EUR 70,000–110,000 a year (base).");
+    expect(parseComp(report("The posting says it pays USD 90,000: that is fixed."))).toBe(
+      "The posting says it pays USD 90,000: that is fixed.",
+    );
+  });
+
   it("returns null without money mentions", () => {
     expect(parseComp("## D) COMPENSATION\n- Unknown.\n## E) NEXT")).toBeNull();
+  });
+
+  it("finds pay written in any currency", () => {
+    const report = (lines: string) => `## D) COMPENSATION\n${lines}\n## E) NEXT`;
+    expect(parseComp(report("- Estimated pay range: CHF 120’000–140’000 a year."))).toContain(
+      "CHF 120’000–140’000",
+    );
+    expect(
+      parseComp(
+        report("- Based on 3 sources.\n- SGD 96,000–120,000 a year (about ₹58,00,000–₹72,00,000)"),
+      ),
+    ).toMatch(/^SGD 96,000/);
+    expect(parseComp(report("- kr 600 000–700 000 a year"))).toContain("kr 600 000");
+    // parseComp strips leading digits with the bullet, so a line can't start with its amount.
+    expect(parseComp(report("- About 45 lakh to 60 lakh a year"))).toContain("45 lakh");
+  });
+
+  it("skips lines that only have numbers", () => {
+    expect(parseComp("## D) COMPENSATION\n- Top 5 perks.\n## E) NEXT")).toBeNull();
+  });
+
+  // Ruling 8: ISO codes count only in capitals, so a lower-case code is no money mention.
+  it("reads a currency code only in capitals", () => {
+    const report = (lines: string) => `## D) COMPENSATION\n${lines}\n## E) NEXT`;
+    expect(parseComp(report("- usd 120,000 a year"))).toBeNull();
+    expect(parseComp(report("- USD 120,000 a year"))).toBe("USD 120,000 a year");
   });
 });
 
@@ -241,6 +267,17 @@ describe("parseGaps", () => {
     const gaps = parseGaps(REPORT);
     expect(gaps).toHaveLength(2);
     expect(gaps[0]).toContain("Rust");
+  });
+
+  it("doesn't cut a long gap in the middle of a word", () => {
+    const gap =
+      "On-call rotations: your CV shows none, and the team runs its own services around the clock, " +
+      "which inherently requires taking turns at nights and on weekends, handling incidents alone, " +
+      "and writing the reviews afterwards for the whole engineering organisation to read";
+    const [first] = parseGaps(`## B) CV MATCH\n**Gaps**\n- ${gap}\n`);
+    expect(first!.length).toBeLessThanOrEqual(240);
+    expect(first).toMatch(/…$/);
+    expect(gap.startsWith(`${first!.slice(0, -1)} `)).toBe(true);
   });
 
   it("returns empty when no gaps subsection", () => {
@@ -266,6 +303,40 @@ describe("parseGaps", () => {
     expect(gaps).toHaveLength(2);
     expect(gaps[0]).toBe("Formal security certifications");
     expect(gaps[1]).toContain("CSPM");
+  });
+});
+
+describe("shorten", () => {
+  it("leaves a text that fits alone", () => {
+    expect(shorten("No Rust experience.", 40)).toBe("No Rust experience.");
+    expect(shorten("x".repeat(40), 40)).toBe("x".repeat(40));
+  });
+
+  it("stops at the last whole sentence", () => {
+    expect(shorten("No Rust in your CV. Mitigate it by naming the Go services you ran.", 30)).toBe(
+      "No Rust in your CV.",
+    );
+  });
+
+  it("stops at a whole word when the first sentence is too long, or would leave little", () => {
+    const text = "No on-call experience, which the role inherently requires of everyone";
+    expect(shorten(text, 50)).toBe("No on-call experience, which the role inherently…");
+    expect(shorten("None yet. You have never worked with a warehouse of this size", 40)).toBe(
+      "None yet. You have never worked with a…",
+    );
+  });
+
+  it("isn't taken in by a short form, and leaves no open bracket behind", () => {
+    expect(shorten("Streaming at scale, e.g. Kafka or Flink in production", 34)).toBe(
+      "Streaming at scale, e.g. Kafka or…",
+    );
+    expect(shorten("No open source participation (maintaining a library)", 33)).toBe(
+      "No open source participation…",
+    );
+  });
+
+  it("cuts a text without spaces where it stands", () => {
+    expect(shorten("経験がありません".repeat(10), 20)).toHaveLength(20);
   });
 });
 

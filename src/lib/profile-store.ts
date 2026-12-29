@@ -1,16 +1,11 @@
 /**
- * DynamoDB store for candidate profile data — multi-tenant.
- *
- * Table layout (single-table design):
- *   PK = "PROFILE#<userId>"   SK = "v1"
- *
- * Each user's profile is an independent partition. The userId-prefixed PK gives
- * good key distribution at scale (no hot-partition risk) and keeps all profile
- * operations O(1) regardless of total user count.
+ * Each user's profile, in Postgres (`UserProfile`): one JSON record per user, deleted with the user.
  */
 
-import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ddb, TABLE_PROFILE as TABLE, buildUpdateExpression } from "./dynamo.js";
+import { db } from "./db.js";
+import type { PayPeriod } from "./money.js";
+import { withoutRetiredSettings } from "./retired-settings.js";
+import { fromRow, saveUserJson } from "./user-json.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -20,20 +15,18 @@ export interface CandidateIdentity {
   phone: string;
   location: string;
   linkedin: string;
+  /** Their website, portfolio or GitHub page. */
   portfolio_url: string;
-  github: string;
-  twitter?: string;
-}
-
-export interface RoleArchetype {
-  name: string;
-  level: string;
-  fit: "primary" | "secondary" | "adjacent";
+  /** Languages the user speaks, each with an optional level ("Fluent", "B2"). */
+  languages?: { name: string; level?: string }[];
 }
 
 export interface TargetRoles {
+  /**
+   * The titles the résumé suggested. Once `MatchingPrefs.include_titles` lists any, a profile is
+   * read with those here (`withoutRetiredSettings`), so the user edits one list.
+   */
   primary: string[];
-  archetypes: RoleArchetype[];
   /**
    * Job titles/keywords inferred as a poor fit at résumé-extraction time.
    *
@@ -41,7 +34,7 @@ export interface TargetRoles {
    * `deriveMatchingDefaults`. It is NOT the live list: `buildMatchingPrefs`
    * filters it (dropping keywords that collide with the candidate's own
    * titles) into `MatchingPrefs.exclude_titles`, and that is what the scan
-   * honours and what the "Avoid these roles" field in the Job Matching UI
+   * honours and what the "Avoid these roles" field in the Job preferences UI
    * reads and writes. Re-deriving matching from this field would discard any
    * edit the user made there, so read `matching.exclude_titles` when you want
    * to know what is actually being excluded.
@@ -49,24 +42,21 @@ export interface TargetRoles {
   avoid?: string[];
 }
 
-export interface ProofPoint {
-  name: string;
-  url?: string;
-  hero_metric: string;
-}
-
 export interface Narrative {
   headline: string;
   exit_story: string;
-  superpowers: string[];
-  proof_points: ProofPoint[];
 }
 
 export interface Compensation {
+  /** The target as free text, from the résumé or an older profile; "" once amounts are stored. */
   target_range: string;
   currency: string;
-  minimum: string;
   location_flexibility: string;
+  /** Target pay in `currency_code` per `period`. Optional: older profiles have only the text. */
+  min_amount?: number;
+  max_amount?: number;
+  currency_code?: string;
+  period?: PayPeriod;
 }
 
 export interface LocationPrefs {
@@ -75,10 +65,12 @@ export interface LocationPrefs {
   timezone: string;
   visa_status: string;
   onsite_availability?: string;
+  /** ISO codes of the countries where the user can work without sponsorship; when set, it wins over `visa_status`. */
+  work_countries?: string[];
 }
 
 /**
- * Per-user job-matching preferences consumed by the scan matchers
+ * Per-user job preferences consumed by the scan matchers
  * (src/lib/matching.ts). Every list is a set of plain keywords/phrases that
  * are compiled into case-insensitive word-boundary regexes at scan time, so
  * each user's scan is driven entirely by their own profile — nothing is
@@ -106,8 +98,19 @@ export interface MatchingPrefs {
   preferred_locations: string[];
   /** Whether remote roles are acceptable. */
   remote_ok: boolean;
-  /** Countries where the candidate is eligible to work (optional). */
+  /** Only remote roles are: an on-site or hybrid job in a listed place doesn't count. */
+  remote_only?: boolean;
+  /**
+   * Countries where the candidate is eligible to work. No longer asked: `work_countries` and the
+   * visa status say it. A list saved before then counts only while those name no country
+   * (`matchingPrefsFor` in user-match.ts).
+   */
   eligible_locations?: string[];
+  /**
+   * ISO codes of the languages the user speaks, for titles that ask for one. Never stored: worked
+   * out from the profile each time (`matchingPrefsFor`).
+   */
+  languages?: string[];
 }
 
 export interface Profile {
@@ -120,66 +123,34 @@ export interface Profile {
   updatedAt?: string;
 }
 
-// ─── Keys ────────────────────────────────────────────────────────────────────
-
-const pk = (userId: string) => `PROFILE#${userId}`;
-const SK = "v1";
-
-// ─── CRUD ─────────────────────────────────────────────────────────────────────
+// ─── Reading and saving ──────────────────────────────────────────────────────
 
 /**
- * Read the stored profile for a user. Returns null if not yet seeded.
- * Throws with an actionable message if the table does not exist.
+ * The profile the app works with: the stored one without the settings it no longer asks for.
+ * Returns null if they have none yet.
  */
 export async function getProfile(userId: string): Promise<Profile | null> {
-  try {
-    const res = await ddb.send(new GetCommand({ TableName: TABLE, Key: { PK: pk(userId), SK } }));
-    if (!res.Item) return null;
-    const { PK: _pk, SK: _sk, ...profile } = res.Item;
-    return profile as Profile;
-  } catch (err) {
-    const name = (err as { name?: string }).name ?? "";
-    if (name === "ResourceNotFoundException") {
-      throw new Error(
-        `DynamoDB table "${TABLE}" (Profile) does not exist. Run \`npm run dynamo:init\` to create and seed it.`,
-      );
-    }
-    throw err;
-  }
+  const stored = await getStoredProfile(userId);
+  return stored && withoutRetiredSettings(stored);
 }
 
 /**
- * Write (upsert) the full profile for a user. Overwrites any existing record.
+ * The profile for a user exactly as stored, retired settings too: for the data export, which
+ * must hold everything we do. Returns null if they have none yet.
  */
+export async function getStoredProfile(userId: string): Promise<Profile | null> {
+  return fromRow(await db.userProfile.findUnique({ where: { userId } })) as Profile | null;
+}
+
+/** Write the full profile for a user. Overwrites any existing record. */
 export async function putProfile(userId: string, profile: Profile): Promise<void> {
-  await ddb.send(
-    new PutCommand({
-      TableName: TABLE,
-      Item: {
-        PK: pk(userId),
-        SK,
-        ...profile,
-        updatedAt: new Date().toISOString(),
-      },
-    }),
-  );
+  await saveUserJson("UserProfile", userId, profile, "replace");
 }
 
-/**
- * Patch individual top-level fields of the profile without rewriting the whole record.
- */
+/** Set individual top-level fields of the profile and leave the others as they are. */
 export async function patchProfile(
   userId: string,
   fields: Partial<Omit<Profile, "updatedAt">>,
 ): Promise<void> {
-  const params = buildUpdateExpression(fields);
-  if (!params) return;
-
-  await ddb.send(
-    new UpdateCommand({
-      TableName: TABLE,
-      Key: { PK: pk(userId), SK },
-      ...params,
-    }),
-  );
+  await saveUserJson("UserProfile", userId, fields, "merge");
 }

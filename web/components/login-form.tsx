@@ -35,7 +35,7 @@ export function LoginForm({
 
   if (providers.length === 0) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+      <div className="notice-error">
         No sign-in providers are configured. Set <code>AUTH_GOOGLE_ID</code> /{" "}
         <code>AUTH_GITHUB_ID</code> (and their secrets) plus <code>AUTH_SECRET</code> in the
         environment, then restart.
@@ -44,12 +44,12 @@ export function LoginForm({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       {providers.map((p, i) => (
         <Button
           key={p.id}
           size="lg"
-          // Lead with one unmissable brand CTA; alternatives stay quiet.
+          // One primary way in; the others stay quiet beside it.
           variant={i === 0 ? "default" : "outline"}
           className="w-full justify-center gap-3"
           disabled={pending !== null}
