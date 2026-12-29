@@ -13,8 +13,8 @@
  * Usage:
  *   npm run scan:portals -- [--fallback] [--concurrency N]
  *                           [--browser-concurrency N] [--limit N]
- *                           [--no-jd] [--jd-concurrency N] [--jd-limit N]
- *                           [--no-refresh]
+ *                           [--no-jd] [--jd-board-limit N] [--jd-limit N]
+ *                           [--jd-concurrency N] [--no-refresh]
  */
 import { parseArgs } from "node:util";
 
@@ -36,6 +36,7 @@ async function main(): Promise<void> {
       limit: TEXT,
       "no-jd": SWITCH,
       "jd-concurrency": TEXT,
+      "jd-board-limit": TEXT,
       "jd-limit": TEXT,
       "no-refresh": SWITCH,
     },
@@ -47,7 +48,8 @@ async function main(): Promise<void> {
     limitPortals: values.limit === undefined ? undefined : numberOr(values.limit, 0),
     fetchJD: values["no-jd"] === undefined,
     jdConcurrency: numberOr(values["jd-concurrency"], 6),
-    jdLimit: numberOr(values["jd-limit"], 300),
+    jdBoardLimit: numberOr(values["jd-board-limit"], 1000),
+    jdLimit: numberOr(values["jd-limit"], 100),
   });
 
   // Trust levels are current once the scan returns, so the refreshes see them.

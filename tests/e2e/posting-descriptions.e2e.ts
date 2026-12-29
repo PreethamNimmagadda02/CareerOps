@@ -46,7 +46,7 @@ async function posting(name: string, seed: Seed = {}): Promise<string> {
 const day = (n: number) => new Date(Date.UTC(2026, 10, n));
 /** This file's postings in the order the queue gives them; the database may hold others. */
 const queued = async () =>
-  (await getPostingsNeedingJD(1_000_000)).map((p) => p.url).filter((url) => urls.includes(url));
+  (await getPostingsNeedingJD()).map((p) => p.url).filter((url) => urls.includes(url));
 const stored = (url: string) =>
   db.posting.findUniqueOrThrow({ where: { url }, select: { jd: true, jdFetchedAt: true } });
 
@@ -80,26 +80,16 @@ describe("getPostingsNeedingJD (live)", () => {
 
   it("says which board each posting came from", async () => {
     const fromBoard = await posting("from-board", { source: BOARD });
-    const mine = (await getPostingsNeedingJD(1_000_000)).find((p) => p.url === fromBoard);
+    const mine = (await getPostingsNeedingJD()).find((p) => p.url === fromBoard);
     expect(mine).toEqual({ url: fromBoard, source: BOARD });
-  });
-
-  it("stops at the limit", async () => {
-    expect(await getPostingsNeedingJD(2)).toHaveLength(2);
   });
 
   it("leaves out the ones tried since the given time, and keeps the ones never tried", async () => {
     const never = await posting("due-never");
     const longAgo = await posting("due-long-ago", { jdFetchedAt: day(10) });
     const since = await posting("due-since", { jdFetchedAt: day(14) });
-    const due = (await getPostingsNeedingJD(1_000_000, day(14))).map((p) => p.url);
+    const due = (await getPostingsNeedingJD(day(14))).map((p) => p.url);
     expect(due.filter((url) => [never, longAgo, since].includes(url))).toEqual([never, longAgo]);
-  });
-
-  it("gives every posting without one when there is no limit", async () => {
-    const all = await getPostingsNeedingJD();
-    expect(all).toEqual(await getPostingsNeedingJD(1_000_000));
-    expect(all.length).toBeGreaterThan(2);
   });
 });
 

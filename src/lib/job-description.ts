@@ -13,9 +13,13 @@ import { checkJdReadable, fetchJD, MAX_JD_CHARS } from "./jd.js";
 import {
   fetchGreenhouseBoardDescriptions,
   fetchGreenhouseDescription,
+  greenhouseJobApiUrl,
 } from "./sources/greenhouse.js";
-import { fetchSmartRecruitersDescription } from "./sources/smartrecruiters.js";
-import { fetchWorkdayDescription } from "./sources/workday.js";
+import {
+  fetchSmartRecruitersDescription,
+  smartRecruitersJobApiUrl,
+} from "./sources/smartrecruiters.js";
+import { fetchWorkdayDescription, workdayJobApiUrl } from "./sources/workday.js";
 import type { Job } from "../types.js";
 
 /** What of a posting says where its description can be read. */
@@ -23,6 +27,14 @@ export interface DescribedPosting {
   url: string;
   /** The board address the scan found it on; missing for a job added by hand. */
   source?: string | null;
+}
+
+/** Whether the posting's board can be asked for its description (`boardDescription`). */
+export function boardGivesDescription({ source, url }: DescribedPosting): boolean {
+  if (!source) return false;
+  return [greenhouseJobApiUrl, smartRecruitersJobApiUrl, workdayJobApiUrl].some(
+    (apiUrl) => apiUrl(source, url) !== null,
+  );
 }
 
 /**

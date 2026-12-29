@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { chromium } from "playwright";
 
 import { runGlobalScan } from "../src/lib/global-scan.js";
 import { checkJdReadable } from "../src/lib/jd.js";
-import { readJobDescription, readListedDescriptions } from "../src/lib/job-description.js";
+import {
+  boardDescription,
+  boardGivesDescription,
+  readJobDescription,
+  readListedDescriptions,
+} from "../src/lib/job-description.js";
 import { log } from "../src/lib/logger.js";
 import { loadPortals } from "../src/lib/portals-db.js";
 import {
@@ -21,6 +28,7 @@ import {
 } from "../src/lib/postings.js";
 import { hasStructuredApi, scanCompany, scanCompanyBrowser } from "../src/lib/scanner.js";
 
+vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => undefined) }));
 vi.mock("playwright", () => ({ chromium: { launch: vi.fn() } }));
 vi.mock("../src/lib/portals-db.js", () => ({ loadPortals: vi.fn() }));
 vi.mock("../src/lib/scanner.js", async (importOriginal) => ({
@@ -35,6 +43,8 @@ vi.mock("../src/lib/jd.js", () => ({
   JD_CHECK_CHARS: 3000,
 }));
 vi.mock("../src/lib/job-description.js", () => ({
+  boardDescription: vi.fn(),
+  boardGivesDescription: vi.fn(),
   readJobDescription: vi.fn(),
   readListedDescriptions: vi.fn(),
 }));
@@ -135,6 +145,7 @@ describe("runGlobalScan description pass", () => {
   const BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
   const READ = { url: "https://www.acme.test/careers?gh_jid=1", source: BOARD };
   const WALLED = { url: "https://jobs.test/walled", source: "" };
+  const PAGE = { url: "https://jobs.test/page", source: "https://jobs.test/careers" };
   const browser = { close: vi.fn() };
 
   beforeEach(() => {
@@ -153,39 +164,113 @@ describe("runGlobalScan description pass", () => {
     vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 0, failedBoards: 0 });
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, WALLED]);
     vi.mocked(chromium.launch).mockResolvedValue(browser as never);
+    vi.mocked(boardGivesDescription).mockImplementation(({ source }) => source === BOARD);
+    vi.mocked(boardDescription).mockResolvedValue("a description");
     vi.mocked(readJobDescription).mockImplementation(async (_browser, posting) =>
-      posting.url === READ.url ? "a description" : "a robot check",
+      posting.url === PAGE.url ? "a description" : "a robot check",
     );
     vi.mocked(checkJdReadable).mockImplementation((text) =>
       text === "a description" ? { ok: true } : { ok: false, reason: "a robot check" },
     );
   });
 
-  it("reads each posting through its board, keeps what reads and notes what doesn't", async () => {
+  it("asks the board where it gives the text, and opens a page only for the rest", async () => {
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, WALLED, PAGE]);
     const stats = await runGlobalScan();
-    // The posting goes whole, so the reader knows which board to ask before opening the page.
+    expect(vi.mocked(boardDescription).mock.calls).toEqual([[READ]]);
     expect(vi.mocked(readJobDescription).mock.calls).toEqual([
-      [browser, READ],
       [browser, WALLED],
+      [browser, PAGE],
     ]);
-    expect(vi.mocked(setPostingJD).mock.calls).toEqual([[READ.url, "a description"]]);
+    expect(vi.mocked(setPostingJD).mock.calls).toEqual(
+      expect.arrayContaining([
+        [READ.url, "a description"],
+        [PAGE.url, "a description"],
+      ]),
+    );
     // To the back of the queue, so the next scan reads others first.
     expect(vi.mocked(markPostingJDTried).mock.calls).toEqual([[WALLED.url]]);
-    expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
+    expect(stats).toMatchObject({ jdFetched: 2, jdFailed: 1 });
     expect(browser.close).toHaveBeenCalledTimes(1);
+    expect(log.info).toHaveBeenCalledWith(
+      "   📄 1 of 1 description(s) read from boards, 1 of 2 from pages.",
+    );
   });
+
+  it("reads many from boards and few pages, each the first in the queue", async () => {
+    const boards = Array.from({ length: 1005 }, (_, i) => ({ url: `b${i}`, source: BOARD }));
+    const pages = Array.from({ length: 105 }, (_, i) => ({ url: `p${i}`, source: "" }));
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([...pages, ...boards]);
+    await runGlobalScan();
+    expect(vi.mocked(boardDescription).mock.calls.map(([p]) => p)).toEqual(boards.slice(0, 1000));
+    expect(vi.mocked(readJobDescription).mock.calls.map(([, p]) => p)).toEqual(pages.slice(0, 100));
+  });
+
+  it("takes both limits from its options", async () => {
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, READ, READ, PAGE, PAGE, PAGE]);
+    await runGlobalScan({ jdBoardLimit: 2, jdLimit: 1 });
+    expect(boardDescription).toHaveBeenCalledTimes(2);
+    expect(readJobDescription).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks boards at most 3 at a time, and each for no less than 0.4 s", async () => {
+    // At most 7.5 requests a second: SmartRecruiters allows 10.
+    let open = 0;
+    let most = 0;
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue(Array.from({ length: 9 }, () => READ));
+    vi.mocked(boardDescription).mockImplementation(async () => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setImmediate(resolve));
+      open -= 1;
+      return "a description";
+    });
+    await runGlobalScan();
+    expect(most).toBe(3);
+    expect(vi.mocked(sleep).mock.calls).toEqual(Array.from({ length: 9 }, () => [400]));
+  });
+
+  it("opens the first page only once every board has answered", async () => {
+    // The pages take the whole of production's one processor: requests beside them time out.
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([PAGE, READ, READ]);
+    let answered = 0;
+    vi.mocked(boardDescription).mockImplementation(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      answered += 1;
+      return "a description";
+    });
+    let answeredAtLaunch = -1;
+    vi.mocked(chromium.launch).mockImplementation(async () => {
+      answeredAtLaunch = answered;
+      return browser as never;
+    });
+    await expect(runGlobalScan()).resolves.toMatchObject({ jdFetched: 3 });
+    expect(answeredAtLaunch).toBe(2);
+  });
+
+  it.each([null, "a robot check"])(
+    "puts a posting whose board gave %j at the back of the queue, without opening its page",
+    async (answer) => {
+      vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ]);
+      vi.mocked(boardDescription).mockResolvedValue(answer);
+      const stats = await runGlobalScan();
+      expect(vi.mocked(markPostingJDTried).mock.calls).toEqual([[READ.url]]);
+      expect(setPostingJD).not.toHaveBeenCalled();
+      expect(chromium.launch).not.toHaveBeenCalled();
+      expect(stats).toMatchObject({ jdFetched: 0, jdFailed: 1 });
+    },
+  );
 
   it("reads what the boards list first, and only what is left one at a time", async () => {
     // Every posting without a description goes to the lists, however many there are.
-    vi.mocked(getPostingsNeedingJD).mockImplementation(async (limit) =>
-      limit === undefined ? [READ, WALLED] : [WALLED],
+    vi.mocked(getPostingsNeedingJD).mockImplementation(async (triedBefore) =>
+      triedBefore === undefined ? [READ, WALLED] : [WALLED],
     );
     vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 1, failedBoards: 0 });
     const stats = await runGlobalScan();
     expect(vi.mocked(readListedDescriptions).mock.calls).toEqual([
       [[READ, WALLED], [], fillPostingJDs],
     ]);
-    expect(vi.mocked(getPostingsNeedingJD).mock.calls).toEqual([[], [300, expect.any(Date)]]);
+    expect(vi.mocked(getPostingsNeedingJD).mock.calls).toEqual([[], [expect.any(Date)]]);
     expect(first(vi.mocked(dropSharedJDs))).toBeLessThan(first(vi.mocked(readListedDescriptions)));
     expect(vi.mocked(readJobDescription).mock.calls).toEqual([[browser, WALLED]]);
     expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
@@ -197,7 +282,7 @@ describe("runGlobalScan description pass", () => {
   it("leaves a page that couldn't be read alone for a week", async () => {
     // Such a page takes the longest to give up on, and would fill every scan once the rest are read.
     await runGlobalScan();
-    const triedBefore = vi.mocked(getPostingsNeedingJD).mock.calls[1]?.[1];
+    const triedBefore = vi.mocked(getPostingsNeedingJD).mock.calls[1]?.[0];
     const days = (Date.now() - (triedBefore?.getTime() ?? 0)) / 86_400_000;
     expect(days).toBeCloseTo(7, 2);
   });
@@ -262,11 +347,31 @@ describe("runGlobalScan description pass", () => {
     expect(readListedDescriptions).not.toHaveBeenCalled();
   });
 
-  it("closes the browser and finishes the scan when a read throws", async () => {
-    vi.mocked(readJobDescription).mockRejectedValue(new Error("browser crashed"));
-    await expect(runGlobalScan()).resolves.toMatchObject({ jdFetched: 0 });
+  it("goes on with the rest when a posting can't be read or saved", async () => {
+    // One slow database connection used to end the whole pass.
+    const lost = { url: "https://jobs.test/lost", source: "" };
+    const lostToo = { url: "https://www.acme.test/careers?gh_jid=2", source: BOARD };
+    vi.mocked(getPostingsNeedingJD).mockResolvedValue([lostToo, READ, lost, PAGE]);
+    vi.mocked(readJobDescription).mockResolvedValue("a description");
+    vi.mocked(setPostingJD).mockImplementation(async (url) => {
+      if (url === lost.url || url === lostToo.url) throw new Error("connection timeout");
+    });
+    await expect(runGlobalScan()).resolves.toMatchObject({ jdFetched: 2, jdFailed: 2 });
+    // Not marked as tried: nothing is wrong with the posting, so the next scan takes it first.
+    expect(markPostingJDTried).not.toHaveBeenCalled();
     expect(browser.close).toHaveBeenCalledTimes(1);
-    expect(log.warn).toHaveBeenCalledWith("⚠️  JD prefetch pass failed: browser crashed");
+    expect(log.warn).toHaveBeenCalledWith(
+      "⚠️  1 description(s) from boards couldn't be read or saved: connection timeout",
+    );
+    expect(log.warn).toHaveBeenCalledWith(
+      "⚠️  1 description(s) from pages couldn't be read or saved: connection timeout",
+    );
+  });
+
+  it("finishes the scan, and keeps what the boards gave, when no browser starts", async () => {
+    vi.mocked(chromium.launch).mockRejectedValue(new Error("no browser"));
+    await expect(runGlobalScan()).resolves.toMatchObject({ jdFetched: 1 });
+    expect(log.warn).toHaveBeenCalledWith("⚠️  Reading descriptions from pages failed: no browser");
   });
 });
 
