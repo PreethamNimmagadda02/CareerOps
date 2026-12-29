@@ -230,6 +230,30 @@ export function relocationPlaces(flexibility: string | undefined): string[] {
   return findRelocation(flexibility ?? "")?.places ?? [];
 }
 
+/** A whole clause that the question about work setups now asks, in the words the résumé reader uses. */
+const SETUP_CLAUSE =
+  /^(?:remote only|no remote work|remote(?:,| or) (?:hybrid or )?on[- ]site|on[- ]site or hybrid only)\.?$/i;
+
+/**
+ * `text` without what the form now asks on its own: a clause about work setups, and the places to
+ * move to. "Open to relocating to Berlin with visa sponsorship" stays whole, since its condition
+ * says more than the place does.
+ */
+export function withoutCovered(text: string): string {
+  const found = findRelocation(text);
+  const wholeClause =
+    found !== null &&
+    found.places.length > 0 &&
+    /(?:^|[;.\n])\s*$/.test(text.slice(0, found.start)) &&
+    text.slice(found.listEnd, found.end).trim() === "";
+  const rest = wholeClause
+    ? `${text.slice(0, found.start)};${text.slice(found.end).replace(/^[\s;,.]+/, "")}`
+    : text;
+  const clauses = rest.split(";").map((clause) => clause.trim());
+  const kept = clauses.filter((clause) => clause !== "" && !SETUP_CLAUSE.test(clause));
+  return kept.length === clauses.length ? text.trim() : kept.join("; ");
+}
+
 /**
  * `flexibility` with its relocation clause set to `places` (or removed when
  * there are none), leaving any other text in it untouched. A condition on the
@@ -289,9 +313,7 @@ export function deriveMatchingDefaults(profile: {
     countryNamed(country) ??
     home.map(countryNamed).find((code) => code !== null) ??
     // A code left open leaves the country open too: "Ulm, DE" may be in Germany or Delaware.
-    (home.some(isBareCode)
-      ? null
-      : placeInfo(address ?? "").namedCountries[0]) ??
+    (home.some(isBareCode) ? null : placeInfo(address ?? "").namedCountries[0]) ??
     null;
   const places = wantsWholeCountry(moves, homeCountry)
     ? home.filter((entry) => countryNamed(entry) !== null)

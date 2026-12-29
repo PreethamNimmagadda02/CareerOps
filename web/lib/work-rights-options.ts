@@ -15,6 +15,7 @@ import {
   cleanCountryCodes,
   impliedWorkCountries,
   knownWorkCountries,
+  MAX_HOMES,
 } from "../../src/lib/work-rights";
 
 export const EEA_SHORTCUT_LABEL = "All EU/EEA countries and Switzerland";
@@ -38,8 +39,6 @@ const SHORTCUT_WORDS: readonly string[] = [
 const COUNTRY_ERROR = "We don't know that country. Pick one from the list.";
 const LANGUAGE_ERROR = "We don't know that language. Try its English name.";
 
-/** More countries than this in `location.country` ("Europe") is a region, not a home to offer. */
-const MAX_HOMES = 3;
 /** How much of the visa status the note under the countries quotes, in characters. */
 const VISA_QUOTE_LENGTH = 60;
 /** Country names a sentence puts "the" before: "the United States", "the Cayman Islands". */
@@ -58,7 +57,7 @@ let countries: Array<{ code: string; name: string }> | undefined;
  * The shortcut's 31 countries, A–Z: the "EEA and Switzerland" free-movement area (the 27 EU
  * members, Iceland, Liechtenstein, Norway and Switzerland), as a citizen of one reaches them.
  */
-function eeaCodes(): readonly string[] {
+export function eeaCodes(): readonly string[] {
   return FREE_MOVEMENT_AREAS.find((area) => area.name === SHORTCUT_AREA)?.members ?? [];
 }
 
@@ -121,7 +120,7 @@ export interface AreaOffer {
 }
 
 /** "A", "A and B", "A, B and C". */
-function andList(names: readonly string[]): string {
+export function andList(names: readonly string[]): string {
   const last = names[names.length - 1] ?? "";
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${last}` : last;
 }

@@ -2145,12 +2145,32 @@ function profileText(value: unknown): string {
 }
 
 /**
+ * The visa status, trimmed. An older profile may hold it in `matching`; that one stops counting
+ * once the user has answered country by country.
+ */
+export function visaText(
+  profile: {
+    location?: { visa_status?: unknown; sponsor_countries?: unknown };
+    matching?: { visa_status?: unknown };
+  } | null,
+): string {
+  const older = Array.isArray(profile?.location?.sponsor_countries)
+    ? undefined
+    : profile?.matching?.visa_status;
+  return profileText(profile?.location?.visa_status) || profileText(older);
+}
+
+/** More countries than this in the country field ("Europe") is a region, not a home. */
+export const MAX_HOMES = 3;
+
+/**
  * The countries the profile form asks about one by one: where the user lives, then each country
  * behind a place they picked. Never a region's: those are ticked in a list.
  */
 export function askedCountries(country: string, places: readonly string[] | undefined): string[] {
   const picked = pickedPlaces(places).countries.map(({ code }) => code);
-  return [...new Set([...homeCountries(country).map(ownCountry), ...picked])];
+  const homes = homeCountries(country).map(ownCountry);
+  return [...new Set([...(homes.length > MAX_HOMES ? [] : homes), ...picked])];
 }
 
 /**
@@ -2186,9 +2206,7 @@ export function workRights(profile: Profile | null): WorkRights {
   if (!profile) return unknownRights();
   if (Array.isArray(profile.location?.sponsor_countries)) return answeredRights(profile);
   const saved = cleanCountryCodes(profile.location?.work_countries);
-  const visaStatus =
-    profileText(profile.location?.visa_status) || profileText(profile.matching?.visa_status);
-  const inferred = inferWorkRights(visaStatus, profileText(profile.location?.country));
+  const inferred = inferWorkRights(visaText(profile), profileText(profile.location?.country));
   if (saved.length === 0) return inferred;
   const countries = inferred.known ? [...new Set([...saved, ...inferred.countries])] : saved;
   return { countries, known: true };
