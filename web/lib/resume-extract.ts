@@ -40,24 +40,40 @@ function ensureEnv() {
 
 // ── Text extraction ──────────────────────────────────────────────────────────
 
+/** A résumé file no text can be read from. Its message is for the user. */
+export class UnreadableResumeError extends Error {}
+
+/** What `read` returns; a failure becomes one the user can act on, with the reader's own as its cause. */
+async function opened(read: () => Promise<string>): Promise<string> {
+  try {
+    return (await read()).trim();
+  } catch (cause) {
+    throw new UnreadableResumeError(
+      "We couldn't open this file. It may be damaged or locked with a password. Save it again as a PDF or DOCX, then upload the new copy.",
+      { cause },
+    );
+  }
+}
+
 export async function extractResumeText(buffer: Buffer, ext: string): Promise<string> {
   const lower = ext.toLowerCase();
 
   if (lower === "pdf") {
     const { extractText, getDocumentProxy } = await import("unpdf");
-    const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    const { text } = await extractText(pdf, { mergePages: true });
-    return (Array.isArray(text) ? text.join("\n") : text).trim();
+    return opened(async () => {
+      const pdf = await getDocumentProxy(new Uint8Array(buffer));
+      const { text } = await extractText(pdf, { mergePages: true });
+      return Array.isArray(text) ? text.join("\n") : text;
+    });
   }
 
   if (lower === "docx") {
     const mammoth = await import("mammoth");
-    const { value } = await mammoth.extractRawText({ buffer });
-    return value.trim();
+    return opened(async () => (await mammoth.extractRawText({ buffer })).value);
   }
 
   // Legacy .doc (binary) is not supported by mammoth.
-  throw new Error(
+  throw new UnreadableResumeError(
     `Cannot extract text from a .${ext} file. Please upload a PDF or DOCX résumé.`,
   );
 }

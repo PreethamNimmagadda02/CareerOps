@@ -10,7 +10,7 @@ import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
-import { extractResumeText, structureResume } from "@/lib/resume-extract";
+import { extractResumeText, structureResume, UnreadableResumeError } from "@/lib/resume-extract";
 import { hasCvEntries, mergeResume, readResumeMode } from "@/lib/resume-merge";
 
 export const runtime = "nodejs";
@@ -58,7 +58,10 @@ export async function POST(req: Request) {
     const text = await extractResumeText(file.buffer, ext);
     if (text.trim().length < 30) {
       return NextResponse.json(
-        { error: "Could not read meaningful text from the résumé (is it a scanned image?)." },
+        {
+          error:
+            "We couldn't find any text in this résumé. It may be scanned or made of images. Try a PDF with text you can select, or fill in your profile by hand.",
+        },
         { status: 422 },
       );
     }
@@ -136,6 +139,9 @@ export async function POST(req: Request) {
     const changed = !sameDetails(currentProfile, profile) || !sameDetails(currentCv, cv);
     return NextResponse.json({ profile, cv, changed, ok: true });
   } catch (err) {
+    if (err instanceof UnreadableResumeError) {
+      return NextResponse.json({ error: err.message }, { status: 422 });
+    }
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
 }

@@ -168,9 +168,10 @@ export interface OnboardingState {
    * roles that cleared the bar (APPLY_NOW / APPLY_WITH_TWEAKS, or an unscored
    * verdict with an effective score ≥ 4). `strong` drives the LaunchPad's
    * reveal-vs-reframe branch: a completed scan with `strong === 0` is a
-   * weak-scan day, not a success.
+   * weak-scan day, not a success. `pending` = roles another scoring run could
+   * still score (0 once `done`).
    */
-  evaluate: { done: boolean; count: number; strong: number };
+  evaluate: { done: boolean; count: number; strong: number; pending: number };
   /** Highest effective score across all evaluated roles, or null when none. */
   topScore: number | null;
   /** The first incomplete step, or "done" when fully set up. */

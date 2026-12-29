@@ -57,3 +57,26 @@ export function runProgress(
     label: tel.corpus === null ? "Comparing openings" : `Comparing ${count(tel.corpus)} openings`,
   };
 }
+
+/**
+ * What the pop-up says when a run ends without failing. Scoring can end with roles left over (the
+ * AI service refused them, say): `complete` is false then, and it says how many and what to do.
+ */
+export function finishedMessage(
+  command: PipelineCommand,
+  tel: ScanTelemetry,
+): { complete: boolean; title: string; text: string } {
+  const left = isScan(command) ? 0 : (tel.errors ?? 0);
+  if (left === 0) {
+    return {
+      complete: true,
+      title: isScan(command) ? "Scan complete" : "Evaluation complete",
+      text: "Your roles are up to date.",
+    };
+  }
+  return {
+    complete: false,
+    title: `${count(left)} ${left === 1 ? "role isn't" : "roles aren't"} scored yet`,
+    text: `We scored ${count(tel.evaluated ?? 0)}. The rest didn't go through, so score them again in a few minutes.`,
+  };
+}

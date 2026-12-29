@@ -16,7 +16,8 @@ vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudg
 vi.mock("@/lib/misfit-removal", () => import("../web/lib/misfit-removal.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
-vi.mock("@/lib/resume-extract", () => ({
+vi.mock("@/lib/resume-extract", async () => ({
+  UnreadableResumeError: (await import("../web/lib/resume-extract.ts")).UnreadableResumeError,
   extractResumeText: vi.fn(),
   structureResume: vi.fn(),
 }));
@@ -37,7 +38,7 @@ import { rejudgeJobs } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, structureResume } from "@/lib/resume-extract";
-import { normalizeExtraction } from "../web/lib/resume-extract.ts";
+import { normalizeExtraction, UnreadableResumeError } from "../web/lib/resume-extract.ts";
 import { onboardingWorkSave, profileWorkSave } from "../web/lib/work-save.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as postExtract } from "../web/app/api/profile/resume/extract/route.ts";
@@ -485,6 +486,15 @@ describe("POST /api/profile/resume/extract", () => {
     vi.mocked(downloadResume).mockResolvedValue({ buffer: Buffer.from("pdf") } as never);
     vi.mocked(extractResumeText).mockResolvedValue("x".repeat(100));
     vi.mocked(structureResume).mockResolvedValue({ profile: {}, cv: {} } as never);
+  });
+
+  it("says what to do about a file nobody can open, and saves nothing", async () => {
+    vi.mocked(extractResumeText).mockRejectedValue(new UnreadableResumeError("Save it again."));
+    const res = await extractResume();
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: "Save it again." });
+    expect(structureResume).not.toHaveBeenCalled();
+    expect(patchProfile).not.toHaveBeenCalled();
   });
 
   it("cleans the résumé's languages before saving them", async () => {

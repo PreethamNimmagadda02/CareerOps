@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LONG_WAIT_MS, runProgress } from "../web/lib/run-progress.js";
+import { finishedMessage, LONG_WAIT_MS, runProgress } from "../web/lib/run-progress.js";
 import { parseScanTelemetry } from "../web/lib/scan-telemetry.js";
 
 const STARTED = null;
@@ -63,5 +63,32 @@ describe("what a run says about itself", () => {
       label: "184 of 472 roles evaluated",
     });
     expect(score("📊 Progress: 472/472 roles evaluated").percent).toBe(100);
+  });
+});
+
+describe("what the pop-up says when a run ends", () => {
+  const ended = (command: "scan:fallback" | "evaluate:all", log: string) =>
+    finishedMessage(command, parseScanTelemetry(log));
+
+  it("says the run is complete when nothing went wrong", () => {
+    const log = "📊 92 evaluated  0 skipped  2 unreadable  0 errors";
+    expect(ended("evaluate:all", log)).toEqual({
+      complete: true,
+      title: "Evaluation complete",
+      text: "Your roles are up to date.",
+    });
+    expect(ended("evaluate:all", "✅ No pending N/A jobs to evaluate.").complete).toBe(true);
+    expect(ended("scan:fallback", COMPARED.join("\n")).title).toBe("Scan complete");
+  });
+
+  it("says how many roles still need a score when some didn't go through", () => {
+    expect(ended("evaluate:all", "📊 41 evaluated  0 skipped  0 unreadable  51 errors")).toEqual({
+      complete: false,
+      title: "51 roles aren't scored yet",
+      text: "We scored 41. The rest didn't go through, so score them again in a few minutes.",
+    });
+    expect(ended("evaluate:all", "📊 1 evaluated  0 skipped  0 unreadable  1 errors").title).toBe(
+      "1 role isn't scored yet",
+    );
   });
 });

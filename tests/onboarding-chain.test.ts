@@ -5,6 +5,7 @@ import { stepAfterRun, stepAfterUnseenRun } from "../web/lib/onboarding-chain.ts
 const scanned = { scanDone: true, evaluateDone: false, scoredCount: 0 };
 const partlyScored = { scanDone: true, evaluateDone: false, scoredCount: 40 };
 const allScored = { scanDone: true, evaluateDone: true, scoredCount: 50 };
+const noRoles = { scanDone: false, evaluateDone: false, scoredCount: 0 };
 
 describe("stepAfterRun", () => {
   it("scores the roles a successful scan found", () => {
@@ -28,14 +29,17 @@ describe("stepAfterRun", () => {
     expect(stepAfterRun("evaluate:all", "refused", allScored)).toBe("done");
   });
 
-  it("waits for a click when a scan found nothing", () => {
-    expect(
-      stepAfterRun("scan:fallback", "succeeded", {
-        scanDone: false,
-        evaluateDone: false,
-        scoredCount: 0,
-      }),
-    ).toBe("idle");
+  it("says so when a run that worked left no roles", () => {
+    // Scoring can do it too: it removes the roles whose description rules the candidate out.
+    for (const command of ["scan:fallback", "evaluate:all"] as const) {
+      expect(stepAfterRun(command, "succeeded", noRoles), command).toBe("empty");
+    }
+  });
+
+  it("doesn't blame the preferences for a run that didn't finish", () => {
+    for (const outcome of ["refused", "failed", "canceled"] as const) {
+      expect(stepAfterRun("scan:fallback", outcome, noRoles), outcome).toBe("idle");
+    }
   });
 });
 

@@ -60,7 +60,10 @@ vi.mock("lucide-react", () =>
     ].map((name) => [name, () => null]),
   ),
 );
-vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+const navigation = await vi.hoisted(async () =>
+  (await import("./helpers/web-module.ts")).webModule("next/navigation", "next/navigation.js"),
+);
+vi.mock(navigation, () => ({ useRouter: () => ({}) }));
 vi.mock("next/link", () => ({ default: plain("a") }));
 vi.mock("@/lib/utils", () => ({ cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") }));
 vi.mock("@/components/ai-note", () => ({ AiNote: plain("p") }));
@@ -74,7 +77,7 @@ vi.mock("@/components/pipeline-provider", () => ({ usePipeline: () => ({}) }));
 
 import { locationMatch } from "../src/lib/matching.js";
 import type { Profile } from "../src/lib/profile-store.js";
-import { WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
+import { OnboardingFlow, WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
 import { WorkCountriesField, WorkLanguagesField } from "../web/components/work-rights-fields.tsx";
 import { SavingFieldset } from "../web/components/saving-fieldset.tsx";
 import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
@@ -342,3 +345,39 @@ function token(css: string, name: string): number {
 function contrast(one: number, other: number): number {
   return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
 }
+
+describe("the scan step of setup, opened again", () => {
+  const buttons = (over: object) => {
+    const initial = {
+      profile: { done: true, missing: [], started: true },
+      keywords: { done: true, count: 1 },
+      scan: { done: true, count: 92 },
+      evaluate: { done: false, count: 0, strong: 0, pending: 92 },
+      topScore: null,
+      nextStep: "evaluate",
+      complete: false,
+      ...over,
+    };
+    const html = renderToStaticMarkup(createElement(OnboardingFlow, { initial }));
+    return [...html.matchAll(/<button>(.*?)<\/button>/g)].map((m) =>
+      m[1].replace(/<[^>]*>/g, "").trim(),
+    );
+  };
+
+  it("always offers the preferences again, whether or not there are roles", () => {
+    const none = {
+      scan: { done: false, count: 0 },
+      evaluate: { done: false, count: 0, strong: 0, pending: 0 },
+    };
+    expect(buttons(none)).toEqual(["Start the scan", "Change my preferences"]);
+    expect(buttons({})).toEqual(["Score my roles", "Change my preferences"]);
+  });
+
+  it("lets a half-scored list be opened as it is", () => {
+    expect(buttons({ evaluate: { done: false, count: 41, strong: 3, pending: 51 } })).toEqual([
+      "Score my roles",
+      "See my matches",
+      "Change my preferences",
+    ]);
+  });
+});

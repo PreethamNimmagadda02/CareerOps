@@ -42,13 +42,14 @@ import {
   workCountrySources,
   type WorkLanguage,
 } from "@/lib/work-rights-options";
-import { onboardingWorkSave, type WorkProblem } from "@/lib/work-save";
+import { matchingAfterEdit, onboardingWorkSave, type WorkProblem } from "@/lib/work-save";
 import { setupOf, type WorkSetup } from "@/lib/work-setup";
 import { localTimeZone } from "../../../src/lib/dates";
 import { FACTOR_WEIGHTS } from "../../../src/lib/scoring";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
 import type { OnboardingState } from "@/lib/types";
 import {
+  canFinish,
   stepAfterRun,
   stepAfterUnseenRun,
   type ChainState,
@@ -58,7 +59,14 @@ import type { PipelineCommand } from "@/lib/pipeline";
 
 type Phase = "profile" | "scan" | "reveal";
 type ResumeState = "idle" | "uploading" | "extracting" | "done" | "error";
-type ScanStage = "idle" | "scanning" | "scoring" | "done";
+/** "empty": the run worked and no role fits the preferences. */
+type ScanStage = "idle" | "scanning" | "scoring" | "done" | "empty";
+
+/** What the preferences card lets the page do. */
+interface WorkPrefsHandle {
+  /** Save what was changed and not saved. False when it couldn't be; the card then says why. */
+  saveEdits: () => Promise<boolean>;
+}
 
 /** The server-side progress the scan → score chain decides from. */
 function chainState(s: OnboardingState): ChainState {
@@ -339,6 +347,12 @@ export function OnboardingFlow({
   const [foundRoles, setFoundRoles] = React.useState<FoundRole[]>([]);
   const fileInput = React.useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = React.useState(false);
+  const workPrefs = React.useRef<WorkPrefsHandle>(null);
+  // The extracted fields are open for editing: what is typed there isn't saved yet.
+  const [editingFields, setEditingFields] = React.useState(false);
+  const [leaving, setLeaving] = React.useState(false);
+  // They came from the preferences, so look for roles again even when some were found before.
+  const [scanFirst, setScanFirst] = React.useState(false);
 
   // Leave onboarding for good: persist the one-way `onboardedAt` marker so the
   // `/` gate unlocks permanently, then navigate. If the POST fails we still
@@ -401,18 +415,23 @@ export function OnboardingFlow({
     [refetchOnboarding],
   );
 
-  // Exact-position resume: if the résumé was already parsed before this load
-  // (refresh / reopen), rehydrate the extracted fields so the profile step
-  // shows the real data instead of an empty "add details" state.
+  // Exact-position resume: if the profile was already filled in, by a résumé
+  // read before this load or by hand on /profile, rehydrate the extracted
+  // fields so the profile step shows the real data instead of an empty "add
+  // details" state.
+  const profileDone = onboarding.profile.done;
+  const hasExtracted = extracted !== null;
   React.useEffect(() => {
-    if (!initial.profile.done) return;
+    if (!profileDone || hasExtracted) return;
     let stop = false;
     void (async () => {
       try {
         const res = await fetch("/api/profile", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
-        if (!stop) setExtracted({ profile: data.profile ?? null, cv: data.cv ?? null });
+        if (stop) return;
+        setExtracted({ profile: data.profile ?? null, cv: data.cv ?? null });
+        setResumeState((state) => (state === "idle" ? "done" : state));
       } catch {
         /* non-fatal — the manual editor still works */
       }
@@ -420,13 +439,15 @@ export function OnboardingFlow({
     return () => {
       stop = true;
     };
-  }, [initial.profile.done]);
+  }, [profileDone, hasExtracted]);
 
-  // Re-check onboarding gates when the tab regains focus, so filling fields on
-  // the /profile page and coming back immediately reflects here (e.g. enables
-  // "Find my roles") instead of showing stale state.
+  // Re-check onboarding gates when the page opens and when the tab regains
+  // focus, so filling fields on the /profile page and coming back immediately
+  // reflects here (e.g. enables "Find my roles") instead of showing stale
+  // state: the browser's Back button shows the page as it was first loaded.
   React.useEffect(() => {
     const onFocus = () => void refetchOnboarding();
+    onFocus();
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
@@ -485,11 +506,7 @@ export function OnboardingFlow({
       });
       if (!ex.ok) {
         const j = await ex.json().catch(() => ({}));
-        throw new Error(
-          ex.status === 422
-            ? "We couldn't read that résumé — it may be scanned or image-only. Try a text PDF, or fill your profile in by hand."
-            : j.error || "Couldn't extract your résumé",
-        );
+        throw new Error(j.error || "Couldn't extract your résumé");
       }
       const { profile, cv } = await ex.json();
       setExtracted({ profile: profile ?? null, cv: cv ?? null });
@@ -519,6 +536,19 @@ export function OnboardingFlow({
     run("scan:fallback");
   }
 
+  // "Find my roles" uses what the preferences card shows, saved or not.
+  async function findRoles() {
+    setLeaving(true);
+    try {
+      if (workPrefs.current && !(await workPrefs.current.saveEdits())) return;
+      setScanFirst(true);
+      setScanStage("idle");
+      setPhase("scan");
+    } finally {
+      setLeaving(false);
+    }
+  }
+
   // If the user already scanned but hasn't evaluated, the scan step goes
   // straight to scoring.
   function startScoreOnly() {
@@ -542,8 +572,12 @@ export function OnboardingFlow({
 
   const applyStep = React.useCallback(
     (step: ChainStep) => {
-      if (step === "score") run("evaluate:all");
-      else setScanStage(step);
+      if (step === "score") {
+        setScanFirst(false);
+        run("evaluate:all");
+      } else {
+        setScanStage(step);
+      }
     },
     [run],
   );
@@ -582,6 +616,8 @@ export function OnboardingFlow({
   }, [running, scanStage, refetchOnboarding, applyStep]);
 
   const profileReady = onboarding.profile.done && onboarding.keywords.done;
+  // Before a run: roles are found, and what is left is to score them.
+  const toScore = onboarding.scan.done && !scanFirst;
   const tel = parseScanTelemetry(log);
   // The résumé is on its way to us or being read.
   const reading = resumeState === "uploading" || resumeState === "extracting";
@@ -640,7 +676,11 @@ export function OnboardingFlow({
     // Matches the live-activity feed exactly — both read off the same
     // `foundRoles` list, so "Roles found" never disagrees with what's shown
     // scrolling underneath it.
-    { label: "Roles found", value: foundRoles.length as number | null },
+    // Before a run the feed isn't loaded, so the count comes from the server.
+    {
+      label: "Roles found",
+      value: (scanStage === "idle" ? onboarding.scan.count : foundRoles.length) as number | null,
+    },
     {
       label: "Scored",
       value: scanStage === "scoring" || scanStage === "done" ? scoredCount : null,
@@ -752,12 +792,18 @@ export function OnboardingFlow({
                   {resumeState === "done" ? "Built" : resumeState === "extracting" ? "Extracting…" : "Idle"}
                 </span>
               </div>
-              <ExtractedFields extracted={extracted} visible={resumeState === "done"} onSave={saveExtracted} busy={savingFields} />
+              <ExtractedFields
+                extracted={extracted}
+                visible={resumeState === "done"}
+                onSave={saveExtracted}
+                busy={savingFields}
+                onEditing={setEditingFields}
+              />
             </Card>
           </div>
 
           {(resumeState === "done" || onboarding.profile.done) && extracted && (
-            <WorkPrefsCard extracted={extracted} onSave={saveExtracted} busy={savingFields} />
+            <WorkPrefsCard ref={workPrefs} extracted={extracted} onSave={saveExtracted} busy={savingFields} />
           )}
 
           <div
@@ -767,11 +813,16 @@ export function OnboardingFlow({
             <Button
               size="lg"
               variant={profileReady ? "default" : "secondary"}
-              disabled={!profileReady}
-              onClick={() => setPhase("scan")}
+              disabled={!profileReady || editingFields || savingFields || leaving}
+              onClick={() => void findRoles()}
             >
               Find my roles <ArrowRight className="h-4 w-4" />
             </Button>
+            {profileReady && editingFields && (
+              <p className="min-w-0 text-sm text-muted-foreground">
+                Save or cancel your changes to the extracted profile first.
+              </p>
+            )}
             {!profileReady && onboarding.profile.done && (
               <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                 <Spinner className="h-3.5 w-3.5" /> Setting up your role filters…
@@ -807,16 +858,21 @@ export function OnboardingFlow({
           <div className="enter">
             <h1 className="h-page">
               {scanStage === "idle"
-                ? "Ready to scan the boards."
+                ? toScore
+                  ? "Ready to score your roles."
+                  : "Ready to scan the boards."
                 : scanStage === "scanning"
                   ? "Scanning the boards, live."
                   : scanStage === "scoring"
                     ? "Scoring every match against your CV."
-                    : "Done — here's what we found."}
+                    : scanStage === "empty"
+                      ? "No open roles fit your preferences yet."
+                      : "Done — here's what we found."}
             </h1>
             <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
-              We search openings from company job boards and score the best matches on a weighted rubric — you
-              watch it happen, so the result is earned, not arbitrary.
+              {scanStage === "empty"
+                ? "We checked the openings we know of, and none fits your job titles, places, work setup and pay together. Try adding a title or a place, or allowing remote work, then look again."
+                : "We search openings from company job boards and score the best matches on a weighted rubric — you watch it happen, so the result is earned, not arbitrary."}
             </p>
           </div>
 
@@ -865,7 +921,7 @@ export function OnboardingFlow({
             style={{ "--i": 2 } as React.CSSProperties}
           >
             {scanStage === "idle" &&
-              (onboarding.scan.done ? (
+              (toScore ? (
                 <Button size="lg" onClick={startScoreOnly}>
                   <Sparkles className="h-4 w-4" /> Score my roles
                 </Button>
@@ -874,6 +930,25 @@ export function OnboardingFlow({
                   <Radar className="h-4 w-4" /> Start the scan
                 </Button>
               ))}
+            {scanStage === "idle" && toScore && canFinish(onboarding) && (
+              <Button size="lg" variant="outline" onClick={() => setPhase("reveal")}>
+                See my matches <ArrowRight className="h-4 w-4" />
+              </Button>
+            )}
+            {(scanStage === "idle" || scanStage === "empty") && (
+              <Button
+                size="lg"
+                variant={scanStage === "empty" ? "default" : "ghost"}
+                onClick={() => setPhase("profile")}
+              >
+                <Pencil className="h-4 w-4" /> Change my preferences
+              </Button>
+            )}
+            {scanStage === "empty" && (
+              <Button size="lg" variant="outline" onClick={startScan}>
+                <RotateCw className="h-4 w-4" /> Scan again
+              </Button>
+            )}
             {(scanStage === "scanning" || scanStage === "scoring") && (
               <Button size="lg" disabled>
                 <Spinner className="h-4 w-4" />
@@ -896,7 +971,15 @@ export function OnboardingFlow({
 
       {/* ── PHASE: REVEAL (peak-end + variable reward) ── */}
       {phase === "reveal" && (
-        <RevealStep onboarding={onboarding} telTop={tel.topScore} onFinish={finishOnboarding} onRescan={() => setPhase("scan")} />
+        <RevealStep
+          onboarding={onboarding}
+          telTop={tel.topScore}
+          onFinish={finishOnboarding}
+          onRescan={() => {
+            setPhase("scan");
+            startScan();
+          }}
+        />
       )}
     </div>
   );
@@ -942,11 +1025,14 @@ function ExtractedFields({
   visible,
   onSave,
   busy,
+  onEditing,
 }: {
   extracted: Record<string, unknown> | null;
   visible: boolean;
   /** A save is running, from this card or the other. */
   busy: boolean;
+  /** Told when the form opens and closes. */
+  onEditing: (editing: boolean) => void;
   onSave: (patch: { name?: string; profile?: Record<string, unknown>; cv?: Record<string, unknown> }) => Promise<void>;
 }) {
   const src = (extracted ?? {}) as { profile?: any; cv?: any };
@@ -1042,6 +1128,7 @@ function ExtractedFields({
 
   // ── editing ──
   const [editing, setEditing] = React.useState(false);
+  React.useEffect(() => onEditing(editing && visible), [editing, visible, onEditing]);
   const [saving, setSaving] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
   const [dName, setDName] = React.useState("");
@@ -1080,9 +1167,9 @@ function ExtractedFields({
         location: { ...(p.location ?? {}), city: dCity.trim(), visa_status: (dVisa ?? visa).trim() },
       };
       // Keep the scan's matching prefs aligned with the edited titles/location.
-      // Derive from the whole profile: the patch above omits fields this form
-      // doesn't edit, like the relocation places in `compensation`.
-      nextProfile.matching = deriveMatchingDefaults({ ...p, ...nextProfile });
+      // From the whole profile: the patch above omits fields this form doesn't
+      // edit, like the relocation places in `compensation`.
+      nextProfile.matching = matchingAfterEdit(p, { ...p, ...nextProfile });
       await onSave({
         name: dName.trim(),
         profile: nextProfile,
@@ -1211,7 +1298,14 @@ function RevealStep({
   onRescan: () => void;
 }) {
   const top = onboarding.topScore ?? telTop ?? 0;
-  const strong = onboarding.evaluate.strong;
+  const { strong, pending } = onboarding.evaluate;
+  const screened = onboarding.scan.count - pending;
+  const unscored = pending > 0 && (
+    <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
+      {pending} more role{pending === 1 ? " has" : "s have"} no score yet. Press &ldquo;Score roles&rdquo; in
+      your command center to finish.
+    </p>
+  );
   const shown = useCountUp(top, true);
   const [barsIn, setBarsIn] = React.useState(false);
   const [celebrate, setCelebrate] = React.useState(false);
@@ -1238,10 +1332,11 @@ function RevealStep({
         <div className="enter">
           <h1 className="h-page">Nothing cleared your bar yet — and that&apos;s the point.</h1>
           <p className="mt-1.5 max-w-prose text-[0.9375rem] text-muted-foreground">
-            We screened {onboarding.scan.count} role{onboarding.scan.count === 1 ? "" : "s"}; none were
+            We screened {screened} role{screened === 1 ? "" : "s"}; none were
             strong matches. We&apos;d rather show you zero great roles than a pile of mediocre ones — widen
             the net and we&apos;ll keep looking.
           </p>
+          {unscored}
         </div>
         <div className="enter mt-7 flex flex-wrap gap-2" style={{ "--i": 1 } as React.CSSProperties}>
           <Link href="/profile" className="inline-flex">
@@ -1287,6 +1382,7 @@ function RevealStep({
             Your best scores {top.toFixed(1)}/5. Every match is graded on the same weighted rubric — here&apos;s
             what we measured:
           </p>
+          {unscored}
         </div>
       </div>
 
@@ -1330,10 +1426,12 @@ function RevealStep({
  * found in the first place.
  */
 export function WorkPrefsCard({
+  ref,
   extracted,
   onSave,
   busy = false,
 }: {
+  ref?: React.Ref<WorkPrefsHandle>;
   extracted: Record<string, unknown>;
   /** A save is running, from this card or the other. */
   busy?: boolean;
@@ -1392,8 +1490,12 @@ export function WorkPrefsCard({
     box.scrollIntoView({ block: "center" });
   }, [problem]);
 
+  /** Something was edited since the last save. */
+  const unsaved = React.useRef(false);
+
   /** Any edit makes "Saved" out of date, and an edit to the box a save stopped at clears its error. */
   function edited(...boxes: Array<WorkProblem["box"]>) {
+    unsaved.current = true;
     setSaved(false);
     setProblem((before) => (before && boxes.includes(before.box) ? null : before));
   }
@@ -1415,7 +1517,8 @@ export function WorkPrefsCard({
     setSalaryChanged(false);
   }, [savedSalary, saves]);
 
-  async function save() {
+  /** Save the card. True when that worked. */
+  async function save(): Promise<boolean> {
     setSaving(true);
     setErr(null);
     setSaved(false);
@@ -1433,19 +1536,23 @@ export function WorkPrefsCard({
         localTimeZone(),
       );
       setProblem(work.ok ? null : work);
-      if (!work.ok) return;
+      if (!work.ok) return false;
       await onSave({ profile: work.profile });
+      unsaved.current = false;
       // Show what is stored now, the text left in the boxes included.
       setCountryText("");
       setLanguageText("");
       setSaves((n) => n + 1);
       setSaved(true);
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Couldn't save");
+      return false;
     } finally {
       setSaving(false);
     }
   }
+  React.useImperativeHandle(ref, () => ({ saveEdits: async () => !unsaved.current || save() }));
 
   return (
     <Card ref={cardRef} className="enter mt-5 p-5 sm:p-6">
@@ -1511,7 +1618,7 @@ export function WorkPrefsCard({
       </SavingFieldset>
       {err && <p role="alert" className="notice-error mt-4">{err}</p>}
       <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button size="sm" variant="outline" onClick={save} disabled={saving || busy}>
+        <Button size="sm" variant="outline" onClick={() => void save()} disabled={saving || busy}>
           {saving ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
           Save preferences
         </Button>

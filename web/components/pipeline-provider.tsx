@@ -4,7 +4,7 @@ import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
 import type { RunOutcome } from "@/lib/onboarding-chain";
-import { runProgress } from "@/lib/run-progress";
+import { finishedMessage, runProgress } from "@/lib/run-progress";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import type { PipelineCommand } from "@/lib/pipeline";
 
@@ -165,7 +165,9 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
         setRunning(null);
 
         if (final?.status === "Succeeded") {
-          toast.success(`${label} complete`, "Your roles are up to date.");
+          const ended = finishedMessage(command, parseScanTelemetry(final.log ?? ""));
+          if (ended.complete) toast.success(ended.title, ended.text);
+          else toast.error(ended.title, ended.text);
         } else if (final?.status === "Canceled") {
           toast.info(`${label} canceled`, "The run was stopped.");
         } else if (final) {

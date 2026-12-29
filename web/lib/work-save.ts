@@ -134,6 +134,37 @@ export function profileWorkSave(stored: StoredWork, draft: ProfileWorkDraft): Wo
   };
 }
 
+/** `saved` with what an edit took off the worked-out list dropped, and what it put on added. */
+function carried(saved: string[] | undefined, before: string[], after: string[]): string[] {
+  const kept = (saved ?? []).filter((item) => !before.includes(item) || after.includes(item));
+  return [...new Set([...kept, ...after.filter((item) => !before.includes(item))])];
+}
+
+/**
+ * The job preferences once a setup form changes titles or places: `next` is the profile as edited,
+ * `stored` as it was. Both are worked out from the profile (`deriveMatchingDefaults`), and only
+ * what differs is carried over, so a choice made elsewhere stays: remote only, or a place or a
+ * word to avoid added on the profile page.
+ */
+export function matchingAfterEdit(stored: StoredWork, next: StoredWork): MatchingPrefs {
+  const after = deriveMatchingDefaults(next);
+  const saved = stored.matching;
+  if (!saved) return after;
+  const before = deriveMatchingDefaults(stored);
+  const list = (key: "exclude_titles" | "seniority_exclusions" | "preferred_locations") =>
+    carried(saved[key], before[key], after[key]);
+  return {
+    ...after,
+    ...saved,
+    role_domains: after.role_domains,
+    role_nouns: after.role_nouns,
+    include_titles: after.include_titles,
+    exclude_titles: list("exclude_titles"),
+    seniority_exclusions: list("seniority_exclusions"),
+    preferred_locations: list("preferred_locations"),
+  };
+}
+
 /** The onboarding card. `timeZone` is the browser's, for a profile with none. */
 export function onboardingWorkSave(
   stored: StoredWork,
@@ -160,9 +191,8 @@ export function onboardingWorkSave(
     ...(String(stored.location?.timezone ?? "").trim() ? {} : { timezone: timeZone }),
     ...(lists.work_countries ? { work_countries: lists.work_countries } : {}),
   };
-  // Relocation places are scan locations too. Re-derive the locations the
-  // way the résumé fields do, so a removed place stops being searched.
-  const { preferred_locations } = deriveMatchingDefaults({ ...stored, location, compensation });
+  // Relocation places are scan locations too: an added one is searched, and a removed one isn't.
+  const { preferred_locations } = matchingAfterEdit(stored, { ...stored, location, compensation });
   return {
     ok: true,
     profile: {

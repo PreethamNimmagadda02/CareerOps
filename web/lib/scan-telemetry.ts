@@ -9,7 +9,7 @@
  *   📚 Matching against {n} active postings ...
  *   📊 {total} postings → {relevant} relevant, {shortlist} high-signal (...)
  *   📊 Score: {n}/5
- *   📊 {evaluated} evaluated  {skipped} skipped  {errors} errors
+ *   📊 {evaluated} evaluated  {skipped} skipped  {unreadable} unreadable  {errors} errors
  *   📊 Progress: {done}/{total} {unit} — e.g. "postings scanned", "openings
  *     checked", "roles evaluated". A run can emit more than one such phase in
  *     sequence (e.g. scan's corpus sweep, then its URL-validation pass); the
@@ -30,6 +30,8 @@ export interface ScanTelemetry {
   topScore: number | null;
   /** Final evaluated count from the summary line, once printed. */
   evaluated: number | null;
+  /** Roles left without a score because their call or save failed, from the same line. */
+  errors: number | null;
   /**
    * Items completed so far in the run's current per-item phase (scan's
    * corpus sweep, its URL-validation pass, or evaluate's per-job loop), from
@@ -57,6 +59,7 @@ export function parseScanTelemetry(log: string): ScanTelemetry {
     scored: 0,
     topScore: null,
     evaluated: null,
+    errors: null,
     progressDone: null,
     progressTotal: null,
     progressUnit: null,
@@ -80,8 +83,13 @@ export function parseScanTelemetry(log: string): ScanTelemetry {
     if (!Number.isNaN(v) && (t.topScore === null || v > t.topScore)) t.topScore = v;
   }
 
-  const summary = log.match(/(\d+)\s+evaluated\s+(\d+)\s+skipped\s+(\d+)\s+errors/);
-  if (summary) t.evaluated = Number(summary[1]);
+  const summary = log.match(
+    /(\d+)\s+evaluated\s+\d+\s+skipped\s+\d+\s+unreadable\s+(\d+)\s+errors/,
+  );
+  if (summary) {
+    t.evaluated = Number(summary[1]);
+    t.errors = Number(summary[2]);
+  }
 
   const progressMatches = [...log.matchAll(/Progress:\s*(\d+)\/(\d+)\s+([^\n]+)/g)];
   if (progressMatches.length) {
