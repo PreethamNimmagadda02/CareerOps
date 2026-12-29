@@ -178,6 +178,16 @@ function toJob(item: unknown, siteUrl: string, company: string, source: string, 
 const BOARD_API =
   /^https:\/\/([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com\/wday\/cxs\/\1\/([\w-]+)\/jobs$/;
 
+/** Where Workday gives one job, or null when `jobUrl` isn't a job on the board `source`. */
+export function workdayJobApiUrl(source: string, jobUrl: string): string | null {
+  const board = BOARD_API.exec(source);
+  if (board === null) return null;
+  const [, tenant, dataCenter, site] = board;
+  const siteUrl = `https://${tenant}.${dataCenter}.myworkdayjobs.com/${site}`;
+  const path = jobUrl.startsWith(`${siteUrl}/`) ? plainPath(jobUrl.slice(siteUrl.length)) : null;
+  return path === null ? null : `${source.slice(0, -"/jobs".length)}${path}`;
+}
+
 /**
  * One job's description from Workday: title, place, then text. It is one small request, where the
  * job's page is a whole app to load.
@@ -189,13 +199,9 @@ export async function fetchWorkdayDescription(
   source: string,
   jobUrl: string,
 ): Promise<string | null> {
-  const board = BOARD_API.exec(source);
-  if (board === null) return null;
-  const [, tenant, dataCenter, site] = board;
-  const siteUrl = `https://${tenant}.${dataCenter}.myworkdayjobs.com/${site}`;
-  const path = jobUrl.startsWith(`${siteUrl}/`) ? plainPath(jobUrl.slice(siteUrl.length)) : null;
-  if (path === null) return null;
-  const answer = rec(await fetchJson(`${source.slice(0, -"/jobs".length)}${path}`));
+  const apiUrl = workdayJobApiUrl(source, jobUrl);
+  if (apiUrl === null) return null;
+  const answer = rec(await fetchJson(apiUrl));
   const job = rec(answer.jobPostingInfo);
   return describedJob(job.title, job.location, htmlToText(plainText(job.jobDescription))) ?? null;
 }

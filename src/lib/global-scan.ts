@@ -7,11 +7,19 @@
  * collapsing the dominant cost from O(users × portals) to O(portals) and
  * eliminating the ATS-ban risk of every user hammering the same boards.
  */
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { chromium, type Browser } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
 import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
-import { readJobDescription, readListedDescriptions } from "./job-description.js";
+import {
+  boardDescription,
+  boardGivesDescription,
+  readJobDescription,
+  readListedDescriptions,
+  type DescribedPosting,
+} from "./job-description.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
@@ -45,9 +53,12 @@ export interface GlobalScanOptions {
   fetchJD?: boolean;
   /** Concurrent JD page fetches. Default 6. */
   jdConcurrency?: number;
-  /** Max postings whose JD is read one at a time per run, after the boards' lists
-   * gave theirs — caps runtime; the backlog drains FIFO across scheduled runs.
-   * Default 300. */
+  /** Max postings per run whose JD is asked from their board, one small request each,
+   * after the boards' lists gave theirs. The backlog drains FIFO across scheduled
+   * runs. Default 1000. */
+  jdBoardLimit?: number;
+  /** Max postings per run whose page is opened for the JD: the slow way, for those no
+   * board gives. Drains the same way. Default 100. */
   jdLimit?: number;
 }
 
@@ -69,6 +80,13 @@ export interface GlobalScanStats {
  * timeout each, and most fail again: read on every scan, they would be most of what it reads.
  */
 const PAGE_RETRY_MS = 7 * 86_400_000;
+
+/**
+ * How boards are asked for one job's description: this many at a time, each taking at least this
+ * long. So at most 7.5 requests a second, even if all go to one: SmartRecruiters allows 10.
+ */
+const BOARD_READS_AT_ONCE = 3;
+const BOARD_READ_MS = 400;
 
 /** A browser that leaves pictures out: only text and links are read, and pictures take the most work. */
 const launchBrowser = (): Promise<Browser> =>
@@ -137,6 +155,87 @@ async function readAgain(
     );
   }
   return results.map((r) => retried.get(r.company) ?? r);
+}
+
+/**
+ * Read the descriptions the boards' lists didn't give, the first in the queue first: from the
+ * posting's board where it can be asked, then from the job's page for the rest. Not side by side:
+ * the pages take the whole of production's one processor, and requests beside them time out. A
+ * problem with one doesn't stop the other. What a board doesn't give isn't looked for on the page
+ * here; scoring the job for a user still does that.
+ */
+async function readDescriptions(
+  queue: DescribedPosting[],
+  limits: { boards: number; pages: number; pagesAtOnce: number },
+): Promise<{ fetched: number; failed: number }> {
+  const fromBoards = queue.filter(boardGivesDescription).slice(0, limits.boards);
+  const fromPages = queue.filter((p) => !boardGivesDescription(p)).slice(0, limits.pages);
+  let failed = 0;
+
+  /**
+   * Read each posting and cache what is real job text, never a sign-in wall or bot check. One that
+   * can't be read or saved is left as it was, and the rest go on. Returns how many were cached.
+   */
+  const readEach = async (
+    where: string,
+    postings: DescribedPosting[],
+    atOnce: number,
+    read: (posting: DescribedPosting) => Promise<string | null>,
+  ): Promise<number> => {
+    let cached = 0;
+    const errors: Error[] = [];
+    await mapLimit(postings, atOnce, async (posting) => {
+      try {
+        const jd = await read(posting);
+        if (jd !== null && checkJdReadable(jd).ok) {
+          await setPostingJD(posting.url, jd);
+          cached += 1;
+          return;
+        }
+        // To the back of the queue, so the next run tries others first.
+        await markPostingJDTried(posting.url);
+      } catch (err) {
+        errors.push(err as Error);
+      }
+      failed += 1;
+    });
+    if (errors.length > 0) {
+      log.warn(
+        `⚠️  ${errors.length} description(s) from ${where} couldn't be read or saved: ` +
+          errors[0]!.message,
+      );
+    }
+    return cached;
+  };
+
+  const boardsRead = await readEach("boards", fromBoards, BOARD_READS_AT_ONCE, async (posting) => {
+    const [jd] = await Promise.all([boardDescription(posting), sleep(BOARD_READ_MS)]);
+    return jd;
+  });
+
+  let pagesRead = 0;
+  if (fromPages.length > 0) {
+    try {
+      const browser = await launchBrowser();
+      try {
+        pagesRead = await readEach("pages", fromPages, limits.pagesAtOnce, (posting) =>
+          readJobDescription(browser, posting),
+        );
+      } finally {
+        await browser.close();
+      }
+    } catch (err) {
+      log.warn(`⚠️  Reading descriptions from pages failed: ${(err as Error).message}`);
+    }
+  }
+
+  if (queue.length > 0) {
+    log.info(
+      `   📄 ${boardsRead} of ${fromBoards.length} description(s) read from boards, ` +
+        `${pagesRead} of ${fromPages.length} from pages.`,
+    );
+  }
+  return { fetched: boardsRead + pagesRead, failed };
 }
 
 export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<GlobalScanStats> {
@@ -235,31 +334,16 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
       log.warn(`⚠️  Reading descriptions from the boards' lists failed: ${(err as Error).message}`);
     }
     try {
-      const toFetch = await getPostingsNeedingJD(
-        opts.jdLimit ?? 300,
-        new Date(Date.now() - PAGE_RETRY_MS),
+      const read = await readDescriptions(
+        await getPostingsNeedingJD(new Date(Date.now() - PAGE_RETRY_MS)),
+        {
+          boards: opts.jdBoardLimit ?? 1000,
+          pages: opts.jdLimit ?? 100,
+          pagesAtOnce: opts.jdConcurrency ?? 6,
+        },
       );
-      if (toFetch.length) {
-        const jdConcurrency = opts.jdConcurrency ?? 6;
-        const browser = await launchBrowser();
-        try {
-          await mapLimit(toFetch, jdConcurrency, async (posting) => {
-            // From the posting's board when it gives the text, else from the job's page.
-            const jd = await readJobDescription(browser, posting);
-            // Cache only real job text — never a sign-in wall or bot check.
-            if (checkJdReadable(jd).ok) {
-              await setPostingJD(posting.url, jd);
-              jdFetched += 1;
-            } else {
-              // To the back of the queue, so the next run tries others first.
-              await markPostingJDTried(posting.url);
-              jdFailed += 1;
-            }
-          });
-        } finally {
-          await browser.close();
-        }
-      }
+      jdFetched += read.fetched;
+      jdFailed += read.failed;
     } catch (err) {
       log.warn(`⚠️  JD prefetch pass failed: ${(err as Error).message}`);
     }

@@ -169,13 +169,12 @@ export async function postingCorpusStatus(): Promise<{ active: number; lastSeenA
 
 /**
  * Active postings still missing a cached JD: the ones never tried first, oldest-discovered first,
- * then the ones tried, the longest ago first (`markPostingJDTried`). So a capped prefetch pass
- * works through the backlog across runs, and a page that can't be read goes to the back of the
- * queue instead of holding its place in every run. All of them when no limit is given;
- * with `triedBefore`, without the ones tried since then.
+ * then the ones tried, the longest ago first (`markPostingJDTried`). So a scan that reads the first
+ * few works through the backlog across runs, and a page that can't be read goes to the back of the
+ * queue instead of holding its place in every run. With `triedBefore`, without the ones tried since
+ * then.
  */
 export async function getPostingsNeedingJD(
-  limit?: number,
   triedBefore?: Date,
 ): Promise<{ url: string; source: string }[]> {
   return db.posting.findMany({
@@ -187,7 +186,6 @@ export async function getPostingsNeedingJD(
       }),
     },
     orderBy: [{ jdFetchedAt: { sort: "asc", nulls: "first" } }, { firstSeenAt: "asc" }],
-    take: limit,
     select: { url: true, source: true },
   });
 }

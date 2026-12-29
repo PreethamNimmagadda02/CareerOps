@@ -152,6 +152,14 @@ const SECTIONS = [
   "companyDescription",
 ];
 
+/** Where SmartRecruiters gives one job, or null when `jobUrl` isn't a job on the board `source`. */
+export function smartRecruitersJobApiUrl(source: string, jobUrl: string): string | null {
+  const board = BOARD_API.exec(source)?.[1];
+  const link = JOB_LINK.exec(jobUrl);
+  if (board === undefined || link === null || link[1] !== board) return null;
+  return `${source}/${link[2]}`;
+}
+
 /**
  * One job's description from SmartRecruiters: title, place, then text. It is one small request,
  * where the job's page has to be opened in a browser.
@@ -163,10 +171,9 @@ export async function fetchSmartRecruitersDescription(
   source: string,
   jobUrl: string,
 ): Promise<string | null> {
-  const board = BOARD_API.exec(source)?.[1];
-  const link = JOB_LINK.exec(jobUrl);
-  if (board === undefined || link === null || link[1] !== board) return null;
-  const job = rec(await fetchJson(`${source}/${link[2]}`));
+  const apiUrl = smartRecruitersJobApiUrl(source, jobUrl);
+  if (apiUrl === null) return null;
+  const job = rec(await fetchJson(apiUrl));
   const sections = rec(rec(job.jobAd).sections);
   const text = SECTIONS.flatMap((name) => {
     const section = rec(sections[name]);

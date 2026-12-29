@@ -121,6 +121,15 @@ it("doesn't queue after a capped test scan", async () => {
   expect(m.enqueueBackgroundRefresh).not.toHaveBeenCalled();
 });
 
+it("reads 1,000 descriptions from boards and 100 from pages, unless told otherwise", async () => {
+  await runCli(load, [], m.closeDb);
+  await runCli(load, ["--jd-board-limit", "20", "--jd-limit", "5"], m.closeDb);
+  expect(m.runGlobalScan.mock.calls.map(([o]) => [o.jdBoardLimit, o.jdLimit])).toEqual([
+    [1000, 100],
+    [20, 5],
+  ]);
+});
+
 it("still queues when only the JD fetch is limited", async () => {
   await runCli(load, ["--jd-limit", "5"], m.closeDb);
   expect(m.enqueueBackgroundRefresh).toHaveBeenCalledTimes(1);

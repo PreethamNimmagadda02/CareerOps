@@ -11,6 +11,7 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
 
 import {
   boardDescription,
+  boardGivesDescription,
   readJobDescription,
   readListedDescriptions,
 } from "../src/lib/job-description.js";
@@ -95,6 +96,34 @@ describe("boardDescription", () => {
     expect(await boardDescription({ url: LINK, source: BOARD })).toBeNull();
     routeFetch({ [JOB_API]: { body: "<html>not json</html>" } });
     expect(await boardDescription({ url: LINK, source: BOARD })).toBeNull();
+  });
+});
+
+describe("boardGivesDescription", () => {
+  const SMART = "https://api.smartrecruiters.com/v1/companies/Acme/postings";
+  const WORKDAY = "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers/jobs";
+
+  it.each([
+    [BOARD, LINK],
+    [SMART, "https://jobs.smartrecruiters.com/Acme/7440"],
+    [WORKDAY, "https://acme.wd3.myworkdayjobs.com/Careers/job/Berlin/Engineer_JR1"],
+  ])("is true for a job on %s", (source, url) => {
+    expect(boardGivesDescription({ url, source })).toBe(true);
+  });
+
+  it.each([
+    ["a careers page", "https://www.acme.test/careers", LINK],
+    [
+      "a board that isn't asked",
+      "https://api.lever.co/v0/postings/acme",
+      "https://jobs.lever.co/acme/1",
+    ],
+    ["another company's job", SMART, "https://jobs.smartrecruiters.com/Other/7440"],
+    ["a job off the board", WORKDAY, "https://www.acme.test/jobs/1"],
+    ["no board", "", LINK],
+    ["a job added by hand", undefined, LINK],
+  ])("is false for %s", (_what, source, url) => {
+    expect(boardGivesDescription({ url, source })).toBe(false);
   });
 });
 
