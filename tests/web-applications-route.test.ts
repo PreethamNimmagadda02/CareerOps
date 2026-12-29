@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres or DynamoDB: the alert library and the tracker are stand-ins.
+// Nothing here reaches Postgres: the alert library and the tracker are stand-ins.
 vi.mock("../src/lib/alerts.js", () => ({
   touchLastActive: vi.fn(),
 }));

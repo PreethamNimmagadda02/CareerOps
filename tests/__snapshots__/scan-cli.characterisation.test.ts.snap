@@ -36,18 +36,6 @@ exports[`matches, adds and prunes with --compact 1`] = `
     {
       "data": [
         {
-          "company": "Acme",
-          "date": "2026-12-22",
-          "location": "Remote, US",
-          "pdf": "❌",
-          "reportName": "",
-          "role": "Backend Engineer",
-          "score": "N/A",
-          "status": "Evaluated",
-          "url": "https://jobs.test/acme/backend-engineer",
-          "userId": "u1",
-        },
-        {
           "company": "Globex",
           "date": "2026-12-22",
           "location": "Remote, US",
@@ -113,8 +101,6 @@ exports[`matches, adds and prunes with --compact 3`] = `
   "   📊 Progress: 6/6 postings scanned",
   "📊 6 postings → 3 relevant, 2 high-signal (skipped: 1 non-eng, 1 location, 1 dup)",
   "➕ Added 1 new shortlisted job(s) to Postgres:",
-  "   Acme — Backend Engineer",
-  "   🔗 https://jobs.test/acme/backend-engineer",
   "   Globex — Platform Engineer",
   "   🔗 https://jobs.test/globex/platform-engineer",
   "🗑️  Pruned 1 application(s) whose postings are no longer active.",
@@ -131,6 +117,64 @@ exports[`matches, adds and prunes with --compact 3`] = `
 
 exports[`matches, adds and prunes with --compact 4`] = `
 [
+  [
+    {
+      "orderBy": [
+        {
+          "createdAt": "asc",
+        },
+        {
+          "id": "asc",
+        },
+      ],
+      "select": {
+        "company": true,
+        "id": true,
+        "location": true,
+        "manual": true,
+        "otherPlaces": true,
+        "role": true,
+        "scoreNumeric": true,
+        "status": true,
+        "url": true,
+      },
+      "where": {
+        "url": {
+          "not": null,
+        },
+        "userId": "u1",
+      },
+    },
+  ],
+  [
+    {
+      "select": {
+        "id": true,
+      },
+      "where": {
+        "appliedAt": null,
+        "events": {
+          "none": {},
+        },
+        "jdText": null,
+        "manual": false,
+        "notes": null,
+        "status": {
+          "notIn": [
+            "Applied",
+            "Responded",
+            "Interview",
+            "Offer",
+            "Rejected",
+          ],
+        },
+        "tailoredResume": {
+          "is": null,
+        },
+        "userId": "u1",
+      },
+    },
+  ],
   [
     {
       "select": {
@@ -166,6 +210,25 @@ exports[`matches, adds and prunes with --compact 4`] = `
 
 exports[`matches, adds and prunes with --compact 5`] = `
 [
+  [
+    {
+      "select": {
+        "company": true,
+        "location": true,
+        "title": true,
+        "url": true,
+      },
+      "where": {
+        "active": true,
+        "url": {
+          "in": [
+            "https://jobs.test/acme/retired-role",
+            null,
+          ],
+        },
+      },
+    },
+  ],
   [
     {
       "select": {

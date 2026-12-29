@@ -8,7 +8,7 @@
  * `enqueueBackgroundRefresh` reads every user and `claimNextJob` claims any
  * queued job, so on a shared database it would queue refreshes for real users,
  * and a worker would score them with real AI calls. So the suite skips unless
- * the database's name ends in `_test`; `beforeAll` removes the Redis and ECS
+ * the database's name ends in `_test`; `beforeAll` removes the ECS
  * settings before anything is queued, and refuses to run if any user outside
  * this file could be queued.
  *
@@ -164,9 +164,9 @@ describe.skipIf(!ISOLATED)("in-app alerts (live Postgres)", () => {
     await makeUser({ onboardedAt: onboarded, lastActiveAt: before(14 * DAY + 1) }); // idle
     await makeUser({ onboardedAt: onboarded, lastActiveAt: null }); // never active
     const queued = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR) });
-    await makeJob(queued.id, "scan", "Queued", before(5 * MINUTE));
+    await makeJob(queued.id, "scan:fallback", "Queued", before(5 * MINUTE));
     const running = await makeUser({ onboardedAt: onboarded, lastActiveAt: before(HOUR) });
-    await makeJob(running.id, "evaluate", "Running", before(5 * MINUTE));
+    await makeJob(running.id, "evaluate:all", "Running", before(5 * MINUTE));
 
     // lastActiveAt null, so the enqueue leaves them out and the hourly bump writes at once.
     U = await makeUser({ onboardedAt: before(10 * DAY), lastActiveAt: null });
@@ -313,7 +313,7 @@ describe.skipIf(!ISOLATED)("in-app alerts (live Postgres)", () => {
     await db.job.deleteMany({ where: { userId: { in: testUserIds } } }); // drop earlier tests' jobs
     expect(await db.job.count({ where: { status: "Queued" } })).toBe(0); // isolated DB only
     await makeJob(U.id, "refresh", "Queued", before(MINUTE));
-    await makeJob(ok.id, "scan", "Queued", NOW);
-    expect(await claimNextJob()).toMatchObject({ userId: ok.id, command: "scan" });
+    await makeJob(ok.id, "scan:fallback", "Queued", NOW);
+    expect(await claimNextJob()).toMatchObject({ userId: ok.id, command: "scan:fallback" });
   });
 });

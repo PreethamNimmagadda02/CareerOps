@@ -8,6 +8,7 @@ const app = (fields: object) => ({
   location: null,
   notes: null,
   status: "Evaluated",
+  otherPlaces: [],
   ...fields,
 });
 
@@ -22,6 +23,15 @@ describe("searchFilter", () => {
     expect(searchFilter("strasse")(app({ company: "Straße 7 GmbH" }))).toBe(true);
     expect(searchFilter("lodz")(app({ location: "Łódź" }))).toBe(true);
     expect(searchFilter("東京")(app({ location: "東京都" }))).toBe(true);
+  });
+
+  it("finds a job by the other places it is open in", () => {
+    const one = app({
+      location: "Remote",
+      otherPlaces: [{ url: "https://jobs.test/1", place: "Kraków, Poland" }],
+    });
+    expect(searchFilter("krakow")(one)).toBe(true);
+    expect(searchFilter("jobs.test")(one)).toBe(false);
   });
 
   it("looks in the company, role, location, notes and status", () => {

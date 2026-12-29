@@ -7,6 +7,7 @@ import { signOut } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { canConfirmDelete, deleteMyAccount, downloadMyData } from "@/lib/your-data";
+import { BRAND } from "../../src/lib/brand";
 
 /** Where signing out lands after a delete: the login page then says the account is deleted. */
 const DELETED_CALLBACK = "/login?deleted=1";
@@ -33,7 +34,7 @@ function signOutAfterDelete() {
 }
 
 /**
- * The profile's "Your data" tab: download everything CareerOps keeps, or delete the account.
+ * The profile's "Your data" tab: download everything the product keeps, or delete the account.
  *
  * Busy buttons are `aria-disabled`, not `disabled`, so the focused button keeps focus while a
  * request runs (a delete can wait up to ~15 s for a run to stop) and its error can be retried
@@ -112,7 +113,7 @@ export function YourData() {
       <div className="space-y-1">
         <h2 className="h-section">Your data</h2>
         <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-          Download a copy of everything CareerOps keeps about you, or delete your account.{" "}
+          Download a copy of everything {BRAND.name} keeps about you, or delete your account.{" "}
           <Link
             href="/privacy"
             className="font-medium underline transition-colors duration-150 hover:text-foreground"

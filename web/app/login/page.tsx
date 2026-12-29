@@ -31,7 +31,7 @@ export default async function LoginPage({
   return (
     <>
       <main className="relative min-h-dvh overflow-hidden">
-        {/* The logo's radar rings, centred behind the product preview. */}
+        {/* Radar rings, centred behind the product preview. */}
         <div
           aria-hidden="true"
           className="bg-rings pointer-events-none absolute inset-0"
@@ -40,7 +40,7 @@ export default async function LoginPage({
 
         <div className="relative mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 sm:px-8">
           <header className="enter flex h-16 items-center justify-between" style={order(0)}>
-            <Wordmark subtitle={BRAND.tagline} />
+            <Wordmark subtitle={BRAND.tagline} animated />
             <ThemeToggle />
           </header>
 
@@ -56,7 +56,7 @@ export default async function LoginPage({
                 </p>
               )}
               <h1
-                className="enter max-w-[15ch] font-display text-[2.5rem] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-[3.5rem]"
+                className="enter h-display max-w-[15ch]"
                 style={order(1)}
               >
                 Your next role, <span className="brand-text">hunted and evaluated</span> for you.
@@ -65,7 +65,7 @@ export default async function LoginPage({
                 className="enter mt-5 max-w-[52ch] text-base leading-relaxed text-muted-foreground"
                 style={order(2)}
               >
-                Upload your CV once. CareerOps scans the boards, grades every role against your
+                Upload your CV once. {BRAND.name} scans the boards, grades every role against your
                 experience, and tracks each application, so you only spend time on the jobs worth
                 having.
               </p>

@@ -1,13 +1,12 @@
 /**
- * Account export and delete against real Postgres, DynamoDB and MinIO. The unit tests check each
- * step against mocks; this runs them through the PrismaPg adapter, the DynamoDB client and the S3
- * client: what the export leaves out (sign-in tokens, job logs, another user's rows), the cascade
+ * Account export and delete against real Postgres and MinIO. The unit tests check each step against
+ * mocks; this runs them through the PrismaPg adapter and the S3 client: what the export leaves out (sign-in tokens, job logs, another user's rows), the cascade
  * from the `User` row, the deletion of every object version in the three folders, a user whose id
  * starts with another's, and the "busy" answer while a worker is still checked in.
  *
  * Run it only against an isolated database, with no worker pointed at it: it queues and runs jobs
  * for its users. So the suite skips unless the database's name ends in `_test`, and `beforeAll`
- * removes the Redis and ECS settings before anything is queued. Its users are
+ * removes the ECS settings before anything is queued. Its users are
  * `e2e-account-<uuid>` (and the first one's id plus an `x`); `afterAll` deletes whatever is left of
  * them, the shared rows it made and its stored files.
  *
@@ -24,15 +23,7 @@ import { deleteAccount, exportAccount } from "../../src/lib/account.js";
 import { getCV, putCV } from "../../src/lib/cv-store.js";
 import { db } from "../../src/lib/db.js";
 import { getProfile, putProfile } from "../../src/lib/profile-store.js";
-import {
-  BUCKET,
-  deleteCVItem,
-  deleteProfileItem,
-  rawS3,
-  s3Delete,
-  s3Exists,
-  s3Put,
-} from "./setup/clients.js";
+import { BUCKET, rawS3, s3Delete, s3Exists, s3Put } from "./setup/clients.js";
 import { e2eUserId, makeCV, makeProfile } from "./setup/fixtures.js";
 import { isolatedDatabase, removeWorkerEnv } from "./setup/isolated-db.js";
 
@@ -89,7 +80,7 @@ async function purgeStoredVersions(ids: string[]): Promise<void> {
   }
 }
 
-describe.skipIf(!ISOLATED)("account export and delete (live Postgres, DynamoDB and MinIO)", () => {
+describe.skipIf(!ISOLATED)("account export and delete (live Postgres and MinIO)", () => {
   beforeAll(async () => {
     restoreWorkerEnv = removeWorkerEnv();
 
@@ -165,12 +156,17 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres, DynamoDB a
 
     // A's jobs: one waiting, and one whose worker crashed 5 minutes ago.
     await db.job.create({
-      data: { userId: A, command: "scan", status: "Queued", log: "queued: e2e-account log line" },
+      data: {
+        userId: A,
+        command: "scan:fallback",
+        status: "Queued",
+        log: "queued: e2e-account log line",
+      },
     });
     await db.job.create({
       data: {
         userId: A,
-        command: "scan",
+        command: "scan:fallback",
         status: "Running",
         attempts: 1,
         startedAt: new Date(Date.now() - 10 * 60_000),
@@ -182,7 +178,7 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres, DynamoDB a
     await db.job.create({
       data: {
         userId: C,
-        command: "scan",
+        command: "scan:fallback",
         status: "Running",
         attempts: 1,
         startedAt: new Date(),
@@ -200,10 +196,6 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres, DynamoDB a
     await db.employerSponsorship.deleteMany({ where: { employerKey: SPONSOR_KEY } });
     await s3Delete(...[...fileKeys.values()].flat());
     await purgeStoredVersions(USERS);
-    for (const id of USERS) {
-      await deleteCVItem(id);
-      await deleteProfileItem(id);
-    }
     await db.$disconnect();
     restoreWorkerEnv();
   });
@@ -233,6 +225,7 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres, DynamoDB a
     expect(await db.applicationEvent.count(mine)).toBe(0);
     expect(await db.tailoredResume.count(mine)).toBe(0);
     expect(await db.job.count(mine)).toBe(0);
+    // by cascade: nothing deletes these two on their own
     expect(await getProfile(A)).toBeNull();
     expect(await getCV(A)).toBeNull();
     for (const key of fileKeys.get(A)!) expect(await s3Exists(key)).toBe(false);

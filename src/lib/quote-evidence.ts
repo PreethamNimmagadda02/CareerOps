@@ -1,30 +1,11 @@
 /**
  * What a quote from a job posting proves: whether it is in the posting at all, whether it refuses
- * to sponsor visas, and whether it is in a language other than English. `eligibility.ts` uses it
- * before it believes a fact.
+ * to sponsor visas. `eligibility.ts` uses it before it believes a fact.
  */
 import { countryFromName } from "./geo/countries.js";
-import { escapeRegExp, foldText, unicodeWordPattern } from "./geo/fold.js";
-import {
-  ENGLISH_SENTENCE_WORDS,
-  EXCEPTION_WORDS,
-  OTHER_LANGUAGE_WORDS,
-  SPONSORSHIP_REFUSAL_WORDS,
-  type SponsorshipRefusalWords,
-} from "./world-words.js";
+import { fold, usesOtherLanguageWords } from "./text-language.js";
 
 // --- finding a quote --------------------------------------------------------
-
-/** Quote-insensitive folding: Unicode form, quote and dash variants, invisible marks, case. */
-export function fold(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/[‘’‚‛′`´]/g, "'")
-    .replace(/[“”„‟″«»]/g, '"')
-    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-")
-    .replace(/[\u200B-\u200D\uFEFF\u00AD*]/g, "")
-    .toLowerCase();
-}
 
 /** `fold`, then one space around every dash and one space between words. */
 function withPlainSpaces(text: string): string {
@@ -98,7 +79,7 @@ export function quoteFound(quote: string, source: string): boolean {
   return foundIn(quote, normaliseForQuote(source));
 }
 
-// --- refusing to sponsor, in English ----------------------------------------
+// --- refusing to sponsor -----------------------------------------------------
 
 /**
  * What a quote must be about to count as evidence for `SPONSORSHIP: NO`. Each
@@ -211,126 +192,17 @@ function isForeignCue(evidence: string): boolean {
 const FOREIGN_NO =
   /[\w.+-]{1,64}@[\w.-]{1,255}|\b(?:https?:\/\/|www\.)\S{1,255}|\bno\s+(?:hay|te|se|lo|me|nos|le|les|[a-z]{3,20}[aei]mos|brasil|canadá|méxico|reino)(?![\p{L}\p{N}])/gu;
 
-function refusesInEnglish(quote: string): boolean {
-  const evidence = quote.replace(FOREIGN_NO, " ");
+/**
+ * True when the quote says, in English, that the employer won't sponsor a visa. An offer never
+ * does, nor does a refusal of something else, such as relocation. A refusal in another language
+ * isn't read: the job then says "check".
+ */
+export function refusesSponsorship(quote: string): boolean {
+  const evidence = fold(quote).replace(FOREIGN_NO, " ");
   if (!SPONSORSHIP_TOPIC.test(evidence) || !RESTRICTIVE_CUE.test(evidence)) return false;
   if (EQUAL_OPPORTUNITY.test(evidence) && !NAMES_SPONSORSHIP.test(evidence)) return false;
   if (WORK_AUTHORIZATION_WORDING.test(evidence) && !BEYOND_WORK_AUTHORIZATION.test(evidence)) {
     return false;
   }
   return !isForeignCue(evidence) && !offersBesideRefusal(evidence);
-}
-
-// --- refusing to sponsor, in other languages --------------------------------
-
-/** The most small words in a row in a refusal. */
-const MAX_SMALL_WORDS = 8;
-/** Where a sentence begins: at the start of the quote, or after another sentence or a bullet. */
-const SENTENCE_START = "(?:^|[.!?;。•·|])[\\s\"'(*-]{0,4}";
-/** Where one ends. A question mark isn't here ("Kein Visa-Sponsoring?"), nor is a comma. */
-const SENTENCE_END = " ?(?:$|[.!;。•·|)\"']| - )";
-
-let refusalPatterns: readonly RegExp[] | undefined;
-let exceptionPattern: RegExp | undefined;
-
-/**
- * The refusals of one language: a whole sentence made of a refusal, in two halves, and small words.
- * Any other word may turn it into an offer or a request ("无法提供工作签证者请勿投递" turns away
- * applicants without a visa), so then it is none. Every repeat is bounded, so matching is linear.
- */
-function refusalPattern(words: SponsorshipRefusalWords): RegExp {
-  const { gap, support, refusedBefore, refusedAfter, refusesToSponsor, visas, no, small } = words;
-  const smallWord = `(?:${longestFirst(small).map(escapeRegExp).join("|")})`;
-  const smallWords = (before: string, after: string): string =>
-    `(?:${before}${smallWord}${after}){0,${MAX_SMALL_WORDS}}`;
-  const links = `${smallWords(gap, "")}${gap}`;
-  const anyOf = (list: readonly string[]): string => {
-    const written = longestFirst(list).map((entry) =>
-      entry
-        .split(" * ")
-        .map((part) =>
-          part
-            .split(" ")
-            .map(escapeRegExp)
-            .join(gap === " ?" ? " ?" : " "),
-        )
-        .join(links),
-    );
-    return `(?:${written.join("|")})`;
-  };
-  const joined = (first: readonly string[], second: readonly string[]): string[] =>
-    first.length === 0 || second.length === 0 ? [] : [`${anyOf(first)}${links}${anyOf(second)}`];
-  const refusals = [
-    ...joined(refusedBefore, support),
-    ...joined(refusesToSponsor, visas),
-    ...joined(support, refusedAfter),
-    `${anyOf(support)} ?[:-] ?${anyOf([...refusedAfter, ...no])}`,
-  ];
-  const and =
-    words.and.length === 0 ? "" : `|${gap}${anyOf(words.and)}${gap === " " ? "(?= )" : ""}`;
-  // "Actualmente, no ofrecemos …": a comma or space may follow a small word at the start.
-  const opening = smallWords("", gap === " " ? ",? " : "[,、]? ?");
-  return new RegExp(
-    `${SENTENCE_START}${opening}(?:${refusals.join("|")})${smallWords(gap, "")}(?=${SENTENCE_END}${and})`,
-    "u",
-  );
-}
-
-function longestFirst(words: readonly string[]): string[] {
-  return [...words].sort((a, b) => b.length - a.length);
-}
-
-function refusesInAnotherLanguage(quote: string): boolean {
-  const text = foldText(joinBrokenWords(quote));
-  exceptionPattern ??= unicodeWordPattern(EXCEPTION_WORDS);
-  if (exceptionPattern.test(text)) return false;
-  refusalPatterns ??= SPONSORSHIP_REFUSAL_WORDS.map(refusalPattern);
-  return refusalPatterns.some((pattern) => pattern.test(text));
-}
-
-/**
- * True when the quote says the employer won't sponsor a visa. An offer never does, nor does a
- * refusal of something else, such as relocation.
- */
-export function refusesSponsorship(quote: string): boolean {
-  return refusesInEnglish(fold(quote)) || refusesInAnotherLanguage(quote);
-}
-
-// --- the language of a quote ------------------------------------------------
-
-const LETTER = /\p{L}/gu;
-const LATIN_LETTER = /\p{scx=Latin}/gu;
-const WORD = /[\p{L}\p{M}\p{N}]+/gu;
-/**
- * An accent inside a word that isn't a name. Names keep theirs in English ("San José", "Nestlé"),
- * and so do a few words.
- */
-const ACCENTED_WORD =
-  /(?<![\p{L}\p{N}])(?!(?:résumés?|cafés?|naïve)(?![\p{L}\p{N}]))[a-z]*(?=[^a-z])\p{Ll}/u;
-
-/** Most of the letters aren't Latin, or there is a word of another language and none of English. */
-function usesOtherLanguageWords(quote: string): boolean {
-  const letters = quote.match(LETTER) ?? [];
-  const latin = quote.match(LATIN_LETTER) ?? [];
-  if (letters.length - latin.length > latin.length) return true;
-  const words = foldText(quote).match(WORD) ?? [];
-  return !hasEnglishWords(quote) && words.some((word) => OTHER_LANGUAGE_WORDS.includes(word));
-}
-
-/**
- * True when the quote holds a word only English sentences use ("must", "with", "only"). Accents are
- * kept, so French "expérience" isn't English "experience".
- */
-export function hasEnglishWords(quote: string): boolean {
-  const words = fold(quote).match(WORD) ?? [];
-  return words.some((word) => ENGLISH_SENTENCE_WORDS.includes(word));
-}
-
-/**
- * True when the quote shows it isn't English: it uses another language's words, or accents on
- * words that aren't names, and none of English's.
- */
-export function isInAnotherLanguage(quote: string): boolean {
-  if (usesOtherLanguageWords(quote)) return true;
-  return ACCENTED_WORD.test(quote.normalize("NFC")) && !hasEnglishWords(quote);
 }

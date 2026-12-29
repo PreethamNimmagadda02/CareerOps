@@ -6,7 +6,7 @@ This document explains how CareerOps is structured, how data flows through the s
 
 ![CareerOps production architecture: web app, worker and shared scanner on AWS, joined by a Postgres run queue](../../docs/architecture-diagram.svg)
 
-Arrows run from the caller to what it calls; teal marks the run queue. Drawn from `docker-compose.yml`, `deploy/terraform/`, `src/worker/` and `src/lib/`. Locally, MinIO stands in for S3, DynamoDB Local for DynamoDB, and Redis wakes the worker.
+Arrows run from the caller to what it calls; teal marks the run queue. Drawn from `docker-compose.yml`, `deploy/terraform/`, `src/worker/` and `src/lib/`. Locally, MinIO stands in for S3.
 
 The web app and the CLIs share the modules in `src/lib/`. The worker (`src/worker/index.ts`) runs each queued job by starting a CLI from `src/cli/`.
 
@@ -30,7 +30,7 @@ Postgres Job (one `refresh` per active user)
 ### 2. Match (one user)
 
 ```
-Postgres Posting (open) + job preferences from the DynamoDB profile
+Postgres Posting (open) + job preferences from the user's profile
     ↓
 user-match.ts → matching.ts (title, location, seniority), dedupe by URL
     ↓
@@ -44,7 +44,7 @@ Postgres Application (no score yet)
     ↓
 Job description: pasted text, else Posting cache, else fetchJD in a browser
     ↓
-buildPrompt (prompt.ts + CV/profile from DynamoDB) → callLLM (NVIDIA or Zen)
+buildPrompt (prompt.ts + CV/profile from Postgres) → callLLM (NVIDIA or Zen)
     ↓
 parseEvaluation (score, verdict, sections) + parseEligibility
     ↓
@@ -58,7 +58,7 @@ Postgres Application (all statuses)
     ↓
 tracker.ts (read, update, create)
     ↓
-UI (web dashboard or CLI `tracker -- list`)
+Web dashboard
     ↓
 Status changes → Postgres (dashboard changes also add an ApplicationEvent)
 ```
@@ -79,11 +79,8 @@ Entry points that orchestrate library functions. Each is a thin wrapper around p
 | `refresh.ts` | Match, then score, in the background | As `scan` and `evaluate` | As `scan` and `evaluate` |
 | `tailor.ts` | Draft a tailored résumé | Application, CV, report | Postgres (TailoredResume) |
 | `render-cv.ts` | Make an approved résumé's PDF | TailoredResume, CV | PDF in S3/MinIO |
-| `tracker.ts` | List, add, update and save applications | Postgres, CLI args | Table or JSON, Postgres, report |
 | `portals.ts` | Manage scan targets | CLI args, JSON file | Postgres (Portal) |
-| `pdf.ts` | Render any HTML CV | HTML file | PDF file |
 | `sponsors-import.ts` | Load visa-sponsor lists | CSV or TSV files | Postgres (EmployerSponsorship) |
-| `outcomes.ts` | Read stored application outcomes | Postgres (ApplicationEvent) | Console |
 
 ### Libraries (`src/lib/`)
 
@@ -112,9 +109,9 @@ Pure, testable building blocks. Each module has a single responsibility.
 | `jobs.ts` | Run queue | `enqueueJob()`, `claimNextJob()`, `reclaimStaleJobs()` |
 | `worker-scaling.ts` | Start and stop the worker on ECS | `ensureWorkerRunning()`, `scaleToZeroIfDrained()` |
 | `minio.ts` | S3 or MinIO storage | `uploadReport()`, `downloadReport()`, `uploadCvPdf()` |
-| `dynamo.ts` | DynamoDB client | Exports initialized DynamoDB DocumentClient |
-| `cv-store.ts` | CV storage (DynamoDB) | `getCV()`, `putCV()` |
-| `profile-store.ts` | Profile storage (DynamoDB) | `getProfile()`, `putProfile()` |
+| `user-json.ts` | One JSON record per user | `saveUserJson()`: atomic replace or merge |
+| `cv-store.ts` | CV storage (Postgres) | `getCV()`, `putCV()` |
+| `profile-store.ts` | Profile storage (Postgres) | `getProfile()`, `putProfile()` |
 | `owner.ts` | User resolution | `resolveOwnerUserId()` |
 | `portals-db.ts` | Scan targets | `loadPortals()`, `importPortals()` |
 
@@ -123,8 +120,7 @@ Pure, testable building blocks. Each module has a single responsibility.
 | File | Purpose |
 |------|---------|
 | `args.ts` | CLI argument parsing |
-| `concurrency.ts` | Parallel execution: `mapLimit()`, semaphores |
-| `env.ts` | Environment variable loading |
+| `concurrency.ts` | Parallel execution: `mapLimit()` |
 | `logger.ts` | Leveled logging (debug, info, warn, error) |
 | `text.ts` | String utilities (slugify, dedup, normalize URLs) |
 | `paths.ts` | Project path resolution |
@@ -155,7 +151,7 @@ Next.js app with App Router, server components, and shadcn/ui components.
 | `/api/alerts`, `/api/alerts/seen` | GET, POST | New matches, and marking them seen |
 | `/api/onboarding` | GET, POST | First-time setup |
 | `/api/account/export`, `/api/account/delete` | GET, POST | Export or delete the account |
-| `/api/locations`, `/api/job-titles` | GET | Suggestions while typing |
+| `/api/options` | GET | Suggestions while typing |
 | `/api/healthz` | GET | Health check |
 
 #### Components
@@ -226,7 +222,7 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
 1. npm run evaluate [--limit N] [--provider X] [--model Y]
 2. Load owner user (CAREER_OPS_USER_EMAIL)
 3. Fetch applications without a score from Postgres
-4. Load CV + profile from DynamoDB
+4. Load CV + profile from Postgres
 5. For each app:
    a. Get the JD: pasted text, else the Posting cache, else the page (Playwright)
    b. Build evaluation prompt (src/lib/prompt.ts)
@@ -254,12 +250,13 @@ Evaluation reports, uploaded résumés and tailored PDFs are stored in S3 (MinIO
 - Cost-effective storage (S3 is cheaper than Postgres for large text blobs)
 - Postgres just stores the reference (reportName, reportUrl)
 
-### 3. **DynamoDB for Candidate Context**
+### 3. **Postgres for Candidate Context**
 
-CV and profile data live in DynamoDB, not Postgres. This allows:
-- Flexibility (JSON-like schema, easy schema evolution)
-- Quick iteration (no schema migrations for candidate data)
-- Future multi-region scaling (DynamoDB Global Tables)
+Each user's profile and CV is one JSON record in Postgres (`UserProfile`, `UserCv`). This allows:
+
+- Flexibility (a new field needs no migration)
+- Safe edits (`user-json.ts` merges a change in one atomic statement)
+- One database to back up, and one delete to remove a user
 
 ### 4. **Library-First Architecture**
 
@@ -281,7 +278,7 @@ Prisma generates TypeScript types from the schema. This enables:
 
 ### Local Development
 
-`docker compose up` starts the web app, worker, scan scheduler, Postgres, MinIO, DynamoDB Local and Redis. The web app is on `localhost:3000`.
+`docker compose up` starts the web app, worker, scan scheduler, Postgres and MinIO. The web app is on `localhost:3000`.
 
 ### Production (AWS)
 
@@ -291,7 +288,7 @@ Defined in `deploy/terraform/`, and shown in the diagram at the top of this page
 - **Web app:** one Fargate task
 - **Worker:** Fargate Spot, started when a run is queued and stopped after 10 idle minutes
 - **Shared scanner:** a one-off Fargate task that EventBridge starts every six hours
-- **Data:** RDS Postgres 16, S3 and DynamoDB
+- **Data:** RDS Postgres 16 and S3
 
 A push to `main` builds the image, runs migrations and restarts the services (`.github/workflows/deploy.yml`). See [the AWS guide](../../deploy/AWS_DEPLOY.md).
 
@@ -332,7 +329,7 @@ A push to `main` builds the image, runs migrations and restarts the services (`.
 | Layer | Tool | Coverage |
 |-------|------|----------|
 | Libraries | Vitest | ~80% (unit tests in `/tests/*.test.ts`) |
-| E2E | Vitest + fixtures | Integration with real Postgres/DynamoDB |
+| E2E | Vitest + fixtures | Integration with real Postgres and MinIO |
 | Web | Manual (no automated frontend tests yet) | Ad-hoc in dev |
 
 Run tests with `npm run test`, `npm run test:watch`, or `npm run test:e2e`.

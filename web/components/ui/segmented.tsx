@@ -88,12 +88,12 @@ export function Segmented<T extends string>({
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={cn("relative flex flex-wrap gap-0.5 rounded-xl bg-muted p-1", className)}
+      className={cn("relative flex flex-wrap gap-0.5 rounded-[0.6875rem] bg-muted p-[3px]", className)}
     >
       {marker && (
         <span
           aria-hidden="true"
-          className="absolute left-0 top-0 rounded-lg bg-card shadow-soft transition-[transform,width,height] duration-300 ease-out"
+          className="absolute left-0 top-0 rounded-sm bg-thumb shadow-thumb transition-[transform,width,height] duration-500 ease-spring"
           style={{
             transform: `translate(${marker.x}px, ${marker.y}px)`,
             width: marker.w,
@@ -113,13 +113,16 @@ export function Segmented<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.key)}
             className={cn(
-              "relative z-10 inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "relative z-10 inline-flex h-8 items-center gap-1.5 rounded-sm px-3 text-[0.8125rem] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {item.label}
             {item.count != null && (
-              <span className="num text-xs text-muted-foreground">{item.count}</span>
+              // Full ink on the marker, which is a lighter surface than the track in the dark.
+              <span className={cn("num text-xs", selected ? "text-foreground/80" : "text-muted-foreground")}>
+                {item.count}
+              </span>
             )}
           </button>
         );

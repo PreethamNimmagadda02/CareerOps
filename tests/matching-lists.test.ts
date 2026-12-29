@@ -16,6 +16,35 @@ function match(preferred: string[], job: string, eligible: string[] = []) {
   );
 }
 
+describe("another country's place of the same name", () => {
+  it.each([
+    [
+      ["london", "united kingdom"],
+      ["New London, CT", "London, KY, USA", "London, Ontario"],
+    ],
+    [
+      ["dublin", "ireland"],
+      ["Dublin, CA", "Dublin, OH", "US-CA-Dublin"],
+    ],
+    [["paris", "france"], ["Paris, TX"]],
+  ])("%j isn't %j", (preferred, jobs) => {
+    for (const job of jobs) expect(match(preferred, job).eligible, job).toBe(false);
+  });
+
+  it.each(["La Palma, CA", "Dublin, OH", "London, Ontario", "Paris, TX"])(
+    "still finds %s for a user who lists it with its state",
+    (place) => {
+      expect(match([place.toLowerCase()], place).preferred).toBe(true);
+    },
+  );
+
+  it("keeps the listed one, however it is written", () => {
+    for (const job of ["London", "GB-London", "Greater London, UK", "London / New York, NY"]) {
+      expect(match(["london", "united kingdom"], job).preferred, job).toBe(true);
+    }
+  });
+});
+
 describe("a country listed with one of its places", () => {
   it.each([
     [
@@ -76,6 +105,20 @@ describe("a country listed with one of its places", () => {
       ["Berlin", "München", "Hamburg"],
     ],
     [["nashik, in", "india"], ["Mumbai"]],
+    // Naming the country as well changes nothing: a board writes the same place both ways.
+    [
+      ["san jose", "california", "united states"],
+      ["New York, New York, United States", "New York, United States", "United States, Texas"],
+    ],
+    [
+      ["bengaluru", "karnataka", "india"],
+      ["Mumbai, India", "Pune, Maharashtra, India"],
+    ],
+    [
+      ["berlin", "germany"],
+      ["Munich, Germany", "Hamburg, Germany; Köln, Germany"],
+    ],
+    [["東京", "日本"], ["大阪, 日本"]],
   ])("%j doesn't take the rest of the country", (preferred, jobs) => {
     for (const job of jobs) {
       expect(match(preferred, job), job).toEqual({
@@ -93,17 +136,23 @@ describe("a country listed with one of its places", () => {
     ],
     [
       ["austin", "tx", "united states"],
-      ["New York, United States", "United States"],
+      ["Dallas, Texas, United States", "United States", "New York, NY • United States"],
     ],
     [
       ["berlin", "germany"],
-      ["Berlin", "Berlin, Deutschland", "Munich, Germany", "Germany"],
+      [
+        "Berlin",
+        "Berlin, Deutschland",
+        "Munich, Germany; Germany",
+        "Germany",
+        "Grünheide, Germany",
+      ],
     ],
     [
       ["東京", "日本"],
-      ["東京都", "Tokyo, Japan", "日本", "大阪, 日本"],
+      ["東京都", "Tokyo, Japan", "日本"],
     ],
-  ])("%j keeps the place, and text that says the country's name", (preferred, jobs) => {
+  ])("%j keeps the place, and the country without another place in it", (preferred, jobs) => {
     for (const job of jobs) expect(match(preferred, job).preferred, job).toBe(true);
   });
 

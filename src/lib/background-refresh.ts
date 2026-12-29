@@ -3,8 +3,9 @@
  * the shared scan.
  *   1. match the shared corpus against the user's preferences (new postings
  *      are added to their Applications), then
- *   2. score the newest unscored jobs, except ones marked Discarded, Rejected
- *      or SKIP, up to what is left of the day's cap.
+ *   2. score the unscored jobs that fit the CV best, the newest first among
+ *      equals, except ones marked Discarded, Rejected or SKIP, up to what is
+ *      left of the day's cap.
  *
  * Scoring is capped at BACKGROUND_SCORE_DAILY_CAP a day per user, counted from
  * the rows scored in the last 24 hours (a user's own runs count too). A user
@@ -16,7 +17,6 @@ import type { Prisma } from "@prisma/client";
 import { db } from "./db.js";
 import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
 import { latestActiveJobForUser } from "./jobs.js";
-import { notifyJobQueued } from "./job-signal.js";
 import { log } from "./logger.js";
 import { TARGETED_COMMANDS } from "./pipeline-commands.js";
 import { matchNewPostingsForUser } from "./user-match.js";
@@ -163,8 +163,7 @@ export async function enqueueBackgroundRefresh(now: Date): Promise<{ queued: num
   const { count } = await db.job.createMany({
     data: users.map((user) => ({ userId: user.id, command: "refresh" })),
   });
-  // Neither throws: a job that isn't noticed now is found by the worker's next poll.
-  await notifyJobQueued();
+  // Never throws: a job that isn't noticed now is found by the worker's next poll.
   await ensureWorkerRunning();
   return { queued: count };
 }

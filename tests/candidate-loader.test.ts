@@ -59,6 +59,17 @@ const profile: Profile = {
 
 beforeEach(() => vi.clearAllMocks());
 
+describe("profileToYaml for a profile filled in by hand", () => {
+  // The Job preferences form saves only `matching`: no `target_roles`.
+  it("gives the scoring AI the titles from Job preferences", () => {
+    const { target_roles: _none, ...byHand } = profile;
+    const matching = { include_titles: ["account executive"] } as Profile["matching"];
+    expect(profileToYaml({ ...byHand, matching } as Profile)).toContain(
+      '  primary:\n    - "account executive"',
+    );
+  });
+});
+
 describe("cvToMarkdown", () => {
   it("renders all sections with the candidate name heading", () => {
     const md = cvToMarkdown(cv, "Ada Lovelace");
@@ -280,6 +291,27 @@ describe("profileToYaml languages and work rights", () => {
     ]);
   });
 
+  // The box that filled that list is gone, so it may name a country the user can't work in.
+  it("gives the older list of countries only when it knows no better one", () => {
+    const listed = (visa: string) =>
+      profileToYaml({
+        ...withRights({ visa, country: "India" }),
+        matching: { ...profile.matching, eligible_locations: ["united states"] },
+      } as Profile);
+    expect(listed("Indian citizen")).not.toContain("united states");
+    expect(block(listed(""), "eligible_locations").slice(1)).toEqual([
+      "  eligible_locations:",
+      '    - "united states"',
+    ]);
+  });
+
+  it("says when only remote work will do", () => {
+    const yaml = (extra: object) =>
+      profileToYaml({ ...profile, matching: { ...profile.matching, ...extra } } as Profile);
+    expect(yaml({ remote_ok: true, remote_only: true })).toContain("  remote_only: true");
+    expect(yaml({ remote_ok: true })).not.toContain("remote_only");
+  });
+
   it("adds nothing when neither is known", () => {
     const before = profileToYaml(withRights({}));
     for (const nothing of [
@@ -328,18 +360,20 @@ describe("loadCandidateContext", () => {
   it("throws naming the CV when it is missing", async () => {
     getCVMock.mockResolvedValueOnce(null);
     getProfileMock.mockResolvedValueOnce(profile);
-    await expect(loadCandidateContext("user-1")).rejects.toThrow(/missing: CV/);
+    await expect(loadCandidateContext("user-1")).rejects.toThrow(/^No CV saved/);
   });
 
   it("throws naming the Profile when it is missing", async () => {
     getCVMock.mockResolvedValueOnce(cv);
     getProfileMock.mockResolvedValueOnce(null);
-    await expect(loadCandidateContext("user-1")).rejects.toThrow(/missing: Profile/);
+    await expect(loadCandidateContext("user-1")).rejects.toThrow(/^No Profile saved/);
   });
 
   it("throws naming both when neither record exists", async () => {
     getCVMock.mockResolvedValueOnce(null);
     getProfileMock.mockResolvedValueOnce(null);
-    await expect(loadCandidateContext("user-1")).rejects.toThrow(/missing: CV and Profile/);
+    await expect(loadCandidateContext("user-1")).rejects.toThrow(
+      /^No CV and Profile saved .*Profile page/,
+    );
   });
 });

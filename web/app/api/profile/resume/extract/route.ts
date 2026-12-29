@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { NextResponse } from "next/server";
 
 import { db } from "../../../../../../src/lib/db";
@@ -8,7 +10,8 @@ import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
-import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
+import { extractResumeText, structureResume, UnreadableResumeError } from "@/lib/resume-extract";
+import { hasCvEntries, mergeResume, readResumeMode } from "@/lib/resume-merge";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,14 +22,23 @@ async function safe<T>(fn: () => Promise<T>): Promise<T | null> {
   try { return await fn(); } catch { return null; }
 }
 
+/** Whether two stored records say the same, whenever each was saved. */
+function sameDetails(a: object | null, b: object | null): boolean {
+  return isDeepStrictEqual({ ...a, updatedAt: null }, { ...b, updatedAt: null });
+}
+
 /**
- * POST /api/profile/resume/extract
- * Parses the user's stored résumé and fills in any empty Profile / CV fields.
- * Never overwrites data the user already entered.
+ * POST /api/profile/resume/extract { mode?: "fill" | "replace" | "restart" }
+ * Parses the user's stored résumé and puts what it says in their Profile / CV. By default that only
+ * fills empty fields; `ResumeMode` says what the other two replace. `changed` in the answer says
+ * whether anything did.
  */
-export async function POST() {
+export async function POST(req: Request) {
   const userId = await requireUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const mode = readResumeMode(await req.json().catch(() => null));
+  if (!mode) return NextResponse.json({ error: "Unknown mode" }, { status: 400 });
 
   try {
     const user = await db.user.findUnique({
@@ -46,7 +58,10 @@ export async function POST() {
     const text = await extractResumeText(file.buffer, ext);
     if (text.trim().length < 30) {
       return NextResponse.json(
-        { error: "Could not read meaningful text from the résumé (is it a scanned image?)." },
+        {
+          error:
+            "We couldn't find any text in this résumé. It may be scanned or made of images. Try a PDF with text you can select, or fill in your profile by hand.",
+        },
         { status: 422 },
       );
     }
@@ -54,13 +69,24 @@ export async function POST() {
     // 2. Structure via LLM
     const extracted = await structureResume(text);
 
-    // 3. Fill-empty merge with whatever already exists, then persist
+    // 3. Merge with whatever already exists, then persist
     const [currentProfile, currentCv] = await Promise.all([
       safe(() => getProfile(userId)),
       safe(() => getCV(userId)),
     ]);
 
-    const mergedProfile = fillEmpty(currentProfile ?? {}, extracted.profile) as Record<string, unknown>;
+    // Replacing a CV with a résumé that was misread would only empty it.
+    if (mode !== "fill" && hasCvEntries(currentCv) && !hasCvEntries(extracted.cv)) {
+      return NextResponse.json(
+        { error: "We found no jobs, skills or education in this résumé, so nothing was replaced." },
+        { status: 422 },
+      );
+    }
+    const { profile: mergedProfile, cv: mergedCv } = mergeResume(
+      { profile: currentProfile, cv: currentCv },
+      extracted,
+      mode,
+    );
     // A résumé never narrows what the profile already grants, and never grants more than it says.
     // When it supplies countries and none are saved yet, read the profile about to be saved (what
     // they saved wins, and the résumé fills the blanks, its own list of countries aside):
@@ -86,10 +112,8 @@ export async function POST() {
       if (countries) location.work_countries = countries;
       profileToSave = { ...mergedProfile, location };
     }
-    const mergedCv = fillEmpty(currentCv ?? {}, extracted.cv);
 
-    // The AI call above can outlast a delete of this account, and the update commands below
-    // would create PROFILE#<id> and CV#<id> again with nothing to delete them.
+    // The AI call above can outlast a delete of this account: nothing is left to save to then.
     if (!(await userStillExists(userId))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -103,9 +127,8 @@ export async function POST() {
     ]);
 
     // 4. Return fresh data so the UI can refresh
-    // The profile read must see the write just made, or the re-judge below would use the old one.
     const [profile, cv] = await Promise.all([
-      safe(() => getProfile(userId, { consistent: true })),
+      safe(() => getProfile(userId)),
       safe(() => getCV(userId)),
     ]);
 
@@ -113,8 +136,12 @@ export async function POST() {
     // status in line. This never fails the request.
     await rejudgeAfterProfileSave(userId, profile, cv);
 
-    return NextResponse.json({ profile, cv, ok: true });
+    const changed = !sameDetails(currentProfile, profile) || !sameDetails(currentCv, cv);
+    return NextResponse.json({ profile, cv, changed, ok: true });
   } catch (err) {
+    if (err instanceof UnreadableResumeError) {
+      return NextResponse.json({ error: err.message }, { status: 422 });
+    }
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
 }

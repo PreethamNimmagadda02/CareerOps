@@ -39,9 +39,6 @@ svg .l{font-size:13px;fill:var(--ink)}svg .l.q{fill:var(--q);font-weight:600}
 <text class="s" x="74" y="434">before queuing a run</text>
 <text class="s" x="74" y="453"></text>
 <text class="s" x="74" y="472">Fargate, one task</text>
-<rect class="box " x="380" y="378" width="180" height="70" rx="8"/>
-<text class="t" x="394" y="404">DynamoDB</text>
-<text class="s" x="394" y="425">CVs, Profiles</text>
 <rect class="box " x="380" y="468" width="180" height="70" rx="8"/>
 <text class="t" x="394" y="494">S3</text>
 <text class="s" x="394" y="515">reports, résumés, PDFs</text>
@@ -63,7 +60,9 @@ svg .l{font-size:13px;fill:var(--ink)}svg .l.q{fill:var(--q);font-weight:600}
 <text class="s" x="944" y="472">Fargate, runs once and exits</text>
 <rect class="box c" x="80" y="665" width="130" height="110" rx="8"/>
 <text class="t" x="94" y="691">User</text>
-<text class="s" x="94" y="712">Account</text>
+<text class="s" x="94" y="712">Account,</text>
+<text class="s" x="94" y="731">UserProfile,</text>
+<text class="s" x="94" y="750">UserCv</text>
 <rect class="box c" x="230" y="665" width="330" height="110" rx="8"/>
 <text class="t" x="244" y="691">Application</text>
 <text class="s" x="244" y="712">ApplicationEvent, TailoredResume</text>
@@ -81,9 +80,7 @@ svg .l{font-size:13px;fill:var(--ink)}svg .l.q{fill:var(--q);font-weight:600}
 <path class="e " d="M250 330V240H460V132" marker-end="url(#arr)"/>
 <path class="e " d="M280 330V290H690V132" marker-end="url(#arr)"/>
 <path class="e " d="M300 350H638" marker-end="url(#arr)"/>
-<path class="e " d="M300 413H378" marker-end="url(#arr)"/>
 <path class="e " d="M300 503H378" marker-end="url(#arr)"/>
-<path class="e " d="M640 413H562" marker-end="url(#arr)"/>
 <path class="e " d="M640 503H562" marker-end="url(#arr)"/>
 <path class="e " d="M770 330V132" marker-end="url(#arr)"/>
 <path class="e " d="M850 330V240H960V132" marker-end="url(#arr)"/>
@@ -106,7 +103,7 @@ svg .l{font-size:13px;fill:var(--ink)}svg .l.q{fill:var(--q);font-weight:600}
 <text class="l " x="859" y="258" text-anchor="start">uncached pages</text>
 <text class="l " x="1008" y="158" text-anchor="start">reads listings</text>
 <text class="l " x="1108" y="302" text-anchor="start">starts</text>
-<text class="l " x="118" y="602" text-anchor="start">accounts</text>
+<text class="l " x="118" y="602" text-anchor="start">accounts, CVs</text>
 <text class="l " x="258" y="602" text-anchor="start">reads, edits</text>
 <text class="l q" x="420" y="563" text-anchor="middle">queues a run</text>
 <text class="l " x="565" y="598" text-anchor="middle">scores, drafts</text>

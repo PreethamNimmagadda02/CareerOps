@@ -4,6 +4,7 @@
  */
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { buildMatchingPrefs } from "./matching-defaults";
+import type { WorkSetup } from "./work-setup";
 
 const PLACE_ERROR = "Enter a city or country.";
 
@@ -16,7 +17,8 @@ export interface PlacesEdit {
 export interface MatchingDraft {
   titles: string[];
   avoid: string[];
-  remoteOk: boolean;
+  /** Remote, on site or either. */
+  setup: WorkSetup;
   /** "Preferred locations". */
   locations: PlacesEdit;
   /** "Eligible work locations" saved before the box went: kept, so no remote role stops matching. */
@@ -39,7 +41,7 @@ export function placeError(text: string): string | null {
 export function matchingSave({
   titles,
   avoid,
-  remoteOk,
+  setup,
   locations,
   eligible,
 }: MatchingDraft): MatchingSave {
@@ -51,7 +53,8 @@ export function matchingSave({
     matching: buildMatchingPrefs({
       titles,
       avoid,
-      remoteOk,
+      remoteOk: setup !== "on_site",
+      remoteOnly: setup === "remote",
       locations: [...locations.value, locations.text],
       eligibleLocations: eligible,
     }),

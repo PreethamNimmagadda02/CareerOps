@@ -113,6 +113,13 @@ export const SQL_FOLD_TO =
   "aaaaaaceeeeiiiidnoooooouuuuyaaaaaaceeeeiiiidnoooooouuuuyy" +
   "aacccceeeellnnnnsssssszzzzzzggiirruuoouu";
 
+/**
+ * Matches a text that has a letter `SQL_FOLD_FROM` folds. Folding goes through that whole list for
+ * every character, which on all descriptions takes most of the rating pass; one without such a
+ * letter reads the same unfolded.
+ */
+export const SQL_FOLDED_LETTER = `[${SQL_FOLD_FROM}]`;
+
 /** Title wording in other languages, run on text that `translate()` has folded. Case-insensitive. */
 export const OPEN_ENDED_TITLE_WORLD_PATTERN = wordingPattern(OPEN_ENDED_TITLE_PHRASES);
 

@@ -29,6 +29,7 @@ vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));
 
+import { BRAND } from "../src/lib/brand.js";
 import { timeZoneCookie } from "../src/lib/dates.js";
 import { BUILTIN_PROVIDER_IDS } from "../src/lib/llm.js";
 import PrivacyPage from "../web/app/privacy/page.tsx";
@@ -38,6 +39,7 @@ import {
   AI_PROVIDERS,
   CONTACT_PLACEHOLDER,
   COOKIES,
+  LIST_SOURCES,
   DB_BACKUP_DAYS,
   HOSTING,
   LOG_RETENTION_DAYS,
@@ -133,14 +135,50 @@ describe("the privacy notice", () => {
     expect(html).not.toContain("the AI reads your CV, your preferences and the job description");
   });
 
-  it("names OpenStreetMap and says the outside services keep data by their own rules", () => {
+  it("says the lists that open as you type send nothing out, and credits their sources", () => {
     const html = renderToStaticMarkup(createElement(PrivacyPage));
-    // web/app/api/locations/route.ts sends a location box's text to nominatim.openstreetmap.org.
+    // web/app/api/options/route.ts answers from files inside the app.
     expect(html).toContain(
-      "OpenStreetMap, which gets the letters you type in a location box so it can suggest place names.",
+      `come from lists inside ${BRAND.name}, so what you type there stays with us.`,
     );
-    expect(html).toContain("get your name or account.");
-    expect(html).toContain("The AI services and OpenStreetMap have their own rules");
+    expect(html).not.toContain("OpenStreetMap");
+    expect(html).toContain("The AI services have their own rules");
+    // GeoNames, O*NET and ESCO are CC BY 4.0: each is named, with a link.
+    for (const { name, url, licence } of LIST_SOURCES) {
+      expect(html, name).toContain(`<a href="${url}"`);
+      expect(licence).not.toBe("");
+    }
+    expect(LIST_SOURCES.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["GeoNames", "O*NET", "ESCO"]),
+    );
+    // The wording O*NET asks for when its data is changed, and ESCO's.
+    expect(html).toContain(
+      "This page includes information from the O*NET 31.1 Database by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA)",
+    );
+    expect(html).toContain(`${BRAND.name} has modified all or some of this information.`);
+    expect(html).toContain("USDOL/ETA has not approved, endorsed, or tested these modifications.");
+    expect(html).toContain("This service uses the ESCO classification of the European Commission.");
+  });
+
+  it("names every source the list files say they came from, and no other", () => {
+    const files = "places zones titles skills fields schools companies certificates".split(" ");
+    const sources = files.map((file) => {
+      const path = new URL(`../web/lib/options/${file}-data.json`, import.meta.url);
+      return (JSON.parse(readFileSync(path, "utf8")) as { source: string }).source;
+    });
+    const names = LIST_SOURCES.map(({ name }) => name);
+    for (const [i, source] of sources.entries()) {
+      expect(
+        names.some((name) => source.includes(name)),
+        `${files[i]}: ${source}`,
+      ).toBe(true);
+    }
+    for (const name of names) {
+      expect(
+        sources.some((source) => source.includes(name)),
+        name,
+      ).toBe(true);
+    }
   });
 
   it("lists each cookie by its name alone", () => {
@@ -154,7 +192,7 @@ describe("the privacy notice", () => {
       "Your time zone, sent with each request so a job you add by hand is dated with your day. Kept for a year.";
     expect(COOKIES).toContainEqual({ name: "tz", purpose });
     const html = renderToStaticMarkup(createElement(PrivacyPage));
-    expect(html).toContain("CareerOps sets sign-in cookies and one cookie for your time zone.");
+    expect(html).toContain(`${BRAND.name} sets sign-in cookies and one cookie for your time zone.`);
     expect(html).not.toContain("sets only sign-in cookies");
     expect(html).toContain(purpose);
     expect(html).not.toContain("so dates show in your local time");

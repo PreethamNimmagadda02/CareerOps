@@ -4,8 +4,7 @@
  * 1. extractResumeText()  — pull plain text out of a PDF / DOCX buffer.
  * 2. structureResume()    — ask an LLM to map that text onto the Profile + CV
  *                           JSON shapes used by the app.
- * 3. fillEmpty()          — deep-merge that only fills missing / empty fields,
- *                           so extraction never clobbers data the user typed.
+ * Putting the result with what is already saved is `mergeResume()` in ./resume-merge.
  *
  * The route handler that uses this runs with `runtime = "nodejs"`.
  */
@@ -13,11 +12,12 @@
 import path from "node:path";
 
 import { callLLM, resolveProvider } from "../../src/lib/llm";
-import { loadEnv } from "../../src/lib/env";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
 import { languageCode, languageItems, languageKey, languageName } from "../../src/lib/geo/languages";
+import { yearsWorked } from "../../src/lib/job-fit";
 import { deriveMatchingDefaults } from "./matching-defaults";
+import { avoidWords, withHeldTitle, withStatedSetup } from "./resume-preferences";
 
 export { deriveMatchingDefaults };
 
@@ -26,35 +26,54 @@ export { deriveMatchingDefaults };
 /**
  * The Next.js process does not load the repo-root `.env` (it only reads
  * `web/.env*`).  Pull in the root file so NVIDIA_API_KEY / OPENCODE_API_KEY /
- * CAREER_OPS_PROVIDER are available.  `loadEnv` never overwrites existing vars
- * and is a no-op when the file is missing, so trying a couple of locations is
- * safe regardless of the working directory.
+ * CAREER_OPS_PROVIDER are available. Never overwrites a variable that is set.
  */
 function ensureEnv() {
-  loadEnv(path.join(process.cwd(), ".env"));
-  loadEnv(path.join(process.cwd(), "..", ".env"));
+  for (const dir of [".", ".."]) {
+    try {
+      process.loadEnvFile(path.join(process.cwd(), dir, ".env"));
+    } catch {
+      // No file there: in production the variables come from the container.
+    }
+  }
 }
 
 // ── Text extraction ──────────────────────────────────────────────────────────
+
+/** A résumé file no text can be read from. Its message is for the user. */
+export class UnreadableResumeError extends Error {}
+
+/** What `read` returns; a failure becomes one the user can act on, with the reader's own as its cause. */
+async function opened(read: () => Promise<string>): Promise<string> {
+  try {
+    return (await read()).trim();
+  } catch (cause) {
+    throw new UnreadableResumeError(
+      "We couldn't open this file. It may be damaged or locked with a password. Save it again as a PDF or DOCX, then upload the new copy.",
+      { cause },
+    );
+  }
+}
 
 export async function extractResumeText(buffer: Buffer, ext: string): Promise<string> {
   const lower = ext.toLowerCase();
 
   if (lower === "pdf") {
     const { extractText, getDocumentProxy } = await import("unpdf");
-    const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    const { text } = await extractText(pdf, { mergePages: true });
-    return (Array.isArray(text) ? text.join("\n") : text).trim();
+    return opened(async () => {
+      const pdf = await getDocumentProxy(new Uint8Array(buffer));
+      const { text } = await extractText(pdf, { mergePages: true });
+      return Array.isArray(text) ? text.join("\n") : text;
+    });
   }
 
   if (lower === "docx") {
     const mammoth = await import("mammoth");
-    const { value } = await mammoth.extractRawText({ buffer });
-    return value.trim();
+    return opened(async () => (await mammoth.extractRawText({ buffer })).value);
   }
 
   // Legacy .doc (binary) is not supported by mammoth.
-  throw new Error(
+  throw new UnreadableResumeError(
     `Cannot extract text from a .${ext} file. Please upload a PDF or DOCX résumé.`,
   );
 }
@@ -181,7 +200,14 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     "- But DO capture them when the résumé states them, e.g. in the summary or objective:",
     '  "open to relocating to Berlin or London with visa sponsorship" → compensation.location_flexibility',
     '  "Open to relocating to Berlin, London; needs visa sponsorship"; a stated work permit or',
-    '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range.',
+    '  sponsorship need → location.visa_status; a stated salary expectation → compensation.target_range,',
+    '  with its currency and period as written ("€75,000 - 92,000", "AED 28,000 - 36,000 per month").',
+    "- compensation.location_flexibility also says, in English and in these words when the résumé",
+    '  does: "Remote only" when they refuse any other work ("I only take remote roles"); "No remote',
+    '  work" when they turn down fully remote jobs or ask for on-site or hybrid work and nothing else;',
+    '  "Remote or on site" when they would take either ("remote, or in Berlin"). "Open to relocating',
+    '  to Dubai, Abu Dhabi" is for cities or countries they want a job in other than where they live.',
+    '  Join several with "; ".',
     "- citizenship / permanent_residence: countries the résumé says the person is a citizen or",
     '  permanent resident of ("Indian citizen", "Canadian PR", "EU passport"); [] if not stated.',
     "  Never infer them from where the person lives, studied or worked.",
@@ -217,38 +243,16 @@ export async function structureResume(resumeText: string): Promise<ExtractionRes
     '  lists Docker once does not make the candidate a "DevOps Engineer". Prefer specific titles',
     '  over bare generics like "Engineer"; a one-word title matches almost everything.',
     '  NO SENIORITY PREFIX: write "Data Engineer", not "Senior Data Engineer" or "Staff Data',
-    '  Engineer". Level is enforced through target_roles.avoid; baking it into the title only',
-    "  narrows the match for no benefit.",
+    '  Engineer". The app works the level out from the dates; in the title it only narrows the',
+    "  match for no benefit.",
     "  Always fill this when the résumé shows any work history.",
     "  Cover every distinct role family the evidence supports before adding naming variants.",
     '- "target_roles.avoid": title keywords the candidate should NOT be matched against.',
     "  A posting whose title contains ANY of these words is dropped from the scan, so every",
     "  entry must be a word that only ever appears in roles that are wrong for this candidate.",
     "",
-    "  Seniority — be exhaustive here, this is the main purpose of the field:",
-    "  1. Total the years of professional experience in \"experience\" (exclude internships)",
-    "     and place the candidate in exactly one band:",
-    "       0-2 yrs → Entry | 2-5 → Mid | 5-8 → Senior | 8-12 → Staff/Principal | 12+ → Leadership",
-    "  2. Emit the marker words for EVERY band the candidate is not in, except the single band",
-    "     directly above theirs (a reasonable stretch). Every band below theirs is always",
-    "     excluded — never leave a lower band off the list. Marker words per band:",
-    '       Entry: "intern", "internship", "junior", "graduate", "trainee", "apprentice"',
-    "       Mid: (none — a mid-level title normally carries no seniority prefix)",
-    '       Senior: "senior", "sr"',
-    '       Staff/Principal: "staff", "principal", "distinguished", "fellow"',
-    '       Leadership: "manager", "head of", "director", "vp", "vice president", "chief", "cto"',
-    '  3. Example — 3 yrs of experience (Mid): avoid ["intern", "internship", "junior",',
-    '     "graduate", "trainee", "apprentice", "staff", "principal", "distinguished", "fellow",',
-    '     "manager", "head of", "director", "vp", "vice president", "chief", "cto"].',
-    '     "senior" is the one band up and is deliberately NOT excluded.',
-    '  4. Example — 10 yrs (Staff/Principal): avoid the Entry, Mid-below markers and "senior"',
-    '     is NOT excluded (it is below but still commonly used for staff-level work); do exclude',
-    '     "intern", "internship", "junior", "graduate", "trainee", "apprentice". Leadership is',
-    "     the one band up, so leave its markers off.",
-    "",
-    "  Beyond seniority, also add:",
-    "  - Management/people-leadership words when experience, projects, and skills are all",
-    "    individual-contributor and technical with no reports or org ownership mentioned.",
+    "  Leave out words for a level (\"junior\", \"senior\", \"manager\"): the app works those out.",
+    "  Add:",
     "  - Words for domains the résumé shows NO evidence in at all. This is the mirror of the",
     "    evidence rule above: a neighbouring role the skills genuinely support belongs in",
     "    target_roles.primary, while a domain with zero supporting skills, projects, or",
@@ -533,13 +537,19 @@ export function normalizeCv(raw: unknown): ExtractedCV {
  * anything the model may have guessed for `matching` (it isn't asked for one —
  * see SCHEMA_HINT — but this keeps the contract airtight either way).
  */
-export function normalizeExtraction(raw: unknown): ExtractionResult {
+export function normalizeExtraction(raw: unknown, now = new Date()): ExtractionResult {
   const obj = rec(raw);
   const cv = normalizeCv(obj.cv);
   const base = normalizeProfile(obj.profile);
   const languages = cv.languages.map((l) => ({ name: l.language, level: l.proficiency }));
+  const { avoid } = base.target_roles;
+  const primary = withHeldTitle(base.target_roles.primary, cv.experience[0]?.role);
+  const titles = [...primary, ...cv.experience.map((job) => job.role)];
+  const flexibility = withStatedSetup(base.compensation.location_flexibility, cv.summary);
   const profile = {
     ...base,
+    compensation: { ...base.compensation, location_flexibility: flexibility },
+    target_roles: { primary, avoid: avoidWords(avoid ?? [], yearsWorked(cv.experience, now), titles) },
     candidate: { ...base.candidate, languages: withResumeLanguage(languages, obj.resume_language) },
   };
   return {
@@ -564,39 +574,4 @@ function withResumeLanguage(
     if (code !== null && !listed.includes(code)) added.add(code);
   }
   return [...languages, ...[...added].map((code) => ({ name: languageName(code), level: "" }))];
-}
-
-// ── Fill-empty merge ─────────────────────────────────────────────────────────
-
-function isEmptyVal(v: unknown): boolean {
-  if (v == null) return true;
-  if (typeof v === "string") return v.trim() === "";
-  if (Array.isArray(v)) return v.length === 0;
-  if (typeof v === "object") return Object.values(v as Record<string, unknown>).every(isEmptyVal);
-  return false;
-}
-
-/**
- * Deep-merge `source` into `target`, only filling values that are missing or
- * empty in `target`. Existing non-empty user data always wins.
- */
-export function fillEmpty<T>(target: T, source: T): T {
-  if (source == null) return target;
-  if (target == null) return source;
-
-  if (Array.isArray(target) || Array.isArray(source)) {
-    const t = target as unknown as unknown[];
-    return (Array.isArray(t) && t.length > 0 ? target : (source ?? target)) as T;
-  }
-
-  if (typeof target === "object" && typeof source === "object") {
-    const out: Record<string, unknown> = { ...(target as Record<string, unknown>) };
-    for (const k of Object.keys(source as Record<string, unknown>)) {
-      const sv = (source as Record<string, unknown>)[k];
-      out[k] = k in out ? fillEmpty(out[k], sv) : sv;
-    }
-    return out as T;
-  }
-
-  return (isEmptyVal(target) ? source : target) as T;
 }

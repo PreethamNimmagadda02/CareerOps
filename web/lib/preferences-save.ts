@@ -11,6 +11,7 @@ import {
   type WorkProblem,
   type WorkSave,
 } from "./work-save";
+import { setupOf } from "./work-setup";
 
 /** The boxes that decide which jobs a scan finds. */
 export type RolesAndPlaces = Omit<MatchingDraft, "eligible">;
@@ -25,6 +26,17 @@ export type PreferencesSave =
   | Extract<MatchingSave, { ok: false }>
   | WorkProblem;
 
+/**
+ * What the "Saved" message adds when the new preferences deleted scanned jobs that no longer fit
+ * them; "" when none went. It starts with a space, to follow the sentence before it.
+ */
+export function removedJobsNote(removed: unknown): string {
+  if (typeof removed !== "number" || !Number.isInteger(removed) || removed < 1) return "";
+  return removed === 1
+    ? " Removed 1 scanned job that no longer fits."
+    : ` Removed ${removed} scanned jobs that no longer fit.`;
+}
+
 /** The role and place boxes as they open for editing. */
 export function openRolesAndPlaces(stored: Partial<MatchingPrefs> | undefined): RolesAndPlaces {
   return {
@@ -33,14 +45,14 @@ export function openRolesAndPlaces(stored: Partial<MatchingPrefs> | undefined): 
     avoid: [
       ...new Set([...(stored?.exclude_titles ?? []), ...(stored?.seniority_exclusions ?? [])]),
     ],
-    remoteOk: stored?.remote_ok ?? true,
+    setup: setupOf(stored),
     locations: { value: stored?.preferred_locations ?? [], text: "" },
   };
 }
 
 function sameBoxes(a: RolesAndPlaces, b: RolesAndPlaces): boolean {
-  const key = ({ titles, avoid, remoteOk, locations }: RolesAndPlaces) =>
-    JSON.stringify([titles, avoid, remoteOk, locations.value, locations.text.trim()]);
+  const key = ({ titles, avoid, setup, locations }: RolesAndPlaces) =>
+    JSON.stringify([titles, avoid, setup, locations.value, locations.text.trim()]);
   return key(a) === key(b);
 }
 

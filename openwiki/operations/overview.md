@@ -6,13 +6,6 @@ This section covers operational tasks: managing the database, debugging issues, 
 
 | Command | Purpose | Typical Use |
 |---------|---------|------------|
-| `npm run db:backfill` | Update all applications with missing scores | After LLM model change |
-| `npm run db:migrate-multitenant` | Initialize multi-user schema | First-time setup |
-| `npm run db:migrate-bucket` | Migrate reports to different MinIO bucket | Bucket consolidation |
-| `npm run db:restore` | Restore applications from backup | After accidental delete |
-| `npm run dynamo:init` | Initialize DynamoDB tables | First-time setup |
-| `npm run dynamo:cv` | Upload local CV to DynamoDB | Sync CV data |
-| `npm run dynamo:profile` | Upload local profile to DynamoDB | Sync profile data |
 | `npm run db:check` | Validate portal configurations | Pre-scan health check |
 
 ## Local Development Setup
@@ -26,20 +19,12 @@ docker compose up -d
 This starts:
 - **Postgres** — `localhost:5432` (careerops/careerops123)
 - **MinIO** — `localhost:9000` (admin/careerops123), UI: `localhost:9001`
-- **DynamoDB Local** — `localhost:8000`
 
 ### Initialize Database
 
 ```bash
 # Create tables (first time only)
-npm run db:migrate:multitenant
-
-# Initialize DynamoDB
-npm run dynamo:init
-
-# Upload sample CV and profile
-npm run dynamo:cv
-npm run dynamo:profile
+npm run db:migrate:deploy
 ```
 
 ### Verify Setup
@@ -50,32 +35,9 @@ npm run portals -- list
 
 # Test MinIO connectivity
 npm run evaluate:dry -- --limit 1
-
-# Test DynamoDB connectivity
-npm run dynamo:cv
 ```
 
 ## Database Maintenance
-
-### Backfill Scores
-
-Update all application rows with new score calculations (e.g., if you change the weighting in `src/lib/prompt.ts`):
-
-```bash
-npm run db:backfill             # Apply changes to all apps
-npm run db:backfill:dry         # Preview changes (dry-run)
-```
-
-This:
-1. Fetches all Evaluated applications
-2. Re-evaluates the score based on the report markdown
-3. Updates Postgres with new scores
-4. Shows what changed
-
-**When to use:**
-- After changing score weighting in `src/lib/prompt.ts`
-- After bulk JD updates
-- To fix parsing bugs in `parseScore()`
 
 ### Check Portal Health
 
@@ -101,80 +63,9 @@ Portal health check:
 - After adding new portals
 - To diagnose scan failures
 
-### Restore Applications
+## Profiles and CVs
 
-Restore applications from backup (if you accidentally deleted some):
-
-```bash
-npm run db:restore             # Restore from backup
-npm run db:restore:dry         # Preview (dry-run)
-```
-
-**When to use:**
-- After accidental deletion
-- To restore from a previous state
-- To merge two databases
-
-## Data Migration
-
-### Migrate to Different MinIO Bucket
-
-If you want to move all reports to a different bucket:
-
-```bash
-# 1. Update .env with new bucket credentials
-MINIO_BUCKET=careerops-prod
-
-# 2. Run migration
-npm run db:migrate-bucket           # Migrate all reports
-npm run db:migrate-bucket:dry       # Preview (dry-run)
-
-# 3. Verify
-npm run db:check
-```
-
-### Migrate to Multi-Tenant (First Time Only)
-
-If starting fresh, initialize the multi-user schema:
-
-```bash
-npm run db:migrate-multitenant         # Apply migration
-npm run db:migrate-multitenant:dry     # Preview (dry-run)
-```
-
-This:
-1. Creates User table (if not exists)
-2. Adds userId column to Application (if not exists)
-3. Creates default user (from `CAREER_OPS_USER_EMAIL`)
-4. Associates existing applications to that user
-
-## DynamoDB Management
-
-### Initialize DynamoDB Tables
-
-```bash
-npm run dynamo:init    # Create tables in DynamoDB Local or AWS
-```
-
-Creates:
-- `CVs` table (partition key: userId)
-- `Profiles` table (partition key: userId)
-
-### Upload CV to DynamoDB
-
-```bash
-npm run dynamo:cv
-```
-
-Reads `/cv.md` and uploads to DynamoDB `CVs` table under the current user.
-
-### Upload Profile to DynamoDB
-
-```bash
-npm run dynamo:profile
-```
-
-Reads `/config/profile.yml` and uploads to DynamoDB `Profiles` table under the current user.
+They are in Postgres, so the Postgres backup below holds them too. See [Profiles and CVs](../storage/profiles-and-cvs.md) for the commands and for moving from DynamoDB.
 
 ## Troubleshooting
 
@@ -217,25 +108,6 @@ open http://localhost:9001
 # Login: admin / careerops123
 ```
 
-### DynamoDB Connection Failed
-
-**Error:**
-```
-Could not connect to the endpoint URL: http://localhost:8000
-```
-
-**Fix:**
-```bash
-# Check if DynamoDB Local is running
-docker compose ps dynamodb
-
-# If not, start it
-docker compose up -d dynamodb dynamo-init
-
-# Verify tables exist
-npm run dynamo:init
-```
-
 ### Out of Sync: CLI vs Web Dashboard
 
 **Symptom:** CLI shows different data than web dashboard.
@@ -245,10 +117,6 @@ npm run dynamo:init
 # Check user IDs
 echo "CLI user: $CAREER_OPS_USER_EMAIL"
 # Browser: DevTools → Application → Cookies → sessionToken
-
-# List applications (should be same count)
-npm run tracker -- list | wc -l
-# Web dashboard shows N applications
 ```
 
 **Fix:**
@@ -353,10 +221,6 @@ pg_dump -h localhost -U careerops careerops > backup-$(date +%Y%m%d).sql
 # 2. MinIO reports
 mc mirror minio/careerops ./backup-minio-$(date +%Y%m%d)/
 
-# 3. DynamoDB export (AWS SDK required)
-aws dynamodb scan --table-name CVs > backup-cvs-$(date +%Y%m%d).json
-aws dynamodb scan --table-name Profiles > backup-profiles-$(date +%Y%m%d).json
-
 echo "Backup complete: backup-$(date +%Y%m%d).*"
 ```
 
@@ -410,14 +274,7 @@ docker compose logs postgres | grep "duration:"
 
 | File | Purpose |
 |------|---------|
-| `scripts/backfill-scores.ts` | Backfill score calculation |
 | `scripts/check-portals.ts` | Validate portals |
-| `scripts/restore-recovered.ts` | Restore applications from backup |
-| `scripts/migrate-bucket.ts` | Migrate MinIO buckets |
-| `scripts/migrate-to-multitenant.ts` | Initialize multi-user schema |
-| `scripts/init-dynamo.ts` | Initialize DynamoDB tables |
-| `scripts/get-cv.ts` | Upload CV to DynamoDB |
-| `scripts/get-profile.ts` | Upload profile to DynamoDB |
 
 ## See Also
 

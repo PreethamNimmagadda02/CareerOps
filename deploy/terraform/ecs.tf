@@ -59,7 +59,7 @@ resource "aws_iam_role_policy" "ecs_execution_secrets" {
   })
 }
 
-# ECS Task Role — runtime permissions for app code (S3, DynamoDB)
+# ECS Task Role — runtime permissions for app code (S3)
 resource "aws_iam_role" "ecs_task" {
   name = "${var.app_name}-ecs-task"
 
@@ -82,19 +82,6 @@ resource "aws_iam_role_policy" "ecs_task_s3" {
       Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketVersions", "s3:DeleteObjectVersion"]
       Resource = [aws_s3_bucket.reports.arn, "${aws_s3_bucket.reports.arn}/*"]
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "ecs_task_dynamodb" {
-  name = "dynamodb-tables"
-  role = aws_iam_role.ecs_task.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:DescribeTable", "dynamodb:CreateTable"]
-      Resource = [aws_dynamodb_table.cvs.arn, aws_dynamodb_table.profiles.arn]
     }]
   })
 }
@@ -122,7 +109,7 @@ locals {
   common_env = [
     { name = "NODE_ENV", value = "production" },
     { name = "AWS_REGION", value = var.aws_region },
-    # DynamoDB — no endpoint means real AWS (SDK default)
+    # Retired, read only by the copy into Postgres: see dynamodb-retired.tf
     { name = "DYNAMODB_REGION", value = var.aws_region },
     { name = "DYNAMODB_TABLE_CV", value = aws_dynamodb_table.cvs.name },
     { name = "DYNAMODB_TABLE_PROFILE", value = aws_dynamodb_table.profiles.name },
@@ -143,8 +130,6 @@ locals {
   secret_arn = aws_secretsmanager_secret.app.arn
   common_secrets = [
     { name = "DATABASE_URL", valueFrom = "${local.secret_arn}:DATABASE_URL::" },
-    # No REDIS_URL: with a single web task the app's in-memory fallback and the
-    # worker's polling loop cover everything Redis did, so it isn't provisioned.
     { name = "AUTH_SECRET", valueFrom = "${local.secret_arn}:AUTH_SECRET::" },
     { name = "AUTH_GOOGLE_ID", valueFrom = "${local.secret_arn}:AUTH_GOOGLE_ID::" },
     { name = "AUTH_GOOGLE_SECRET", valueFrom = "${local.secret_arn}:AUTH_GOOGLE_SECRET::" },
@@ -312,28 +297,6 @@ resource "aws_ecs_task_definition" "migrate" {
     image     = "${aws_ecr_repository.app.repository_url}:latest"
     essential = true
     command   = ["run", "db:migrate:deploy"]
-    environment  = local.common_env
-    secrets      = local.common_secrets
-    logConfiguration = local.log_config
-  }])
-}
-
-# ── Dynamo-Init Task (one-shot, run via ECS RunTask in CI) ───────────────────────
-resource "aws_ecs_task_definition" "dynamo_init" {
-  family                   = "${var.app_name}-dynamo-init"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
-  execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn            = aws_iam_role.ecs_task.arn
-
-  container_definitions = jsonencode([{
-    name      = "dynamo-init"
-    image     = "${aws_ecr_repository.app.repository_url}:latest"
-    essential = true
-    # Uses the init target CMD
-    command   = ["run", "dynamo:init"]
     environment  = local.common_env
     secrets      = local.common_secrets
     logConfiguration = local.log_config

@@ -84,8 +84,58 @@ export const BROWSER_STORAGE: readonly { name: string; purpose: string }[] = [
   },
 ];
 
-// TODO(owner): put the address people should write to about their data (an email or a contact page URL).
-// Until it is set, the privacy page shows CONTACT_PLACEHOLDER. Fill this in before deploying.
-export const PRIVACY_CONTACT: string | null = null;
+// Where people write to about their data: an email or a contact page URL. If you run your own copy of
+// the app, put yours here. With null, the privacy page shows CONTACT_PLACEHOLDER.
+export const PRIVACY_CONTACT: string | null = "preethamnimmagadda@gmail.com";
 
 export const CONTACT_PLACEHOLDER = "Contact address to be added.";
+
+/**
+ * Where the lists of the profile page's dropdowns come from (`web/lib/options/*-data.json`, made by
+ * `scripts/build-place-options.ts` and `scripts/build-profile-options.ts`). GeoNames, O*NET and
+ * ESCO ask to be named wherever their data is used.
+ */
+export const LIST_SOURCES: readonly {
+  name: string;
+  url: string;
+  what: string;
+  licence: string;
+}[] = [
+    {
+      name: "GeoNames",
+      url: "https://www.geonames.org",
+      what: "places and time zones",
+      licence: "CC BY 4.0",
+    },
+    {
+      name: "O*NET",
+      url: "https://www.onetcenter.org/database.html",
+      what: "job titles and skills",
+      licence: "CC BY 4.0",
+    },
+    {
+      name: "ESCO",
+      url: "https://esco.ec.europa.eu",
+      what: "job titles and skills",
+      licence: "CC BY 4.0",
+    },
+    {
+      name: "Research Organization Registry",
+      url: "https://ror.org",
+      what: "schools",
+      licence: "CC0",
+    },
+    { name: "Wikidata", url: "https://www.wikidata.org", what: "companies", licence: "CC0" },
+    {
+      name: "Classification of Instructional Programs 2020",
+      url: "https://nces.ed.gov/ipeds/cipcode",
+      what: "fields of study, from the US Department of Education",
+      licence: "Public domain",
+    },
+    {
+      name: "Microsoft Learn",
+      url: "https://learn.microsoft.com/credentials",
+      what: "Microsoft and GitHub certificates",
+      licence: "Names only",
+    },
+  ];

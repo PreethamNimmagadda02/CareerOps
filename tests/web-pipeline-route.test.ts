@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres, Redis or DynamoDB. The command check is the
+// Nothing here reaches Postgres. The command check is the
 // real one; the queue, the rate limit and the pre-flight are stand-ins.
 vi.mock("../src/lib/jobs.js", () => ({ startUserJob: vi.fn() }));
 // The route imports these through the web app's "@/" alias, which vitest doesn't resolve.
@@ -53,6 +53,26 @@ describe("POST /api/pipeline/[command]", () => {
     expect(startUserJob).not.toHaveBeenCalled();
   });
 
+  // A scan can be over in four seconds, and scoring starts by itself after it.
+  it("lets scoring start right after a scan, but not the same run twice", async () => {
+    const started = new Set<string>();
+    vi.mocked(rateLimitCooldown).mockImplementation(async (key: string) => {
+      const limited = started.has(key);
+      started.add(key);
+      return { limited, retryAfterMs: limited ? 6_200 : 0 };
+    });
+
+    expect((await start("scan:fallback")).status).toBe(202);
+    expect((await start("evaluate:all")).status).toBe(202);
+
+    const again = await start("evaluate:all");
+    expect(again.status).toBe(429);
+    expect(again.headers.get("Retry-After")).toBe("7");
+    expect(await again.json()).toEqual({
+      error: "You just started this. Try again in 7 seconds.",
+    });
+  });
+
   it("still refuses names that aren't commands", async () => {
     const res = await start("unknown");
 
@@ -68,7 +88,7 @@ describe("POST /api/pipeline/[command]", () => {
     expect(startUserJob).not.toHaveBeenCalled();
   });
 
-  it.each(["scan", "scan:fallback", "evaluate", "evaluate:all", "evaluate:dry"])(
+  it.each(["scan:fallback", "evaluate:all"])(
     "still queues %s for the signed-in user",
     async (command) => {
       const res = await start(command);
@@ -85,10 +105,10 @@ describe("POST /api/pipeline/[command]", () => {
       reused: true,
     } as never);
 
-    const res = await start("scan");
+    const res = await start("scan:fallback");
 
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ jobId: "job-7", status: "Running" });
-    expect(startUserJob).toHaveBeenCalledWith(USER, "scan");
+    expect(startUserJob).toHaveBeenCalledWith(USER, "scan:fallback");
   });
 });

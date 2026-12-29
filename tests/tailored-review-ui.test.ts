@@ -41,7 +41,7 @@ vi.mock("lucide-react", () => ({
 
 import { TailoredLine } from "../web/components/tailored-line.tsx";
 // By path, so the stand-in spinner above (for TailoredLine) doesn't replace the real one.
-import { Modal, wrapFocus } from "../web/components/ui/modal.tsx";
+import { Modal, nextPhase, wrapFocus } from "../web/components/ui/modal.tsx";
 import { Spinner } from "../web/components/ui/spinner.tsx";
 
 afterAll(() => {
@@ -126,8 +126,8 @@ describe("Modal", () => {
     )?.[1];
     expect(labelledBy).toBeTruthy();
     // dir="auto": a title in Arabic or Hebrew reads, and is cut short, from its own end.
-    expect(markup).toContain(
-      `<div id="${labelledBy}" dir="auto" class="truncate text-lg font-semibold">`,
+    expect(markup).toMatch(
+      new RegExp(`<div id="${labelledBy}" dir="auto" class="truncate [^"]*">`),
     );
     expect(markup).toMatch(new RegExp(`id="${labelledBy}"[^>]*>Acme — Backend Engineer</div>`));
   });
@@ -136,6 +136,24 @@ describe("Modal", () => {
     expect(
       renderToStaticMarkup(createElement(Modal, { open: false, onClose: () => {}, children: "x" })),
     ).toBe("");
+  });
+
+  describe("nextPhase", () => {
+    it("starts an open dialog leaving when it is closed, so it can go the way it came", () => {
+      expect(nextPhase("open", false)).toBe("leaving");
+    });
+
+    it("leaves a dialog that is leaving, or gone, as it is until it is opened", () => {
+      // Only the leave timer ends the leaving: a re-render with the dialog still closed must not.
+      expect(nextPhase("leaving", false)).toBe("leaving");
+      expect(nextPhase("gone", false)).toBe("gone");
+    });
+
+    it("opens from any phase, so a dialog opened again while it leaves comes straight back", () => {
+      expect(nextPhase("gone", true)).toBe("open");
+      expect(nextPhase("leaving", true)).toBe("open");
+      expect(nextPhase("open", true)).toBe("open");
+    });
   });
 
   describe("wrapFocus", () => {

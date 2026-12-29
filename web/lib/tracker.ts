@@ -8,6 +8,7 @@ import {
   type EligibilityContext,
 } from "../../src/lib/eligibility";
 import { sovereignOf } from "../../src/lib/geo/free-movement";
+import { readOtherPlaces } from "../../src/lib/job-copies";
 import { sponsorHistoryFor, USCIS_H1B, type SponsorHistory } from "../../src/lib/sponsorship";
 import { isTrustLevel } from "../../src/lib/trust";
 import { otherCityNames } from "./city-names";
@@ -78,10 +79,7 @@ const reScore = /(\d+\.?\d*)\/5/;
  * loads the entire set into memory on every dashboard render.
  *
  * Insights (archetype / tldr / remote / comp / dimensions / gaps) are read
- * straight from the denormalized columns persisted at evaluate time. The old
- * per-row MinIO fallback for legacy rows was removed after `evaluatedAt` was
- * backfilled (scripts/backfill-evaluations.ts) — see git history — so listing
- * no longer does N object-store reads.
+ * straight from the denormalized columns persisted at evaluate time.
  */
 export async function readApplications(
   userId: string,
@@ -211,6 +209,7 @@ export async function readApplications(
       jobUrl: app.url ?? null,
       location: app.location ?? null,
       cityNames: otherCityNames(app.location ?? null),
+      otherPlaces: readOtherPlaces(app.otherPlaces),
       notes: app.notes ?? null,
       manual: app.manual,
       jdError: app.jdError ?? null,

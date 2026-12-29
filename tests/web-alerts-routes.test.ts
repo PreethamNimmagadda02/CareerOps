@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres or DynamoDB: the alert library and the tracker are stand-ins.
+// Nothing here reaches Postgres: the alert library and the tracker are stand-ins.
 // (tests/alerts.test.ts pins the strip size at 10; here it only has to reach the lookup.)
 vi.mock("../src/lib/alerts.js", () => ({
   ALERT_STRIP_LIMIT: 10,

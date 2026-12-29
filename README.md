@@ -7,13 +7,13 @@ CareerOps automates the repetitive parts of a focused job search:
 1. **Scan** — discover relevant roles across the companies stored in Postgres (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio and Workday job boards, with a Playwright browser fallback for the rest).
 2. **Evaluate** — fetch each job description and run a structured A–F evaluation through an OpenAI-compatible LLM, storing a scored report per role in MinIO.
 3. **PDF** — render a personalized, ATS-parseable CV from an HTML template.
-4. **Track** — applications live in Postgres; manage the pipeline through the `tracker` CLI **or** the web dashboard (Next.js).
+4. **Track** — applications live in Postgres; manage the pipeline in the web dashboard (Next.js).
 
 ---
 
 ## Requirements
 
-- **Node.js >= 20** (developed on Node 22)
+- **Node.js >= 20.12** (developed on Node 22)
 - **PostgreSQL** (applications store) and **MinIO** (report storage) — both provided by `docker compose up`
 - Playwright's Chromium (installed automatically with the `playwright` dependency; run `npx playwright install chromium` if missing)
 
@@ -27,11 +27,9 @@ npm install
 cp .env.example .env
 #   then fill in OPENCODE_API_KEY and/or NVIDIA_API_KEY
 
-# 3. Provide your data (git-ignored)
-#   - cv.md                  your canonical CV
-#   - config/profile.yml     target roles, comp, location
-#   `npm run dynamo:init` loads both into DynamoDB (Docker Compose runs it for you)
-#   Scan targets live in Postgres — manage with: npm run portals
+# 3. Provide your data
+#   - Your profile, CV and job preferences: fill them in on the dashboard, or upload a résumé there
+#   - Scan targets live in Postgres — manage with: npm run portals
 ```
 
 ## Usage
@@ -45,14 +43,12 @@ All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/p
 | `npm run scan` | Match the saved postings to one user's job preferences and add the shortlist to their applications. |
 | `npm run scan:fallback` | The same, but first opens each new match in a browser to drop closed jobs. |
 | `npm run evaluate` | Evaluate up to 5 pending `N/A` jobs via the LLM. |
-| `npm run evaluate:all` | Evaluate all pending jobs. |
+| `npm run evaluate:all` | Evaluate every pending job, the best fits first. |
 | `npm run evaluate:dry` | Fetch JDs only — skip the AI call and leave applications unchanged. Descriptions it fetches are kept for later runs. |
-| `npm run refresh` | Background refresh for one user: match the shared postings, then score up to 20 of the newest unscored jobs a day. The worker runs it after each shared scan. |
+| `npm run refresh` | Background refresh for one user: match the shared postings, then score the unscored jobs that fit best, up to 20 a day. The worker runs it after each shared scan. |
 | `npm run scan:portals -- --no-refresh` | Run the shared portal scan without queueing a background refresh for each active user. |
 | `npm run tailor -- --application <id>` | Tailor the résumé for one job: the AI picks and rewords lines from the CV, and every line is checked against the CV before it's saved as a draft to review. The worker runs it when the user presses "Tailor my résumé". |
 | `npm run render-cv -- --application <id>` | Make the PDF of an approved tailored résumé and store it for download from the job's row. The worker runs it when the user presses "Approve and make PDF". |
-| `npm run pdf -- <in.html> <out.pdf> [--format=a4\|letter]` | Render an HTML CV to PDF. |
-| `npm run tracker -- list\|add\|update\|save` | Read/write applications in Postgres and reports in MinIO. |
 
 ### Typical flow
 
@@ -67,8 +63,7 @@ npm run evaluate:all      # score pending roles → reports to MinIO, rows to Po
 
 ### LLM providers
 
-`evaluate` resolves a provider by name (`--provider`), checking built-ins first
-and then any custom providers in `~/.config/opencode/opencode.jsonc`.
+`evaluate` takes a provider by name (`--provider`):
 
 | Provider | Base URL | Default model | Auth env var |
 |---|---|---|---|
@@ -91,16 +86,11 @@ src/
     scan-portals.ts Shared scan: job boards → postings
     scan.ts         Match postings to one user
     evaluate.ts     LLM evaluation agent
-    pdf.ts          HTML → PDF renderer
-    tracker.ts      Persist applications (Postgres) + reports (MinIO)
     portals.ts      Manage scan targets in Postgres
-    (and refresh, tailor, render-cv, outcomes, sponsors-import)
-  worker/           Claims queued runs and starts a CLI for each
   lib/              Pure, unit-tested building blocks
-    args.ts         Argv parsing
-    concurrency.ts  mapLimit + semaphore
+    args.ts         Argv parsing, on top of Node's parseArgs
+    concurrency.ts  mapLimit
     db.ts           Prisma/Postgres client
-    env.ts          .env loading + requireEnv
     jd.ts           Job-description extraction
     jobs.ts         Run queue in Postgres
     llm.ts          Provider resolution + chat completion
@@ -122,7 +112,7 @@ web/                Next.js web dashboard (App Router + Tailwind + shadcn-style 
   app/api/          REST route handlers (applications, metrics, reports, pipeline)
   app/              Pages + layout
   components/       Dashboard, table, metrics, report viewer, pipeline runner, UI primitives
-  lib/              Server utilities: tracker parse/update, reports, metrics, status, paths
+  lib/              Server utilities: tracker parse/update, reports, metrics, status
 ```
 
 ## Web dashboard
@@ -152,12 +142,11 @@ Features:
 | `PATCH` | `/api/applications` | Update a row's status (`{ num, reportNumber, newStatus }`). |
 | `GET` | `/api/metrics` | Aggregate pipeline metrics. |
 | `GET` | `/api/reports/:num` | Full report markdown + header for a report number. |
-| `POST` | `/api/pipeline/:command` | Queue `scan` / `scan:fallback` / `evaluate[:all\|:dry]`; answers 202 with a job id. |
+| `POST` | `/api/pipeline/:command` | Queue a `scan:fallback` or `evaluate:all` run for the worker; answers 202 with a job id. |
 | `GET` | `/api/pipeline/jobs/:id` | A run's status and log. |
 
-The repo root is auto-detected (override with `CAREER_OPS_ROOT`). Pipeline routes
-only queue a run. A worker runs it, so keep one going: `npm run worker`, or the
-`worker` service in Docker Compose. The full route list is in
+The pipeline route only queues a job. The worker (`npm run worker`, or the `worker` service in Docker Compose)
+runs it, so start one beside the web app. The full route list is in
 [the architecture page](openwiki/architecture/overview.md).
 
 ## Development
@@ -190,10 +179,9 @@ docker run --rm --network host --env-file .env career-ops run scan:portals:prod
 
 ## Data & privacy
 
-Personal data is **git-ignored** by design (`cv.md`, `config/profile.yml`,
-`output/*`), and so are the visa sponsor lists you download to `data/uscis/` and
-`data/sponsors/`. Applications and scan targets live in Postgres, profiles and
-CVs in DynamoDB, and reports, uploaded résumés and PDFs in MinIO (S3 in
+Personal data is **git-ignored** by design, and so are the visa sponsor lists you download to `data/uscis/` and
+`data/sponsors/`. Applications, scan targets, profiles and
+CVs live in Postgres, and reports, uploaded résumés and PDFs in MinIO (S3 in
 production) — none of this is in the repo. Secrets live only in `.env` (also
 git-ignored); never commit real API keys — see `.env.example`.
 

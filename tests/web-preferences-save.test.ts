@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { buildMatchingPrefs } from "../web/lib/matching-defaults.ts";
 import {
   openRolesAndPlaces,
-  preferencesSave,
   type PreferencesDraft,
+  preferencesSave,
+  removedJobsNote,
 } from "../web/lib/preferences-save.ts";
 import { sectionForHash, SECTION_NAV } from "../web/lib/profile-sections.ts";
 import { salaryDraft } from "../web/lib/salary.ts";
@@ -72,7 +73,7 @@ describe("openRolesAndPlaces", () => {
     ).toEqual({
       titles: ["data engineer"],
       avoid: ["sales", "senior", "staff"],
-      remoteOk: false,
+      setup: "on_site",
       locations: { value: ["berlin"], text: "" },
     });
   });
@@ -81,7 +82,7 @@ describe("openRolesAndPlaces", () => {
     expect(openRolesAndPlaces(undefined)).toEqual({
       titles: [],
       avoid: [],
-      remoteOk: true,
+      setup: "either",
       locations: { value: [], text: "" },
     });
   });
@@ -109,7 +110,8 @@ describe("preferencesSave", () => {
       { titles: ["Data Engineer", "ML Engineer"] },
     ],
     ["a role to avoid", { avoid: ["sales"] }, { avoid: ["sales"] }],
-    ["remote work", { remoteOk: true }, { remoteOk: true }],
+    ["the work setup", { setup: "either" }, { remoteOk: true }],
+    ["the work setup, to remote only", { setup: "remote" }, { remoteOk: true, remoteOnly: true }],
     [
       "a place",
       { locations: { value: ["berlin", "Paris"], text: "" } },
@@ -170,6 +172,19 @@ describe("links to a section", () => {
   it("opens nothing for any other link", () => {
     for (const hash of ["", "#", "#section-nope", "#constructor"]) {
       expect(sectionForHash(hash), hash).toBeNull();
+    }
+  });
+});
+
+describe("what the Saved message adds when jobs were removed", () => {
+  it("says how many scanned jobs went", () => {
+    expect(removedJobsNote(1)).toBe(" Removed 1 scanned job that no longer fits.");
+    expect(removedJobsNote(165)).toBe(" Removed 165 scanned jobs that no longer fit.");
+  });
+
+  it("adds nothing when none went, or the answer carries no count", () => {
+    for (const none of [0, -1, 1.5, undefined, null, "3", Number.NaN]) {
+      expect(removedJobsNote(none), String(none)).toBe("");
     }
   });
 });

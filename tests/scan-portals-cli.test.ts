@@ -6,14 +6,12 @@ import { runCli } from "./helpers/run-cli.js";
 // (tests/global-scan.test.ts); the queueing is enqueueBackgroundRefresh
 // (tests/background-refresh.test.ts). These tests cover only what the CLI adds:
 // when it queues background refreshes after the scan, that a failure to queue
-// never fails the scan, and that it closes the Redis publisher the queueing
-// opens (an open connection would keep the process from exiting).
+// never fails the scan, and that it closes the database so the process can exit.
 //
 // Nothing here reaches Postgres, a portal, a browser or an AI provider.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
-  closeJobSignal: vi.fn(),
   runGlobalScan: vi.fn(),
   enqueueBackgroundRefresh: vi.fn(),
 }));
@@ -24,7 +22,6 @@ vi.mock("../src/lib/background-refresh.js", () => ({
   enqueueBackgroundRefresh: m.enqueueBackgroundRefresh,
 }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
-vi.mock("../src/lib/job-signal.js", () => ({ closeJobSignal: m.closeJobSignal }));
 
 const load = () => import("../src/cli/scan-portals.ts");
 
@@ -147,29 +144,18 @@ it("fails the run, and queues nothing, when the scan itself fails", async () => 
   expect(m.enqueueBackgroundRefresh).not.toHaveBeenCalled();
 });
 
-it("closes the job-queued publisher before it closes the database, so the process can exit", async () => {
-  m.enqueueBackgroundRefresh.mockResolvedValue({ queued: 2 });
-
-  const run = await runCli(load, ["--fallback"], m.closeDb);
+it("closes the database, so the process can exit", async () => {
+  const run = await runCli(load, ["--no-refresh"], m.closeDb);
 
   expect(run.exitCode).toBe(0);
-  expect(m.closeJobSignal).toHaveBeenCalledTimes(1);
-  expect(m.closeJobSignal.mock.invocationCallOrder[0]).toBeLessThan(
-    m.closeDb.mock.invocationCallOrder[0] as number,
-  );
+  expect(m.closeDb).toHaveBeenCalledTimes(1);
 });
 
-it("closes the job-queued publisher even when queueing was skipped", async () => {
-  await runCli(load, ["--no-refresh"], m.closeDb);
-  expect(m.closeJobSignal).toHaveBeenCalledTimes(1);
-});
-
-it("closes the job-queued publisher when the scan fails, and still exits 1", async () => {
+it("exits 1 when the scan fails", async () => {
   m.runGlobalScan.mockRejectedValue(new Error("no portals file"));
 
   const run = await runCli(load, [], m.closeDb);
 
   expect(run.exitCode).toBe(1);
   expect(run.lines).toContain("❌ Fatal: no portals file");
-  expect(m.closeJobSignal).toHaveBeenCalledTimes(1);
 });

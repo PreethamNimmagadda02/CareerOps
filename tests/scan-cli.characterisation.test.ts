@@ -7,7 +7,7 @@ import { runCli } from "./helpers/run-cli.js";
 // change any of it. Never update these snapshots with `vitest -u`: a
 // difference means the CLI's behaviour changed.
 //
-// Nothing here reaches Postgres, DynamoDB, a browser or the network.
+// Nothing here reaches Postgres, a browser or the network.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
@@ -21,6 +21,8 @@ const m = vi.hoisted(() => ({
   getActivePostings: vi.fn(),
   postingCorpusStatus: vi.fn(),
   validateJobUrls: vi.fn(),
+  removeMisfits: vi.fn(),
+  ruledOutUrls: vi.fn(),
 }));
 
 vi.mock("../src/lib/db.js", () => ({
@@ -40,6 +42,12 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: m.postingCorpusStatus,
 }));
 vi.mock("../src/lib/url-validator.js", () => ({ validateJobUrls: m.validateJobUrls }));
+// The scan's last step is its own module with its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+  ruledOutUrls: m.ruledOutUrls,
+}));
 // Plain stand-ins, so the fixture alone decides what matches.
 vi.mock("../src/lib/matching.js", () => ({
   engineeringMatch: (title: string) => ({ engineering: !title.includes("Sales"), excluded: false }),
@@ -81,6 +89,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
   m.resolveOwnerUserId.mockResolvedValue("u1");
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
+  m.ruledOutUrls.mockResolvedValue(new Set());
   m.getProfile.mockResolvedValue({ matching: { titles: ["Engineer"], locations: ["Remote"] } });
   m.validateMatchingReadiness.mockReturnValue({ ok: true, missing: [] });
   m.postingCorpusStatus.mockResolvedValue({
@@ -93,7 +103,7 @@ beforeEach(() => {
     select.id ? PRUNE_CANDIDATES : [{ url: TRACKED_URL }],
   );
   m.postingFindMany.mockResolvedValue([{ url: TRACKED_URL }]);
-  m.createMany.mockResolvedValue({ count: 1 }); // the tracked job is skipped as a duplicate
+  m.createMany.mockResolvedValue({ count: 1 }); // only the job not tracked yet is sent
   m.deleteMany.mockResolvedValue({ count: 1 });
   m.validateJobUrls.mockResolvedValue([]);
 });
@@ -149,17 +159,17 @@ it("browser-checks only untracked shortlisted jobs with --fallback", async () =>
     ["--compact", "--fallback", "--browser-concurrency", "5"],
     m.closeDb,
   );
+  // Every job the user tracks, with the other places each one lists.
   expect(m.findMany).toHaveBeenCalledWith({
-    where: { userId: "u1", url: { in: [TRACKED_URL, UNTRACKED_URL] } },
-    select: { url: true },
+    where: { userId: "u1" },
+    select: { url: true, otherPlaces: true },
   });
   expect(m.validateJobUrls).toHaveBeenCalledWith(
     [expect.objectContaining({ url: UNTRACKED_URL })],
     5,
   );
-  expect(m.createMany.mock.calls[0][0].data.map((r: { url: string }) => r.url)).not.toContain(
-    UNTRACKED_URL,
-  );
+  // One job is tracked already and the other's page is closed, so there is nothing to add.
+  expect(m.createMany).not.toHaveBeenCalled();
   expect(run.lines).toMatchSnapshot();
 });
 

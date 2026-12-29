@@ -7,6 +7,7 @@ import { getProfile, patchProfile } from "../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../src/lib/cv-store";
 import { cleanProfilePatch } from "../../../../src/lib/profile-validation";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
+import { changesJobMatching, removeMisfitsAfterSave } from "@/lib/misfit-removal";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -23,8 +24,8 @@ const USER_SELECT = {
   alertsEnabled: true,
 } as const;
 
-async function safeGetProfile(userId: string, opts?: { consistent?: boolean }) {
-  try { return await getProfile(userId, opts); } catch { return null; }
+async function safeGetProfile(userId: string) {
+  try { return await getProfile(userId); } catch { return null; }
 }
 
 async function safeGetCV(userId: string) {
@@ -107,19 +108,23 @@ export async function PATCH(request: Request) {
         where: { id: userId },
         select: USER_SELECT,
       }),
-      // Read what was just saved: an eventually consistent read could return the old
-      // profile, and the re-judge below would then judge against it.
-      safeGetProfile(userId, { consistent: true }),
+      safeGetProfile(userId),
       safeGetCV(userId),
     ]);
 
-    // Their visa status or country may have changed: bring each job's stored
-    // status in line. This never fails the save.
-    if (body.profile && typeof body.profile === "object") {
+    // Their visa status, country, target pay or years of work may have changed: bring each
+    // job's stored status and score in line. This never fails the save.
+    if ([body.profile, body.cv].some((part) => part && typeof part === "object")) {
       await rejudgeAfterProfileSave(userId, profile, cv);
     }
 
-    return NextResponse.json({ user, profile, cv });
+    // New job preferences: the scanned jobs that no longer fit them are deleted, so
+    // the list shows only matching jobs. The page tells the user how many went.
+    const removedJobs = changesJobMatching(body.profile)
+      ? await removeMisfitsAfterSave(userId, profile)
+      : 0;
+
+    return NextResponse.json({ user, profile, cv, removedJobs });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

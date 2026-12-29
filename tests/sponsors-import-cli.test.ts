@@ -55,25 +55,14 @@ describe("sponsors:import refuses arguments it doesn't know (final review minor 
   it('fails fast on the typo "--dryrun", before anything is read or imported', async () => {
     const run = await runCli(load, ["data/uscis/fy2025.csv", "--dryrun"], m.closeDb);
     expect(run.exitCode).toBe(1);
-    expect(run.lines.join("\n")).toContain('"--dryrun" isn\'t an option');
-    expectUntouched();
-  });
-
-  it('fails fast on "--year=2025", saying to write "--year 2025"', async () => {
-    const run = await runCli(
-      load,
-      ["--source", "uk-register", "--year=2025", "sponsors.csv", "--dry-run"],
-      m.closeDb,
-    );
-    expect(run.exitCode).toBe(1);
-    expect(run.lines.join("\n")).toContain('"--year 2025"');
+    expect(run.lines.join("\n")).toContain("Unknown option '--dryrun'");
     expectUntouched();
   });
 
   it('fails fast on "--dry-run=true", which takes no value', async () => {
     const run = await runCli(load, ["sponsors.csv", "--dry-run=true"], m.closeDb);
     expect(run.exitCode).toBe(1);
-    expect(run.lines.join("\n")).toContain('"--dry-run" takes no value');
+    expect(run.lines.join("\n")).toContain("'--dry-run' does not take an argument");
     expectUntouched();
   });
 
@@ -90,12 +79,16 @@ describe("sponsors:import refuses arguments it doesn't know (final review minor 
   it("still reads the files and writes nothing on a dry run with known flags", async () => {
     const run = await runCli(
       load,
-      ["--source", "uk-register", "--year", "2025", "sponsors.csv", "--dry-run"],
+      ["--source", "uk-register", "--year=2025", "sponsors.csv", "--dry-run"],
       m.closeDb,
     );
     expect(run.exitCode).toBe(0);
     expect(m.readFileSync).toHaveBeenCalledTimes(1);
     expect(m.readFileSync).toHaveBeenCalledWith("sponsors.csv");
+    expect(m.sponsorImportScope.mock.calls[0]?.[0]).toMatchObject({
+      source: "uk-register",
+      year: 2025,
+    });
     expect(m.importSponsorship).not.toHaveBeenCalled();
   });
 });

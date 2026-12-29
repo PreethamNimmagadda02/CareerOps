@@ -1,27 +1,12 @@
 {
   "name": "career-ops",
   "version": "1.0.0",
-  "description": "AI-powered job search pipeline for Claude Code and GitHub Copilot",
+  "private": true,
+  "description": "CareerOps: finds jobs that match your preferences and scores them against your CV",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
-  "bin": {
-    "career-ops-scan": "dist/cli/scan.js",
-    "career-ops-scan-portals": "dist/cli/scan-portals.js",
-    "career-ops-evaluate": "dist/cli/evaluate.js",
-    "career-ops-refresh": "dist/cli/refresh.js",
-    "career-ops-tailor": "dist/cli/tailor.js",
-    "career-ops-render-cv": "dist/cli/render-cv.js",
-    "career-ops-pdf": "dist/cli/pdf.js",
-    "career-ops-tracker": "dist/cli/tracker.js",
-    "career-ops-portals": "dist/cli/portals.js"
-  },
-  "files": [
-    "dist",
-    "fonts",
-    "templates"
-  ],
   "scripts": {
     "worker": "tsx src/worker/index.ts",
     "worker:prod": "node dist/worker/index.js",
@@ -35,9 +20,6 @@
     "refresh": "tsx src/cli/refresh.ts --concurrency 8",
     "tailor": "tsx src/cli/tailor.ts",
     "render-cv": "tsx src/cli/render-cv.ts",
-    "pdf": "tsx src/cli/pdf.ts",
-    "tracker": "tsx src/cli/tracker.ts",
-    "outcomes": "tsx src/cli/outcomes.ts",
     "portals": "tsx src/cli/portals.ts",
     "sponsors:import": "tsx src/cli/sponsors-import.ts",
     "build": "tsc -p tsconfig.json",
@@ -53,33 +35,12 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "dynamo:init": "tsx scripts/init-dynamo.ts",
-    "dynamo:init:dry": "tsx scripts/init-dynamo.ts --dry",
-    "dynamo:cv": "tsx scripts/get-cv.ts",
-    "dynamo:profile": "tsx scripts/get-profile.ts",
-    "db:restore": "tsx scripts/restore-recovered.ts",
-    "db:restore:dry": "tsx scripts/restore-recovered.ts --dry-run",
+    "db:move-from-dynamodb": "tsx src/cli/move-from-dynamodb.ts",
+    "db:move-from-dynamodb:dry": "tsx src/cli/move-from-dynamodb.ts --dry-run",
+    "db:move-from-dynamodb:prod": "node dist/cli/move-from-dynamodb.js",
     "db:check": "tsx scripts/check-portals.ts",
-    "db:backfill": "tsx scripts/backfill-scores.ts",
-    "db:backfill:dry": "tsx scripts/backfill-scores.ts --dry-run",
-    "db:backfill-insights": "tsx scripts/backfill-evaluations.ts",
-    "db:backfill-insights:dry": "tsx scripts/backfill-evaluations.ts --dry-run",
-    "db:merge-filterkeywords": "tsx scripts/merge-filterkeywords-into-matching.ts",
-    "db:merge-filterkeywords:dry": "tsx scripts/merge-filterkeywords-into-matching.ts --dry-run",
-    "db:migrate-multitenant": "tsx scripts/migrate-to-multitenant.ts",
-    "db:migrate-multitenant:dry": "tsx scripts/migrate-to-multitenant.ts --dry-run",
-    "db:migrate-bucket": "tsx scripts/migrate-bucket.ts",
-    "db:migrate-bucket:dry": "tsx scripts/migrate-bucket.ts --dry-run",
     "check": "npm run typecheck && npm run lint && npm run test"
   },
-  "keywords": [
-    "ai",
-    "job-search",
-    "claude-code",
-    "github-copilot",
-    "career",
-    "automation"
-  ],
   "author": "Preetham Nimmagadda (https://github.com/PreethamNimmagadda02)",
   "homepage": "https://github.com/PreethamNimmagadda02/CareerOps",
   "repository": {
@@ -94,14 +55,12 @@
     "@aws-sdk/lib-dynamodb": "^3.1075.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "ioredis": "^5.11.1",
     "openai": "^6.42.0",
     "pg": "^8.22.0",
     "playwright": "^1.58.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
-    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "^2.1.8",

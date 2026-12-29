@@ -24,6 +24,7 @@ import { AddJobDialog } from "@/components/add-job-dialog";
 import { useAlerts } from "@/components/alerts-provider";
 import { Momentum } from "@/components/momentum";
 import { NewForYou } from "@/components/new-for-you";
+import { morePlacesLabel, OtherPlaces } from "@/components/other-places";
 import { PasteJobDescription } from "@/components/paste-job-description";
 import { ReferralDraft } from "@/components/referral-draft";
 import { RowSignal, TrackerActions } from "@/components/tracker-signals";
@@ -617,7 +618,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
           style={{ "--i": 2 } as React.CSSProperties}
         >
           <div className="flex items-center justify-between gap-3">
-            <h2 id="pipeline-heading" className="font-display text-xl font-semibold tracking-[-0.02em]">
+            <h2 id="pipeline-heading" className="h-title">
               Your pipeline
             </h2>
             <Button
@@ -823,7 +824,7 @@ function ViewToggle({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent active:scale-[0.97]",
+        "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] active:scale-[0.97]",
         pressed ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >
@@ -870,11 +871,11 @@ function EmptyRoles({
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-foreground text-background">
           <Radar className="h-5 w-5" />
         </span>
-        <h2 className="mt-5 font-display text-xl font-semibold tracking-[-0.02em]">No roles yet</h2>
+        <h2 className="h-title mt-5">No roles yet</h2>
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{message}</p>
         {ready && (
           <Button className="mt-5" onClick={() => onRun("scan:fallback")} disabled={running !== null}>
-            {running === "scan" || running === "scan:fallback" ? (
+            {running === "scan:fallback" ? (
               <Spinner className="h-4 w-4" decorative />
             ) : (
               <Radar className="h-4 w-4" />
@@ -913,8 +914,8 @@ function RowLinks({
   named?: boolean;
 }) {
   const link = named
-    ? "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[0.8125rem] font-medium shadow-soft transition-[background-color,transform] duration-150 ease-out hover:bg-accent/60 active:scale-[0.97]"
-    : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.94]";
+    ? "inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[0.8125rem] font-medium shadow-soft transition-[background-color,transform] duration-150 ease-out hover:bg-accent/60 active:scale-[0.97]"
+    : "inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.94]";
   return (
     <>
       {app.reportNumber && (
@@ -1025,7 +1026,7 @@ const AppRow = React.memo(function AppRow({
             {app.role}
           </span>
         </p>
-        {(app.location || app.trustLevel != null) && (
+        {(app.location || app.otherPlaces.length > 0 || app.trustLevel != null) && (
           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {app.location && (
               <span
@@ -1034,6 +1035,11 @@ const AppRow = React.memo(function AppRow({
               >
                 <MapPin className="h-3 w-3 shrink-0" />
                 <span dir="auto" className="line-clamp-1">{app.location}</span>
+              </span>
+            )}
+            {app.otherPlaces.length > 0 && (
+              <span className="num -ml-1.5 shrink-0 text-xs text-muted-foreground">
+                {morePlacesLabel(app.otherPlaces.length)}
               </span>
             )}
             <TrustLabel app={app} variant="row" />
@@ -1153,6 +1159,7 @@ function Rows({
                   {/* What needs an answer comes first: a follow-up due, a posting taken down. */}
                   <TrackerActions app={app} onChangeStatus={onChangeStatus} onFollowUp={onFollowUp} />
                   <ApplicationInsights app={app} />
+                  <OtherPlaces places={app.otherPlaces} />
                   <div className="mt-5 flex flex-wrap items-center gap-2">
                     {app.score !== null && (
                       // aria-disabled, not disabled: the button keeps keyboard focus while its

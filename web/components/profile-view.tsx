@@ -22,19 +22,28 @@ import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
 import { ProfileNav } from "@/components/profile-nav";
 import { SalaryFields } from "@/components/salary-fields";
+import { WorkSetupField } from "@/components/work-setup-field";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
-import { isComposing } from "@/lib/ime";
 import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
+import { setupOf, type WorkSetup } from "@/lib/work-setup";
+import { isComposing } from "@/lib/ime";
 import { placeError } from "@/lib/matching-save";
-import { openRolesAndPlaces, preferencesSave } from "@/lib/preferences-save";
+import { countryList, languageList, visaList, yearList } from "@/lib/options/built-in";
+import { searchKey } from "@/lib/options/match";
+import { skillGroupOf } from "@/lib/options/skill-headings";
+import { hasDetails, type ResumeMode } from "@/lib/resume-merge";
+import type { OptionSource } from "@/lib/options/use-options";
+import { openRolesAndPlaces, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
+import { withTyped } from "@/lib/typed-chips";
 import { cn } from "@/lib/utils";
 import { prefillLanguages, savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
@@ -58,6 +67,7 @@ interface MatchingData {
   seniority_exclusions?: string[];
   preferred_locations?: string[];
   remote_ok?: boolean;
+  remote_only?: boolean;
   eligible_locations?: string[];
 }
 
@@ -135,6 +145,27 @@ function buildChecklist(p: ProfileData, c: CvData, resumeKey: string | null): Ch
   ];
 }
 
+/** The dropdowns' lists that are the same for everyone (`/api/options`). */
+const LIST = {
+  titles: { list: "titles" },
+  avoid: { list: "avoid" },
+  companies: { list: "companies" },
+  degrees: { list: "degrees" },
+  fields: { list: "fields" },
+  certificates: { list: "certificates" },
+  issuers: { list: "issuers" },
+  skills: { list: "skills" },
+  skillGroups: { list: "skill-groups" },
+} satisfies Record<string, OptionSource>;
+
+/** The skills dropdown of one group: the kinds its heading names come first, or those it has. */
+function skillsFor({ category, items }: SkillGroup): OptionSource {
+  const group = skillGroupOf(category, items, isSpokenLanguage);
+  return { ...LIST.skills, ...(group ? { group } : { like: items.slice(0, 20) }) };
+}
+const isSpokenLanguage = (item: string) =>
+  languageList().some(({ value }) => searchKey(value) === searchKey(item));
+
 // ── Primitives ─────────────────────────────────────────────────────────────────
 
 function fmt(d: string | null | undefined) {
@@ -151,9 +182,11 @@ const arriveCls = "enter";
 /** The place of an arriving part among its siblings. */
 const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
 
-function Field({ label, value, editing, onChange, placeholder, multiline = false, type = "text", helpText }: {
+function Field({ label, value, editing, onChange, placeholder, multiline = false, type = "text", helpText, options }: {
   label: string; value: string; editing: boolean;
   onChange: (v: string) => void; placeholder?: string; multiline?: boolean; type?: string; helpText?: string;
+  /** Gives the box a dropdown: what it lists, and how (see `Combobox`). */
+  options?: { source: OptionSource; browse?: boolean; only?: string };
 }) {
   const id = React.useId();
   return (
@@ -172,6 +205,8 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
               {value ? <><span className="num">{value.length}</span> chars</> : null}
             </p>
           </>
+        ) : options ? (
+          <Combobox {...options} id={id} value={value} onChange={onChange} placeholder={placeholder ?? label} className={inputCls} />
         ) : (
           <input id={id} type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={inputCls} autoComplete="off" />
         )
@@ -191,39 +226,24 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
   );
 }
 
-/** Maps a `ChipsField` autocomplete source to its API route. */
-const AUTOCOMPLETE_ENDPOINTS = {
-  locations: "/api/locations",
-  "job-titles": "/api/job-titles",
-} as const;
-
-/**
- * ChipsField — add / remove string tags in a text input. When `autocomplete`
- * is set, the component fetches suggestions from the matching public-data
- * API route as the user types (see `AUTOCOMPLETE_ENDPOINTS`).
- */
-function ChipsField({ label, values, editing, onChange, placeholder, hint, maxItems, autocomplete, typed }: {
+/** ChipsField — add / remove string tags in a text box, with a dropdown when it has a `source`. */
+function ChipsField({ label, values, editing, onChange, placeholder, hint, source, typed }: {
   label: string; values: string[]; editing: boolean;
-  onChange: (v: string[]) => void; placeholder?: string; maxItems?: number;
+  onChange: (v: string[]) => void; placeholder?: string;
   /** Shown under the input while editing. */
   hint?: string;
-  autocomplete?: keyof typeof AUTOCOMPLETE_ENDPOINTS;
+  source?: OptionSource;
   /**
-   * For a form that saves what is still typed in the box: the text, which the form keeps, why
-   * text can't be added, and why the last save refused it. Without it, the text is dropped.
+   * What is typed in the box but not added. The form keeps it, since a save adds it (`withTyped`).
+   * `check` says why a text can't be added, and `problem` why the last save refused it.
    */
-  typed?: { text: string; onText: (text: string) => void; check: (text: string) => string | null; problem: string | null };
+  typed: { text: string; onText: (text: string) => void; check?: (text: string) => string | null; problem?: string | null };
 }) {
-  const [ownDraft, setOwnDraft] = React.useState("");
   // Why "Add" refused the text, until it changes.
   const [refused, setRefused] = React.useState<string | null>(null);
-  const error = typed?.problem ?? refused;
-  const draft = typed ? typed.text : ownDraft;
-  const setDraft = (text: string) => { (typed ? typed.onText : setOwnDraft)(text); setRefused(null); };
-  const [autoList, setAutoList] = React.useState<string[]>([]);
-  const [autoIdx, setAutoIdx] = React.useState(-1); // keyboard nav index
-  const [autocompleteOpen, setAutocompleteOpen] = React.useState(false);
-  const isAtMax = Boolean(maxItems && values.length >= maxItems);
+  const error = typed.problem ?? refused;
+  const draft = typed.text;
+  const setDraft = (text: string) => { typed.onText(text); setRefused(null); };
 
   const inputRef = React.useRef<HTMLInputElement>(null);
   const inputId = React.useId();
@@ -232,92 +252,26 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
 
   React.useEffect(() => { if (!editing) setRefused(null); }, [editing]);
 
-  // Fetch suggestions from the matching public API when draft has 2+ chars.
-  React.useEffect(() => {
-    if (!editing || draft.trim().length < 2 || !autocomplete) {
-      setAutoList([]);
-      setAutoIdx(-1);
-      setAutocompleteOpen(false);
-      return;
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-    const endpoint = AUTOCOMPLETE_ENDPOINTS[autocomplete];
-
-    // Debounce slightly so we don't hammer the API on every keystroke.
-    const timer = setTimeout(() => {
-      fetch(`${endpoint}?q=${encodeURIComponent(draft.trim())}`, {
-        signal: controller.signal,
-      })
-        .then(r => (r.ok ? r.json() : null))
-        .then((data: string[] | null) => {
-          if (cancelled || !data) return;
-          setAutoList(data);
-          setAutoIdx(-1);
-          setAutocompleteOpen(data.length > 0);
-        })
-        .catch(() => { setAutoList([]); setAutocompleteOpen(false); });
-    }, 200);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [draft, editing, autocomplete]);
-
-  function selectSuggestion(v: string) {
-    if (!v || values.includes(v) || isAtMax) return;
-    onChange([...values, v]);
-    setDraft("");
-    setAutoList([]);
-    setAutocompleteOpen(false);
-    inputRef.current?.focus();
-  }
-
-  function add(e: React.FormEvent) {
-    e.preventDefault();
-    // If a suggestion is highlighted via keyboard, select it.
-    if (autoIdx >= 0 && autoIdx < autoList.length) {
-      selectSuggestion(autoList[autoIdx]);
-      return;
-    }
-    const v = draft.trim();
-    if (!v || values.includes(v) || isAtMax) { setDraft(""); return; }
-    const refusal = typed?.check(v);
+  function add(text: string) {
+    const refusal = typed.check?.(text) ?? null;
     if (refusal) { setRefused(refusal); return; }
-    onChange([...values, v]);
+    onChange(withTyped(values, text));
     setDraft("");
-    setAutoList([]);
-    setAutocompleteOpen(false);
   }
 
-  function handleKeyDown(e: React.KeyboardEvent) {
-    // While an input method is choosing a word, every key belongs to it.
-    if (isComposing(e)) return;
-    if (e.key === "ArrowDown" && autoList.length > 0) {
-      e.preventDefault();
-      setAutoIdx(i => Math.min(i + 1, autoList.length - 1));
-    } else if (e.key === "ArrowUp" && autoList.length > 0) {
-      e.preventDefault();
-      setAutoIdx(i => (i <= 0 ? -1 : i - 1));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      add(e as unknown as React.FormEvent);
-    } else if (e.key === "Escape") {
-      setDraft("");
-      setAutoList([]);
-      setAutocompleteOpen(false);
-      (e.target as HTMLInputElement).blur();
-    }
-  }
+  const box = {
+    id: inputId,
+    value: draft,
+    placeholder: placeholder ?? `Add ${label.toLowerCase()}…`,
+    "aria-describedby": [hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined,
+    "aria-invalid": error ? true : undefined,
+    className: "field h-10 min-w-0 flex-1 aria-[invalid=true]:border-destructive",
+  };
 
   return (
     <div className="min-w-0 space-y-2">
       <label htmlFor={editing ? inputId : undefined} className="label flex items-baseline gap-1.5">
         {label}
-        {maxItems && <span className="num">{values.length}/{maxItems}</span>}
       </label>
       {(values.length > 0 || !editing) && (
         <div className="flex flex-wrap gap-1.5">
@@ -337,57 +291,21 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, maxIt
         </div>
       )}
       {editing && (
-        <div className="relative">
-          <form onSubmit={add} className="flex gap-2">
-            <input
-              ref={inputRef}
-              id={inputId}
-              value={draft}
-              onChange={e => { setDraft(e.target.value); setAutoIdx(-1); }}
-              onKeyDown={handleKeyDown}
-              onFocus={() => { if (autoList.length > 0) setAutocompleteOpen(true); }}
-              onBlur={() => { setTimeout(() => setAutocompleteOpen(false), 150); }}
-              placeholder={placeholder ?? `Add ${label.toLowerCase()}…`}
-              disabled={isAtMax}
-              autoComplete="off"
-              role={autocomplete ? "combobox" : undefined}
-              aria-expanded={autocompleteOpen ? "true" : "false"}
-              aria-autocomplete={autocomplete ? "list" : undefined}
-              aria-controls={autocomplete ? `${label}-autocomplete-list` : undefined}
-              aria-describedby={[hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined}
-              aria-invalid={error ? true : undefined}
-              className="field h-10 min-w-0 flex-1 aria-[invalid=true]:border-destructive"
-            />
-            <Button type="submit" variant="outline" disabled={!draft.trim() || isAtMax} className="h-10">
+        <div>
+          <form onSubmit={e => { e.preventDefault(); add(draft); inputRef.current?.focus(); }} className="flex gap-2">
+            {source
+              ? <Combobox {...box} inputRef={inputRef} source={source} onChange={setDraft} adds={{ chosen: values, onAdd: add }} />
+              : <input {...box} ref={inputRef} onChange={e => setDraft(e.target.value)} autoComplete="off" onKeyDown={e => {
+                if (e.key !== "Enter" || isComposing(e)) return;
+                e.preventDefault();
+                add(draft);
+              }} />}
+            <Button type="submit" variant="outline" disabled={!draft.trim()} className="h-10">
               <Plus className="h-4 w-4" /> Add
             </Button>
           </form>
           {error && <p id={errorId} role="alert" className="mt-2 text-xs font-medium text-destructive">{error}</p>}
           {hint && <p id={hintId} className="mt-2 max-w-prose text-xs leading-relaxed text-muted-foreground">{hint}</p>}
-
-          {autocompleteOpen && autoList.length > 0 && (
-            <ul
-              id={`${label}-autocomplete-list`}
-              role="listbox"
-              className="absolute bottom-full left-0 z-50 mb-1.5 max-h-[240px] w-[min(calc(100vw-3rem),420px)] origin-bottom-left animate-scale-in overflow-y-auto rounded-xl border border-border/70 bg-card p-1 shadow-pop"
-            >
-              {autoList.map((item, idx) => (
-                <li
-                  key={item}
-                  role="option"
-                  aria-selected={autoIdx === idx}
-                  onMouseDown={() => selectSuggestion(item)}
-                  onMouseEnter={() => setAutoIdx(idx)}
-                  className={cn(
-                    "cursor-pointer break-words rounded-lg px-3 py-2 text-sm text-foreground transition-colors duration-100",
-                    autoIdx === idx ? "bg-accent" : "hover:bg-accent/70",
-                  )}
-                >
-                  {item}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
     </div>
@@ -510,10 +428,12 @@ const entryBullets = "mt-2.5 list-disc space-y-1 pl-4 text-sm leading-relaxed ma
 
 // ── Resume card ────────────────────────────────────────────────────────────────
 
-function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: {
+function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onExtracted }: {
   resumeKey: string | null; resumeUpdatedAt: string | null;
+  /** Something a résumé could replace is saved, so the user says whether it does. */
+  hasDetails: boolean;
   onUploaded: (key: string, updatedAt: string) => void;
-  onExtracted: (profile: ProfileData | null, cv: CvData | null) => void;
+  onExtracted: (profile: ProfileData | null, cv: CvData | null, mode: ResumeMode) => void;
 }) {
   const [uploading, setUploading] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -521,19 +441,44 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
+  // The uploaded file waits for the user to say whether it replaces their details.
+  const [choosing, setChoosing] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const choiceRef = React.useRef<HTMLDivElement>(null);
   const headingId = React.useId();
+  const choiceId = React.useId();
+  React.useEffect(() => {
+    if (choosing) choiceRef.current?.focus();
+  }, [choosing]);
 
-  async function runExtract(auto: boolean) {
+  /** Reads the stored résumé, asking first when there are details it could replace. */
+  function readResume(details: boolean) {
+    setError(null); setNotice(null);
+    if (details) setChoosing(true);
+    else void runExtract("fill");
+  }
+
+  async function runExtract(mode: ResumeMode) {
+    setChoosing(false);
     setExtracting(true);
     setError(null);
-    setNotice(auto ? "Reading your résumé and filling in your details…" : null);
+    setNotice("Reading your résumé…");
     try {
-      const res = await fetch("/api/profile/resume/extract", { method: "POST" });
+      const res = await fetch("/api/profile/resume/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Extraction failed");
-      onExtracted((data.profile ?? null) as ProfileData | null, (data.cv ?? null) as CvData | null);
-      setNotice("Filled in your profile from the résumé. Review and edit any section as needed.");
+      onExtracted((data.profile ?? null) as ProfileData | null, (data.cv ?? null) as CvData | null, mode);
+      setNotice(
+        !data.changed
+          ? "Nothing changed: your profile already has what this résumé says, or had no empty boxes for it."
+          : mode === "replace"
+            ? "Your details and CV now come from this résumé. Your job preferences are unchanged. Check each section."
+            : "Filled the empty boxes from your résumé. Check each section.",
+      );
     } catch (err) {
       setNotice(null);
       setError((err as Error).message);
@@ -543,22 +488,21 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
   }
 
   async function handleFile(file: File) {
-    setError(null); setNotice(null); setUploading(true);
+    setError(null); setNotice(null); setChoosing(false); setUploading(true);
     try {
       const form = new FormData(); form.append("file", file);
       const res = await fetch("/api/profile/resume", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       onUploaded(data.resumeKey as string, data.resumeUpdatedAt as string);
-      // Auto-extract right after a successful upload.
-      void runExtract(true);
+      readResume(hasDetails);
     } catch (err) { setError((err as Error).message); }
     finally { setUploading(false); }
   }
 
   async function handleDelete() {
     if (!confirm("Remove your uploaded resume?")) return;
-    setDeleting(true); setError(null); setNotice(null);
+    setDeleting(true); setError(null); setNotice(null); setChoosing(false);
     try {
       const res = await fetch("/api/profile/resume", { method: "DELETE" });
       const data = await res.json();
@@ -616,8 +560,8 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <Button type="button" variant="outline" size="sm" onClick={() => void runExtract(false)} disabled={busy}
-              title="Re-read the résumé and fill in any empty fields">
+            <Button type="button" variant="outline" size="sm" onClick={() => readResume(hasDetails)} disabled={busy || choosing}
+              title="Read the résumé and put its details in your profile">
               {extracting ? <Spinner className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
               Auto-fill
             </Button>
@@ -632,6 +576,21 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
           </div>
         </div>
       )}
+      {resumeKey && choosing && (
+        <div ref={choiceRef} role="group" aria-labelledby={choiceId} tabIndex={-1} className="notice animate-fade-in space-y-3 outline-none">
+          <div className="space-y-1">
+            <p id={choiceId} className="font-medium">Replace your details with this résumé?</p>
+            <p className="text-muted-foreground">
+              Your name, contact details, headline, summary and every CV section will change to what it says. A section it doesn&apos;t have, such as projects, will be emptied. Your job preferences stay as they are.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => void runExtract("replace")}>Replace my details</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void runExtract("fill")}>Only fill empty boxes</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setChoosing(false)}>Not now</Button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -640,6 +599,8 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, onUploaded, onExtracted }: 
 
 type Experience = { company: string; role: string; location: string; period: string; highlights: string[] };
 type SkillGroup = { category: string; items: string[] };
+/** An entry being edited, with what is typed in its box of chips but not added yet. */
+type Editing<T> = T & { typed?: string };
 type Education = { institution: string; degree: string; field: string; period: string; details: string };
 type Certification = { name: string; issuer: string; year: string };
 type Project = { name: string; description: string; url: string; highlights: string[] };
@@ -710,16 +671,18 @@ export function ProfileView() {
   const [draftLanguageText, setDraftLanguageText] = React.useState("");
   // job preferences: roles and places (drive the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
+  const [draftTitleText, setDraftTitleText] = React.useState("");
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
+  const [draftAvoidText, setDraftAvoidText] = React.useState("");
   const [draftPrefLocations, setDraftPrefLocations] = React.useState<string[]>([]);
   const [draftPrefText, setDraftPrefText] = React.useState("");
-  const [draftRemoteOk, setDraftRemoteOk] = React.useState(true);
+  const [draftSetup, setDraftSetup] = React.useState<WorkSetup>("either");
   // cv
-  const [draftExperience, setDraftExperience] = React.useState<Experience[]>([]);
-  const [draftSkills, setDraftSkills] = React.useState<SkillGroup[]>([]);
+  const [draftExperience, setDraftExperience] = React.useState<Array<Editing<Experience>>>([]);
+  const [draftSkills, setDraftSkills] = React.useState<Array<Editing<SkillGroup>>>([]);
   const [draftEducation, setDraftEducation] = React.useState<Education[]>([]);
   const [draftCertifications, setDraftCertifications] = React.useState<Certification[]>([]);
-  const [draftProjects, setDraftProjects] = React.useState<Project[]>([]);
+  const [draftProjects, setDraftProjects] = React.useState<Array<Editing<Project>>>([]);
 
   // ── load ───────────────────────────────────────────────────────────────────
 
@@ -770,7 +733,11 @@ export function ProfileView() {
       setProfile((data.profile as ProfileData | null) ?? null);
       setCv((data.cv as CvData | null) ?? null);
       setEditing(e => ({ ...e, [section]: false }));
-      if (!quiet) toast.success("Saved", `${SECTION_LABEL[section]} updated.`);
+      // New job preferences delete the scanned jobs that no longer fit, so the save says how many.
+      const removedNote = removedJobsNote(data.removedJobs);
+      if (!quiet || removedNote) {
+        toast.success("Saved", `${SECTION_LABEL[section]} updated.${removedNote}`);
+      }
     } catch (err) {
       setErrors(e => ({ ...e, [section]: (err as Error).message }));
       toast.error("Couldn't save", (err as Error).message);
@@ -819,7 +786,8 @@ export function ProfileView() {
   }
   function startPreferences() {
     const roles = openRolesAndPlaces(profile?.matching);
-    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid); setDraftRemoteOk(roles.remoteOk);
+    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid); setDraftSetup(roles.setup);
+    setDraftTitleText(""); setDraftAvoidText("");
     setDraftPrefLocations(roles.locations.value); setDraftPrefText(roles.locations.text);
     const c = profile?.compensation ?? {}; const l = profile?.location ?? {};
     setDraftSalary(salaryDraft(c, profileCountry(profile), profileCurrency(profile))); setDraftSalaryChanged(false);
@@ -859,6 +827,10 @@ export function ProfileView() {
   );
   const completedCount = checklist.filter(i => i.done).length;
   const completionPct = Math.round((completedCount / checklist.length) * 100);
+
+  // The visa statuses of the country the user lives in come first.
+  const homeCode = profileCountry({ location: { country: draftCountry } });
+  const visaOptions = React.useCallback(() => visaList(homeCode), [homeCode]);
 
   if (loading) return (
     <div className="mx-auto max-w-3xl animate-fade-in space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
@@ -908,26 +880,20 @@ export function ProfileView() {
     ? { ...p, location: { ...p.location, country: draftCountry, visa_status: draftVisaStatus } }
     : p) as Profile);
 
+  // The dropdowns' lists: places and schools in the user's country come first, and so do its permits.
+  const home = (isEditing("preferences") ? draftCountry : p.location?.country) || p.candidate?.location;
+  const near = (list: string): OptionSource => ({ list, near: home });
+
   // What a scan still waits for: as typed while editing, as saved otherwise.
   const rolesMissing = isEditing("preferences") ? draftTitles.length === 0 : !hasRoleIndicator(p.matching);
-  const placesMissing = isEditing("preferences") ? draftPrefLocations.length === 0 && !draftRemoteOk : !hasLocationIndicator(p.matching);
-
-  const remoteOption = (on: boolean) => cn(
-    "flex min-h-10 flex-1 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97]",
-    on ? "border-primary bg-primary/5 text-foreground" : "border-input text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-  );
-  const remoteMark = (on: boolean) => (
-    <span aria-hidden="true" className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150", on ? "border-primary" : "border-input")}>
-      <span className={cn("h-2 w-2 rounded-full bg-primary transition-transform duration-150 ease-out", on ? "scale-100" : "scale-0")} />
-    </span>
-  );
+  const placesMissing = isEditing("preferences") ? draftPrefLocations.length === 0 && draftSetup === "on_site" : !hasLocationIndicator(p.matching);
 
   return (
     <div ref={pageRef} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
       <div className="enter">
         <Link
           href="/"
-          className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.97]"
+          className="-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.97]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to your pipeline
         </Link>
@@ -995,7 +961,7 @@ export function ProfileView() {
               <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                 <Field label="Full name" value={isEditing("personal") ? draftFullName : (p.candidate?.full_name ?? "")} editing={isEditing("personal")} onChange={setDraftFullName} placeholder="Your full name" />
                 <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="Phone, with country code" type="tel" />
-                <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" />
+                <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" options={{ source: near("homes") }} />
                 <Field label="LinkedIn" value={isEditing("personal") ? draftLinkedin : (p.candidate?.linkedin ?? "")} editing={isEditing("personal")} onChange={setDraftLinkedin} placeholder="https://linkedin.com/in/..." type="url" />
                 <Field label="Website, portfolio or GitHub" value={isEditing("personal") ? draftPortfolio : (p.candidate?.portfolio_url ?? "")} editing={isEditing("personal")} onChange={setDraftPortfolio} placeholder="https://..." type="url" />
                 {/* Distinct from the read-only account email above: this is the
@@ -1009,7 +975,12 @@ export function ProfileView() {
           <ResumeSection
             resumeKey={user?.resumeKey ?? null} resumeUpdatedAt={user?.resumeUpdatedAt ?? null}
             onUploaded={(key, updatedAt) => setUser(u => u ? { ...u, resumeKey: key || null, resumeUpdatedAt: updatedAt || null } : u)}
-            onExtracted={(newProfile, newCv) => { setProfile(newProfile); setCv(newCv); }}
+            hasDetails={hasDetails(profile, cv)}
+            onExtracted={(newProfile, newCv, mode) => {
+              setProfile(newProfile); setCv(newCv);
+              // An open form still holds the details from before: saving it would put them back.
+              if (mode === "replace") setEditing({});
+            }}
           />
         </div>
       )}
@@ -1029,7 +1000,7 @@ export function ProfileView() {
           })}
           onCancel={() => cancelEdit("career")}>
           <div className="space-y-5">
-            <Field label="Headline" value={isEditing("career") ? draftHeadline : (p.narrative?.headline ?? "")} editing={isEditing("career")} onChange={setDraftHeadline} placeholder="e.g. Senior Software Engineer · AI/ML" />
+            <Field label="Headline" value={isEditing("career") ? draftHeadline : (p.narrative?.headline ?? "")} editing={isEditing("career")} onChange={setDraftHeadline} placeholder="e.g. Senior Software Engineer · AI/ML" options={{ source: LIST.titles }} />
             <Field label="Professional summary" value={isEditing("career") ? draftExitStory : (p.narrative?.exit_story ?? "")} editing={isEditing("career")} onChange={setDraftExitStory} placeholder="Your background, motivations, and what you're looking for…" multiline />
           </div>
         </Section>
@@ -1046,15 +1017,15 @@ export function ProfileView() {
           />
         </div>
         <Section id="section-preferences" title="Job preferences" long
-          description="What we search for, and what we check each job against."
+          description="What we search for, and what we check each job against. Saving removes scanned jobs that no longer fit."
           editing={isEditing("preferences")} saving={isSaving("preferences")} error={sectionError("preferences")}
           onEdit={startPreferences}
           onSave={() => {
             const saved = preferencesSave(p, {
               roles: {
-                titles: draftTitles,
-                avoid: draftAvoid,
-                remoteOk: draftRemoteOk,
+                titles: withTyped(draftTitles, draftTitleText),
+                avoid: withTyped(draftAvoid, draftAvoidText),
+                setup: draftSetup,
                 locations: { value: draftPrefLocations, text: draftPrefText },
               },
               work: {
@@ -1079,8 +1050,8 @@ export function ProfileView() {
 
             {/* ── Roles ── */}
             <Group title="Roles" missing={rolesMissing}>
-              <ChipsField label="Job titles you want" values={isEditing("preferences") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("preferences")} onChange={setDraftTitles} placeholder="Start typing a title…" autocomplete="job-titles" hint={TITLES_HINT} />
-              <ChipsField label="Avoid these roles" values={isEditing("preferences") ? draftAvoid : openRolesAndPlaces(p.matching).avoid} editing={isEditing("preferences")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" autocomplete="job-titles" />
+              <ChipsField label="Job titles you want" values={isEditing("preferences") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("preferences")} onChange={setDraftTitles} placeholder="Search job titles…" source={LIST.titles} hint={TITLES_HINT} typed={{ text: draftTitleText, onText: setDraftTitleText }} />
+              <ChipsField label="Avoid these roles" values={isEditing("preferences") ? draftAvoid : openRolesAndPlaces(p.matching).avoid} editing={isEditing("preferences")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" source={LIST.avoid} typed={{ text: draftAvoidText, onText: setDraftAvoidText }} />
               {!isEditing("preferences") && (p.matching?.include_titles?.length ?? 0) > 0 && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Both lists are inferred from your résumé — edit them to add anything we missed.
@@ -1091,38 +1062,9 @@ export function ProfileView() {
             {/* ── Location ── */}
             <div className="border-t border-border/70 pt-6">
               <Group title="Location" missing={placesMissing}>
-                <ChipsField label="Preferred locations" values={isEditing("preferences") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("preferences")} onChange={setDraftPrefLocations} placeholder="Start typing a city…" autocomplete="locations" hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
+                <ChipsField label="Preferred locations" values={isEditing("preferences") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("preferences")} onChange={setDraftPrefLocations} placeholder="Search cities, regions and countries…" source={near("places")} hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
 
-                {/* Remote: one of two choices while editing, a plain value otherwise */}
-                <div className="space-y-2">
-                  <span className="label block">Remote work</span>
-                  {isEditing("preferences") ? (
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <button
-                        type="button"
-                        aria-pressed={draftRemoteOk}
-                        onClick={() => setDraftRemoteOk(true)}
-                        className={remoteOption(draftRemoteOk)}
-                      >
-                        {remoteMark(draftRemoteOk)}
-                        Yes — include remote roles
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={!draftRemoteOk}
-                        onClick={() => setDraftRemoteOk(false)}
-                        className={remoteOption(!draftRemoteOk)}
-                      >
-                        {remoteMark(!draftRemoteOk)}
-                        No — only my locations
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-sm leading-6">
-                      {(p.matching?.remote_ok ?? true) ? "Remote OK" : "Locations only"}
-                    </p>
-                  )}
-                </div>
+                <WorkSetupField value={isEditing("preferences") ? draftSetup : setupOf(p.matching)} onChange={setDraftSetup} editing={isEditing("preferences")} />
                 <Field label="Anything else about location" helpText={isEditing("preferences") ? "(optional — used to score a job, never to hide one)" : undefined} value={isEditing("preferences") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("preferences")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
               </Group>
             </div>
@@ -1131,8 +1073,8 @@ export function ProfileView() {
             <div className="border-t border-border/70 pt-6">
               <Group title="Right to work and languages">
                 <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
-                  <Field label="Country you live in" value={isEditing("preferences") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("preferences")} onChange={setDraftCountry} placeholder="e.g. Canada" />
-                  <Field label="Visa status" value={isEditing("preferences") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("preferences")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" />
+                  <Field label="Country you live in" value={isEditing("preferences") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("preferences")} onChange={setDraftCountry} placeholder="e.g. Canada" options={{ source: countryList, browse: true, only: "No country matches" }} />
+                  <Field label="Visa status" value={isEditing("preferences") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("preferences")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" options={{ source: visaOptions, browse: true }} />
                 </div>
                 <WorkCountriesField value={isEditing("preferences") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("preferences")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
                 <WorkLanguagesField value={isEditing("preferences") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("preferences")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
@@ -1146,7 +1088,7 @@ export function ProfileView() {
                   {isEditing("preferences")
                     ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
                     : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
-                  <Field label="Time zone" value={isEditing("preferences") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("preferences")} onChange={setDraftTimezone} placeholder={localTimeZone()} />
+                  <Field label="Time zone" value={isEditing("preferences") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("preferences")} onChange={setDraftTimezone} placeholder={localTimeZone()} options={{ source: near("zones"), browse: true, only: "No time zone matches" }} />
                 </div>
               </Group>
             </div>
@@ -1160,21 +1102,21 @@ export function ProfileView() {
         <Section id="section-experience" title="Work experience"
           editing={isEditing("experience")} saving={isSaving("experience")} error={sectionError("experience")}
           onEdit={startExperience}
-          onSave={() => save("experience", { cv: { experience: draftExperience } })}
+          onSave={() => save("experience", { cv: { experience: draftExperience.map(({ typed, ...x }) => ({ ...x, highlights: withTyped(x.highlights, typed) })) } })}
           onCancel={() => cancelEdit("experience")}>
           <div className="space-y-5">
             <Entries>
-              {(isEditing("experience") ? draftExperience : (c.experience ?? [])).map((exp, i) => (
+              {(isEditing("experience") ? draftExperience : ((c.experience ?? []) as Array<Editing<Experience>>)).map((exp, i) => (
                 <EntryCard key={i} editing={isEditing("experience")} onRemove={() => setDraftExperience(d => d.filter((_, j) => j !== i))}>
                   {isEditing("experience") ? (
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <input value={exp.company} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, company: e.target.value } : x))} placeholder="Company" aria-label="Company" className={inputCls} />
-                        <input value={exp.role} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, role: e.target.value } : x))} placeholder="Role / Title" aria-label="Role / Title" className={inputCls} />
-                        <input value={exp.location} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, location: e.target.value } : x))} placeholder="Location" aria-label="Location" className={inputCls} />
+                        <Combobox value={exp.company} onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, company: v } : x))} source={LIST.companies} placeholder="Company" aria-label="Company" className={inputCls} />
+                        <Combobox value={exp.role} onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, role: v } : x))} source={LIST.titles} placeholder="Role / Title" aria-label="Role / Title" className={inputCls} />
+                        <Combobox value={exp.location} onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, location: v } : x))} source={near("workplaces")} placeholder="Location" aria-label="Location" className={inputCls} />
                         <input value={exp.period} onChange={e => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. Jan 2022 – Present)" aria-label="Period" className={inputCls} />
                       </div>
-                      <ChipsField label="Highlights" values={exp.highlights} editing onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" />
+                      <ChipsField label="Highlights" values={exp.highlights} editing onChange={v => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" typed={{ text: exp.typed ?? "", onText: typed => setDraftExperience(d => d.map((x, j) => j === i ? { ...x, typed } : x)) }} />
                     </div>
                   ) : (
                     <div>
@@ -1204,16 +1146,16 @@ export function ProfileView() {
         <Section id="section-skills" title="Skills"
           editing={isEditing("skills")} saving={isSaving("skills")} error={sectionError("skills")}
           onEdit={startSkills}
-          onSave={() => save("skills", { cv: { skills: draftSkills } })}
+          onSave={() => save("skills", { cv: { skills: draftSkills.map(({ typed, ...x }) => ({ ...x, items: withTyped(x.items, typed) })) } })}
           onCancel={() => cancelEdit("skills")}>
           <div className="space-y-5">
             <Entries plain={!isEditing("skills")}>
-              {(isEditing("skills") ? draftSkills : (c.skills ?? [])).map((sg, i) => (
+              {(isEditing("skills") ? draftSkills : ((c.skills ?? []) as Array<Editing<SkillGroup>>)).map((sg, i) => (
                 <EntryCard key={i} editing={isEditing("skills")} onRemove={() => setDraftSkills(d => d.filter((_, j) => j !== i))}>
                   {isEditing("skills") ? (
                     <div className="space-y-4">
-                      <input value={sg.category} onChange={e => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} placeholder="Category (e.g. Languages, Frameworks)" aria-label="Category" className={inputCls} />
-                      <ChipsField label="Items" values={sg.items} editing onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, items: v } : x))} placeholder="Add a skill…" />
+                      <Combobox value={sg.category} onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, category: v } : x))} source={LIST.skillGroups} browse placeholder="Category (e.g. Languages, Frameworks)" aria-label="Category" className={inputCls} />
+                      <ChipsField label="Items" values={sg.items} editing onChange={v => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, items: v } : x))} placeholder="Search skills…" source={skillsFor(sg)} typed={{ text: sg.typed ?? "", onText: typed => setDraftSkills(d => d.map((x, j) => j === i ? { ...x, typed } : x)) }} />
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1247,9 +1189,9 @@ export function ProfileView() {
                     {isEditing("education") ? (
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <input value={ed.institution} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, institution: e.target.value } : x))} placeholder="Institution" aria-label="Institution" className={inputCls} />
-                          <input value={ed.degree} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, degree: e.target.value } : x))} placeholder="Degree" aria-label="Degree" className={inputCls} />
-                          <input value={ed.field} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, field: e.target.value } : x))} placeholder="Field of study" aria-label="Field of study" className={inputCls} />
+                          <Combobox value={ed.institution} onChange={v => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, institution: v } : x))} source={near("schools")} placeholder="Institution" aria-label="Institution" className={inputCls} />
+                          <Combobox value={ed.degree} onChange={v => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, degree: v } : x))} source={LIST.degrees} browse placeholder="Degree" aria-label="Degree" className={inputCls} />
+                          <Combobox value={ed.field} onChange={v => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, field: v } : x))} source={LIST.fields} placeholder="Field of study" aria-label="Field of study" className={inputCls} />
                           <input value={ed.period} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, period: e.target.value } : x))} placeholder="Period (e.g. 2018 – 2022)" aria-label="Period" className={inputCls} />
                         </div>
                         <textarea value={ed.details} onChange={e => setDraftEducation(d => d.map((x, j) => j === i ? { ...x, details: e.target.value } : x))} placeholder="Details (GPA, honours, coursework…)" aria-label="Details" rows={2} className={areaCls} />
@@ -1278,9 +1220,9 @@ export function ProfileView() {
                     <EntryCard key={i} editing={isEditing("education")} onRemove={() => setDraftCertifications(d => d.filter((_, j) => j !== i))}>
                       {isEditing("education") ? (
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                          <input value={ct.name} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Name" aria-label="Name" className={inputCls} />
-                          <input value={ct.issuer} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, issuer: e.target.value } : x))} placeholder="Issuer" aria-label="Issuer" className={inputCls} />
-                          <input value={ct.year} onChange={e => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, year: e.target.value } : x))} placeholder="Year" aria-label="Year" className={inputCls} />
+                          <Combobox value={ct.name} onChange={v => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, name: v } : x))} source={LIST.certificates} onPick={o => { if (o.detail) setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, issuer: o.detail ?? "" } : x)); }} placeholder="Name" aria-label="Name" className={inputCls} />
+                          <Combobox value={ct.issuer} onChange={v => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, issuer: v } : x))} source={LIST.issuers} browse placeholder="Issuer" aria-label="Issuer" className={inputCls} />
+                          <Combobox value={ct.year} onChange={v => setDraftCertifications(d => d.map((x, j) => j === i ? { ...x, year: v } : x))} source={yearList} browse placeholder="Year" aria-label="Year" className={inputCls} />
                         </div>
                       ) : (
                         <p className="text-sm">
@@ -1304,11 +1246,11 @@ export function ProfileView() {
         <Section id="section-projects" title="Projects"
           editing={isEditing("projects")} saving={isSaving("projects")} error={sectionError("projects")}
           onEdit={startProjects}
-          onSave={() => save("projects", { cv: { projects: draftProjects } })}
+          onSave={() => save("projects", { cv: { projects: draftProjects.map(({ typed, ...x }) => ({ ...x, highlights: withTyped(x.highlights, typed) })) } })}
           onCancel={() => cancelEdit("projects")}>
           <div className="space-y-5">
             <Entries>
-              {(isEditing("projects") ? draftProjects : (c.projects ?? [])).map((pr, i) => (
+              {(isEditing("projects") ? draftProjects : ((c.projects ?? []) as Array<Editing<Project>>)).map((pr, i) => (
                 <EntryCard key={i} editing={isEditing("projects")} onRemove={() => setDraftProjects(d => d.filter((_, j) => j !== i))}>
                   {isEditing("projects") ? (
                     <div className="space-y-3">
@@ -1317,7 +1259,7 @@ export function ProfileView() {
                         <input value={pr.url} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} placeholder="URL (optional)" aria-label="URL (optional)" type="url" className={inputCls} />
                       </div>
                       <textarea value={pr.description} onChange={e => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} placeholder="Short description" aria-label="Short description" rows={2} className={areaCls} />
-                      <ChipsField label="Highlights" values={pr.highlights} editing onChange={v => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" />
+                      <ChipsField label="Highlights" values={pr.highlights} editing onChange={v => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, highlights: v } : x))} placeholder="Add a bullet point…" typed={{ text: pr.typed ?? "", onText: typed => setDraftProjects(d => d.map((x, j) => j === i ? { ...x, typed } : x)) }} />
                     </div>
                   ) : (
                     <div>

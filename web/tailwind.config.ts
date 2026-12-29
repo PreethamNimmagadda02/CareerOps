@@ -1,5 +1,4 @@
 import type { Config } from "tailwindcss";
-import tailwindcssAnimate from "tailwindcss-animate";
 
 const config: Config = {
   darkMode: "class",
@@ -10,9 +9,37 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // The face of whatever the page is opened on: it is drawn for that screen, it sets its own
+      // letter spacing for each size, and it costs no download. Named faces come before
+      // `system-ui`, which some systems map to a face meant for another script.
       fontFamily: {
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        display: ["var(--font-display)", "var(--font-sans)", "system-ui", "sans-serif"],
+        sans: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI Variable Text"',
+          '"Segoe UI"',
+          "Roboto",
+          '"Helvetica Neue"',
+          '"Noto Sans"',
+          "system-ui",
+          "Arial",
+          "sans-serif",
+          '"Apple Color Emoji"',
+          '"Segoe UI Emoji"',
+        ],
+        // Titles and figures: the same family, in its cut for large sizes where there is one.
+        display: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI Variable Display"',
+          '"Segoe UI"',
+          "Roboto",
+          '"Helvetica Neue"',
+          '"Noto Sans"',
+          "system-ui",
+          "Arial",
+          "sans-serif",
+        ],
         mono: [
           "ui-monospace",
           "SFMono-Regular",
@@ -52,6 +79,8 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // The sliding part of a control: a segment's marker, a switch's knob.
+        thumb: "hsl(var(--thumb))",
         // What a state means (a verdict, a score, a warning). The names are historical.
         ctp: {
           green: "hsl(var(--ctp-green))",
@@ -63,56 +92,68 @@ const config: Config = {
         },
       },
       transitionTimingFunction: {
-        // One deceleration curve for everything that arrives or responds.
+        // A quick deceleration for small things that answer a press.
         out: "cubic-bezier(0.16, 1, 0.3, 1)",
         "in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
+        // A spring without bounce, for what arrives or moves across the screen.
+        spring: "var(--spring)",
       },
       boxShadow: {
         soft: "var(--shadow-soft)",
         lift: "var(--shadow-lift)",
         pop: "var(--shadow-pop)",
+        thumb: "var(--shadow-thumb)",
       },
+      // Corners nest: a panel is rounder than the controls in it, a control than its parts.
       borderRadius: {
+        "2xl": "1.25rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      // Every separating line is a hairline: one device pixel, whatever the screen.
+      borderWidth: {
+        DEFAULT: "var(--hairline)",
+      },
       keyframes: {
-        "accordion-down": {
-          from: { height: "0" },
-          to: { height: "var(--radix-accordion-content-height)" },
-        },
-        "accordion-up": {
-          from: { height: "var(--radix-accordion-content-height)" },
-          to: { height: "0" },
-        },
         "fade-in": {
           from: { opacity: "0" },
           to: { opacity: "1" },
+        },
+        "fade-out": {
+          from: { opacity: "1" },
+          to: { opacity: "0" },
         },
         "fade-in-up": {
           from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        // A bar for work whose length isn't known: its short segment crosses the track.
+        indeterminate: {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "translateX(300%)" },
+        },
+        // What floats arrives as a material: it comes into focus as it grows, not just fades.
         "scale-in": {
-          from: { opacity: "0", transform: "scale(0.96)" },
-          to: { opacity: "1", transform: "scale(1)" },
+          from: { opacity: "0", transform: "scale(0.96)", filter: "blur(4px)" },
+          to: { opacity: "1", transform: "scale(1)", filter: "blur(0)" },
         },
         "toast-in": {
-          from: { opacity: "0", transform: "translateY(10px) scale(0.98)" },
-          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+          from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(4px)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
         },
-        "slide-up": {
-          from: { opacity: "0", transform: "translateY(14px)" },
-          to: { opacity: "1", transform: "translateY(0)" },
+        // A dialog, and the way it leaves: back along the path it came by.
+        "sheet-in": {
+          from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(6px)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
+        },
+        "sheet-out": {
+          from: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
+          to: { opacity: "0", transform: "translateY(8px) scale(0.98)", filter: "blur(4px)" },
         },
         shimmer: {
           from: { backgroundPosition: "200% 0" },
           to: { backgroundPosition: "-200% 0" },
-        },
-        float: {
-          "0%, 100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(-6px)" },
         },
         "pulse-dot": {
           "0%, 100%": { opacity: "1", transform: "scale(1)" },
@@ -170,24 +211,19 @@ const config: Config = {
         "grow-x": {
           from: { transform: "scaleX(0)" },
         },
-        attention: {
-          "0%": { boxShadow: "0 0 0 0 hsl(var(--primary) / 0.5)" },
-          "70%": { boxShadow: "0 0 0 8px hsl(var(--primary) / 0)" },
-          "100%": { boxShadow: "0 0 0 0 hsl(var(--primary) / 0)" },
-        },
       },
       // An arrival ends where the element rests, so it fills "backwards" only: a finished
       // animation that still held a transform would trap any dialog rendered inside it.
       animation: {
-        "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
         "fade-in": "fade-in 0.2s ease-out backwards",
+        "fade-out": "fade-out 0.18s ease-out forwards",
         "fade-in-up": "fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "scale-in": "scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards",
-        "toast-in": "toast-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards",
-        "slide-up": "slide-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "toast-in": "toast-in 0.5s var(--spring) backwards",
+        "sheet-in": "sheet-in 0.5s var(--spring) backwards",
+        "sheet-out": "sheet-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
         shimmer: "shimmer 2s linear infinite",
-        float: "float 5s ease-in-out infinite",
+        indeterminate: "indeterminate 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite",
         "pulse-dot": "pulse-dot 1.6s ease-in-out infinite",
         sweep: "sweep 2.4s linear infinite",
         "confetti-fall": "confetti-fall 2.6s cubic-bezier(0.2,0.6,0.35,1) forwards",
@@ -195,7 +231,6 @@ const config: Config = {
         "count-flash": "count-flash 0.6s ease-out",
         "ticker-in": "ticker-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "ring-pulse": "ring-pulse 1.8s ease-out infinite",
-        attention: "attention 1.8s cubic-bezier(0.4,0,0.6,1) infinite",
         pop: "pop 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "rise-out": "rise-out 1.6s cubic-bezier(0.16, 1, 0.3, 1) both",
         "grow-x": "grow-x 0.7s cubic-bezier(0.16, 1, 0.3, 1) both",
@@ -203,7 +238,6 @@ const config: Config = {
       },
     },
   },
-  plugins: [tailwindcssAnimate],
 };
 
 export default config;

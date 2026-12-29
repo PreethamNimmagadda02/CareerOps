@@ -163,15 +163,12 @@ GET /api/reports/001-anthropic-2024-01-15.md
 Run a pipeline command (scan, evaluate, etc.) with streaming output.
 
 **Commands:**
-- `scan` — Run `npm run scan`
 - `scan:fallback` — Run `npm run scan:fallback`
-- `evaluate` — Run `npm run evaluate`
 - `evaluate:all` — Run `npm run evaluate:all`
-- `evaluate:dry` — Run `npm run evaluate:dry`
 
 **Request:**
 ```
-POST /api/pipeline/scan
+POST /api/pipeline/scan:fallback
 Content-Type: application/json
 
 {
@@ -265,6 +262,28 @@ file: <pdf-file>
 { "error": "File must be a PDF" }  // 400
 { "error": "File too large (max 10MB)" }  // 413
 ```
+
+#### GET /api/options
+
+What a dropdown on the profile page lists (`web/app/api/options/route.ts`). Signed-in users only.
+
+```http
+GET /api/options?list=places&q=hyd&near=India
+```
+
+- `list`: `places`, `homes`, `workplaces`, `titles`, `avoid`, `zones`, `skills`, `skill-groups`, `fields`, `schools`, `companies`, `certificates`, `issuers` or `degrees`. Any other name is a 404.
+- `q`: what is typed; blank gives the likeliest entries.
+- `near`: where the user lives (a country, or "City, Country"), whose entries come first.
+- `group`: for `skills`, the kinds the skill group is for (`databases,cloud`, read from its heading by `skillGroupOf` in `web/lib/options/skill-headings.ts`), whose skills come first.
+- `like`: for `skills` without a `group`, a skill already in the group, once per skill (up to 20). Their kinds come first instead. With neither, a blank `q` gives one of every kind in turn.
+
+Returns at most 60 entries, best first:
+
+```json
+[{ "value": "Hyderabad, India", "label": "Hyderabad", "detail": "Telangana, India" }]
+```
+
+`value` goes in the box, `label` and `detail` are shown, and `starts` marks an entry the text is the start of by another name ("k8" for Kubernetes). Every list is a file inside the app, so the text is sent nowhere else.
 
 ### Your data
 

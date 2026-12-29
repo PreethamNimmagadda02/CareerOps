@@ -1,18 +1,8 @@
 /**
- * The pure helpers behind GET /api/job-titles (web/app/api/job-titles/route.ts):
- * cleaning a raw posting title, deciding whether it's worth suggesting, and
- * finding the ones that match what the user typed. No I/O and no Node-only
- * API, so the route test can load them without the web app's `@/` alias.
- *
- * Titles are kept in whatever language and script the board wrote them in.
- * Matching folds both the query and the titles (`foldText`), so "developpeur"
- * finds "Développeur Backend".
+ * The pure helpers behind the listed job titles (`listed-titles.ts`): cleaning a raw posting title,
+ * and deciding whether it's worth suggesting. Titles are kept in whatever language and script the
+ * board wrote them in.
  */
-
-import { foldText } from "../../src/lib/geo/fold";
-
-/** The most suggestions one query returns. */
-const MAX_SUGGESTIONS = 8;
 
 /** Shortest and longest title worth suggesting, in characters. */
 const MIN_TITLE_LENGTH = 3;
@@ -59,25 +49,4 @@ export function cleanTitle(raw: string): string {
  */
 export function isUsableTitle(title: string): boolean {
   return title.length >= MIN_TITLE_LENGTH && title.length <= MAX_TITLE_LENGTH;
-}
-
-/**
- * The titles that contain `query`, ignoring case and accents. Titles that
- * start with the query come first, then shorter titles; at most
- * `MAX_SUGGESTIONS`.
- */
-export function matchTitles(titles: string[], query: string): string[] {
-  const needle = foldText(query);
-  if (!needle) return [];
-  return titles
-    .map((title) => ({ title, folded: foldText(title) }))
-    .filter(({ folded }) => folded.includes(needle))
-    .sort((a, b) => {
-      const aStarts = a.folded.startsWith(needle) ? 0 : 1;
-      const bStarts = b.folded.startsWith(needle) ? 0 : 1;
-      if (aStarts !== bStarts) return aStarts - bStarts;
-      return a.title.length - b.title.length;
-    })
-    .slice(0, MAX_SUGGESTIONS)
-    .map(({ title }) => title);
 }

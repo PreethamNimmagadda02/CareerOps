@@ -10,6 +10,7 @@
 
 import { mentionsMoney } from "./money.js";
 import { parseScore } from "./prompt.js";
+import type { ScoreInputs } from "./scoring.js";
 
 export type Recommendation = "APPLY_NOW" | "APPLY_WITH_TWEAKS" | "MONITOR" | "SKIP";
 
@@ -35,24 +36,30 @@ export interface EvaluationInsights {
   comp: string | null;
   dimensions: ScoreDimension[];
   gaps: string[];
+  /** What kept the score below what its factors give (`scoring.ts`), or null. */
+  limit?: string | null;
+  /** What the score was worked out from; missing on jobs scored before it was worked out in code. */
+  inputs?: ScoreInputs;
 }
 
 /**
- * The five scored dimensions from the SCORE BREAKDOWN prompt section.
- *
- * These weights are DISPLAY-ONLY — the overall score is computed by the model,
- * using the percentages written into the prompt itself (see `buildPrompt` in
- * ./prompt.ts). The two lists must therefore stay in lockstep: changing one
- * without the other makes the UI advertise a weighting the score wasn't
- * actually calculated with. `tests/evaluation.test.ts` asserts they agree.
- *
- * Technical Fit (35%) and Level Match (30%) dominate: whether the candidate can
- * do the job, and whether it is pitched at their seniority, decides more than
- * the softer, more speculative Growth and Domain reads (10% each).
+ * The ratings a report's SCORE BREAKDOWN section can hold. The model rates the first four; what
+ * each is worth in the score is decided in `scoring.ts`. The weights here are those of the older
+ * reports, whose score the model worked out itself, Growth Potential included.
  */
 const DIMENSIONS: ReadonlyArray<{ key: string; label: string; pattern: string; weight: number }> = [
-  { key: "technical", label: "Technical Fit", pattern: "Technical\\s+Fit", weight: 0.35 },
-  { key: "level", label: "Level Match", pattern: "Level\\s+Match", weight: 0.3 },
+  {
+    key: "technical",
+    label: "Technical Fit",
+    pattern: "Technical\\s+Fit|Skills?\\s+Match",
+    weight: 0.35,
+  },
+  {
+    key: "level",
+    label: "Level Match",
+    pattern: "Level\\s+Match|Experience\\s+Level",
+    weight: 0.3,
+  },
   {
     key: "location",
     label: "Location/Remote",
@@ -60,15 +67,10 @@ const DIMENSIONS: ReadonlyArray<{ key: string; label: string; pattern: string; w
     weight: 0.15,
   },
   { key: "growth", label: "Growth Potential", pattern: "Growth\\s+Potential", weight: 0.1 },
-  { key: "domain", label: "Domain Fit", pattern: "Domain\\s+Fit", weight: 0.1 },
+  { key: "domain", label: "Domain Fit", pattern: "Domain\\s+Fit|Role\\s+Fit", weight: 0.1 },
 ];
 
-/** Dimension weights as whole percentages, for the prompt text and tests. */
-export const DIMENSION_WEIGHT_PCT: ReadonlyArray<{ label: string; pct: number }> = DIMENSIONS.map(
-  (d) => ({ label: d.label, pct: Math.round(d.weight * 100) }),
-);
-
-/** The seven canonical role archetypes from the prompt. */
+/** The role types older reports chose from, whatever the job was. */
 const ARCHETYPES = [
   "AI Platform/LLMOps",
   "Agentic/Automation",
@@ -198,8 +200,14 @@ function countVerdicts(line: string): number {
   return n;
 }
 
-/** Parse the role archetype (canonical value) from the ARCHETYPE section or table. */
+/**
+ * The kind of work the job is ("Brand design"), from the summary table; from an older report, the
+ * role type in its ARCHETYPE section or table.
+ */
 export function parseArchetype(text: string): string | null {
+  const kind = tableField(text, "Kind of work");
+  if (kind) return shorten(kind, 60);
+
   const scope = section(text, "ARCHETYPE") ?? "";
   for (const a of ARCHETYPES) {
     if (a === "Other") continue; // too generic to match inside prose first
@@ -216,6 +224,27 @@ export function parseArchetype(text: string): string | null {
   return null;
 }
 
+/** As long as a gap is shown: two or three lines. */
+const GAP_LENGTH = 240;
+
+/**
+ * `text` in at most `max` characters: up to its last whole sentence when that keeps at least half
+ * of them, else up to its last whole word, with "…".
+ */
+export function shorten(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // A whole word before the stop and a capital after it: "e.g. Kafka" and "vs. Java" end nothing.
+  const sentence = text
+    .slice(0, max + 2)
+    .match(/^[\s\S]*[\p{L}\d)%](?<![.\s(]\p{L}|\bvs)[.!?](?=\s+\p{Lu})/u)?.[0];
+  if (sentence && sentence.length >= max / 2) return sentence;
+  // The "…" takes one character. Japanese has no spaces to cut at, so it is cut where it stands.
+  const kept = text.slice(0, max - 1);
+  const words = /\s/.test(text.charAt(max - 1)) ? kept : kept.replace(/\s+\S*$/, "");
+  // Nothing is left hanging before it: "participation (…".
+  return `${(words.length >= max / 2 ? words : kept).replace(/[\s,;:(–—-]+$/, "")}…`;
+}
+
 /** Parse the one-line comp estimate from section D (first line that states an amount of money, in any currency). */
 export function parseComp(text: string): string | null {
   const scope = section(text, "D\\)\\s*COMPENSATION") ?? section(text, "COMPENSATION");
@@ -224,7 +253,14 @@ export function parseComp(text: string): string | null {
   for (const raw of scope.split("\n")) {
     const line = clean(raw.replace(/^[-*•\d.\s]+/, ""));
     if (!line) continue;
-    if (mentionsMoney(line)) return line.slice(0, 160);
+    if (!mentionsMoney(line)) continue;
+    // The prompt's own words, said back before the amount: "Estimated pay range for this role in
+    // the job's country: EUR 70,000 …".
+    const after = line.replace(
+      /^(?:estimated |expected )?(?:pay|salary|compensation)\b[^:]*:\s*/i,
+      "",
+    );
+    return shorten(mentionsMoney(after) ? after : line, 160);
   }
   return null;
 }
@@ -261,12 +297,12 @@ export function parseGaps(text: string): string[] {
       }
       if (!inTable) continue; // header row
       const firstCell = clean(line.split("|").find((c) => c.trim()) ?? "");
-      if (firstCell) gaps.push(firstCell.slice(0, 200));
+      if (firstCell) gaps.push(shorten(firstCell, GAP_LENGTH));
     } else {
       const bullet = line.match(/^(?:[-*•]|\d+\.)\s+(.*)$/);
       if (!bullet) continue;
       const item = clean(bullet[1] as string);
-      if (item) gaps.push(item.slice(0, 200));
+      if (item) gaps.push(shorten(item, GAP_LENGTH));
     }
 
     if (gaps.length >= 4) break;

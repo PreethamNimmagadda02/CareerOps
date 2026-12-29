@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveMatchingDefaults,
-  fillEmpty,
   normalizeCv,
   normalizeExtraction,
   normalizeProfile,
   SCHEMA_HINT,
 } from "../web/lib/resume-extract.ts";
+import { fillEmpty } from "../web/lib/resume-merge.ts";
 import type { ExtractedProfile } from "../web/lib/resume-extract.ts";
 import { eligibilityContext, judgeEligibility } from "../src/lib/eligibility.ts";
 import type { Profile } from "../src/lib/profile-store.ts";
@@ -212,8 +212,21 @@ describe("deriveMatchingDefaults", () => {
     expect(m.preferred_locations).toEqual(["bengaluru", "karnataka", "india"]);
   });
 
-  it("always defaults remote_ok to true", () => {
+  it("welcomes remote work unless the résumé says otherwise", () => {
     expect(deriveMatchingDefaults(makeInput()).remote_ok).toBe(true);
+    const says = (location_flexibility: string) =>
+      deriveMatchingDefaults({ compensation: { location_flexibility } });
+    expect(says("Remote only")).toMatchObject({ remote_ok: true, remote_only: true });
+    expect(says("No remote work")).toMatchObject({ remote_ok: false });
+    expect(says("No remote work")).not.toHaveProperty("remote_only");
+  });
+
+  it("adds places the résumé names without a word about moving", () => {
+    const { preferred_locations } = deriveMatchingDefaults({
+      location: { country: "India", city: "Mumbai" },
+      compensation: { location_flexibility: "Dubai or Abu Dhabi" },
+    });
+    expect(preferred_locations).toEqual(expect.arrayContaining(["mumbai", "dubai", "abu dhabi"]));
   });
 
   it("never invents exclusions or a seniority ceiling", () => {
@@ -311,6 +324,21 @@ describe("normalizeProfile — consistency & coercion", () => {
   it("defaults target_roles.avoid to an empty array when absent", () => {
     const p = normalizeProfile({ target_roles: { primary: ["Backend Engineer"] } });
     expect(p.target_roles.avoid).toEqual([]);
+  });
+
+  it("works the levels to avoid out from the dates, whatever the model says", () => {
+    const { target_roles, matching } = normalizeExtraction(
+      {
+        profile: { target_roles: { primary: ["Data Engineer"], avoid: ["senior", "sales"] } },
+        cv: {
+          experience: [{ company: "A", role: "Data Engineer", period: "Jan 2020 - Dec 2025" }],
+        },
+      },
+      new Date("2026-12-28"),
+    ).profile;
+    expect(target_roles.avoid).toEqual(expect.arrayContaining(["sales", "junior", "intern"]));
+    expect(target_roles.avoid).not.toContain("senior");
+    expect(matching?.exclude_titles).toEqual(expect.arrayContaining(["sales", "junior"]));
   });
 
   it("never lets the model's matching guess through — matching is always derived", () => {

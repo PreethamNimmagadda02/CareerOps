@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // pinned by tests/scan-cli.characterisation.test.ts; these tests cover what the
 // function adds: its options, and returning a result instead of exiting.
 //
-// Nothing here reaches Postgres, DynamoDB, a browser or the network.
+// Nothing here reaches Postgres, a browser or the network.
 
 const m = vi.hoisted(() => ({
   createMany: vi.fn(),
@@ -17,6 +17,8 @@ const m = vi.hoisted(() => ({
   getActivePostings: vi.fn(),
   postingCorpusStatus: vi.fn(),
   validateJobUrls: vi.fn(),
+  removeMisfits: vi.fn(),
+  ruledOutUrls: vi.fn(),
 }));
 
 vi.mock("../src/lib/db.js", () => ({
@@ -34,6 +36,12 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: m.postingCorpusStatus,
 }));
 vi.mock("../src/lib/url-validator.js", () => ({ validateJobUrls: m.validateJobUrls }));
+// The scan's last step is its own module with its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+  ruledOutUrls: m.ruledOutUrls,
+}));
 // Plain stand-ins, so the fixture alone decides what matches.
 vi.mock("../src/lib/matching.js", () => ({
   engineeringMatch: (title: string) => ({ engineering: !title.includes("Sales"), excluded: false }),
@@ -87,6 +95,8 @@ beforeEach(() => {
   m.createMany.mockResolvedValue({ count: 1 });
   m.deleteMany.mockResolvedValue({ count: 1 });
   m.validateJobUrls.mockResolvedValue([]);
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
+  m.ruledOutUrls.mockResolvedValue(new Set());
 });
 
 afterEach(() => {
@@ -107,6 +117,30 @@ describe("which postings it reads", () => {
   it("reads the profile of the user it was given", async () => {
     await matchNewPostingsForUser("someone-else");
     expect(m.getProfile).toHaveBeenCalledWith("someone-else");
+  });
+});
+
+describe("which links are the same job", () => {
+  const addedUrls = () =>
+    m.createMany.mock.calls[0][0].data.map((row: { url: string }) => row.url).sort();
+
+  it("keeps every job of an employer whose links differ only in the job's id", async () => {
+    // Stripe, Databricks, MongoDB and others: one address for all their jobs.
+    const links = ["1", "2", "3"].map((id) => `https://acme.test/jobs/search?gh_jid=${id}`);
+    m.getActivePostings.mockResolvedValue(
+      links.map((url, i) => posting("Acme", `Platform Engineer ${"ABC"[i]}`, url)),
+    );
+    await matchNewPostingsForUser("u1");
+    expect(addedUrls()).toEqual(links);
+  });
+
+  it("counts a link that differs only in click tracking once", async () => {
+    m.getActivePostings.mockResolvedValue([
+      posting("Globex", "Platform Engineer", UNTRACKED_URL),
+      posting("Globex", "Platform Engineer", `${UNTRACKED_URL}/?utm_source=feed&gh_src=abc`),
+    ]);
+    await matchNewPostingsForUser("u1");
+    expect(addedUrls()).toEqual([UNTRACKED_URL]);
   });
 });
 
@@ -162,6 +196,81 @@ describe("when the profile isn't ready", () => {
     await matchNewPostingsForUser("u1");
     expect(lines.join("\n")).toContain("❌ Scan blocked — job preferences are missing:");
     expect(lines).toContain("   • Add at least one job title");
+  });
+});
+
+describe("jobs that no longer fit the preferences", () => {
+  it("are deleted last, once the list is otherwise up to date, and counted", async () => {
+    m.removeMisfits.mockResolvedValue({ status: "ok", removed: 3, ruledOut: 1 });
+
+    const result = await matchNewPostingsForUser("u1");
+
+    expect(result).toMatchObject({ status: "ok", misfits: 3 });
+    // With the profile the scan matched with, so both use the same preferences.
+    expect(m.removeMisfits).toHaveBeenCalledWith("u1", await m.getProfile.mock.results[0].value);
+    const last = m.removeMisfits.mock.invocationCallOrder[0] as number;
+    for (const earlier of [m.createMany, m.deleteMany]) {
+      expect(earlier.mock.invocationCallOrder[0]).toBeLessThan(last);
+    }
+    expect(lines).toContain("🧹 Removed 3 job(s) that no longer fit your job preferences.");
+  });
+
+  it("says nothing when every job still fits", async () => {
+    const result = await matchNewPostingsForUser("u1");
+    expect(result).toMatchObject({ status: "ok", misfits: 0 });
+    expect(lines.join("\n")).not.toContain("no longer fit");
+  });
+
+  it("are left alone by a background run that finds no active postings", async () => {
+    // A failed shared scan changes nothing on the user's list.
+    m.postingCorpusStatus.mockResolvedValue({ active: 0, lastSeenAt: null });
+    m.getActivePostings.mockResolvedValue([]);
+
+    const result = await matchNewPostingsForUser("u1", { skipPruneWhenEmpty: true });
+
+    expect(result).toMatchObject({ status: "ok", misfits: 0 });
+    expect(m.removeMisfits).not.toHaveBeenCalled();
+  });
+
+  it("are left alone when the preferences aren't ready for a scan", async () => {
+    m.validateMatchingReadiness.mockReturnValue({ ok: false, missing: ["Job titles"] });
+    expect(await matchNewPostingsForUser("u1")).toMatchObject({ status: "not_ready" });
+    expect(m.removeMisfits).not.toHaveBeenCalled();
+  });
+});
+
+// A board's "Remote" is taken as work from anywhere. Once scoring has read that the description
+// says otherwise, the posting keeps what it read (preference-fit.test.ts).
+describe("a job whose description already ruled the user out", () => {
+  it("is asked about with the shortlist, the preferences and the profile", async () => {
+    await matchNewPostingsForUser("u1");
+    const profile = await m.getProfile.mock.results[0].value;
+    expect(m.ruledOutUrls).toHaveBeenCalledTimes(1);
+    const [shortlist, prefs, asked] = m.ruledOutUrls.mock.calls[0];
+    expect(shortlist.map((job: { url: string }) => job.url)).toEqual([TRACKED_URL, UNTRACKED_URL]);
+    expect(prefs).toEqual(profile.matching);
+    expect(asked).toBe(profile);
+  });
+
+  it("is left out of the shortlist, so it is never added again", async () => {
+    m.ruledOutUrls.mockResolvedValue(new Set([UNTRACKED_URL]));
+    const result = await matchNewPostingsForUser("u1");
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.shortlist.map((job) => job.url)).toEqual([TRACKED_URL]);
+    const added = m.createMany.mock.calls.flatMap((call) =>
+      (call[0].data as Array<{ url: string }>).map((row) => row.url),
+    );
+    expect(added).not.toContain(UNTRACKED_URL);
+    expect(lines.join("\n")).toContain(
+      "Left out 1 job(s) whose description rules you out: no visa sponsorship",
+    );
+  });
+
+  it("says nothing when no job is left out", async () => {
+    await matchNewPostingsForUser("u1");
+    expect(lines.join("\n")).not.toContain("Left out");
   });
 });
 

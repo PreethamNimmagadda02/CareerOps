@@ -736,3 +736,149 @@ describe("Part 2 Task 3 fix round 2: Ontario, CA may be California", () => {
     },
   );
 });
+
+describe("each target title keeps its own field and noun", () => {
+  const wants = (include_titles: string[], extra: Partial<MatchingPrefs> = {}) => {
+    const words = include_titles.map((title) => title.split(" "));
+    const prefs = normalizeMatchingPrefs({
+      include_titles,
+      role_domains: words.map((parts) => parts.slice(0, -1).join(" ")),
+      role_nouns: words.map((parts) => parts.at(-1)!),
+      ...extra,
+    });
+    return (title: string) => engineeringMatch(title, prefs).engineering;
+  };
+
+  it("finds the title's own words apart and in any order, and never mixes two titles", () => {
+    const match = wants(["product designer", "design lead"]);
+    expect(match("Senior Product Designer")).toBe(true);
+    expect(match("Designer, Product Growth")).toBe(true);
+    expect(match("Lead, Design Systems")).toBe(true);
+    // "product" from one title, "lead" from the other.
+    expect(match("Product Lead")).toBe(false);
+    const data = wants(["backend engineer", "data scientist"]);
+    expect(data("Data Engineer")).toBe(false);
+    expect(data("Backend Scientist")).toBe(false);
+  });
+
+  it("takes the other nouns for one job, and titles that name only the work", () => {
+    const match = wants(["backend engineer"]);
+    expect(match("Backend Developer")).toBe(true);
+    expect(match("Software Engineering, Backend")).toBe(true);
+    expect(match("Engineering Manager, Backend")).toBe(false);
+    expect(match("Backend Architect")).toBe(false);
+  });
+
+  it("reads one thing under all its spellings", () => {
+    expect(wants(["frontend engineer"])("Front-End Engineer")).toBe(true);
+    expect(wants(["machine learning engineer"])("ML Engineer")).toBe(true);
+    expect(wants(["site reliability engineer"])("SRE")).toBe(true);
+    expect(wants(["data engineer"])("Data Center Engineer")).toBe(false);
+    expect(wants(["soc analyst"])("SOC Analyst II")).toBe(true);
+    expect(wants(["soc engineer"])("SoC Verification Engineer")).toBe(false);
+  });
+
+  it("lets a field or noun the user listed by hand go with every other", () => {
+    const match = wants(["backend engineer"], {
+      role_domains: ["backend", "payments"],
+      role_nouns: ["engineer", "analyst"],
+    });
+    expect(match("Payments Engineer")).toBe(true);
+    expect(match("Backend Analyst")).toBe(true);
+  });
+});
+
+describe("the work setup", () => {
+  const prefs = (extra: Partial<MatchingPrefs>) =>
+    normalizeMatchingPrefs({
+      preferred_locations: ["berlin", "germany"],
+      eligible_locations: ["germany"],
+      ...extra,
+    });
+
+  it.each([
+    ["Remote", true],
+    ["Remote - Germany", true],
+    ["Berlin (Remote)", true],
+    // Boards list remote jobs as a whole country too.
+    ["Germany", true],
+    ["Berlin, Germany", false],
+    ["Hybrid - Berlin", false],
+    ["Hybrid - Berlin; Remote - Germany", true],
+    ["Remote - Japan", false],
+  ])("remote only: %s is %s", (location, fits) => {
+    expect(locationMatch(location, prefs({ remote_only: true })).eligible).toBe(fits);
+  });
+
+  it.each([
+    ["Berlin, Germany", true],
+    ["Hybrid - Berlin", true],
+    ["Berlin (Hybrid, remote possible)", true],
+    ["Berlin; Remote - Germany", true],
+    ["Remote", false],
+    ["Remote - Germany", false],
+    ["Berlin (Remote)", false],
+  ])("no remote work: %s is %s", (location, fits) => {
+    expect(locationMatch(location, prefs({ remote_ok: false })).eligible).toBe(fits);
+  });
+
+  it("keeps remote_only only when it is on", () => {
+    expect(prefs({ remote_only: true })).toMatchObject({ remote_only: true });
+    expect(prefs({ remote_only: false })).not.toHaveProperty("remote_only");
+  });
+});
+
+describe("a title with the user's words and another job", () => {
+  const wants = (wanted: string[], title: string) => {
+    const pairs = wanted.map((each) => each.split(/ (?=\S+$)/) as [string, string]);
+    const prefs = normalizeMatchingPrefs({
+      include_titles: wanted,
+      role_domains: pairs.map(([field]) => field),
+      role_nouns: pairs.map(([, noun]) => noun),
+    });
+    return engineeringMatch(title, prefs).engineering;
+  };
+
+  it("isn't one of the user's jobs", () => {
+    expect(wants(["product manager"], "Senior Product Marketing Manager")).toBe(false);
+    expect(wants(["account manager"], "Manager, Account Executives")).toBe(false);
+  });
+
+  it("is one when they want that job too, or the title says theirs whole", () => {
+    expect(wants(["product manager", "marketing manager"], "Product Marketing Manager")).toBe(true);
+    expect(wants(["product manager"], "Product Manager, Marketing Platform")).toBe(true);
+  });
+});
+
+describe("what a title says about the place and the language", () => {
+  const prefs = (extra: Partial<MatchingPrefs> = {}) =>
+    normalizeMatchingPrefs({
+      include_titles: ["account executive"],
+      preferred_locations: ["berlin"],
+      eligible_locations: ["germany"],
+      ...extra,
+    });
+  const fits = (title: string, location: string, given = prefs()) =>
+    isHighSignal({ title, location }, given);
+
+  it("keeps a job from anywhere to the countries its title names", () => {
+    expect(fits("Account Executive", "Remote")).toBe(true);
+    expect(fits("Account Executive - USA (Chicago)", "Remote")).toBe(false);
+    expect(fits("Account Executive (EMEA)", "Remote")).toBe(true);
+    expect(fits("Account Executive - Chicago", "Distributed")).toBe(false);
+    // The board gives a region, the title the countries in it.
+    expect(fits("Account Executive (Spain, Italy)", "Remote, EMEA")).toBe(false);
+    expect(fits("Account Executive (Spain, Germany)", "Remote, EMEA")).toBe(true);
+    // The board's own place counts before the title's.
+    expect(fits("Account Executive - USA", "Berlin, Germany")).toBe(true);
+  });
+
+  it("leaves out titles that ask for a language the user doesn't speak", () => {
+    const german = { ...prefs(), languages: ["en", "de"] };
+    expect(fits("Account Executive (French speaking)", "Berlin", german)).toBe(false);
+    expect(fits("Account Executive (German speaking)", "Berlin", german)).toBe(true);
+    expect(fits("Account Executive, French/German", "Berlin", german)).toBe(true);
+    // Their languages aren't known.
+    expect(fits("Account Executive (French speaking)", "Berlin")).toBe(true);
+  });
+});

@@ -26,9 +26,11 @@ vi.mock("@/lib/matching-hints", () => import("../web/lib/matching-hints.ts"));
 vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts"));
 vi.mock("@/lib/salary", () => import("../web/lib/salary.ts"));
 vi.mock("@/lib/work-save", () => import("../web/lib/work-save.ts"));
+vi.mock("@/lib/work-setup", () => import("../web/lib/work-setup.ts"));
 vi.mock("@/lib/scan-telemetry", () => import("../web/lib/scan-telemetry.ts"));
 vi.mock("@/components/saving-fieldset", () => import("../web/components/saving-fieldset.tsx"));
 vi.mock("@/components/salary-fields", () => import("../web/components/salary-fields.tsx"));
+vi.mock("@/components/work-setup-field", () => import("../web/components/work-setup-field.tsx"));
 vi.mock(
   "@/components/work-rights-fields",
   () => import("../web/components/work-rights-fields.tsx"),
@@ -43,12 +45,25 @@ const plain = vi.hoisted(
 vi.mock("lucide-react", () =>
   Object.fromEntries(
     [
-      ...["ArrowRight", "Check", "FileText", "MapPin", "PartyPopper", "Pencil", "Plus", "Radar"],
+      ...[
+        "ArrowRight",
+        "Check",
+        "ChevronDown",
+        "FileText",
+        "MapPin",
+        "PartyPopper",
+        "Pencil",
+        "Plus",
+        "Radar",
+      ],
       ...["RotateCw", "Search", "Sparkles", "Tags", "UploadCloud", "UserRound", "X"],
     ].map((name) => [name, () => null]),
   ),
 );
-vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+const navigation = await vi.hoisted(async () =>
+  (await import("./helpers/web-module.ts")).webModule("next/navigation", "next/navigation.js"),
+);
+vi.mock(navigation, () => ({ useRouter: () => ({}) }));
 vi.mock("next/link", () => ({ default: plain("a") }));
 vi.mock("@/lib/utils", () => ({ cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") }));
 vi.mock("@/components/ai-note", () => ({ AiNote: plain("p") }));
@@ -57,11 +72,12 @@ vi.mock("@/components/ui/card", () => ({ Card: plain("div") }));
 vi.mock("@/components/ui/confetti", () => ({ Confetti: () => null }));
 vi.mock("@/components/ui/spinner", () => ({ Spinner: () => null }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({}) }));
+vi.mock("@/components/launch-pad", () => ({ RunProgress: () => null }));
 vi.mock("@/components/pipeline-provider", () => ({ usePipeline: () => ({}) }));
 
 import { locationMatch } from "../src/lib/matching.js";
 import type { Profile } from "../src/lib/profile-store.js";
-import { WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
+import { OnboardingFlow, WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
 import { WorkCountriesField, WorkLanguagesField } from "../web/components/work-rights-fields.tsx";
 import { SavingFieldset } from "../web/components/saving-fieldset.tsx";
 import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
@@ -153,6 +169,30 @@ describe("WorkCountriesField", () => {
   });
 });
 
+describe("the boxes' dropdowns", () => {
+  it("are comboboxes of our own, closed until used, with no browser list", () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkLanguagesField, {
+        value: [],
+        onChange: () => {},
+        text: "",
+        onText: () => {},
+        editing: true,
+      }),
+    );
+    const input = /<input[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).toContain('role="combobox"');
+    expect(input).toContain('aria-expanded="false"');
+    expect(input).toContain('aria-autocomplete="list"');
+    expect(input).toContain('autoComplete="off"');
+    expect(html).not.toContain("<datalist");
+    expect(html).not.toContain('role="listbox"');
+    // The label still names the box.
+    const id = /<label[^>]*for="([^"]+)"/.exec(html)?.[1];
+    expect(input).toContain(`id="${id}"`);
+  });
+});
+
 describe("a save the boxes refuse", () => {
   const problem = { box: "countries", error: "We don't know that country." };
 
@@ -195,9 +235,11 @@ describe("the onboarding card", () => {
 
   it("holds every field in the part that locks during a save, and Save outside it", () => {
     const html = card({ location: { country: "Germany", work_countries: ["DE"] } });
-    const [before = "", rest = ""] = html.split(/<fieldset[^>]*>/);
-    const [fields = "", after = ""] = rest.split("</fieldset>");
-    expect(fields.match(/<input|<select/g)).toHaveLength(8);
+    // The outer one: the work setup is a group of its own inside it.
+    const start = html.indexOf("<fieldset");
+    const end = html.lastIndexOf("</fieldset>");
+    const [before, fields, after] = [html.slice(0, start), html.slice(start, end), html.slice(end)];
+    expect(fields.match(/<input|<select/g)).toHaveLength(11);
     expect(before + after).not.toMatch(/<input|<select/);
     expect(text(after)).toContain("Save preferences");
   });
@@ -303,3 +345,39 @@ function token(css: string, name: string): number {
 function contrast(one: number, other: number): number {
   return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
 }
+
+describe("the scan step of setup, opened again", () => {
+  const buttons = (over: object) => {
+    const initial = {
+      profile: { done: true, missing: [], started: true },
+      keywords: { done: true, count: 1 },
+      scan: { done: true, count: 92 },
+      evaluate: { done: false, count: 0, strong: 0, pending: 92 },
+      topScore: null,
+      nextStep: "evaluate",
+      complete: false,
+      ...over,
+    };
+    const html = renderToStaticMarkup(createElement(OnboardingFlow, { initial }));
+    return [...html.matchAll(/<button>(.*?)<\/button>/g)].map((m) =>
+      m[1].replace(/<[^>]*>/g, "").trim(),
+    );
+  };
+
+  it("always offers the preferences again, whether or not there are roles", () => {
+    const none = {
+      scan: { done: false, count: 0 },
+      evaluate: { done: false, count: 0, strong: 0, pending: 0 },
+    };
+    expect(buttons(none)).toEqual(["Start the scan", "Change my preferences"]);
+    expect(buttons({})).toEqual(["Score my roles", "Change my preferences"]);
+  });
+
+  it("lets a half-scored list be opened as it is", () => {
+    expect(buttons({ evaluate: { done: false, count: 41, strong: 3, pending: 51 } })).toEqual([
+      "Score my roles",
+      "See my matches",
+      "Change my preferences",
+    ]);
+  });
+});

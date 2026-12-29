@@ -1,15 +1,15 @@
 # CareerOps Workflows Overview
 
-This section documents the four core workflows that power CareerOps: scanning, evaluating, PDF generation, and tracking. Each workflow can be triggered via CLI, web API, or AI agents.
+This section documents the core workflows that power CareerOps: scanning, evaluating, making a résumé PDF, and tracking.
 
 ## Quick Reference
 
 | Workflow | Command | Entry Point | Data Source | Output |
 |----------|---------|-------------|-------------|--------|
-| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal), DynamoDB (profile) | Postgres (Application, status=N/A) |
+| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal, profile) | Postgres (Application, status=N/A) |
 | **Evaluate** | `npm run evaluate` | `src/cli/evaluate.ts` | Postgres (Application, N/A) | MinIO (report), Postgres (score) |
-| **PDF** | `npm run pdf` | `src/cli/pdf.ts` | HTML template + resume file | PDF file |
-| **Track** | `npm run tracker` | `src/cli/tracker.ts` | Postgres (Application) | Console/JSON output |
+| **PDF** | `npm run render-cv -- --application <id>` | `src/cli/render-cv.ts` | An approved tailored résumé | MinIO (PDF) |
+| **Track** | The web dashboard | `web/lib/tracker.ts` | Postgres (Application) | Dashboard |
 
 Each workflow is documented in detail in the pages linked below.
 
@@ -55,7 +55,7 @@ npm run scan:fallback # API + Playwright browser fallback
 **Command:**
 ```bash
 npm run evaluate              # Evaluate up to 5 pending jobs
-npm run evaluate:all          # Evaluate up to 50 pending jobs
+npm run evaluate:all          # Evaluate every pending job
 npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 ```
 
@@ -63,9 +63,9 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 1. Fetch pending N/A jobs from Postgres
 2. For each job:
    a. Extract job description from URL (Playwright)
-   b. Load CV + profile from DynamoDB
+   b. Load CV + profile from Postgres
    c. Build evaluation prompt (src/lib/prompt.ts)
-   d. Call LLM (OpenAI-compatible: NVIDIA, Zen, or custom)
+   d. Call LLM (OpenAI-compatible: NVIDIA or Zen)
    e. Parse score (A–F evaluation + weighted 1–5)
    f. Upload report to MinIO (full markdown)
    g. Update Postgres row with score, reportUrl, status→Evaluated
@@ -82,7 +82,7 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 
 **Key Files:**
 - `src/cli/evaluate.ts` — Main CLI orchestrator
-- `src/lib/llm.ts` — LLM provider integration (NVIDIA, Zen, custom)
+- `src/lib/llm.ts` — LLM provider integration (NVIDIA, Zen)
 - `src/lib/prompt.ts` — Evaluation prompt construction
 - `src/lib/jd.ts` — Job description extraction
 - `src/lib/minio.ts` — Report upload
@@ -91,7 +91,6 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 **LLM Providers:**
 - `nvidia` (default) — NVIDIA NIM, `nvidia/nemotron-3-super-120b-a12b`
 - `zen` — OpenCode, `deepseek-v4-flash-free`
-- Custom — Configured in `~/.config/opencode/opencode.jsonc`
 
 **See:** [Full Evaluate Workflow Guide](./evaluate.md)
 
@@ -99,28 +98,27 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 
 ## Workflow 3: PDF Generation
 
-**Purpose:** Render a personalized, ATS-parseable CV from an HTML template.
+**Purpose:** Make the PDF of a résumé tailored to one job, once the user has approved it.
 
 **Command:**
 ```bash
-npm run pdf -- <input.html> <output.pdf> [--format=a4|letter]
+npm run render-cv -- --application <id>
 ```
 
 **Data Flow:**
-1. Load HTML template (default: `templates/cv-template.html`)
-2. Load CV data from DynamoDB (or local file fallback)
+1. Load the approved draft and the CV from Postgres, and check every line against the CV
+2. Fill in `templates/cv-template.html`
 3. Render HTML → PDF using Chromium
-4. Save PDF to output file
+4. Store it in MinIO, for download from the job's row
 
 **Key Files:**
-- `src/cli/pdf.ts` — Main CLI entry point
+- `src/cli/render-cv.ts` — Main CLI entry point
 - `src/lib/pdf.ts` — Chromium-based rendering
 - `templates/cv-template.html` — Default template
 
 **Customization:**
 - Modify `templates/cv-template.html` to change layout/styling
-- Use DynamoDB to store candidate data (CV, profile)
-- Or edit `/cv.md` (legacy fallback, used if DynamoDB is unavailable)
+- Change the CV and profile on the dashboard's Profile page
 
 **See:** [Full PDF Workflow Guide](./pdf.md) (coming soon)
 
@@ -130,18 +128,10 @@ npm run pdf -- <input.html> <output.pdf> [--format=a4|letter]
 
 **Purpose:** View, update, and manage application statuses in Postgres.
 
-**Commands:**
-```bash
-npm run tracker -- list                   # List all applications
-npm run tracker -- list --json            # JSON output
-npm run tracker -- update --num <uuid> --status Applied  # Update status
-npm run tracker -- save                   # (deprecated, used by evaluate internally)
-```
-
 **Data Flow:**
 1. Query Postgres `Application` table for the current user
 2. Enrich with report metadata (score, archetype, remote, comp, tldr)
-3. Display in console table (sortable) or JSON
+3. Display on the dashboard
 4. Allow status updates (write back to Postgres with updatedAt)
 
 **Status Flow:**
@@ -150,7 +140,6 @@ N/A → Evaluated → Applied → Responded → Interview → Offer (or Rejected
 ```
 
 **Key Files:**
-- `src/cli/tracker.ts` — CLI orchestrator
 - `src/lib/tracker.ts` — Database read/write logic
 - `web/lib/tracker.ts` — Web API integration (same functions)
 
@@ -179,26 +168,16 @@ This means:
 ```bash
 npm run scan
 npm run evaluate
-npm run pdf -- in.html out.pdf
-npm run tracker -- list
 ```
 
 ### Web API
 
 ```bash
-POST /api/pipeline/scan
-POST /api/pipeline/evaluate
+POST /api/pipeline/scan:fallback
+POST /api/pipeline/evaluate:all
 GET /api/applications
 PATCH /api/applications  # Update status
 ```
-
-### GitHub Copilot Agents
-
-See `/.github/agents/` for agent definitions (scanner.agent.md, evaluator.agent.md, etc.)
-
-### Claude Code Modes
-
-See `/modes/scan.md`, `/modes/batch.md`, etc. for Claude Code workflow guidance.
 
 ---
 
@@ -216,19 +195,18 @@ See `/modes/scan.md`, `/modes/batch.md`, etc. for Claude Code workflow guidance.
 - Check LLM API credentials (`NVIDIA_API_KEY` or `OPENCODE_API_KEY`)
 - Check MinIO connectivity: `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`
 - Check Playwright installation (for JD extraction)
-- Check DynamoDB connectivity for CV/profile loading
+- Check that the user has a CV and profile on the dashboard's Profile page
 
 ### PDF Fails
 
 - Check Playwright Chromium installation
-- Check input HTML file exists and is valid
-- Check write permissions for output file
+- Check that the tailored résumé was approved and still matches the CV
 
 ### Track Shows No Data
 
-- Check `CAREER_OPS_USER_EMAIL` is set (CLI) or you're logged in (web)
+- Check that you're logged in
 - Check Postgres connectivity
-- Check user ID matches (web shows signed-in user, CLI shows `CAREER_OPS_USER_EMAIL`)
+- Check that the runs were for the same user (the CLI uses `CAREER_OPS_USER_EMAIL`)
 
 ---
 

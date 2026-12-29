@@ -26,9 +26,7 @@ interface LaunchPadProps {
   loading: boolean;
   /** The pipeline command currently running, if any. */
   running: PipelineCommand | null;
-  /** 0–100 live progress for the current run, or null before telemetry
-   * exists. Only ever rendered when `onboarding.complete` — pre-completion
-   * runs keep the plain spinner. */
+  /** 0–100 for the step the current run is on, or null while its length isn't known. */
   percent: number | null;
   progressLabel: string | null;
   onRun: (command: PipelineCommand) => void;
@@ -47,15 +45,15 @@ type StepStatus = "done" | "current" | "todo" | "locked";
 /** Which step a running pipeline command belongs to. */
 function runningStep(running: PipelineCommand | null): DashboardStep | null {
   if (!running) return null;
-  if (running === "scan" || running === "scan:fallback") return "scan";
+  if (running === "scan:fallback") return "scan";
   if (running.startsWith("evaluate")) return "evaluate";
   return null;
 }
 
 /**
- * Live percent bar for a post-onboarding re-run. Self-suppresses
- * (renders nothing) until real per-item telemetry exists, so callers don't
- * need their own null-guards beyond "is something running".
+ * How far the current run is: the step it is on and, once the run counts, a bar that fills. Until
+ * then the bar only shows that something is happening. Renders nothing when nothing runs, so
+ * callers don't need their own guards.
  */
 export function RunProgress({
   percent,
@@ -66,24 +64,29 @@ export function RunProgress({
   progressLabel: string | null;
   className?: string;
 }) {
-  if (percent === null || progressLabel === null) return null;
+  if (progressLabel === null) return null;
   return (
-    <div className={cn("mt-2 w-full max-w-[220px]", className)}>
+    <div className={cn("mt-2 w-full max-w-[260px]", className)}>
       <div
         className="h-1 overflow-hidden rounded-full bg-muted"
         role="progressbar"
         aria-label={progressLabel}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={percent}
+        aria-valuenow={percent ?? undefined}
       >
-        <div
-          className="h-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
-          style={{ transform: `scaleX(${percent / 100})` }}
-        />
+        {percent === null ? (
+          <div className="h-full w-1/3 animate-indeterminate rounded-full bg-primary/70" />
+        ) : (
+          <div
+            className="h-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
+            style={{ transform: `scaleX(${percent / 100})` }}
+          />
+        )}
       </div>
-      <p className="mt-1.5 truncate text-xs text-muted-foreground">
-        {progressLabel} · <span className="num">{percent}%</span>
+      <p className="num mt-1.5 truncate text-xs text-muted-foreground">
+        {progressLabel}
+        {percent !== null && ` · ${percent}%`}
       </p>
     </div>
   );
@@ -103,7 +106,7 @@ export function PipelineActions({
   const active = runningStep(running);
   const busy = running !== null;
   return (
-    <div className="flex flex-col items-end">
+    <div className="flex flex-col sm:items-end">
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => onRun("evaluate:all")} disabled={busy}>
           {active === "evaluate" ? (

@@ -17,6 +17,8 @@
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
+import { sharedTexts } from "./job-copies.js";
+import { looksLikeJob } from "./sources/browser-links.js";
 import {
   COMPANY_STALE_AGE_DAYS,
   OPEN_ENDED_JD_PATTERN,
@@ -25,6 +27,7 @@ import {
   OPEN_ENDED_TITLE_WORLD_PATTERN,
   REPOST_MIN_GAP_DAYS,
   REPOST_RUN_GAP_DAYS,
+  SQL_FOLDED_LETTER,
   SQL_FOLD_FROM,
   SQL_FOLD_TO,
   groupKeyFor,
@@ -118,6 +121,16 @@ export async function deactivatePostingsNotSeenSince(
   return count;
 }
 
+/** Which of these companies have an active posting that is plainly a job, not a menu link. */
+export async function companiesWithJobs(companies: string[]): Promise<Set<string>> {
+  if (companies.length === 0) return new Set();
+  const rows = await db.posting.findMany({
+    where: { active: true, company: { in: companies } },
+    select: { company: true, title: true, url: true },
+  });
+  return new Set(rows.filter(looksLikeJob).map((row) => row.company));
+}
+
 /**
  * All currently-active postings, shaped for the matchers (`Job`).
  *
@@ -133,6 +146,8 @@ export async function getActivePostings(opts: { excludeLowTrust?: boolean } = {}
         : {}),
     },
     select: { company: true, title: true, url: true, location: true, source: true },
+    // Always one order: of two links to one job, the scan keeps the first.
+    orderBy: [{ firstSeenAt: "asc" }, { url: "asc" }],
   });
   return rows.map((r) => ({
     company: r.company,
@@ -153,17 +168,89 @@ export async function postingCorpusStatus(): Promise<{ active: number; lastSeenA
 }
 
 /**
- * Active postings still missing a cached JD, oldest-discovered first — so a
- * capped prefetch pass drains the backlog in FIFO order across runs instead
- * of always refetching the same recent postings.
+ * Active postings still missing a cached JD: the ones never tried first, oldest-discovered first,
+ * then the ones tried, the longest ago first (`markPostingJDTried`). So a capped prefetch pass
+ * works through the backlog across runs, and a page that can't be read goes to the back of the
+ * queue instead of holding its place in every run. All of them when no limit is given;
+ * with `triedBefore`, without the ones tried since then.
  */
-export async function getPostingsNeedingJD(limit: number): Promise<{ url: string }[]> {
+export async function getPostingsNeedingJD(
+  limit?: number,
+  triedBefore?: Date,
+): Promise<{ url: string; source: string }[]> {
   return db.posting.findMany({
-    where: { active: true, jd: null },
-    orderBy: { firstSeenAt: "asc" },
+    where: {
+      active: true,
+      jd: null,
+      ...(triedBefore && {
+        OR: [{ jdFetchedAt: null }, { jdFetchedAt: { lt: triedBefore } }],
+      }),
+    },
+    orderBy: [{ jdFetchedAt: { sort: "asc", nulls: "first" } }, { firstSeenAt: "asc" }],
     take: limit,
-    select: { url: true },
+    select: { url: true, source: true },
   });
+}
+
+/** Note that a posting's description was looked for just now and couldn't be read. */
+export async function markPostingJDTried(url: string): Promise<void> {
+  await db.posting.updateMany({ where: { url, jd: null }, data: { jdFetchedAt: new Date() } });
+}
+
+/** The board address each of `urls` was found on, by URL; a link no posting has isn't in it. */
+export async function getPostingSources(urls: string[]): Promise<Map<string, string>> {
+  if (urls.length === 0) return new Map();
+  const rows = await db.posting.findMany({
+    where: { url: { in: urls } },
+    select: { url: true, source: true },
+  });
+  return new Map(rows.map(({ url, source }) => [url, source]));
+}
+
+/**
+ * Forget the cached JD of the active postings where it is shorter than `maxChars` and `keep` says
+ * it isn't a description: a robot check, an error page or a cookie banner cached before the check
+ * knew them. They are then read again, with the postings never tried. Returns how many were
+ * forgotten.
+ */
+export async function dropCachedJDs(
+  maxChars: number,
+  keep: (jd: string) => boolean,
+): Promise<number> {
+  const short = await db.$queryRaw<{ url: string; jd: string }[]>`
+    SELECT url, jd FROM "Posting" WHERE active AND jd IS NOT NULL AND length(jd) < ${maxChars}`;
+  const urls = short.filter((row) => !keep(row.jd)).map((row) => row.url);
+  if (urls.length === 0) return 0;
+  const { count } = await db.posting.updateMany({
+    where: { url: { in: urls } },
+    data: { jd: null, jdFetchedAt: null },
+  });
+  return count;
+}
+
+/**
+ * Forget the cached JDs that several different jobs of one employer share word for word: a careers
+ * page or a cookie notice, not a description (`sharedTexts`). They count as tried just now, so a
+ * page that shows the same text again doesn't take the place of postings never read. Returns how
+ * many were forgotten.
+ */
+export async function dropSharedJDs(): Promise<number> {
+  const rows = await db.$queryRaw<
+    { url: string; company: string; title: string; location: string | null; jd: string }[]
+  >`
+    SELECT url, company, title, location, jd FROM (
+      SELECT url, company, title, location, jd,
+             count(*) OVER (PARTITION BY company, md5(jd)) AS copies
+      FROM "Posting" WHERE active AND jd IS NOT NULL
+    ) stored WHERE copies >= 3`;
+  const shared = sharedTexts(rows.map(({ jd, ...job }) => ({ ...job, text: jd })));
+  const urls = rows.filter(({ jd }) => shared.has(jd)).map(({ url }) => url);
+  if (urls.length === 0) return 0;
+  const { count } = await db.posting.updateMany({
+    where: { url: { in: urls } },
+    data: { jd: null, jdFetchedAt: new Date() },
+  });
+  return count;
 }
 
 /**
@@ -175,10 +262,50 @@ export async function setPostingJD(url: string, jd: string): Promise<void> {
   await db.posting.update({ where: { url }, data: { jd, jdFetchedAt: new Date() } });
 }
 
+/** Like `setPostingJD`, for a posting that has none yet: one that is stored stays. */
+export async function fillPostingJD(url: string, jd: string): Promise<void> {
+  await db.posting.updateMany({
+    where: { url, jd: null },
+    data: { jd, jdFetchedAt: new Date() },
+  });
+}
+
+const JD_WRITE_CHUNK = 200;
+
+/**
+ * `fillPostingJD` for many postings, by URL, in a few statements. Returns how many were stored: a
+ * posting that has a description already, or a link no posting has, isn't counted.
+ */
+export async function fillPostingJDs(texts: ReadonlyMap<string, string>): Promise<number> {
+  const rows = [...texts];
+  let stored = 0;
+  for (let i = 0; i < rows.length; i += JD_WRITE_CHUNK) {
+    const values = rows
+      .slice(i, i + JD_WRITE_CHUNK)
+      .map(([url, jd]) => Prisma.sql`(${url}, ${jd})`);
+    stored += await db.$executeRaw`
+      UPDATE "Posting" AS p SET jd = v.jd, "jdFetchedAt" = ${new Date()}, "updatedAt" = now()
+      FROM (VALUES ${Prisma.join(values)}) AS v(url, jd)
+      WHERE p.url = v.url AND p.jd IS NULL
+    `;
+  }
+  return stored;
+}
+
 /** Cached JD text for a posting, or null if not yet fetched. */
 export async function getPostingJD(url: string): Promise<string | null> {
   const row = await db.posting.findUnique({ where: { url }, select: { jd: true } });
   return row?.jd ?? null;
+}
+
+/** The cached JD text of each of `urls` that has one, by URL. */
+export async function getPostingJDs(urls: string[]): Promise<Map<string, string>> {
+  if (urls.length === 0) return new Map();
+  const rows = await db.posting.findMany({
+    where: { url: { in: urls }, jd: { not: null } },
+    select: { url: true, jd: true },
+  });
+  return new Map(rows.flatMap(({ url, jd }) => (jd === null ? [] : [[url, jd] as const])));
 }
 
 const BACKFILL_PAGE = 1000;
@@ -300,7 +427,9 @@ export async function refreshPostingTrust(now: Date): Promise<TrustPassResult> {
             OR COALESCE(translate(p.jd, ${NBSP}, ' ') ~* ${OPEN_ENDED_JD_PATTERN}, false)
             OR translate(p.title, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO}) ~* ${OPEN_ENDED_TITLE_WORLD_PATTERN}
             OR COALESCE(
-                 translate(p.jd, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO}) ~* ${OPEN_ENDED_JD_WORLD_PATTERN},
+                 CASE WHEN p.jd ~ ${SQL_FOLDED_LETTER}
+                      THEN translate(p.jd, ${NBSP + SQL_FOLD_FROM}, ${" " + SQL_FOLD_TO})
+                      ELSE translate(p.jd, ${NBSP}, ' ') END ~* ${OPEN_ENDED_JD_WORLD_PATTERN},
                  false)) AS "openEnded"
     FROM "Posting" p
     LEFT JOIN runs r ON r.id = p.id

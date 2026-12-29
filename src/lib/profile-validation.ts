@@ -24,6 +24,16 @@ export interface ReadinessResult {
 const filled = (s: unknown): boolean => typeof s === "string" && s.trim().length > 0;
 
 /**
+ * The job titles the user wants: the Job preferences list, or while that is empty, the ones their
+ * résumé suggested. A profile filled in by hand has no `target_roles`.
+ */
+export function wantedTitles(profile: Profile): string[] {
+  const chosen = profile.matching?.include_titles;
+  if (chosen?.length) return chosen;
+  return (profile.target_roles as Profile["target_roles"] | undefined)?.primary ?? [];
+}
+
+/**
  * The minimum profile + CV data required for a meaningful evaluation.
  * Returns `{ ok: false, missing: [...] }` listing every absent field.
  */
@@ -39,7 +49,7 @@ export function validateCandidateReadiness(
     if (!filled(profile.candidate?.full_name)) missing.push("Full name (Personal Info)");
     if (!filled(profile.narrative?.headline))
       missing.push("Professional headline (Career Profile)");
-    if (!profile.target_roles?.primary?.length)
+    if (wantedTitles(profile).length === 0)
       missing.push("At least one job title you want (Job preferences)");
   }
 

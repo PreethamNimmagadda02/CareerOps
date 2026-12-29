@@ -1,6 +1,9 @@
 /** Shared types for the web dashboard (mirrors the tracker + report formats). */
 
+import type { OtherPlace } from "../../src/lib/job-copies";
 import type { TrustLevel } from "../../src/lib/trust";
+
+export type { OtherPlace };
 
 export interface Application {
   /** UUID primary key (`Application.id`). */
@@ -35,6 +38,8 @@ export interface Application {
   location: string | null;
   /** Other names of the job's cities, for the search box; absent when `location` has them all. */
   cityNames?: CityNames;
+  /** Where else the same job is open, each with that posting's own link; [] for most jobs. */
+  otherPlaces: OtherPlace[];
   /** The candidate's private notes on this application. */
   notes: string | null;
   /** True when the candidate added this job by hand. */
@@ -163,9 +168,10 @@ export interface OnboardingState {
    * roles that cleared the bar (APPLY_NOW / APPLY_WITH_TWEAKS, or an unscored
    * verdict with an effective score ≥ 4). `strong` drives the LaunchPad's
    * reveal-vs-reframe branch: a completed scan with `strong === 0` is a
-   * weak-scan day, not a success.
+   * weak-scan day, not a success. `pending` = roles another scoring run could
+   * still score (0 once `done`).
    */
-  evaluate: { done: boolean; count: number; strong: number };
+  evaluate: { done: boolean; count: number; strong: number; pending: number };
   /** Highest effective score across all evaluated roles, or null when none. */
   topScore: number | null;
   /** The first incomplete step, or "done" when fully set up. */

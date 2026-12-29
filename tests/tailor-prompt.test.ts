@@ -69,6 +69,16 @@ describe("buildTailorPrompt", () => {
     );
   });
 
+  it("tells the model never to translate a line", () => {
+    const prompt = buildTailorPrompt({
+      cv: CV_FIXTURE,
+      jdText: "x",
+      sectionE: "",
+      company: "A",
+      role: "B",
+    });
+    expect(prompt).toContain("never translate a line");
+  });
   it("caps the skills list at the shared limit", () => {
     expect(build("x")).toContain('12. "skills" lists up to 15 skills');
   });

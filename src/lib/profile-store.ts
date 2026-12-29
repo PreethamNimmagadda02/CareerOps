@@ -1,18 +1,11 @@
 /**
- * DynamoDB store for candidate profile data — multi-tenant.
- *
- * Table layout (single-table design):
- *   PK = "PROFILE#<userId>"   SK = "v1"
- *
- * Each user's profile is an independent partition. The userId-prefixed PK gives
- * good key distribution at scale (no hot-partition risk) and keeps all profile
- * operations O(1) regardless of total user count.
+ * Each user's profile, in Postgres (`UserProfile`): one JSON record per user, deleted with the user.
  */
 
-import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ddb, TABLE_PROFILE as TABLE, buildUpdateExpression } from "./dynamo.js";
+import { db } from "./db.js";
 import type { PayPeriod } from "./money.js";
 import { withoutRetiredSettings } from "./retired-settings.js";
+import { fromRow, saveUserJson } from "./user-json.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -105,11 +98,19 @@ export interface MatchingPrefs {
   preferred_locations: string[];
   /** Whether remote roles are acceptable. */
   remote_ok: boolean;
+  /** Only remote roles are: an on-site or hybrid job in a listed place doesn't count. */
+  remote_only?: boolean;
   /**
-   * Countries where the candidate is eligible to work. No longer asked: `work_countries` says it,
-   * and the scan adds those here. A list saved before then still counts.
+   * Countries where the candidate is eligible to work. No longer asked: `work_countries` and the
+   * visa status say it. A list saved before then counts only while those name no country
+   * (`matchingPrefsFor` in user-match.ts).
    */
   eligible_locations?: string[];
+  /**
+   * ISO codes of the languages the user speaks, for titles that ask for one. Never stored: worked
+   * out from the profile each time (`matchingPrefsFor`).
+   */
+  languages?: string[];
 }
 
 export interface Profile {
@@ -122,100 +123,34 @@ export interface Profile {
   updatedAt?: string;
 }
 
-// ─── Keys ────────────────────────────────────────────────────────────────────
-
-const pk = (userId: string) => `PROFILE#${userId}`;
-const SK = "v1";
-
-// ─── CRUD ─────────────────────────────────────────────────────────────────────
+// ─── Reading and saving ──────────────────────────────────────────────────────
 
 /**
  * The profile the app works with: the stored one without the settings it no longer asks for.
- * Returns null if not yet seeded. Reads as `getStoredProfile` does.
+ * Returns null if they have none yet.
  */
-export async function getProfile(
-  userId: string,
-  opts?: { consistent?: boolean },
-): Promise<Profile | null> {
-  const stored = await getStoredProfile(userId, opts);
+export async function getProfile(userId: string): Promise<Profile | null> {
+  const stored = await getStoredProfile(userId);
   return stored && withoutRetiredSettings(stored);
 }
 
 /**
- * Read the profile for a user exactly as stored, retired settings too: for the data export, which
- * must hold everything we do. Returns null if not yet seeded.
- * Throws with an actionable message if the table does not exist.
- *
- * Reads are eventually consistent by default. Pass `{ consistent: true }` to read
- * a write you have just made (a read that may reach a replica can return the profile
- * from before it); it costs twice the read capacity, so ask for it only then.
+ * The profile for a user exactly as stored, retired settings too: for the data export, which
+ * must hold everything we do. Returns null if they have none yet.
  */
-export async function getStoredProfile(
-  userId: string,
-  opts?: { consistent?: boolean },
-): Promise<Profile | null> {
-  try {
-    const res = await ddb.send(
-      new GetCommand({
-        TableName: TABLE,
-        Key: { PK: pk(userId), SK },
-        ...(opts?.consistent ? { ConsistentRead: true } : {}),
-      }),
-    );
-    if (!res.Item) return null;
-    const { PK: _pk, SK: _sk, ...profile } = res.Item;
-    return profile as Profile;
-  } catch (err) {
-    const name = (err as { name?: string }).name ?? "";
-    if (name === "ResourceNotFoundException") {
-      throw new Error(
-        `DynamoDB table "${TABLE}" (Profile) does not exist. Run \`npm run dynamo:init\` to create and seed it.`,
-      );
-    }
-    throw err;
-  }
+export async function getStoredProfile(userId: string): Promise<Profile | null> {
+  return fromRow(await db.userProfile.findUnique({ where: { userId } })) as Profile | null;
 }
 
-/**
- * Write (upsert) the full profile for a user. Overwrites any existing record.
- */
+/** Write the full profile for a user. Overwrites any existing record. */
 export async function putProfile(userId: string, profile: Profile): Promise<void> {
-  await ddb.send(
-    new PutCommand({
-      TableName: TABLE,
-      Item: {
-        PK: pk(userId),
-        SK,
-        ...profile,
-        updatedAt: new Date().toISOString(),
-      },
-    }),
-  );
+  await saveUserJson("UserProfile", userId, profile, "replace");
 }
 
-/**
- * Patch individual top-level fields of the profile without rewriting the whole record.
- */
+/** Set individual top-level fields of the profile and leave the others as they are. */
 export async function patchProfile(
   userId: string,
   fields: Partial<Omit<Profile, "updatedAt">>,
 ): Promise<void> {
-  const params = buildUpdateExpression(fields);
-  if (!params) return;
-
-  await ddb.send(
-    new UpdateCommand({
-      TableName: TABLE,
-      Key: { PK: pk(userId), SK },
-      ...params,
-    }),
-  );
-}
-
-/**
- * Delete the user's profile. A user with no stored profile is not an error: DynamoDB
- * deletes nothing and succeeds, so this is safe to repeat.
- */
-export async function deleteProfile(userId: string): Promise<void> {
-  await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: pk(userId), SK } }));
+  await saveUserJson("UserProfile", userId, fields, "merge");
 }

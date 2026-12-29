@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // what the function adds: its options, returning a result instead of exiting,
 // and the provider helper both share.
 //
-// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or
+// Nothing here reaches Postgres, MinIO, a browser, an AI provider or
 // the network: `fetch` throws, so a missing mock can't reach a real model.
 
 const m = vi.hoisted(() => ({
@@ -19,14 +19,17 @@ const m = vi.hoisted(() => ({
   loadCandidateContext: vi.fn(),
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
-  getPostingJD: vi.fn(),
+  getPostingJDs: vi.fn(),
+  getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
+  fetchGreenhouseDescription: vi.fn(),
   getApplications: vi.fn(),
   updateTracker: vi.fn(),
   writeReport: vi.fn(),
   nextReportNumber: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
+  removeMisfits: vi.fn(),
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
@@ -48,8 +51,14 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
   fetchJD: m.fetchJD,
 }));
 vi.mock("../src/lib/postings.js", () => ({
-  getPostingJD: m.getPostingJD,
+  getPostingJDs: m.getPostingJDs,
+  getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
+}));
+// What a posting's board answers when asked for its description; the page fetch is `fetchJD`.
+vi.mock("../src/lib/sources/greenhouse.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/sources/greenhouse.js")>()),
+  fetchGreenhouseDescription: m.fetchGreenhouseDescription,
 }));
 vi.mock("../src/lib/tracker.js", () => ({
   getApplications: m.getApplications,
@@ -59,9 +68,15 @@ vi.mock("../src/lib/tracker.js", () => ({
   markJdUnreadable: m.markJdUnreadable,
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
+// Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
+}));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
 import { evaluatePending, resolveEvaluateProvider } from "../src/lib/evaluate-run.js";
+import { RULED_OUT_WHY } from "../src/lib/preference-fit.js";
 
 const JD =
   "Backend Engineer, Payments. What you will do: own the payments API end to end and mentor " +
@@ -73,19 +88,27 @@ const SIGN_IN_WALL =
   "Join now to view more jobs from this company and get alerts for similar roles. Sign in " +
   "with your email address, or join now to create a free account in under a minute.";
 const REPORT = [
-  "## RECOMMENDATION",
-  "VERDICT: APPLY NOW — strong technical fit.",
-  "",
   "## ELIGIBILITY",
   'SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"',
   'MIN_YEARS: 5 — "5+ years of experience"',
   "",
   "## SCORE BREAKDOWN",
-  "OVERALL_SCORE: 4.2/5",
+  "- Skills Match: 4/5 — Go and Postgres in real work.",
+  "- Level Match: 5/5 — the scope is what the CV shows.",
+  "- Role Fit: 3.5/5 — a backend role in a new field.",
+  "- Location: 5/5 — where the candidate lives.",
+  "WHY: Strong technical fit.",
   "",
 ].join("\n");
 
-const CV = { summary: "Backend engineer" };
+// Has what the jobs' description asks for, so a job with one comes before a page nobody has read.
+const CV = {
+  summary: "Backend engineer",
+  skills: [{ category: "Backend", items: ["Go", "Postgres"] }],
+  experience: [
+    { company: "A", role: "Engineer", location: "", period: "2015 - 2023", highlights: [] },
+  ],
+};
 
 const CANT_READ = "the site asked for a sign-in or a robot check";
 const WALL_URL = "https://jobs.test/wall";
@@ -127,6 +150,7 @@ const updatedIds = () => m.updateTracker.mock.calls.map((c) => c[0]);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.stubGlobal("fetch", () => {
     throw new Error("network disabled in tests");
   });
@@ -152,10 +176,15 @@ beforeEach(() => {
   m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
   m.getApplications.mockResolvedValue(ROWS);
   // Every page is cached except the sign-in wall's.
-  m.getPostingJD.mockImplementation(async (url: string) => (url === WALL_URL ? null : JD));
+  m.getPostingJDs.mockImplementation(
+    async (urls: string[]) => new Map(urls.filter((u) => u !== WALL_URL).map((u) => [u, JD])),
+  );
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
+  // No row came from a board that gives the text, unless a test says so.
+  m.getPostingSources.mockResolvedValue(new Map());
+  m.fetchGreenhouseDescription.mockResolvedValue(null);
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
   let reportSeq = 6;
@@ -183,6 +212,93 @@ describe("what the model is told about the job", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).toContain("— Engineer\nLocation as listed: Lagos, Nigeria\n");
     expect(prompts[1]).not.toContain("Location as listed");
+  });
+
+  it("gives the years counted from the CV", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 1, concurrency: 1 });
+    const [{ prompt }] = m.callLLM.mock.calls[0] as [{ prompt: string }];
+    expect(prompt).toMatch(/counted from the dates in the CV: \d+\.\d years\./);
+  });
+});
+
+describe("jobs that no longer fit the preferences", () => {
+  it("are deleted before the list is read, so none of them is scored", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+
+    // With the profile the run read, so it judges with the same preferences.
+    expect(m.removeMisfits).toHaveBeenCalledWith("u1", await m.getProfile.mock.results[0].value);
+    expect(m.removeMisfits.mock.invocationCallOrder[0]).toBeLessThan(
+      m.getApplications.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("says how many went", async () => {
+    m.removeMisfits.mockResolvedValue({ status: "ok", removed: 4, ruledOut: 0 });
+    m.getApplications.mockResolvedValue([row("a")]);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(out).toContain("🧹 Removed 4 job(s) that no longer fit your job preferences.");
+  });
+
+  it("are left alone by a dry run", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1, dryRun: true });
+    expect(m.removeMisfits).not.toHaveBeenCalled();
+  });
+
+  it("are left alone when the profile isn't ready to evaluate", async () => {
+    m.validateCandidateReadiness.mockReturnValue({ ok: false, missing: ["Your résumé"] });
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.removeMisfits).not.toHaveBeenCalled();
+  });
+});
+
+// Scoring reads the description, and only then is it known that a "Remote" job is limited to
+// countries the user can't work in.
+describe("jobs their own description rules the user out of", () => {
+  it("are deleted once the run has scored, with the profile as it is by then", async () => {
+    m.getApplications.mockResolvedValue([row("a")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+
+    expect(m.removeMisfits).toHaveBeenCalledTimes(2);
+    // No profile passed: it is read again, since it may have been saved during the run.
+    expect(m.removeMisfits).toHaveBeenLastCalledWith("u1");
+    expect(m.removeMisfits.mock.invocationCallOrder[1]).toBeGreaterThan(
+      m.updateTracker.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("says how many went", async () => {
+    m.removeMisfits
+      .mockResolvedValueOnce({ status: "ok", removed: 0, ruledOut: 0 })
+      .mockResolvedValueOnce({ status: "ok", removed: 2, ruledOut: 2 });
+    m.getApplications.mockResolvedValue([row("a")]);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(out).toContain(`🧹 Removed 2 job(s) whose description rules you out: ${RULED_OUT_WHY}.`);
+  });
+
+  it("aren't looked for when the run scored nothing", async () => {
+    m.callLLM.mockRejectedValue(new Error("model is down"));
+    m.getApplications.mockResolvedValue([row("a")]);
+    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow();
+    expect(m.removeMisfits).toHaveBeenCalledTimes(1);
+  });
+
+  it("don't fail the run when the delete fails: the scores are already saved", async () => {
+    m.removeMisfits
+      .mockResolvedValueOnce({ status: "ok", removed: 0, ruledOut: 0 })
+      .mockRejectedValueOnce(new Error("database is away"));
+    m.getApplications.mockResolvedValue([row("a")]);
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const result = await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(result).toMatchObject({ status: "done", evaluated: 1 });
+    const out = write.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(out).toContain("Could not remove the jobs that don't fit: database is away");
   });
 });
 
@@ -216,8 +332,10 @@ describe("which rows it scores", () => {
       row("wallPasted", { jdError: CANT_READ, jdText: JD }),
     ]);
     const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
-    expect(m.getPostingJD).not.toHaveBeenCalledWith(WALL_URL);
+    // The cache is asked about it (the shared scan may have read it since); its page isn't opened.
+    expect(m.getPostingJDs.mock.calls.flat(2)).toContain(WALL_URL);
     expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.fetchGreenhouseDescription).not.toHaveBeenCalled();
     expect(m.launch).not.toHaveBeenCalled();
     expect(updatedIds()).toContain("wallPasted");
     expect(updatedIds()).toEqual(["cached", "pasted", "wallPasted"]);
@@ -241,9 +359,105 @@ describe("which rows it scores", () => {
     expect(result).toEqual({ status: "done", evaluated: 1, skipped: 0, unreadable: 0, errors: 0 });
   });
 
+  it("scores a row whose page couldn't be read once its description is cached", async () => {
+    // The shared scan has since read it another way: from the posting's board.
+    m.getPostingJDs.mockImplementation(async (urls: string[]) => new Map(urls.map((u) => [u, JD])));
+    const result = await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["cached", "pasted", "wall"]);
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.launch).not.toHaveBeenCalled();
+    expect(lines.some((l) => l.includes("whose page couldn't be read"))).toBe(false);
+    expect(result).toEqual({ status: "done", evaluated: 3, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("still skips such a row when what is cached for it is no description", async () => {
+    m.getPostingJDs.mockImplementation(
+      async (urls: string[]) => new Map(urls.map((u) => [u, u === WALL_URL ? SIGN_IN_WALL : JD])),
+    );
+    await evaluatePending("u1", { limit: 5, skipUnreadable: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["cached", "pasted"]);
+    expect(lines).toContain(
+      "⏭️  Skipping 1 job(s) whose page couldn't be read — paste the description to score them.",
+    );
+  });
+
+  it("asks the posting's board for a missing description before opening its page", async () => {
+    const BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+    m.getPostingSources.mockResolvedValue(new Map([[WALL_URL, BOARD]]));
+    m.fetchGreenhouseDescription.mockResolvedValue(JD);
+    const result = await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.getPostingSources).toHaveBeenCalledWith([WALL_URL]);
+    expect(m.fetchGreenhouseDescription.mock.calls).toEqual([[BOARD, WALL_URL]]);
+    // The employer's own page, the one that shows a robot check, is never opened.
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(m.setPostingJD).toHaveBeenCalledWith(WALL_URL, JD);
+    expect(updatedIds()).toEqual(["cached", "pasted", "wall"]);
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+    expect(result).toEqual({ status: "done", evaluated: 3, skipped: 0, unreadable: 0, errors: 0 });
+  });
+
+  it("opens the page when the board has no description to give", async () => {
+    m.getPostingSources.mockResolvedValue(
+      new Map([[WALL_URL, "https://boards-api.greenhouse.io/v1/boards/acme/jobs"]]),
+    );
+    m.fetchGreenhouseDescription.mockRejectedValue(new Error("404 Not Found"));
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(m.fetchJD.mock.calls.map(([, url]) => url)).toEqual([WALL_URL]);
+  });
+
+  it("scores no job from a careers page read for several of an employer's jobs", async () => {
+    const PAGE = `${JD} Read more about working at Acme.`;
+    const acme = (num: string, role: string, extra: object = {}) =>
+      row(num, { company: "Acme", role, ...extra });
+    m.getApplications.mockResolvedValue([
+      acme("api", "Backend Engineer"),
+      acme("web", "Frontend Engineer"),
+      acme("data", "Data Engineer"),
+      acme("own", "Platform Engineer"),
+      // What the candidate pasted is theirs to judge.
+      acme("pasted", "Security Engineer", { jdText: PAGE }),
+    ]);
+    m.getPostingJDs.mockImplementation(
+      async (urls: string[]) => new Map(urls.map((u) => [u, u.endsWith("/own") ? JD : PAGE])),
+    );
+    m.fetchJD.mockResolvedValue(PAGE);
+    const result = await evaluatePending("u1", { limit: 9, concurrency: 1 });
+
+    // Each page is read once more first, in case the real text is there now.
+    expect(m.fetchJD).toHaveBeenCalledTimes(3);
+    expect(updatedIds().sort()).toEqual(["own", "pasted"]);
+    const told = m.markJdUnreadable.mock.calls.map((call) => [call[0], call.at(-1)]).sort();
+    expect(told).toEqual(
+      ["api", "data", "web"].map((id) => [id, "the page is about the company, not this job"]),
+    );
+    expect(result).toMatchObject({ evaluated: 2, unreadable: 3 });
+
+    // A run that takes only one of them knows the page all the same.
+    vi.mocked(m.updateTracker).mockClear();
+    m.getApplications.mockResolvedValue([
+      acme("api", "Backend Engineer"),
+      acme("web", "Frontend Engineer"),
+      acme("data", "Data Engineer"),
+    ]);
+    expect(await evaluatePending("u1", { limit: 1, concurrency: 1 })).toMatchObject({
+      evaluated: 0,
+      unreadable: 1,
+    });
+    // And one told so before waits for the candidate to paste it.
+    m.fetchJD.mockClear();
+    m.getApplications.mockResolvedValue([
+      acme("api", "Backend Engineer", { jdError: CANT_READ }),
+      acme("web", "Frontend Engineer", { jdError: CANT_READ }),
+      acme("data", "Data Engineer", { jdError: CANT_READ }),
+    ]);
+    await evaluatePending("u1", { limit: 9, skipUnreadable: true, concurrency: 1 });
+    expect(m.fetchJD).not.toHaveBeenCalled();
+    expect(updatedIds()).toEqual([]);
+  });
+
   it("still tries unreadable rows by default", async () => {
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
-    expect(m.getPostingJD).toHaveBeenCalledWith(WALL_URL);
+    expect(m.getPostingJDs.mock.calls.flat(2)).toContain(WALL_URL);
     expect(m.fetchJD).toHaveBeenCalledTimes(1);
     expect(lines.some((l) => l.includes("whose page couldn't be read"))).toBe(false);
   });
@@ -312,6 +526,85 @@ describe("which rows it scores", () => {
       "⏭️  Skipping 1 job(s) whose page couldn't be read — paste the description to score them.",
     );
     expect(m.callLLM).not.toHaveBeenCalled();
+  });
+});
+
+describe("which rows it scores first", () => {
+  const about = (skills: string, years: number) =>
+    `Engineer. What you will do: build and run our products. Requirements: ${years}+ years of ` +
+    `experience and strong skills in ${skills}. You will work with a small team on the parts our ` +
+    "customers use every day. Benefits: health, dental and a yearly learning budget.";
+  const STORED: Record<string, string> = {
+    java: about("Java and Angular", 8),
+    some: about("Python and Angular", 5),
+    python: about("Python and Docker", 2),
+  };
+  const PYTHON_CV = {
+    summary: "",
+    skills: [{ category: "Skills", items: ["Python", "Docker"] }],
+    experience: [
+      { company: "A", role: "Engineer", location: "", period: "2020 - 2023", highlights: [] },
+    ],
+  };
+  const urlOf = (num: string) => `https://jobs.test/${num}`;
+
+  beforeEach(() => {
+    m.getCV.mockResolvedValue(PYTHON_CV);
+    m.getPostingJDs.mockImplementation(async (urls: string[]) => {
+      const stored = Object.entries(STORED).map(([num, jd]) => [urlOf(num), jd] as const);
+      return new Map(stored.filter(([url]) => urls.includes(url)));
+    });
+  });
+
+  it("starts with the best fits for the CV's skills and years", async () => {
+    m.getApplications.mockResolvedValue([row("java"), row("some"), row("python")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python", "some", "java"]);
+    expect(lines).toContain(
+      "📋 3 job(s) queued, the best fits for your skills and experience first:",
+    );
+  });
+
+  it("spends a limit on them, whichever rows are newest", async () => {
+    m.getApplications.mockResolvedValue([row("python"), row("some"), row("java")]);
+    await evaluatePending("u1", { limit: 1, newestFirst: true, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python"]);
+    expect(m.launch).not.toHaveBeenCalled();
+  });
+
+  it("reads the missing descriptions first, keeps them, and sorts by what they say", async () => {
+    m.getApplications.mockResolvedValue([row("new"), row("java"), row("best"), row("some")]);
+    m.fetchJD.mockImplementation(async (_browser: unknown, url: string) =>
+      url === urlOf("best") ? STORED.python : about("Java, Scala and Kafka", 10),
+    );
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["best", "some", "java", "new"]);
+    expect(m.setPostingJD.mock.calls.map(([url]) => url)).toEqual([urlOf("new"), urlOf("best")]);
+    expect(m.launch).toHaveBeenCalledTimes(1);
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
+    expect(lines.filter((l) => l.includes("descriptions read"))).toEqual([
+      "📊 Progress: 1/2 descriptions read",
+      "📊 Progress: 2/2 descriptions read",
+    ]);
+    // Scoring starts once every description is in.
+    expect(Math.min(...m.callLLM.mock.invocationCallOrder)).toBeGreaterThan(
+      Math.max(...m.fetchJD.mock.invocationCallOrder),
+    );
+  });
+
+  it("only reads the descriptions of the rows it will score", async () => {
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("c"), row("python")]);
+    m.fetchJD.mockResolvedValue(STORED.some);
+    await evaluatePending("u1", { limit: 2, concurrency: 1 });
+    expect(m.fetchJD.mock.calls.map(([, url]) => url)).toEqual([urlOf("a")]);
+    expect(updatedIds()).toEqual(["python", "a"]);
+  });
+
+  it("closes the browser when reading fails", async () => {
+    m.getApplications.mockResolvedValue([row("a"), row("b")]);
+    m.fetchJD.mockRejectedValue(new Error("browser crashed"));
+    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow("crashed");
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
   });
 });
 

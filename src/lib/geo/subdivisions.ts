@@ -288,12 +288,9 @@ const SPLIT_FROM: Readonly<Record<string, string>> = { "IN-TG": "IN-AP" };
 /** Subdivision names that alone may also mean a city the tables only know by a longer name. */
 const ALSO_A_CITY: ReadonlySet<string> = new Set(["washington"]);
 
-const CODE_TOKEN = /^[A-Z]{2,4}$/;
-
 let codeIndex: ReadonlyMap<string, readonly string[]> | undefined;
 let idIndex: ReadonlyMap<string, string> | undefined;
 let idsByName: ReadonlyMap<string, readonly string[]> | undefined;
-let nameIndex: ReadonlyMap<string, readonly string[]> | undefined;
 
 /** Distinct countries, FIRST_COUNTRY_FOR_CODE first, then A–Z. */
 function orderedCountries(countries: Iterable<string>): string[] {
@@ -366,34 +363,4 @@ export function subdivisionCountriesForCode(code: string): string[] {
     ),
   );
   return [...(codeIndex.get(code) ?? [])];
-}
-
-function countriesForName(text: string): readonly string[] {
-  nameIndex ??= groupCountries(
-    [...SUBDIVISIONS, ...SHARED_SUBDIVISION_NAMES].flatMap((record) =>
-      record.names.map((name): [string, string] => [subdivisionKey(name), record.country]),
-    ),
-  );
-  return nameIndex.get(subdivisionKey(text)) ?? [];
-}
-
-/**
- * The country of the one subdivision the whole text names, else null.
- * A single token of 2–4 ASCII capitals is a code: US when a US subdivision uses it, else the one
- * country that does; several others give null. A capitals token no subdivision uses as a code is
- * read as a name ("IOWA"). Anything else is a name: the one country, or null when the name
- * belongs to several ("Distrito Federal").
- */
-export function subdivisionCountry(text: string): string | null {
-  const trimmed = text.trim();
-  if (CODE_TOKEN.test(trimmed)) {
-    const countries = subdivisionCountriesForCode(trimmed);
-    if (countries.includes(FIRST_COUNTRY_FOR_CODE)) return FIRST_COUNTRY_FOR_CODE;
-    if (countries.length > 0) return onlyCountry(countries);
-  }
-  return onlyCountry(countriesForName(trimmed));
-}
-
-function onlyCountry(countries: readonly string[]): string | null {
-  return countries.length === 1 ? (countries[0] ?? null) : null;
 }

@@ -38,6 +38,12 @@ export interface PageAnchor {
 
 const words =
   /(engineer|architect|developer|machine learning|software|backend|platform|solutions|forward deployed|deployed|ai|ml|llm|agent|automation)/i;
+// Whole words that name a job. Stricter than the two lists around it, which also match inside a word
+// ("DeveloperAccess"), and it knows the jobs that aren't engineering.
+const jobName =
+  /\b(?:engineer|architect|developer|scientist|researcher|specialist|manager|coordinator|recruiter|designer|director|counsel|attorney|representative|associate|technician|administrator|consultant|intern|lead|executive|analyst|officer|trader|accountant|assistant|advis[eo]r|head of)\b/i;
+// The number or id one job has in its address.
+const jobNumber = /\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}-/i;
 // Occupational nouns that mark real job titles specifically — unlike
 // `words` above (which also matches generic marketing copy: "Platform",
 // "AI-powered Solutions"), these rarely appear outside an actual title.
@@ -56,6 +62,14 @@ const genericCta =
   /^(apply( now| today| here)?|join( today| now| our team| us)?|learn more|read more|view (more|all|all open positions|all roles|open positions|open roles)|see (more|all|all jobs)|clear all|explore|get started|sign up|subscribe|our values|talent community)$/i;
 // Locale switchers rendered as "<language> (<Language>)" links.
 const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
+
+// A card's first line that is the employer's department, not the job ("Software Engineering" above
+// "Application Developer").
+const department =
+  /^(?:(?:software |hardware |enterprise )?(?:engineering|development|operations)|(?:product |project )?management|data science|research|design|product|architecture|cloud|security|consulting|sales|marketing|finance|legal|support|technology|(?:infrastructure|information) (?:&|and) technology)$/i;
+// When it was posted, and the button that opens it: neither says where the job is.
+const postedWhen = /^posted\b.*\b(?:ago|today|yesterday)$/i;
+const viewButton = /\s*\bview(?: job| role| details)?\s*[→›»]?$/i;
 
 /** What the word lists say about a folded label or path, built on first use. */
 interface OtherLanguages {
@@ -174,6 +188,37 @@ function isGenericLabel(stripped: string): boolean {
   );
 }
 
+/** True when the line names a job ("Application Developer"), so not a department itself. */
+function isJobName(line: string | undefined): boolean {
+  return (
+    line !== undefined && (strongWords.test(line) || jobName.test(line)) && !department.test(line)
+  );
+}
+
+/** The address without its domain, which can hold a job word of its own ("career.acme.com"). */
+function pathOf(url: string): string {
+  return url.replace(/^[a-z]+:\/\/[^/]+/i, "");
+}
+
+/** The link opens a web page, not an email, a phone call or a script. */
+function isWebLink(url: string): boolean {
+  return /^https?:/i.test(url);
+}
+
+/**
+ * The link is plainly one job, by its title or by the number in its address. A page with none is
+ * most likely a menu whose job list hasn't loaded ("Search jobs", "Turn on Job Alerts").
+ */
+export function looksLikeJob({ title, url }: Pick<Job, "title" | "url">): boolean {
+  if (!isWebLink(url)) return false;
+  const path = pathOf(url);
+  return (
+    jobName.test(title) ||
+    roleWord(foldText(title)) ||
+    (englishJobPath.test(path) && jobNumber.test(path))
+  );
+}
+
 /**
  * Decide which of the links a careers page reported are job postings. The page
  * only gathers facts about each link; every judgement lives here, where it can
@@ -191,15 +236,25 @@ export function pickJobLinks(
 ): Job[] {
   const byHref = new Map<string, Job & { fromAnchorText: boolean }>();
   for (const anchor of anchors) {
-    const { href, lines, parentText, samePage, listLevels } = anchor;
+    const { href, parentText, samePage, listLevels } = anchor;
+    if (!isWebLink(href)) continue;
+    const underDepartment = department.test(anchor.lines[0] ?? "") && isJobName(anchor.lines[1]);
+    const lines = underDepartment ? anchor.lines.slice(1) : anchor.lines;
     // Path+query+hash only — a domain like "wise.jobs" or "career.acme.com"
     // would otherwise make every single link on the whole site look
     // job-shaped to the loose href check below.
-    const hrefPath = href.replace(/^[a-z]+:\/\/[^/]+/i, "");
+    const hrefPath = pathOf(href);
     const rawText = lines[0] || "";
     const anchorMetaLocation = lines
       .slice(1)
-      .filter((l) => l !== "·" && !genericCta.test(l) && !/^apply\b/i.test(l) && !isButtonLabel(l))
+      .filter(
+        (l) =>
+          l !== "·" &&
+          !genericCta.test(l) &&
+          !/^apply\b/i.test(l) &&
+          !isButtonLabel(l) &&
+          !postedWhen.test(l),
+      )
       .join(", ")
       .slice(0, 120);
 
@@ -259,7 +314,9 @@ export function pickJobLinks(
     const jobLocation =
       listLocation ||
       anchorMetaLocation ||
-      (parentText === title ? "" : parentText.replace(title, "").trim().slice(0, 120));
+      (parentText === title
+        ? ""
+        : parentText.replace(title, "").replace(viewButton, "").trim().slice(0, 120));
 
     const fromAnchorText = !anchorIsGeneric;
     const candidate = {

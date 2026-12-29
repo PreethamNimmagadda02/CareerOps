@@ -15,7 +15,6 @@
 import type { Job, JobStatus } from "@prisma/client";
 
 import { db } from "./db.js";
-import { notifyJobQueued } from "./job-signal.js";
 import {
   BACKGROUND_COMMANDS,
   isUuid,
@@ -60,7 +59,6 @@ export async function enqueueJob(
   target?: string,
 ): Promise<Job> {
   const job = await db.job.create({ data: { userId, command, ...(target ? { target } : {}) } });
-  await notifyJobQueued();
   // No-op unless the worker is scaled to zero when idle (see worker-scaling.ts).
   await ensureWorkerRunning();
   return job;

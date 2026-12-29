@@ -21,6 +21,7 @@ import {
   RESUME_VERBS,
 } from "./skill-lexicon.js";
 import { claimSentences, findNewClaim } from "./tailor-claims.js";
+import { hasEnglishWords, isInAnotherLanguage } from "./text-language.js";
 import { ISE_ENDINGS, IZE_ENDINGS, IZE_ISE_STEMS, US_UK_SPELLINGS } from "./world-words.js";
 
 // ─── Types and constants ──────────────────────────────────────────────────────
@@ -760,7 +761,15 @@ interface CvTexts {
   cased: string;
 }
 
-/** Rules 3–7 for a line whose source resolved to `sourceText`. */
+/**
+ * True when a line was translated into or out of English. The other rules compare words, so they
+ * can't check a translation, and a résumé half in one language can't be sent.
+ */
+const isTranslated = (text: string, sourceText: string): boolean =>
+  (hasEnglishWords(text) && isInAnotherLanguage(sourceText)) ||
+  (hasEnglishWords(sourceText) && isInAnotherLanguage(text));
+
+/** Rules 3–8 for a line whose source resolved to `sourceText`. */
 function checkText(
   text: string,
   source: string,
@@ -769,6 +778,9 @@ function checkText(
   summary: boolean,
 ): Line {
   if (text.trim() === "") return { text: sourceText, source, flags: [] };
+  if (isTranslated(text, sourceText)) {
+    return { text: sourceText, source, flags: ["reverted:language"] };
+  }
   const newNumber = findNewNumbers(text, sourceText)[0];
   if (newNumber !== undefined) {
     return { text: sourceText, source, flags: [`reverted:number:${newNumber}`] };
@@ -837,10 +849,10 @@ function verifySkills(skills: string[], cv: CV): string[] {
 /**
  * The draft with every line checked against the CV. Each line, first rule wins:
  * 1. `yours` → unchanged; 2. source doesn't resolve (or cites another job) → dropped, or the CV
- * summary flagged `reverted:source`; 3. empty → the CV text; 4. a new number → the CV text,
- * `reverted:number:<n>`; 5. an unknown term → the CV text, `reverted:term:<t>`; 6. a claim about
- * the person the cited line doesn't make → the CV text, `reverted:claim:<c>`; 7. kept, flagged
- * `rewritten` if it differs from the CV text. The result has one entry per CV job, in CV order.
+ * summary flagged `reverted:source`; 3. empty → the CV text; 4. translated → the CV text,
+ * `reverted:language`; 5. a new number → the CV text, `reverted:number:<n>`; 6. an unknown term →
+ * the CV text, `reverted:term:<t>`; 7. a claim about the person the cited line doesn't make → the
+ * CV text, `reverted:claim:<c>`; 8. kept, flagged `rewritten` if it differs from the CV text. The result has one entry per CV job, in CV order.
  */
 export function verifyTailoredCv(draft: TailoredCv, cv: CV): TailoredCv {
   const cased = cvCasedText(cv);
@@ -968,6 +980,7 @@ export function describeFlag(flag: string): string | null {
   if (flag === "reverted:source") {
     return "Put back: the suggested line didn't match any line in your CV";
   }
+  if (flag === "reverted:language") return "Put back: the suggested line changed the language";
   const added = /^reverted:(?:number|claim):(.+)$/.exec(flag);
   if (added) return `Put back: "${added[1]}" isn't in your original line`;
   const term = /^reverted:term:(.+)$/.exec(flag);

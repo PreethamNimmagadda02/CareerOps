@@ -93,7 +93,7 @@ export function StatusSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Change status"
-        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 transition-[background-color,transform] duration-150 ease-out hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:opacity-60 aria-expanded:bg-accent"
+        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-full px-2 transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:opacity-60 aria-expanded:bg-foreground/[0.08]"
       >
         <StatusBadge status={norm} />
         {saving ? (
@@ -113,7 +113,7 @@ export function StatusSelect({
           ref={menuRef}
           role="listbox"
           style={place ?? { visibility: "hidden" }}
-          className="fixed z-40 w-44 animate-scale-in overflow-hidden rounded-xl border border-border/70 bg-card p-1 shadow-pop"
+          className="popover fixed z-40 w-44 animate-scale-in overflow-hidden p-1"
         >
           {STATUS_OPTIONS.map((s) => {
             const sn = normalizeStatus(s);
@@ -128,7 +128,7 @@ export function StatusSelect({
                   if (!active) onChange(s);
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] transition-colors duration-100 hover:bg-accent",
+                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.8125rem] transition-colors duration-100 hover:bg-foreground/[0.08]",
                   active && "font-medium",
                 )}
               >

@@ -1,4 +1,4 @@
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 
 import { foldText, unicodeWordPattern } from "./geo/fold.js";
 import { checkHost, isPublicIp } from "./job-url.js";
@@ -19,9 +19,53 @@ const FAILED_PREFIX = "(JD fetch failed: ";
 
 type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
 
+/** What one visit to a job's page found. */
+export interface JobPage {
+  /** The HTTP status the page came with; null when it didn't open or gave none. */
+  status: number | null;
+  /**
+   * Everything on the page, menus and footers too; only when `wholePage` was asked for. For
+   * looking phrases up in, never for storing or showing: unlike `jd`, it is also given for a page
+   * that reached a private address.
+   */
+  wholeText: string;
+  /** The job description, or a `(...)`-prefixed sentinel saying why there is none. */
+  jd: string;
+}
+
+export interface VisitOptions {
+  timeoutMs?: number;
+  /** Also return the page's whole text, for what a board says outside the description. */
+  wholePage?: boolean;
+  userAgent?: string;
+}
+
 /**
  * Fetch and extract the visible text of a job description page. Returns a
  * `(...)`-prefixed sentinel string on failure so callers can detect it.
+ */
+export async function fetchJD(browser: Browser, url: string): Promise<string> {
+  return (await visitJobPage(browser, url)).jd;
+}
+
+/** How much text the page shows outside its menus and footers; 0 while it is reloading. */
+function textLength(page: Page): Promise<number> {
+  return page
+    .evaluate(() => {
+      let length = (document.body?.innerText ?? "").length;
+      for (const el of document.querySelectorAll<HTMLElement>("nav,header,footer")) {
+        length -= el.innerText.length;
+      }
+      return length;
+    })
+    .catch(() => 0);
+}
+
+/** A visit that read nothing, and the sentinel that says why. */
+const nothingRead = (jd: string): JobPage => ({ status: null, wholeText: "", jd });
+
+/**
+ * Open a job's page once and read it.
  *
  * The link may be one a candidate pasted, and the worker's browser can reach
  * internal services. So every request the page makes is vetted: requests to
@@ -32,7 +76,11 @@ type HostVerdict = Awaited<ReturnType<typeof checkHost>>;
  * hop or any response actually came from a private address, before any of its
  * text can reach a report.
  */
-export async function fetchJD(browser: Browser, url: string): Promise<string> {
+export async function visitJobPage(
+  browser: Browser,
+  url: string,
+  opts: VisitOptions = {},
+): Promise<JobPage> {
   // One DNS verdict per host for the whole page load.
   const verdicts = new Map<string, Promise<HostVerdict>>();
   const hostVerdict = (hostname: string): Promise<HostVerdict> => {
@@ -58,18 +106,21 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
   // The job link itself must be a public http(s) page (data:/blob: are only
   // fine for resources a page loads). A host that doesn't resolve at all is a
   // dead link, not a private one.
-  if (!/^https?:\/\//i.test(url)) return BLOCKED_SENTINEL;
+  if (!/^https?:\/\//i.test(url)) return nothingRead(BLOCKED_SENTINEL);
   let linkVerdict: HostVerdict;
   try {
     linkVerdict = await hostVerdict(new URL(url).hostname);
   } catch {
-    return "(JD fetch failed: invalid URL)";
+    return nothingRead("(JD fetch failed: invalid URL)");
   }
-  if (linkVerdict === "unknown") return NOT_FOUND_SENTINEL;
-  if (linkVerdict !== "public") return BLOCKED_SENTINEL;
+  if (linkVerdict === "unknown") return nothingRead(NOT_FOUND_SENTINEL);
+  if (linkVerdict !== "public") return nothingRead(BLOCKED_SENTINEL);
 
   // Its own context, so service workers (which bypass routing) stay off.
-  const page = await browser.newPage({ serviceWorkers: "block" });
+  const page = await browser.newPage({
+    serviceWorkers: "block",
+    ...(opts.userAgent ? { userAgent: opts.userAgent } : {}),
+  });
   // Whether each redirect hop and each response really came from a public address.
   const origins: Promise<boolean>[] = [];
   page.on("request", (request) => {
@@ -96,8 +147,22 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
       if (await isPublicTarget(request.url())) return route.continue();
       return route.abort("blockedbyclient");
     });
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+    const response = await page.goto(url, {
+      waitUntil: "domcontentloaded",
+      timeout: opts.timeoutMs ?? PAGE_TIMEOUT_MS,
+    });
+    const status = response?.status() ?? null;
     await page.waitForTimeout(2500);
+    // Some sites check the browser and reload before they show the job (IBM's takes 5 to 11 seconds),
+    // so a page that opened with little text gets up to 12 seconds more. A look at whether the job
+    // is still open doesn't wait: a closed job's page is short.
+    if (!opts.wholePage && (status ?? 0) < 400) {
+      for (let i = 0; i < 6 && (await textLength(page)) < THIN_JD_CHARS; i++) {
+        await page.waitForTimeout(2000);
+      }
+    }
+    // Read before the description, which is found by taking the page's menus and footers out.
+    const wholeText = opts.wholePage ? await page.locator("body").innerText() : "";
     const text = await page.evaluate((maxChars: number) => {
       for (const el of document.querySelectorAll("script,style,nav,header,footer")) el.remove();
       return (document.body?.innerText || "")
@@ -105,10 +170,10 @@ export async function fetchJD(browser: Browser, url: string): Promise<string> {
         .trim()
         .slice(0, maxChars);
     }, MAX_JD_CHARS);
-    if ((await Promise.all(origins)).includes(false)) return BLOCKED_SENTINEL;
-    return text || EMPTY_SENTINEL;
+    const allPublic = !(await Promise.all(origins)).includes(false);
+    return { status, wholeText, jd: allPublic ? text || EMPTY_SENTINEL : BLOCKED_SENTINEL };
   } catch (err) {
-    return `(JD fetch failed: ${(err as Error).message})`;
+    return nothingRead(`${FAILED_PREFIX}${(err as Error).message})`);
   } finally {
     await page.close().catch(() => {});
   }
@@ -142,6 +207,14 @@ export function describeJdFailure(jdText: string): string {
 
 /** Below this many characters a page can't hold a real job description. */
 const MIN_JD_CHARS = 200;
+/**
+ * A page this long or longer is never refused for what it says: a posting can carry a "Sign in to
+ * apply" button or a cookie notice, and one this long has a description beside it. So this is
+ * also the length under which a cached page is worth checking again.
+ */
+export const JD_CHECK_CHARS = 3000;
+/** Under this many characters a page has room for a notice or for a description, not both. */
+const THIN_JD_CHARS = 1500;
 
 /** Phrases from sign-in walls and bot checks. */
 const WALL_PATTERNS = [
@@ -158,6 +231,51 @@ const WALL_PATTERNS = [
   /\bchecking your browser\b/i,
   /\benable (?:javascript|cookies)\b/i,
   /\baccess denied\b/i,
+  // Robot checks and refusals that never say "captcha": Cloudflare's "Performing security
+  // verification … verifies you are not a bot", CloudFront's "403 ERROR The request could not
+  // be satisfied. Request blocked."
+  /\bsecurity verification\b/i,
+  /\bmalicious bots\b/i,
+  /\bnot a (?:ro)?bot\b/i,
+  /\bverifying (?:that )?you(?:'re| are) (?:a )?human\b/i,
+  /\brequest (?:could not be satisfied|blocked)\b/i,
+  /\b403 (?:error|forbidden)\b/i,
+  /\babusive automated request\b/i,
+];
+
+/**
+ * What a short page is when it isn't the job: each kind by the wording that gives it away, and
+ * what to tell the reader. Only a page under `THIN_JD_CHARS` that says fewer than two of the
+ * things a description says is held to these, so a posting under a cookie notice, or above its
+ * own application form, still reads.
+ */
+const THIN_PAGE_KINDS: readonly { patterns: readonly RegExp[]; reason: string }[] = [
+  {
+    // A job that was taken down, or an address with no page.
+    patterns: [
+      /\berror[ :]*404\b/i,
+      /\b404[ :-]*(?:error|not found)\b/i,
+      /\bpage (?:not found|could not be found|can['’]?t be found|doesn['’]?t exist)\b/i,
+      /\bcan(?:['’]?t|not) find (?:what|the page) you(?:['’]?re| are| have) (?:looking for|requested)\b/i,
+      /\bcannot find the page\b/i,
+      /\bno longer (?:available|open|accepting applications)\b/i,
+    ],
+    reason: "the page said the job is no longer there",
+  },
+  {
+    // The word is the same in nearly every language a cookie notice is written in.
+    patterns: [/\bcookies?\b/i],
+    reason: "the page showed a cookie notice and almost nothing about the job",
+  },
+  {
+    // The form under a posting whose own text didn't load, or a sign-up for job alerts.
+    patterns: [
+      /\bindicates a required field\b/i,
+      /\brequired fields are (?:indicated|marked)\b/i,
+      /\bcreate a job alert\b/i,
+    ],
+    reason: "the page showed an application form and almost nothing about the job",
+  },
 ];
 
 /** Words nearly every job description uses, one pattern for each thing a description says. */
@@ -197,6 +315,18 @@ function otherLanguages(): WorldPatterns {
 export type JdReadability = { ok: true } | { ok: false; reason: string };
 
 /**
+ * How many of the things a job description says (its duties, what it asks for, what it offers…)
+ * this text says. Each counts once, in whichever language the page says it.
+ */
+function countJobTextSignals(text: string): number {
+  const folded = foldText(text);
+  const world = otherLanguages();
+  return JOB_TEXT_SIGNALS.filter(
+    (signal) => JD_PATTERNS[signal].test(text) || world.jobText[signal].test(folded),
+  ).length;
+}
+
+/**
  * Whether text is worth scoring as a job description. A fetch error, an empty
  * page, a sign-in wall or a bot check would otherwise get a confident score
  * for a job nobody read, so callers skip those and ask for the text instead.
@@ -217,13 +347,14 @@ export function checkJdReadable(text: string): JdReadability {
   const folded = foldText(body);
   const world = otherLanguages();
   const walled = WALL_PATTERNS.some((re) => re.test(body)) || world.wall.test(folded);
-  // Each thing counts once, in whichever language the page says it.
-  const jdSignals = JOB_TEXT_SIGNALS.filter(
-    (signal) => JD_PATTERNS[signal].test(body) || world.jobText[signal].test(folded),
-  ).length;
+  const jdSignals = countJobTextSignals(body);
   // A real posting can carry a "Sign in to apply" button; a wall has no job text.
-  if (walled && jdSignals < 2 && body.length < 3000) {
+  if (walled && jdSignals < 2 && body.length < JD_CHECK_CHARS) {
     return { ok: false, reason: "the site asked for a sign-in or a robot check" };
+  }
+  if (jdSignals < 2 && body.length < THIN_JD_CHARS) {
+    const kind = THIN_PAGE_KINDS.find(({ patterns }) => patterns.some((re) => re.test(body)));
+    if (kind) return { ok: false, reason: kind.reason };
   }
   return { ok: true };
 }

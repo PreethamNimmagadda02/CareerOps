@@ -91,7 +91,7 @@ describe("uploadResume", () => {
     delete process.env.MINIO_ENDPOINT;
     await expect(
       uploadResume("user-1", Buffer.from("x"), "application/pdf", "pdf"),
-    ).rejects.toThrow(/MinIO is not configured/);
+    ).rejects.toThrow(/MinIO not configured/);
   });
 });
 

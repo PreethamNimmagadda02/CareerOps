@@ -3,11 +3,11 @@
  * currency, time zone and target salary.
  *
  * Every reader takes the profile as stored, so each field may be missing or damaged (old profiles
- * predate some fields; DynamoDB hands back whatever was written). Nothing here throws, and
+ * predate some fields; the store hands back whatever was written). Nothing here throws, and
  * "unknown" is `null`, which callers read as "do what we did before".
  *
  * Pure: no I/O. `Compensation` comes in with `import type`, so a client bundle that imports this
- * file never pulls in the DynamoDB store.
+ * file never pulls in the database.
  */
 import { COUNTRY_CODES } from "./geo/countries.js";
 import { CURRENCY_CODE_WORDS, currencyForCountry, isCurrencyCode } from "./geo/locale-data.js";

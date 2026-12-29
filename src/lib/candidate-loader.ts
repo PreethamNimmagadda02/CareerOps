@@ -1,22 +1,19 @@
 /**
  * candidate-loader.ts
  *
- * DynamoDB is the single source of truth for candidate CV and profile data.
- * Run `npm run dynamo:init` once to seed from cv.md / config/profile.yml.
+ * Postgres is the single source of truth for candidate CV and profile data. The user fills them
+ * in on the dashboard.
  *
  * loadCandidateContext() — used by the evaluate CLI.
- *   Reads CV + Profile from DynamoDB and serializes them to the string format
+ *   Reads CV + Profile and serializes them to the string format
  *   that buildPrompt() expects. Throws if either record is missing.
- *
- * cvToMarkdown() / profileToYaml() — exported for scripts/get-cv.ts, get-profile.ts.
  */
 
 import { getCV, type CV } from "./cv-store.js";
 import { getProfile, type Profile } from "./profile-store.js";
-import { TABLE_CV, TABLE_PROFILE } from "./dynamo.js";
 import { countryName } from "./geo/countries.js";
 import { log } from "./logger.js";
-import { cleanLanguages } from "./profile-validation.js";
+import { cleanLanguages, wantedTitles } from "./profile-validation.js";
 import { oneLine } from "./text.js";
 import { profileSalary } from "./user-locale.js";
 import { cleanCountryCodes, workRights } from "./work-rights.js";
@@ -29,7 +26,7 @@ export interface CandidateContext {
 // ─── Public loader ────────────────────────────────────────────────────────────
 
 /**
- * Load CV + Profile from DynamoDB for a specific user and return them as
+ * Load CV + Profile for a specific user and return them as
  * prompt-ready strings. Throws with an actionable message if either record
  * is not found.
  *
@@ -41,13 +38,11 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
   if (!cvRecord || !profileRecord) {
     const missing = [!cvRecord && "CV", !profileRecord && "Profile"].filter(Boolean).join(" and ");
     throw new Error(
-      `DynamoDB is missing: ${missing}.\n` +
-        `CV table: "${TABLE_CV}", Profile table: "${TABLE_PROFILE}".\n` +
-        `Run \`npm run dynamo:init\` to create and seed both tables.`,
+      `No ${missing} saved for this user. Fill them in on the dashboard's Profile page.`,
     );
   }
 
-  log.info("📦 CV + Profile loaded from DynamoDB");
+  log.info("📦 CV + Profile loaded");
   return {
     cv: cvToMarkdown(cvRecord, profileRecord.candidate.full_name),
     profileYml: profileToYaml(profileRecord),
@@ -56,10 +51,7 @@ export async function loadCandidateContext(userId: string): Promise<CandidateCon
 
 // ─── CV → Markdown ────────────────────────────────────────────────────────────
 
-/**
- * Serialize a CV record to Markdown (mirrors the cv.md format).
- * Exported so `scripts/get-cv.ts` can print it to stdout for AI agents.
- */
+/** A CV record as Markdown, for the prompt. */
 export function cvToMarkdown(cv: CV, candidateName?: string): string {
   const lines: string[] = [];
 
@@ -170,10 +162,7 @@ function workRightsLines(profile: Profile): string[] {
   ];
 }
 
-/**
- * Serialize a Profile record to YAML (mirrors config/profile.yml format).
- * Exported so `scripts/get-profile.ts` can print it to stdout for AI agents.
- */
+/** A Profile record as YAML, for the prompt. */
 export function profileToYaml(profile: Profile): string {
   const lines: string[] = [];
 
@@ -190,7 +179,7 @@ export function profileToYaml(profile: Profile): string {
 
   lines.push("target_roles:");
   lines.push("  primary:");
-  for (const r of profile.target_roles.primary) lines.push(`    - "${r}"`);
+  for (const r of wantedTitles(profile)) lines.push(`    - "${r}"`);
   lines.push("");
 
   lines.push("narrative:");
@@ -228,7 +217,8 @@ export function profileToYaml(profile: Profile): string {
   lines.push(`  timezone: "${loc.timezone}"`);
   lines.push(`  visa_status: "${loc.visa_status}"`);
   if (loc.onsite_availability) lines.push(`  onsite_availability: "${loc.onsite_availability}"`);
-  lines.push(...workRightsLines(profile));
+  const canWork = workRightsLines(profile);
+  lines.push(...canWork);
 
   const m = profile.matching;
   if (m) {
@@ -247,7 +237,9 @@ export function profileToYaml(profile: Profile): string {
     list("seniority_exclusions", m.seniority_exclusions);
     list("preferred_locations", m.preferred_locations);
     lines.push(`  remote_ok: ${m.remote_ok !== false}`);
-    list("eligible_locations", m.eligible_locations);
+    if (m.remote_only) lines.push("  remote_only: true");
+    // Saved before the profile asked where the user can work: `can_work_without_sponsor` replaces it.
+    if (canWork.length === 0) list("eligible_locations", m.eligible_locations);
   }
 
   return lines.join("\n");

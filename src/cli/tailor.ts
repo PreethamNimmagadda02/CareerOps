@@ -9,7 +9,7 @@
  * lives in `runTailor` (src/lib/tailor-run.ts); this CLI wires in the stores,
  * the browser and the AI provider.
  *
- * Usage: career-ops-tailor --application <id>   (or CAREER_OPS_TARGET=<id>)
+ * Usage: npm run tailor -- --application <id>   (or CAREER_OPS_TARGET=<id>)
  */
 import "dotenv/config";
 
@@ -17,15 +17,15 @@ import { chromium, type Browser } from "playwright";
 
 import { getCV } from "../lib/cv-store.js";
 import { closeDb } from "../lib/db.js";
-import { loadEnv } from "../lib/env.js";
 import { resolveEvaluateProvider } from "../lib/evaluate-run.js";
 import { checkJdReadable, fetchJD, MAX_JD_CHARS } from "../lib/jd.js";
+import { boardDescription } from "../lib/job-description.js";
 import { callLLM } from "../lib/llm.js";
 import { log } from "../lib/logger.js";
 import { downloadReport } from "../lib/minio.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
 import { readTarget } from "../lib/pipeline-commands.js";
-import { getPostingJD, setPostingJD } from "../lib/postings.js";
+import { getPostingJD, getPostingSources, setPostingJD } from "../lib/postings.js";
 import { runTailor } from "../lib/tailor-run.js";
 import {
   getOwnedApplication,
@@ -55,11 +55,18 @@ async function loadJobDescription(app: OwnedApplication): Promise<string | null>
   }
 
   log.info("📄 Fetching the job description...");
+  // A board that gives the text is asked first: no browser, and no robot check in the way.
+  const source = (await getPostingSources([app.url]).catch(() => null))?.get(app.url);
+  const fromBoard = await boardDescription({ url: app.url, source });
   let browser: Browser | undefined;
   let fetched: string;
   try {
-    browser = await chromium.launch({ headless: true });
-    fetched = await fetchJD(browser, app.url);
+    if (fromBoard !== null && checkJdReadable(fromBoard).ok) {
+      fetched = fromBoard;
+    } else {
+      browser = await chromium.launch({ headless: true });
+      fetched = await fetchJD(browser, app.url);
+    }
   } catch (err) {
     // A browser that won't start or a page that throws: the user can still paste the text.
     log.warn(`[tailor] JD fetch failed: ${err instanceof Error ? err.name : "unknown"}`);
@@ -89,8 +96,6 @@ async function loadJobDescription(app: OwnedApplication): Promise<string | null>
 }
 
 async function main(): Promise<void> {
-  loadEnv();
-
   const applicationId = readTarget(process.argv.slice(2), process.env);
   if (!applicationId) {
     log.error("❌ Needs an application id: --application <id> or CAREER_OPS_TARGET");
@@ -109,7 +114,7 @@ async function main(): Promise<void> {
   const outcome = await runTailor(userId, applicationId, {
     loadApplication: getOwnedApplication,
     // Consistent: the user may have saved their CV moments before pressing "Tailor my résumé".
-    loadCv: (u) => getCV(u, { consistent: true }),
+    loadCv: (u) => getCV(u),
     loadJobDescription,
     loadReport: downloadReport,
     askModel: (prompt) =>

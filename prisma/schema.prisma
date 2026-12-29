@@ -47,6 +47,25 @@ model User {
   accounts     Account[]
   applications Application[]
   jobs         Job[]
+  profile      UserProfile?
+  cv           UserCv?
+}
+
+/// The user's profile: who they are and the jobs they want, as one JSON record
+/// (`Profile` in src/lib/profile-store.ts). A save merges top-level fields.
+model UserProfile {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The user's CV, as one JSON record (`CV` in src/lib/cv-store.ts). Saved the same way.
+model UserCv {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Account {
@@ -101,6 +120,10 @@ model Application {
   /// Where the role is based, as the job board lists it (copied from the
   /// matched Posting at scan time, or entered when a job is added by hand).
   location  String?
+  /// Where else the same job is open: [{ url, place }], each with that posting's own
+  /// link. The scan keeps one row per job and lists its other places here
+  /// (src/lib/job-copies.ts). Null when there are none.
+  otherPlaces Json?
   /// The candidate's own private notes (recruiter, interview dates, …).
   notes     String?   @db.Text
   /// True when the candidate added this job themselves (not from a scan).
@@ -135,7 +158,8 @@ model Application {
   remote         String?
   /// One-line compensation estimate from report section D.
   comp           String?
-  /// { dimensions: [{key,label,weight,score,reason}], gaps: [], recommendationNote }
+  /// { dimensions: [{key,label,weight,score,reason}], gaps: [], recommendationNote, limit, inputs }:
+  /// `inputs` is what the score was worked out from (ScoreInputs), so it can be worked out again.
   insights       Json?
   evaluatedAt    DateTime?
   /// Eligibility facts read from the job description at scoring time
@@ -255,6 +279,7 @@ model Posting {
   /// Cached job-description text, fetched once globally so per-user evaluation
   /// doesn't re-scrape the same posting N times.
   jd          String?   @db.Text
+  /// When `jd` was read; while there is none, when reading it was last tried.
   jdFetchedAt DateTime?
 
   firstSeenAt DateTime  @default(now())
@@ -274,6 +299,11 @@ model Posting {
   /// Plain-sentence reasons behind `trustLevel` (a string array). Recomputed
   /// after each shared scan.
   trustReasons Json?
+  /// What the posting's own description says about who can take the job
+  /// (EligibilityFacts). Kept when those facts ruled a user out of a job a
+  /// scan had added as remote, so no scan hands that user the job again
+  /// (src/lib/preference-fit.ts). Null until then.
+  eligibility  Json?
 
   // Per-user matching queries the active corpus.
   @@index([active])

@@ -2,7 +2,11 @@
 
 import * as React from "react";
 
+import { useScrollEdge } from "../lib/use-scroll-edge";
 import { cn } from "@/lib/utils";
+
+/** Where the bar sticks: just under the header, in pixels (`top-[3.75rem]`). */
+const STICKS_AT = 60;
 
 /**
  * Scrolls `bar` sideways so `tab` sits in its middle, or as near as the ends allow. Only the bar
@@ -14,9 +18,11 @@ export function showTab(bar: HTMLElement, tab: HTMLElement, behavior: ScrollBeha
 }
 
 /**
- * The profile page's section tabs: a quiet row of names under the header, the open one
- * underlined. They wrap from `sm` up, where one row can't hold them all; on a phone they stay in
- * one row that scrolls sideways, with the open tab kept in view.
+ * The profile page's section tabs: a quiet row of names under the header, the open one a filled
+ * capsule. They wrap from `sm` up, where one row can't hold them all; on a phone they stay in
+ * one row that scrolls sideways, with the open tab kept in view. The row is part of the page
+ * until it sticks under the header; from there it floats over what scrolls beneath it, as a
+ * frosted bar of its own.
  */
 export function ProfileNav({
   tabs,
@@ -31,6 +37,7 @@ export function ProfileNav({
 }) {
   const barRef = React.useRef<HTMLElement>(null);
   const shown = React.useRef(false);
+  const stuck = useScrollEdge(barRef, STICKS_AT);
 
   React.useEffect(() => {
     const bar = barRef.current;
@@ -44,7 +51,9 @@ export function ProfileNav({
     <nav
       aria-label="Profile sections"
       ref={barRef}
-      className="sticky top-14 z-20 -mx-4 flex overflow-x-auto border-b border-border/70 bg-background/85 px-1.5 backdrop-blur-md [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden"
+      data-edge={stuck}
+      // -mx-1.5 undoes the bar's own padding, so at rest the first tab lines up with the page.
+      className="float-bar sticky top-[3.75rem] z-20 -mx-1.5 flex gap-1 overflow-x-auto rounded-[1.375rem] p-1.5 [scrollbar-width:none] sm:flex-wrap [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab) => (
         <button
@@ -53,12 +62,12 @@ export function ProfileNav({
           onClick={() => onSelect(tab.id)}
           aria-current={active === tab.id ? "true" : undefined}
           className={cn(
-            "relative flex h-11 shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 text-[0.8125rem] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            // The open tab is underlined on the row's own edge, as the header marks the page.
-            "after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2px] after:origin-left after:rounded-full after:bg-primary after:transition-transform after:duration-300 after:ease-out",
+            // A finger needs 44px to land on: the capsule's reach is taller than it looks.
+            "relative flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[0.8125rem] font-medium transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-y-1 before:inset-x-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]",
+            // The open tab is filled, as the header marks the open page.
             active === tab.id
-              ? "text-foreground after:scale-x-100"
-              : "text-muted-foreground after:scale-x-0 hover:text-foreground",
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
           )}
         >
           {tab.label}

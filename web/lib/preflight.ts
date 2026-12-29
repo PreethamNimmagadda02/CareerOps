@@ -22,7 +22,7 @@ export async function preflightPipeline(
   command: PipelineCommand,
   userId: string,
 ): Promise<string | null> {
-  if (command === "scan" || command === "scan:fallback") {
+  if (command === "scan:fallback") {
     const profile = await safe(() => getProfile(userId));
     const matching = validateMatchingReadiness(profile);
     if (!matching.ok) {
@@ -35,7 +35,6 @@ export async function preflightPipeline(
     return null;
   }
 
-  // evaluate / evaluate:all / evaluate:dry
   const [profile, cv] = await Promise.all([
     safe(() => getProfile(userId)),
     safe(() => getCV(userId)),

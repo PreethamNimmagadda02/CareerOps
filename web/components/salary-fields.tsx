@@ -4,6 +4,9 @@ import * as React from "react";
 
 import type { SalaryBox, SalaryDraft } from "@/lib/salary";
 import { PAY_PERIOD_LABELS, PAY_PERIODS, type PayPeriod } from "../../src/lib/money";
+import { SALARY_HINT } from "../lib/matching-hints";
+import { currenciesFor } from "../lib/options/built-in";
+import { Combobox } from "./ui/combobox";
 
 /** One control under its own visible label. */
 function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
@@ -27,7 +30,7 @@ export function SalaryFields({
 }: {
   draft: SalaryDraft;
   onChange: (next: SalaryDraft) => void;
-  /** Shown in an empty currency box: the user's currency. */
+  /** The user's currency: listed first, and shown in an empty currency box. */
   currencyHint: string | null;
   /** The host form's input class, so the fields match it. */
   inputClassName: string;
@@ -35,6 +38,8 @@ export function SalaryFields({
   problem?: { box: string; error: string } | null;
 }) {
   const errorId = React.useId();
+  const currencyId = React.useId();
+  const currencies = React.useCallback(() => currenciesFor(currencyHint), [currencyHint]);
   const wrong = BOXES.find((box) => box === problem?.box);
   const boxProps = (box: SalaryBox) => ({
     autoComplete: "off",
@@ -61,16 +66,23 @@ export function SalaryFields({
             onChange={(e) => onChange({ ...draft, to: e.target.value })}
           />
         </Labelled>
-        <Labelled label="Currency">
-          <input
+        {/* Its label stands beside it: around it, the label would take in the open list. */}
+        <div className="min-w-0">
+          <label htmlFor={currencyId} className="label mb-1.5 block">
+            Currency
+          </label>
+          <Combobox
             {...boxProps("currency")}
-            maxLength={3}
+            id={currencyId}
+            source={currencies}
+            browse
+            only="No currency matches"
             autoCapitalize="characters"
             value={draft.currency}
-            onChange={(e) => onChange({ ...draft, currency: e.target.value.toUpperCase() })}
+            onChange={(currency) => onChange({ ...draft, currency })}
             placeholder={currencyHint ?? "Currency"}
           />
-        </Labelled>
+        </div>
         <Labelled label="How often">
           <select
             className={inputClassName}
@@ -85,10 +97,12 @@ export function SalaryFields({
           </select>
         </Labelled>
       </div>
-      {wrong && (
+      {wrong ? (
         <p id={errorId} role="alert" className="mt-2 text-xs font-medium text-destructive">
           {problem?.error}
         </p>
+      ) : (
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{SALARY_HINT}</p>
       )}
     </div>
   );

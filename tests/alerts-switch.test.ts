@@ -10,6 +10,7 @@ vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));
 
+import { BRAND } from "../src/lib/brand.js";
 import { AlertsSwitch } from "../web/components/alerts-switch.tsx";
 
 // There is no DOM library here and react is only installed under web/, so the
@@ -108,7 +109,9 @@ describe("AlertsSwitch", () => {
       new RegExp(`id="${titleId}"[^>]*>Find and score new matches for me automatically<`),
     );
     expect(html).toMatch(
-      new RegExp(`id="${helpId}"[^>]*>When new jobs are posted, CareerOps adds the ones that fit`),
+      new RegExp(
+        `id="${helpId}"[^>]*>When new jobs are posted, ${BRAND.name} adds the ones that fit`,
+      ),
     );
   });
 });

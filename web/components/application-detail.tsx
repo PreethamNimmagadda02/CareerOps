@@ -22,17 +22,17 @@ function barTone(score: number): string {
   return "bg-ctp-red";
 }
 
-/** Horizontal 1–5 bars for the five scored dimensions behind the overall score. */
+/** Horizontal 1–5 bars for the factors behind the overall score, each with its reason. */
 function ScoreBreakdown({ dimensions }: { dimensions: ScoreDimensionView[] }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {dimensions.map((d, i) => (
-        <div key={d.key} title={d.reason}>
+        <div key={d.key}>
           <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
             <span className="text-foreground">
               {d.label} <span className="text-muted-foreground">{Math.round(d.weight * 100)}%</span>
             </span>
-            <span className="num font-semibold">{d.score}/5</span>
+            <span className="num font-semibold">{Math.round(d.score * 10) / 10}/5</span>
           </div>
           <div className="h-1 overflow-hidden rounded-full bg-muted">
             <div
@@ -40,6 +40,9 @@ function ScoreBreakdown({ dimensions }: { dimensions: ScoreDimensionView[] }) {
               style={{ transform: `scaleX(${d.score / 5})`, animationDelay: `${i * 45}ms` }}
             />
           </div>
+          {d.reason && (
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{d.reason}</p>
+          )}
         </div>
       ))}
     </div>

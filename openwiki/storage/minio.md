@@ -200,8 +200,6 @@ NoSuchBucket: The specified bucket does not exist
 ```bash
 # Initialize bucket
 docker compose up minio-init
-# or manually
-npm run dynamo:init  # Creates bucket as side effect
 ```
 
 ### Report Upload Fails
@@ -266,10 +264,6 @@ mc mirror minio/careerops/ minio/careerops-prod/
 
 # 3. Update .env
 MINIO_BUCKET=careerops-prod
-
-# 4. Update Postgres references (if reportUrl stored)
-# See: scripts/migrate-bucket.ts
-npm run db:migrate-bucket
 ```
 
 ## See Also

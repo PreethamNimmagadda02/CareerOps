@@ -9,12 +9,11 @@ import { runCli } from "./helpers/run-cli.js";
 // reading the target and wiring the real stores, the job description, the
 // browser and the AI call into `runTailor`.
 //
-// Nothing here reaches Postgres, DynamoDB, object storage, a browser or an AI
+// Nothing here reaches Postgres, object storage, a browser or an AI
 // provider: every one of them is a stand-in.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
-  loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   resolveEvaluateProvider: vi.fn(),
   getOwnedApplication: vi.fn(),
@@ -23,7 +22,9 @@ const m = vi.hoisted(() => ({
   getCV: vi.fn(),
   downloadReport: vi.fn(),
   getPostingJD: vi.fn(),
+  getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
+  fetchGreenhouseDescription: vi.fn(),
   fetchJD: vi.fn(),
   launch: vi.fn(),
   closeBrowser: vi.fn(),
@@ -31,7 +32,6 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
-vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 vi.mock("../src/lib/evaluate-run.js", () => ({
@@ -46,7 +46,13 @@ vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
 vi.mock("../src/lib/minio.js", () => ({ downloadReport: m.downloadReport }));
 vi.mock("../src/lib/postings.js", () => ({
   getPostingJD: m.getPostingJD,
+  getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
+}));
+// What the posting's board answers when asked for the description.
+vi.mock("../src/lib/sources/greenhouse.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/sources/greenhouse.js")>()),
+  fetchGreenhouseDescription: m.fetchGreenhouseDescription,
 }));
 // The readability check and the cap are the real ones; only the page fetch is a stand-in.
 vi.mock("../src/lib/jd.js", async (importOriginal) => ({
@@ -114,6 +120,9 @@ beforeEach(() => {
   m.getCV.mockResolvedValue(CV_FIXTURE);
   m.downloadReport.mockResolvedValue(REPORT);
   m.getPostingJD.mockResolvedValue(null);
+  // The job didn't come from a board that gives the text, unless a test says so.
+  m.getPostingSources.mockResolvedValue(new Map());
+  m.fetchGreenhouseDescription.mockResolvedValue(null);
   m.setPostingJD.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(LONG_JD);
   m.launch.mockResolvedValue(BROWSER);
@@ -149,7 +158,7 @@ it("tailors the job the worker names in CAREER_OPS_TARGET, for the job's owner",
 
   expect(result.exitCode).toBe(0);
   expect(m.getOwnedApplication).toHaveBeenCalledWith(USER, APP_ID);
-  expect(m.getCV).toHaveBeenCalledWith(USER, { consistent: true });
+  expect(m.getCV).toHaveBeenCalledWith(USER);
   expect(m.downloadReport).toHaveBeenCalledWith(USER, "001-acme.md");
   expect(m.saveTailorDraft).toHaveBeenCalledWith(USER, APP_ID, expect.anything());
   expect(
@@ -260,6 +269,41 @@ it("fetches the page when nothing readable is cached, caps it, caches it and clo
   expect(jobSection()).toBe(LONG_JD.slice(0, 8000));
   expect(m.setPostingJD).toHaveBeenCalledWith(URL, LONG_JD.slice(0, 8000));
   expect(m.closeBrowser).toHaveBeenCalledTimes(1);
+});
+
+it("reads the description from the posting's board, with no browser, and caches it", async () => {
+  const BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+  m.getOwnedApplication.mockResolvedValue(APP);
+  m.getPostingSources.mockResolvedValue(new Map([[URL, BOARD]]));
+  m.fetchGreenhouseDescription.mockResolvedValue(LONG_JD);
+
+  const result = await run();
+
+  expect(result.exitCode).toBe(0);
+  expect(m.getPostingSources).toHaveBeenCalledWith([URL]);
+  expect(m.fetchGreenhouseDescription).toHaveBeenCalledWith(BOARD, URL);
+  // The employer's own page, the one that may show a robot check, is never opened.
+  expect(m.launch).not.toHaveBeenCalled();
+  expect(m.fetchJD).not.toHaveBeenCalled();
+  expect(jobSection()).toBe(LONG_JD.slice(0, 8000));
+  expect(m.setPostingJD).toHaveBeenCalledWith(URL, LONG_JD.slice(0, 8000));
+});
+
+it("opens the page when the board can't be asked or gives nothing readable", async () => {
+  m.getOwnedApplication.mockResolvedValue(APP);
+  // Where the job was found can't be looked up, then the board's answer is too thin to use.
+  m.getPostingSources.mockRejectedValueOnce(new Error("connection reset"));
+  expect((await run()).exitCode).toBe(0);
+  expect(m.fetchGreenhouseDescription).not.toHaveBeenCalled();
+  expect(m.fetchJD).toHaveBeenCalledTimes(1);
+
+  m.getPostingSources.mockResolvedValue(
+    new Map([[URL, "https://boards-api.greenhouse.io/v1/boards/acme/jobs"]]),
+  );
+  m.fetchGreenhouseDescription.mockResolvedValue("TBD");
+  expect((await run()).exitCode).toBe(0);
+  expect(m.fetchJD).toHaveBeenCalledTimes(2);
+  expect(jobSection()).toBe(LONG_JD.slice(0, 8000));
 });
 
 it("fails before asking the AI when the page can't be read, and still closes the browser", async () => {

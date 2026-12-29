@@ -9,12 +9,11 @@ import { runCli } from "./helpers/run-cli.js";
 // which is reading the target and wiring the real stores, the PDF maker and
 // object storage into `runRenderCv`.
 //
-// Nothing here reaches Postgres, DynamoDB, object storage or a browser: every
+// Nothing here reaches Postgres, object storage or a browser: every
 // one of them is a stand-in.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
-  loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   getTailoredResume: vi.fn(),
   getApplicationLocation: vi.fn(),
@@ -28,7 +27,6 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
-vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 vi.mock("../src/lib/tailored-resume-store.js", () => ({
@@ -111,7 +109,7 @@ it("renders the job the worker names in CAREER_OPS_TARGET, stores it and marks i
 
   expect(result.exitCode).toBe(0);
   expect(m.getTailoredResume).toHaveBeenCalledWith(USER, APP_ID);
-  expect(m.getCV).toHaveBeenCalledWith(USER, { consistent: true });
+  expect(m.getCV).toHaveBeenCalledWith(USER);
   expect(m.getProfile).toHaveBeenCalledWith(USER);
   expect(m.generatePdf).toHaveBeenCalledWith({
     html: expect.stringContaining("Initech"),

@@ -7,14 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // `enqueueBackgroundRefresh` is the queueing side the shared scan calls: who
 // gets a refresh, and that the worker is nudged once afterwards.
 //
-// Nothing here reaches Postgres, DynamoDB, Redis, ECS, a browser or an AI provider.
+// Nothing here reaches Postgres, ECS, a browser or an AI provider.
 
 const m = vi.hoisted(() => ({
   findUnique: vi.fn(),
   findMany: vi.fn(),
   createMany: vi.fn(),
   count: vi.fn(),
-  notifyJobQueued: vi.fn(),
   ensureWorkerRunning: vi.fn(),
   matchNewPostingsForUser: vi.fn(),
   evaluatePending: vi.fn(),
@@ -29,7 +28,6 @@ vi.mock("../src/lib/db.js", () => ({
     application: { count: m.count },
   },
 }));
-vi.mock("../src/lib/job-signal.js", () => ({ notifyJobQueued: m.notifyJobQueued }));
 vi.mock("../src/lib/worker-scaling.js", () => ({ ensureWorkerRunning: m.ensureWorkerRunning }));
 vi.mock("../src/lib/jobs.js", () => ({ latestActiveJobForUser: m.latestActiveJobForUser }));
 vi.mock("../src/lib/user-match.js", () => ({ matchNewPostingsForUser: m.matchNewPostingsForUser }));
@@ -195,7 +193,7 @@ describe("refreshUser", () => {
   });
 
   it("steps aside when the user has their own run going", async () => {
-    m.latestActiveJobForUser.mockResolvedValue({ id: "j9", command: "scan" });
+    m.latestActiveJobForUser.mockResolvedValue({ id: "j9", command: "scan:fallback" });
 
     const result = await refreshUser("u1", NOW);
 
@@ -354,11 +352,10 @@ describe("enqueueBackgroundRefresh", () => {
         { userId: "u2", command: "refresh" },
       ],
     });
-    expect(m.notifyJobQueued).toHaveBeenCalledTimes(1);
     expect(m.ensureWorkerRunning).toHaveBeenCalledTimes(1);
   });
 
-  it("queues the jobs before it nudges the worker", async () => {
+  it("queues the jobs before it starts the worker", async () => {
     m.findMany.mockResolvedValue([{ id: "u1" }]);
     m.createMany.mockResolvedValue({ count: 1 });
 
@@ -366,8 +363,7 @@ describe("enqueueBackgroundRefresh", () => {
 
     const first = (fn: { mock: { invocationCallOrder: number[] } }) =>
       fn.mock.invocationCallOrder[0] as number;
-    expect(first(m.createMany)).toBeLessThan(first(m.notifyJobQueued));
-    expect(first(m.notifyJobQueued)).toBeLessThan(first(m.ensureWorkerRunning));
+    expect(first(m.createMany)).toBeLessThan(first(m.ensureWorkerRunning));
   });
 
   it("reports what was inserted, not what was picked", async () => {
@@ -382,7 +378,6 @@ describe("enqueueBackgroundRefresh", () => {
     expect(await enqueueBackgroundRefresh(NOW)).toEqual({ queued: 0 });
 
     expect(m.createMany).not.toHaveBeenCalled();
-    expect(m.notifyJobQueued).not.toHaveBeenCalled();
     expect(m.ensureWorkerRunning).not.toHaveBeenCalled();
   });
 
@@ -392,7 +387,6 @@ describe("enqueueBackgroundRefresh", () => {
 
     await expect(enqueueBackgroundRefresh(NOW)).rejects.toThrow("db down");
 
-    expect(m.notifyJobQueued).not.toHaveBeenCalled();
     expect(m.ensureWorkerRunning).not.toHaveBeenCalled();
   });
 

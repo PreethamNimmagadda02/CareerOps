@@ -13,9 +13,7 @@ import {
   knownWorkCountries,
   noCountry,
   PLACEHOLDER_COUNTRY,
-  sponsorshipNeed,
   workRights,
-  type SponsorshipNeed,
 } from "../src/lib/work-rights.js";
 import { growth, LINEAR } from "./helpers/growth.js";
 
@@ -218,14 +216,12 @@ describe("inferWorkRights", () => {
       "UK or ",
     ];
     for (const piece of pieces) {
-      // A status is read up to 2,000 characters; sponsorshipNeed reads all of it.
+      // A status is read up to 2,000 characters.
       const status = growth(
         (size) => inferWorkRights(piece.repeat(500).slice(0, size), "India"),
         250,
       );
       expect(status, `inferWorkRights, ${piece}`).toBeLessThan(LINEAR);
-      const need = growth((size) => sponsorshipNeed(piece.repeat(size)), 2_500);
-      expect(need, `sponsorshipNeed, ${piece}`).toBeLessThan(LINEAR);
     }
   });
 });
@@ -344,39 +340,6 @@ describe("cleanCountryCodes", () => {
   });
 });
 
-describe("sponsorshipNeed with the shared permit table", () => {
-  it.each<[string, SponsorshipNeed]>([
-    ["Blue Card holder in Germany", "needs"],
-    ["Saudi iqama", "needs"],
-    ["UK Skilled Worker visa", "needs"],
-    ["Singapore Employment Pass", "needs"],
-    ["Nashville, TN. Sponsorship: N/A", "unknown"],
-    // Ruling 2: an open permit holds a generic visa name, and the longer name is read first.
-    ["Open work permit (PGWP)", "unknown"],
-    ["Post-Graduation Work Permit", "unknown"],
-    ["Post-study work visa", "unknown"],
-    ["on a graduate visa", "unknown"],
-    ["Personalised Employment Pass", "unknown"],
-    ["H-1B", "needs"],
-    // A visa that needs its visa word is still matched in place ("TN" is also a US state).
-    ["On a TN visa", "needs"],
-    ["Nashville, TN", "unknown"],
-    // An open permit isn't a visa that needs sponsorship, even beside a "not required" that is unclear.
-    ["On a 485 visa; sponsorship not currently required", "unknown"],
-  ])("reads every visa the table names: %j is %s", (visaStatus, need) => {
-    expect(sponsorshipNeed(visaStatus)).toBe(need);
-  });
-
-  it("never reads an open permit as needing sponsorship", () => {
-    expect(sponsorshipNeed("Open work permit (PGWP)")).not.toBe("needs");
-  });
-
-  it("keeps a visa the table names as needing sponsorship next to a plain 'work permit'", () => {
-    expect(sponsorshipNeed("need a work permit")).toBe("needs");
-    expect(sponsorshipNeed("No work permit needed")).toBe("no_need");
-  });
-});
-
 const UNKNOWN = { countries: [], known: false };
 
 describe("a status answered no says nothing", () => {
@@ -415,29 +378,6 @@ describe("a status answered no says nothing", () => {
 });
 
 describe("a permit named with an empty or negated answer isn't held", () => {
-  it.each<[string, SponsorshipNeed]>([
-    ["Swiss citizen; work permit: n/a", "unknown"],
-    ["EU citizen, work permit N/A", "unknown"],
-    ["Citizen - work permit not applicable", "unknown"],
-    ["Citizen, work visa: none", "unknown"],
-    ["Work permit: N/A", "unknown"],
-    ["Work visa: None", "unknown"],
-    ["Employment Pass: N/A", "unknown"],
-    ["Blue Card: N/A", "unknown"],
-    ["Work permit - No", "unknown"],
-    ["Skilled worker - no", "unknown"],
-    ["Work permit: false", "unknown"],
-    ["Skilled Worker visa: N/A", "unknown"],
-    ["Work permit: n/a (citizen)", "unknown"],
-    ["US citizen. Work visa: N/A", "no_need"],
-    // A permit with no answer after it is still held, and an answer further on isn't its own.
-    ["Work permit, no green card", "needs"],
-    ["H-1B, no green card", "needs"],
-    ["Citizen, need a work permit", "needs"],
-  ])("sponsorshipNeed reads %j as %s", (visaStatus, need) => {
-    expect(sponsorshipNeed(visaStatus)).toBe(need);
-  });
-
   it.each<[string, string, string[]]>([
     ["Citizen - work permit not applicable", "Germany", EEA_AND_CH],
     ["Citizen, work visa: none", "India", ["IN"]],
@@ -746,20 +686,6 @@ describe("fix round 2", () => {
     expect(inferWorkRights(visaStatus, "India")).toEqual({ countries, known: true });
   });
 
-  it.each<[string, SponsorshipNeed]>([
-    ["Work permit: No", "unknown"],
-    ["Work permit? No", "unknown"],
-    ["Employment Pass: No", "unknown"],
-    ["Blue Card: No", "unknown"],
-    // As at 1affb79: a visa type that was always read, and "visa: no".
-    ["H-1B: No", "no_need"],
-    ["Visa: no", "no_need"],
-    ["Requires sponsorship? No", "no_need"],
-    ["Work permit: pending", "unknown"],
-  ])("N5: sponsorshipNeed reads %j as %s", (visaStatus, need) => {
-    expect(sponsorshipNeed(visaStatus)).toBe(need);
-  });
-
   it("N6: a country that only a list item brought gives way to a visa for it", () => {
     expect(inferWorkRights("Citizen of India, USA (H-1B)", US_USER)).toEqual({
       countries: ["IN"],
@@ -814,35 +740,6 @@ describe("fix round 3", () => {
     ["British citizen, Skilled Worker visa: No", "United Kingdom", ["GB", "IE"]],
   ])("R1: %j (living in %j) holds no visa", (visaStatus, country, countries) => {
     expect(inferWorkRights(visaStatus, country)).toEqual({ countries, known: true });
-  });
-
-  it.each<[string, SponsorshipNeed]>([
-    ["Skilled Worker visa: No", "no_need"],
-    ["Tier 2 sponsorship: No", "no_need"],
-    ["TSS visa: No", "no_need"],
-    ["E-3 visa: No", "no_need"],
-    ["O-1 visa: No", "no_need"],
-    ["Blue Card visa: No", "no_need"],
-    ["Work permit visa: No", "no_need"],
-    ["H-1B: No", "no_need"],
-    ["OPT: no", "no_need"],
-    ["Visa: no", "no_need"],
-    // A bare "No" after a name outside the answered visa types says nothing, as at 1affb79.
-    ["Work permit: No", "unknown"],
-    ["Employment Pass: No", "unknown"],
-    ["Blue Card: No", "unknown"],
-    ["E-3: No", "unknown"],
-    // O1: the same answers in brackets.
-    ["Work permit (N/A)", "unknown"],
-    ["Work permit (No)", "unknown"],
-    ["Swiss citizen; work permit (n/a)", "unknown"],
-    ["Citizen, work visa (none)", "unknown"],
-    ["Employment Pass (N/A)", "unknown"],
-    ["Blue Card (none)", "unknown"],
-    // As "H-1B: N/A" (ruled in at Task 1): a visa type named with an empty answer is not held.
-    ["H-1B (N/A)", "unknown"],
-  ])("R1 and O1: sponsorshipNeed(%j) is %s", (visaStatus, expected) => {
-    expect(sponsorshipNeed(visaStatus)).toBe(expected);
   });
 
   it("R9: the answered visa types come from the permit table", async () => {

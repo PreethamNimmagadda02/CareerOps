@@ -90,6 +90,11 @@ describe("referralHints", () => {
     expect(hints).toEqual(["Strong SQL", "Leads small teams"]);
   });
 
+  it("never suggests telling a colleague about the pay", () => {
+    const rated = [dim("pay", 5, "Posted at $150,000"), dim("a", 4, "Strong SQL")];
+    expect(referralHints(rated)).toEqual(["Strong SQL"]);
+  });
+
   it("returns nothing when there are no dimensions", () => {
     expect(referralHints(undefined)).toEqual([]);
     expect(referralHints([])).toEqual([]);

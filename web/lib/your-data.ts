@@ -1,15 +1,16 @@
 /**
  * What the profile's "Your data" tab does: download everything, or delete the account. Client-safe:
- * the only import is the shared confirm word. The browser pieces (fetch, saving a file, signing
- * out) come in as arguments, so tests run without a browser.
+ * the only imports are the shared confirm word and the product's name. The browser pieces (fetch,
+ * saving a file, signing out) come in as arguments, so tests run without a browser.
  */
+import { BRAND } from "../../src/lib/brand";
 import { DELETE_WORD } from "./account-delete";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
-export const NETWORK_ERROR = "Couldn't reach CareerOps. Check your connection and try again.";
+export const NETWORK_ERROR = `Couldn't reach ${BRAND.name}. Check your connection and try again.`;
 export const ACTION_FAILED = "Something went wrong. Try again.";
-export const EXPORT_FALLBACK_NAME = "careerops-data.json";
+export const EXPORT_FALLBACK_NAME = `${BRAND.slug}-data.json`;
 
 /** True once the typed text, spaces aside, is exactly the confirm word. */
 export function canConfirmDelete(typed: string): boolean {

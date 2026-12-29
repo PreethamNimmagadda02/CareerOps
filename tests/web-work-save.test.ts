@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { Profile } from "../src/lib/profile-store.js";
 import { workRights } from "../src/lib/work-rights.js";
 import { salaryDraft, type SalaryDraft } from "../web/lib/salary.ts";
+import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
 import {
+  matchingAfterEdit,
   onboardingWorkSave,
   profileWorkSave,
   type OnboardingWorkDraft,
@@ -57,6 +59,7 @@ const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
 const card = (edits: Partial<OnboardingWorkDraft> = {}): OnboardingWorkDraft => ({
   salary: salary(null),
   relocate: "Berlin",
+  setup: "either",
   visaStatus: STORED.location.visa_status,
   countries: untouched,
   languages: untouched,
@@ -364,5 +367,63 @@ describe("the countries shown as chosen", () => {
     const [saved] = saves(german, "German citizen", { value: ["CA"], changed: true });
     const [later] = saves(saved.location, "Indian citizen", { value: ["CA"], changed: false });
     expect([...workRights(later).countries].sort()).toEqual(["CA", "IN"]);
+  });
+});
+
+describe("the job preferences after an edit during setup", () => {
+  const résumé = {
+    target_roles: { primary: ["Backend Engineer"], avoid: ["sales"] },
+    candidate: { location: "Bonn, Germany" },
+    location: { city: "Bonn", country: "Germany" },
+    compensation: { location_flexibility: "" },
+  } satisfies StoredWork;
+  /** As the résumé filled them in, then changed by hand on the profile page. */
+  const stored = {
+    ...résumé,
+    matching: {
+      ...deriveMatchingDefaults(résumé),
+      preferred_locations: ["germany", "osaka"], // "bonn" removed, "osaka" added
+      exclude_titles: ["sales", "crypto"],
+      remote_only: true,
+    },
+  } satisfies StoredWork;
+
+  it("keeps remote only, and places and words set by hand, when a name or headline changes", () => {
+    expect(matchingAfterEdit(stored, stored)).toEqual(stored.matching);
+  });
+
+  it("follows the titles and the city it was asked to change", () => {
+    const after = matchingAfterEdit(stored, {
+      ...stored,
+      target_roles: { ...stored.target_roles, primary: ["Data Scientist"] },
+      candidate: { location: "Köln, Germany" },
+      location: { ...stored.location, city: "Köln" },
+    });
+    expect(after.include_titles).toEqual(["data scientist"]);
+    expect(after.preferred_locations).toEqual(["germany", "osaka", "köln"]);
+    expect(after.remote_only).toBe(true);
+  });
+
+  it("drops an avoided word that is now part of a wanted title", () => {
+    const after = matchingAfterEdit(stored, {
+      ...stored,
+      target_roles: { ...stored.target_roles, primary: ["Sales Engineer"] },
+    });
+    expect(after.exclude_titles).toEqual(["crypto"]);
+  });
+
+  it("works them out from the résumé when none are saved yet", () => {
+    expect(matchingAfterEdit(résumé, résumé)).toEqual(deriveMatchingDefaults(résumé));
+  });
+
+  it("keeps places set by hand when the onboarding card is saved", () => {
+    const saved = onboardingWorkSave(
+      stored,
+      card({ setup: "either", relocate: "Berlin" }),
+      "Europe/Berlin",
+    );
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.profile.matching?.preferred_locations).toEqual(["germany", "osaka", "berlin"]);
+    expect(saved.profile.matching?.remote_only).toBeUndefined();
   });
 });

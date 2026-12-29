@@ -1,9 +1,39 @@
+import { htmlToText } from "../html-text.js";
 import { fetchJson } from "./http.js";
-import { boardLocation, parsePublishDate, plainText, postingReader, slugMatch } from "./shared.js";
+import {
+  arr,
+  boardLocation,
+  describedJob,
+  parsePublishDate,
+  plainText,
+  postingReader,
+  rec,
+  slugMatch,
+} from "./shared.js";
 import type { JobSource } from "./types.js";
 
 /** Keys of boards on Lever's EU host start with this: "eu:acme". */
 const EU_PREFIX = "eu:";
+
+/**
+ * A posting's text. Lever sends it in parts, shown here in its page's order: the introduction, the
+ * lists (what the job asks for is there), the pay, and the closing notes.
+ */
+function textOf(posting: Record<string, unknown>): string {
+  const lists = arr(posting.lists).map((list) => {
+    const { text, content } = rec(list);
+    const items = htmlToText(plainText(content));
+    return items && [plainText(text), items].filter(Boolean).join("\n");
+  });
+  return [
+    plainText(posting.descriptionPlain),
+    ...lists,
+    plainText(posting.salaryDescriptionPlain),
+    plainText(posting.additionalPlain),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
 
 export const lever: JobSource = {
   id: "lever",
@@ -35,6 +65,7 @@ export const lever: JobSource = {
         ),
         source,
         postedAt: parsePublishDate(job.createdAt),
+        description: describedJob(job.text, job.categories?.location, textOf(job)),
       }));
     }
     return read.done();

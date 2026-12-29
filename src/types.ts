@@ -22,6 +22,8 @@ export interface Job {
   source: string;
   /** The employer's own publish date from the job-board API, when it has one. */
   postedAt?: Date | null;
+  /** The job's description, from a board whose job list has it. */
+  description?: string;
 }
 
 /** A job-board type read through its public job API. */
@@ -63,28 +65,6 @@ export interface RelevantJob extends Job {
   locationMatch?: LocationMatch;
 }
 
-/** The JSON summary written to the scan-results temp file. */
-export interface ScanSummary {
-  scannedAt: string;
-  enabledCompanies: number;
-  structuredCompanies: number;
-  unsupportedCompanies: string[];
-  browserFallbackCompanies: number;
-  successfulCompanies: number;
-  structuredFailures: FailureInfo[];
-  browserFailures: FailureInfo[];
-  failedCompanies: FailureInfo[];
-  totalJobs: number;
-  engineeringRelevant: number;
-  relevantNew: number;
-  relevantDuplicates: number;
-  skippedTitle: number;
-  skippedNonEngineering: number;
-  skippedLocation: number;
-  relevant: RelevantJob[];
-  shortlist: RelevantJob[];
-}
-
 export interface FailureInfo {
   company: string;
   method: string;
@@ -110,6 +90,8 @@ export interface ApplicationRow {
   jdError?: string | null;
   /** Where the job is, as the posting or the user wrote it; eligibility is judged there. */
   location?: string | null;
+  /** The stored `otherPlaces` column, as it is: the other places the job is open in. */
+  otherPlaces?: unknown;
 }
 
 /** A resolved LLM provider configuration. */

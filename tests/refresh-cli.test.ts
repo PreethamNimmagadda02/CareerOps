@@ -6,17 +6,15 @@ import { runCli } from "./helpers/run-cli.js";
 // refreshUser (tests/background-refresh.test.ts): these tests cover only what
 // the CLI adds, which is reading its flag and the owner and calling refreshUser.
 //
-// Nothing here reaches Postgres, DynamoDB or an AI provider.
+// Nothing here reaches Postgres or an AI provider.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
-  loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   refreshUser: vi.fn(),
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
-vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
 vi.mock("../src/lib/background-refresh.js", () => ({ refreshUser: m.refreshUser }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
@@ -49,12 +47,11 @@ it("scores eight at a time unless told otherwise", async () => {
   expect(m.refreshUser).toHaveBeenCalledWith("u1", expect.any(Date), { concurrency: 8 });
 });
 
-it("loads the environment before it resolves the owner and refreshes", async () => {
+it("resolves the owner before it refreshes", async () => {
   await runCli(load, [], m.closeDb);
 
   const first = (fn: { mock: { invocationCallOrder: number[] } }) =>
     fn.mock.invocationCallOrder[0] as number;
-  expect(first(m.loadEnv)).toBeLessThan(first(m.resolveOwnerUserId));
   expect(first(m.resolveOwnerUserId)).toBeLessThan(first(m.refreshUser));
 });
 

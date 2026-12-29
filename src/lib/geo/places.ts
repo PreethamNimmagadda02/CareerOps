@@ -2619,7 +2619,19 @@ let namedSubdivisionsByInfo: WeakMap<PlaceInfo, readonly string[]> | undefined;
 /** The subdivisions each answer's cities are written with, by city key; built on first use. */
 let subdivisionsByInfo: WeakMap<PlaceInfo, ReadonlyMap<string, readonly string[]>> | undefined;
 
-function readText(text: string): PlaceInfo {
+/** A place written country, state, town in one word: "US-CA-Dublin". */
+const CODES_BEFORE_TOWN =
+  /(?<![\p{L}\p{N}-])([A-Z]{2})-([A-Z]{2,3})-(?![Rr]emote\b|REMOTE\b)(\p{Lu}[\p{L}\p{M}'. ]*)/gu;
+
+/** The text with each `CODES_BEFORE_TOWN` in the usual order, where the codes say which Dublin it is. */
+function withTownsFirst(text: string): string {
+  return text.replace(CODES_BEFORE_TOWN, (whole, country: string, state: string, town: string) =>
+    subdivisionIdForCode(country, state) === undefined ? whole : `${town}, ${state}, ${country}`,
+  );
+}
+
+function readText(raw: string): PlaceInfo {
+  const text = withTownsFirst(raw);
   const countries = new Set<string>();
   const namedCountries = new Set<string>();
   const cities = new Map<string, readonly string[]>();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres, DynamoDB or the object store.
+// Nothing here reaches Postgres or the object store.
 vi.mock("../src/lib/db.js", () => ({
   db: { user: { findUnique: vi.fn(), update: vi.fn() } },
 }));
@@ -8,17 +8,20 @@ vi.mock("../src/lib/alerts.js", () => ({ setAlertsEnabled: vi.fn() }));
 vi.mock("../src/lib/jobs.js", () => ({ cancelBackgroundJobs: vi.fn() }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn(), patchProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn(), patchCV: vi.fn() }));
-vi.mock("../src/lib/tracker.js", () => ({ rejudgeEligibility: vi.fn() }));
+vi.mock("../src/lib/tracker.js", () => ({ rejudgeJobs: vi.fn() }));
+vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: vi.fn() }));
 // The routes import these through the web app's "@/" alias, which vitest doesn't
 // resolve: the eligibility helper is the real one, the rest are stand-ins.
 vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudge.ts"));
+vi.mock("@/lib/misfit-removal", () => import("../web/lib/misfit-removal.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
-vi.mock("@/lib/resume-extract", () => ({
+vi.mock("@/lib/resume-extract", async () => ({
+  UnreadableResumeError: (await import("../web/lib/resume-extract.ts")).UnreadableResumeError,
   extractResumeText: vi.fn(),
   structureResume: vi.fn(),
-  fillEmpty: vi.fn(),
 }));
+vi.mock("@/lib/resume-merge", () => import("../web/lib/resume-merge.ts"));
 
 import { db } from "../src/lib/db.js";
 import { setAlertsEnabled } from "../src/lib/alerts.js";
@@ -30,20 +33,30 @@ import {
   judgeEligibility,
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
-import { rejudgeEligibility } from "../src/lib/tracker.js";
+import { removeMisfits } from "../src/lib/preference-fit.js";
+import { rejudgeJobs } from "../src/lib/tracker.js";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
-import { extractResumeText, fillEmpty, structureResume } from "@/lib/resume-extract";
-import { fillEmpty as realFillEmpty, normalizeExtraction } from "../web/lib/resume-extract.ts";
+import { extractResumeText, structureResume } from "@/lib/resume-extract";
+import { normalizeExtraction, UnreadableResumeError } from "../web/lib/resume-extract.ts";
 import { onboardingWorkSave, profileWorkSave } from "../web/lib/work-save.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
-import { POST as extractResume } from "../web/app/api/profile/resume/extract/route.ts";
+import { POST as postExtract } from "../web/app/api/profile/resume/extract/route.ts";
 
 const USER = "user-1";
 const NEEDS_SPONSORSHIP = {
   location: { visa_status: "H-1B, needs sponsorship", country: "United States" },
 };
 const US_CITIZEN = { location: { visa_status: "US citizen", country: "United States" } };
+
+/** Asks for the stored résumé to be read; with no body, as before there were modes. */
+const extractResume = (body?: unknown) =>
+  postExtract(
+    new Request("http://localhost/api/profile/resume/extract", {
+      method: "POST",
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
 
 function save(body: unknown) {
   return PATCH(
@@ -60,7 +73,8 @@ beforeEach(() => {
     resumeKey: "resumes/u.pdf",
   } as never);
   vi.mocked(getCV).mockResolvedValue(null);
-  vi.mocked(rejudgeEligibility).mockResolvedValue(0);
+  vi.mocked(rejudgeJobs).mockResolvedValue(undefined);
+  vi.mocked(removeMisfits).mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.mocked(cancelBackgroundJobs).mockResolvedValue(0);
 });
 
@@ -76,32 +90,40 @@ describe("PATCH /api/profile", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledTimes(1);
-    // A read that could hit a replica without the write would judge the old profile.
-    expect(getProfile).toHaveBeenCalledWith(USER, { consistent: true });
-    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
-      rights: { countries: [], known: true },
-      languages: [],
-      home: ["US"],
-    });
+    // Read after the save, or it would judge the old profile.
     expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(rejudgeEligibility).mock.invocationCallOrder[0] as number,
+      vi.mocked(getProfile).mock.invocationCallOrder[0] as number,
+    );
+    expect(rejudgeJobs).toHaveBeenCalledWith(USER, NEEDS_SPONSORSHIP, null);
+    expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(rejudgeJobs).mock.invocationCallOrder[0] as number,
     );
   });
 
-  it("re-judges with the CV's languages when the profile lists none", async () => {
+  it("re-judges with the CV read in the same request", async () => {
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
     vi.mocked(getCV).mockResolvedValue({ languages: [{ language: "Telugu" }] } as never);
 
     await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith(
+    expect(rejudgeJobs).toHaveBeenCalledWith(
       USER,
-      expect.objectContaining({ languages: ["te", "en"] }),
+      NEEDS_SPONSORSHIP,
+      expect.objectContaining({ languages: [{ language: "Telugu" }] }),
     );
     expect(getCV).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves statuses alone when the save didn't touch the profile", async () => {
+  it("re-judges when only the CV was saved: its years of work count in the scores", async () => {
+    vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
+    vi.mocked(getCV).mockResolvedValue({ experience: [] } as never);
+
+    await save({ cv: { experience: [] } });
+
+    expect(rejudgeJobs).toHaveBeenCalledWith(USER, NEEDS_SPONSORSHIP, { experience: [] });
+  });
+
+  it("leaves the jobs alone when the save touched neither", async () => {
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
     vi.mocked(db.user.update).mockResolvedValue({} as never);
 
@@ -109,31 +131,118 @@ describe("PATCH /api/profile", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).not.toHaveBeenCalled();
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
   it("doesn't re-judge when the saved profile can't be read back, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(getProfile).mockRejectedValue(new Error("dynamo down"));
+    vi.mocked(getProfile).mockRejectedValue(new Error("database down"));
 
     const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
     // Judged as "unknown", every stored "blocked" would become "check" (E-D8).
     expect(res.status).toBe(200);
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("still saves when the re-judge fails, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
-    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+    vi.mocked(rejudgeJobs).mockRejectedValue(new Error("db down"));
 
     const res = await save({ profile: { location: NEEDS_SPONSORSHIP.location } });
 
     expect(res.status).toBe(200);
     expect((await res.json()).profile).toEqual(NEEDS_SPONSORSHIP);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PATCH /api/profile and the jobs that no longer fit", () => {
+  const MATCHING = { include_titles: ["backend engineer"], preferred_locations: ["Pune"] };
+
+  it("deletes them when the roles or places wanted are saved, and says how many", async () => {
+    const stored = { matching: MATCHING, location: { country: "India" } };
+    vi.mocked(getProfile).mockResolvedValue(stored as never);
+    vi.mocked(removeMisfits).mockResolvedValue({ status: "ok", removed: 12, ruledOut: 2 });
+
+    const res = await save({ profile: { matching: MATCHING } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).removedJobs).toBe(12);
+    // Judged with the profile read back after the save, not the one before it.
+    expect(removeMisfits).toHaveBeenCalledWith(USER, stored);
+    expect(patchProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(removeMisfits).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("deletes them when where the user lives or may work is saved", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+    await save({ profile: { location: US_CITIZEN.location } });
+    expect(removeMisfits).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the list alone for a save of anything else", async () => {
+    vi.mocked(getProfile).mockResolvedValue(US_CITIZEN as never);
+    for (const body of [
+      { name: "Sam" },
+      { profile: { candidate: { full_name: "Sam", phone: "1" } } },
+      { cv: { summary: "Engineer" } },
+      { alertsEnabled: true },
+    ]) {
+      const res = await save(body);
+      expect((await res.json()).removedJobs, JSON.stringify(body)).toBe(0);
+    }
+    expect(removeMisfits).not.toHaveBeenCalled();
+  });
+
+  it("answers 0 when the preferences aren't ready, as nothing was deleted", async () => {
+    vi.mocked(getProfile).mockResolvedValue({ matching: {} } as never);
+    vi.mocked(removeMisfits).mockResolvedValue({ status: "not_ready" });
+    const res = await save({ profile: { matching: {} } });
+    expect((await res.json()).removedJobs).toBe(0);
+  });
+
+  it("still saves when the delete fails, and logs no profile data", async () => {
+    vi.mocked(getProfile).mockResolvedValue({ matching: MATCHING } as never);
+    vi.mocked(removeMisfits).mockRejectedValue(new Error("connection lost"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await save({ profile: { matching: MATCHING } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).removedJobs).toBe(0);
+    expect(logged.mock.calls).toEqual([
+      [
+        `[preferences] could not remove the jobs that no longer fit for user ${USER}:`,
+        "connection lost",
+      ],
+    ]);
+  });
+
+  it("deletes nothing when the saved profile can't be read back", async () => {
+    vi.mocked(getProfile).mockRejectedValue(new Error("down"));
+    const res = await save({ profile: { matching: MATCHING } });
+    expect((await res.json()).removedJobs).toBe(0);
+    expect(removeMisfits).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/profile/resume/extract and the jobs that no longer fit", () => {
+  it("deletes none: what a résumé filled in hasn't been looked over yet", async () => {
+    vi.mocked(downloadResume).mockResolvedValue(Buffer.from("pdf") as never);
+    vi.mocked(extractResumeText).mockResolvedValue("Sam, Backend Engineer" as never);
+    vi.mocked(structureResume).mockResolvedValue({
+      profile: { candidate: { full_name: "Sam" }, target_roles: { primary: ["Backend Engineer"] } },
+      cv: {},
+    } as never);
+    vi.mocked(getProfile).mockResolvedValue(null);
+
+    await extractResume();
+
+    expect(removeMisfits).not.toHaveBeenCalled();
   });
 });
 
@@ -207,7 +316,7 @@ describe("PATCH /api/profile salary", () => {
           country: "Germany",
         }),
       "the onboarding card": () =>
-        onboardingWorkSave(stored, { ...edits, relocate: "" }, "Asia/Tokyo"),
+        onboardingWorkSave(stored, { ...edits, relocate: "", setup: "either" }, "Asia/Tokyo"),
     };
 
     it.each(Object.entries(forms))("keeps them all: %s", async (_form, build) => {
@@ -307,7 +416,7 @@ describe("PATCH /api/profile alertsEnabled", () => {
 
     expect(res.status).toBe(200);
     expect(patchProfile).not.toHaveBeenCalled();
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
   it("fails the save, and says why, when the switch can't be saved", async () => {
@@ -377,10 +486,15 @@ describe("POST /api/profile/resume/extract", () => {
     vi.mocked(downloadResume).mockResolvedValue({ buffer: Buffer.from("pdf") } as never);
     vi.mocked(extractResumeText).mockResolvedValue("x".repeat(100));
     vi.mocked(structureResume).mockResolvedValue({ profile: {}, cv: {} } as never);
-    vi.mocked(fillEmpty).mockImplementation(((target: object, source: object) => ({
-      ...source,
-      ...target,
-    })) as never);
+  });
+
+  it("says what to do about a file nobody can open, and saves nothing", async () => {
+    vi.mocked(extractResumeText).mockRejectedValue(new UnreadableResumeError("Save it again."));
+    const res = await extractResume();
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: "Save it again." });
+    expect(structureResume).not.toHaveBeenCalled();
+    expect(patchProfile).not.toHaveBeenCalled();
   });
 
   it("cleans the résumé's languages before saving them", async () => {
@@ -428,11 +542,9 @@ describe("POST /api/profile/resume/extract", () => {
 
   describe("work countries the résumé adds", () => {
     /**
-     * What the model would read from a résumé that states this citizenship, as the route gets it,
-     * merged with the real fill-empty, so a list the résumé fills is the one the route sees.
+     * What the model would read from a résumé that states this citizenship, as the route gets it.
      */
     const resumeSays = (citizenship: string[], location: Record<string, string> = {}) => {
-      vi.mocked(fillEmpty).mockImplementation(realFillEmpty as never);
       vi.mocked(structureResume).mockResolvedValue(
         normalizeExtraction({ profile: { location: { ...location, citizenship } } }),
       );
@@ -623,14 +735,9 @@ describe("POST /api/profile/resume/extract", () => {
     expect(res.status).toBe(200);
     expect(patchProfile).toHaveBeenCalledTimes(1);
     expect(patchCV).toHaveBeenCalledTimes(1);
-    // Only the read after the write must be consistent; the one before it needn't be.
-    expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER, { consistent: true }]]);
-    expect(rejudgeEligibility).toHaveBeenCalledTimes(1);
-    expect(rejudgeEligibility).toHaveBeenCalledWith(USER, {
-      rights: { countries: [], known: true },
-      languages: [],
-      home: ["US"],
-    });
+    expect(vi.mocked(getProfile).mock.calls).toEqual([[USER], [USER]]);
+    expect(rejudgeJobs).toHaveBeenCalledTimes(1);
+    expect(rejudgeJobs).toHaveBeenCalledWith(USER, NEEDS_SPONSORSHIP, null);
   });
 
   it("re-judges with the languages of the résumé just read, when the profile lists none", async () => {
@@ -639,9 +746,10 @@ describe("POST /api/profile/resume/extract", () => {
 
     await extractResume();
 
-    expect(rejudgeEligibility).toHaveBeenCalledWith(
+    expect(rejudgeJobs).toHaveBeenCalledWith(
       USER,
-      expect.objectContaining({ languages: ["te", "en"] }),
+      NEEDS_SPONSORSHIP,
+      expect.objectContaining({ languages: [{ language: "Telugu" }] }),
     );
   });
 
@@ -649,25 +757,107 @@ describe("POST /api/profile/resume/extract", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile)
       .mockResolvedValueOnce(US_CITIZEN as never)
-      .mockRejectedValueOnce(new Error("dynamo down"));
+      .mockRejectedValueOnce(new Error("database down"));
 
     const res = await extractResume();
 
     expect(res.status).toBe(200);
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("still answers when the re-judge fails, and logs it", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile).mockResolvedValue(NEEDS_SPONSORSHIP as never);
-    vi.mocked(rejudgeEligibility).mockRejectedValue(new Error("db down"));
+    vi.mocked(rejudgeJobs).mockRejectedValue(new Error("db down"));
 
     const res = await extractResume();
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, profile: NEEDS_SPONSORSHIP });
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a résumé uploaded over saved details", () => {
+    const SAVED_CV = {
+      summary: "Old summary",
+      skills: [{ category: "BI", items: ["Tableau"] }],
+      experience: [{ company: "Old Co", role: "Analyst" }],
+      projects: [{ name: "Old project" }],
+      certifications: [],
+    };
+    const SAVED_PROFILE = {
+      ...US_CITIZEN,
+      candidate: { full_name: "Old Name" },
+      matching: { include_titles: ["Analyst"], preferred_locations: ["Austin"] },
+    };
+    const NEW = normalizeExtraction({
+      profile: {
+        candidate: { full_name: "New Name" },
+        target_roles: { primary: ["Backend Engineer"] },
+      },
+      cv: {
+        summary: "New summary",
+        skills: [{ category: "Languages", items: ["Go"] }],
+        experience: [{ company: "New Co", role: "Engineer" }],
+        certifications: [{ name: "CKA" }],
+      },
+    });
+    const sent = () => ({
+      profile: vi.mocked(patchProfile).mock.calls[0]?.[1] as Record<string, unknown>,
+      cv: vi.mocked(patchCV).mock.calls[0]?.[1],
+    });
+    beforeEach(() => {
+      vi.mocked(getProfile).mockResolvedValue(SAVED_PROFILE as never);
+      vi.mocked(getCV).mockResolvedValue(SAVED_CV as never);
+      vi.mocked(structureResume).mockResolvedValue(NEW);
+    });
+
+    it("only fills what is empty when no mode is asked for", async () => {
+      expect((await extractResume()).status).toBe(200);
+      expect(sent().cv).toMatchObject({ ...SAVED_CV, certifications: NEW.cv.certifications });
+      expect(sent().profile).toMatchObject(SAVED_PROFILE);
+    });
+
+    it("saves the new résumé's details when asked to replace, and keeps the job preferences", async () => {
+      expect((await extractResume({ mode: "replace" })).status).toBe(200);
+      expect(sent().cv).toEqual(NEW.cv);
+      expect(sent().profile).toMatchObject({
+        candidate: { full_name: "New Name" },
+        matching: SAVED_PROFILE.matching,
+        location: US_CITIZEN.location,
+      });
+    });
+
+    it("replaces nothing with a résumé that no CV entry could be read from", async () => {
+      vi.mocked(structureResume).mockResolvedValue(
+        normalizeExtraction({ profile: { candidate: { full_name: "New Name" } }, cv: {} }),
+      );
+      for (const mode of ["replace", "restart"]) {
+        const res = await extractResume({ mode });
+        expect(res.status).toBe(422);
+        expect((await res.json()).error).toMatch(/nothing was replaced/);
+      }
+      expect(patchProfile).not.toHaveBeenCalled();
+      expect(patchCV).not.toHaveBeenCalled();
+    });
+
+    it("refuses a mode it doesn't know before it reads the résumé", async () => {
+      expect((await extractResume({ mode: "everything" })).status).toBe(400);
+      expect(structureResume).not.toHaveBeenCalled();
+    });
+
+    it("says whether anything changed", async () => {
+      expect(await (await extractResume({ mode: "fill" })).json()).toMatchObject({
+        changed: false,
+      });
+      vi.mocked(getCV)
+        .mockResolvedValueOnce({ ...SAVED_CV, updatedAt: "2026-12-27T10:00:00.000Z" } as never)
+        .mockResolvedValueOnce({ ...NEW.cv, updatedAt: "2026-12-27T11:00:00.000Z" } as never);
+      expect(await (await extractResume({ mode: "replace" })).json()).toMatchObject({
+        changed: true,
+      });
+    });
   });
 
   it("writes nothing when the account was deleted while the résumé was being read", async () => {
@@ -684,7 +874,7 @@ describe("POST /api/profile/resume/extract", () => {
     expect(structureResume).toHaveBeenCalledTimes(1);
     expect(patchProfile).not.toHaveBeenCalled();
     expect(patchCV).not.toHaveBeenCalled();
-    expect(rejudgeEligibility).not.toHaveBeenCalled();
+    expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
   it("checks the user again after the AI call, right before it writes", async () => {

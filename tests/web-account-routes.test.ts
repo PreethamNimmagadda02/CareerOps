@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Nothing here reaches Postgres, Redis, DynamoDB or object storage: the session, the rate limit,
+// Nothing here reaches Postgres or object storage: the session, the rate limit,
 // the export and the delete are stand-ins. The error copy, the file name, the request guards and
 // the confirm word are the real ones.
 vi.mock("../src/lib/db.js", () => ({ db: {} }));

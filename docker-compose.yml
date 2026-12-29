@@ -55,56 +55,6 @@ services:
       "
     restart: "no"
 
-  dynamodb:
-    image: amazon/dynamodb-local:latest
-    container_name: dynamodb
-    restart: unless-stopped
-    ports:
-      - "8000:8000"
-    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
-    user: root
-    volumes:
-      - dynamodb_data:/home/dynamodblocal/data
-
-  redis:
-    image: redis:7-alpine
-    container_name: redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    volumes:
-      - redis_data:/data
-
-  dynamo-init:
-    build:
-      context: .
-      target: init
-    container_name: dynamo-init
-    depends_on:
-      dynamodb:
-        condition: service_started
-      db:
-        condition: service_healthy
-    environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
-      - DYNAMODB_ENDPOINT=http://dynamodb:8000
-      - DYNAMODB_REGION=${DYNAMODB_REGION:-us-east-1}
-      - DYNAMODB_TABLE_CV=${DYNAMODB_TABLE_CV:-CVs}
-      - DYNAMODB_TABLE_PROFILE=${DYNAMODB_TABLE_PROFILE:-Profiles}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-local}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-local}
-    volumes:
-      - ./cv.md:/app/cv.md
-      - ./config:/app/config
-      - ./.env:/app/.env
-    restart: "no"
-
   # One-shot schema migration — runs `prisma migrate deploy` against the DB
   # before anything that reads/writes the schema starts. Without this, a fresh
   # deploy boots the app/worker straight into a schema missing this release's
@@ -134,9 +84,6 @@ services:
       # Use the docker-compose service name `db` instead of localhost
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
       - NODE_ENV=production
-      # Shared KV (rate limits + caches). Enables running >1 app instance;
-      # omit to fall back to per-process in-memory state (single node).
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
       # Auth.js (NextAuth) — required for the multi-user dashboard.
       - AUTH_SECRET=${AUTH_SECRET}
       - AUTH_URL=${AUTH_URL:-http://localhost:3000}
@@ -153,23 +100,12 @@ services:
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - MINIO_BUCKET=${MINIO_BUCKET}
-      # DynamoDB Local — internal Docker network URL
-      - DYNAMODB_ENDPOINT=http://dynamodb:8000
-      - DYNAMODB_REGION=${DYNAMODB_REGION:-us-east-1}
-      - DYNAMODB_TABLE_CV=${DYNAMODB_TABLE_CV:-CVs}
-      - DYNAMODB_TABLE_PROFILE=${DYNAMODB_TABLE_PROFILE:-Profiles}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-local}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-local}
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
       minio-init:
-        condition: service_completed_successfully
-      dynamo-init:
         condition: service_completed_successfully
     volumes:
       # Map the necessary data directories so config persists
@@ -183,7 +119,7 @@ services:
   # `Posting` corpus ONCE for all users (seeds immediately on startup, then
   # every SCAN_INTERVAL_SECONDS), then queues a background `refresh` for each
   # active user; the `worker` service runs them. In AWS this maps to an
-  # EventBridge schedule firing an ECS task running `career-ops-scan-portals`.
+  # EventBridge schedule firing an ECS task running `dist/cli/scan-portals.js`.
   scan-scheduler:
     build:
       context: .
@@ -227,33 +163,18 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
       - NODE_ENV=production
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-2}
-      # Enables the job-queued pub/sub nudge (src/lib/job-signal.ts) so a
-      # freshly enqueued job doesn't wait out the idle-poll backoff; omit to
-      # fall back to polling only.
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
       # MinIO S3 — internal Docker network URL (used for SDK calls)
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - MINIO_BUCKET=${MINIO_BUCKET}
-      # DynamoDB Local — internal Docker network URL
-      - DYNAMODB_ENDPOINT=http://dynamodb:8000
-      - DYNAMODB_REGION=${DYNAMODB_REGION:-us-east-1}
-      - DYNAMODB_TABLE_CV=${DYNAMODB_TABLE_CV:-CVs}
-      - DYNAMODB_TABLE_PROFILE=${DYNAMODB_TABLE_PROFILE:-Profiles}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-local}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-local}
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
       minio-init:
-        condition: service_completed_successfully
-      dynamo-init:
         condition: service_completed_successfully
     volumes:
       - ./data:/app/data
@@ -265,5 +186,3 @@ services:
 volumes:
   pgdata:
   minio_data:
-  dynamodb_data:
-  redis_data:

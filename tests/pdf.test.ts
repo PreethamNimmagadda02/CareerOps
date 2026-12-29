@@ -165,6 +165,13 @@ describe("generatePdf", () => {
     expect(page.pdf.mock.calls[1][0]).toMatchObject({ format: "a4" });
   });
 
+  // With hinting on, Linux Chromium rounds each letter's width and the PDF's text reads back as
+  // "krish n an @ example.com". Employers' software would read it the same way.
+  it("starts Chromium with font hinting off, so the text reads back as written", async () => {
+    await generatePdf({ html: "<p/>" });
+    expect(m.launch.mock.calls[0][0]).toMatchObject({ args: ["--font-render-hinting=none"] });
+  });
+
   it("still reads and writes files for the CLI", async () => {
     const res = await generatePdf({
       inputPath: "in.html",

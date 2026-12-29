@@ -9,14 +9,13 @@ import { runCli } from "./helpers/run-cli.js";
 // change any of it. Never update these snapshots with `vitest -u`: a
 // difference means the CLI's behaviour changed.
 //
-// Nothing here reaches Postgres, DynamoDB, MinIO, a browser, an AI provider or
+// Nothing here reaches Postgres, MinIO, a browser, an AI provider or
 // the network: `fetch` throws, so a missing mock can't reach a real model.
 
 const m = vi.hoisted(() => ({
   closeDb: vi.fn(),
   launch: vi.fn(),
   browserClose: vi.fn(),
-  loadEnv: vi.fn(),
   resolveOwnerUserId: vi.fn(),
   getProfile: vi.fn(),
   getCV: vi.fn(),
@@ -24,7 +23,8 @@ const m = vi.hoisted(() => ({
   loadCandidateContext: vi.fn(),
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
-  getPostingJD: vi.fn(),
+  getPostingJDs: vi.fn(),
+  getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
   getApplications: vi.fn(),
   updateTracker: vi.fn(),
@@ -32,11 +32,11 @@ const m = vi.hoisted(() => ({
   nextReportNumber: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
+  removeMisfits: vi.fn(),
 }));
 
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
 vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
-vi.mock("../src/lib/env.js", () => ({ loadEnv: m.loadEnv }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
@@ -55,7 +55,8 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
   fetchJD: m.fetchJD,
 }));
 vi.mock("../src/lib/postings.js", () => ({
-  getPostingJD: m.getPostingJD,
+  getPostingJDs: m.getPostingJDs,
+  getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
 }));
 vi.mock("../src/lib/tracker.js", () => ({
@@ -65,6 +66,11 @@ vi.mock("../src/lib/tracker.js", () => ({
   nextReportNumber: m.nextReportNumber,
   markJdUnreadable: m.markJdUnreadable,
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
+}));
+// Deleting the jobs that no longer fit the preferences has its own tests (preference-fit.test.ts).
+vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
+  removeMisfits: m.removeMisfits,
 }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
@@ -81,14 +87,11 @@ const SIGN_IN_WALL =
   "Join now to view more jobs from this company and get alerts for similar roles. Sign in " +
   "with your email address, or join now to create a free account in under a minute.";
 
-// What the model answers for every job: 4.2, APPLY NOW, and an eligibility
-// section whose quotes are in the posting.
+// What the model answers for every job: ratings worth 4.2, and an eligibility section whose quotes
+// are in the posting. It says no visa is sponsored, and this candidate needs one: 2.0, SKIP.
 const REPORT = [
   "## A) ROLE SUMMARY",
   "A backend payments role; the CV's Go and Postgres work fits it closely.",
-  "",
-  "## RECOMMENDATION",
-  "VERDICT: APPLY NOW — strong technical fit.",
   "",
   "## ELIGIBILITY",
   `SPONSORSHIP: NO — "${NO_SPONSORSHIP}"`,
@@ -99,11 +102,22 @@ const REPORT = [
   "LANGUAGES: NONE — none",
   "",
   "## SCORE BREAKDOWN",
-  "OVERALL_SCORE: 4.2/5",
+  "- Skills Match: 4/5 — Go and Postgres in real work.",
+  "- Level Match: 5/5 — the scope is what the CV shows.",
+  "- Role Fit: 3.5/5 — a backend role in a new field.",
+  "- Location: 5/5 — where the candidate lives.",
+  "WHY: Strong technical fit.",
   "",
 ].join("\n");
 
-const CV = { summary: "Backend engineer" };
+// Has what the jobs' description asks for, so a job with one comes before a page nobody has read.
+const CV = {
+  summary: "Backend engineer",
+  skills: [{ category: "Backend", items: ["Go", "Postgres"] }],
+  experience: [
+    { company: "A", role: "Engineer", location: "", period: "2015 - 2023", highlights: [] },
+  ],
+};
 
 function row(num: string, company: string, role: string, extra: object = {}) {
   return {
@@ -137,6 +151,7 @@ const ROWS = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
   vi.stubGlobal("fetch", () => {
     throw new Error("network disabled in tests");
@@ -155,12 +170,17 @@ beforeEach(() => {
   m.validateCandidateReadiness.mockReturnValue({ ok: true, missing: [] });
   m.loadCandidateContext.mockResolvedValue({ cv: "# CV\nGo, Postgres", profileYml: "name: Test" });
   m.getApplications.mockResolvedValue(ROWS);
-  m.getPostingJD.mockImplementation(async (url: string) =>
-    url === "https://jobs.test/cached" || url === "https://jobs.test/done" ? JD : null,
+  const posted = new Map([
+    ["https://jobs.test/cached", JD],
+    ["https://jobs.test/done", JD],
+  ]);
+  m.getPostingJDs.mockImplementation(
+    async (urls: string[]) => new Map([...posted].filter(([url]) => urls.includes(url))),
   );
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
+  m.getPostingSources.mockResolvedValue(new Map()); // no row came from a board that gives the text
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
   // Each job gets the next number, in the order the CLI asks: 7, then 8, and so on.
@@ -206,8 +226,8 @@ it("scores pending rows up to --limit and skips complete ones", async () => {
   );
 });
 
-it("stops at --limit", async () => {
-  await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
+it("stops at --limit, and takes the one typed after the npm script's own", async () => {
+  await runCli(load, ["--limit", "5", "--concurrency", "1", "--limit", "1"], m.closeDb);
   expect(m.callLLM).toHaveBeenCalledTimes(1);
   expect(m.updateTracker.mock.calls[0][0]).toBe("cached");
   expect(m.launch).not.toHaveBeenCalled(); // the one job left has a cached JD
@@ -261,7 +281,7 @@ it("fails the run when every AI call fails", async () => {
   expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
 });
 
-it("stores no eligibility and skips the re-judge when the section can't be read", async () => {
+it("stores no eligibility when the section can't be read, and scores the job without it", async () => {
   const table = "## ELIGIBILITY\n| Fact | Value |\n|---|---|\n| Sponsorship | No |\n";
   m.callLLM.mockResolvedValue(REPORT.replace(/## ELIGIBILITY\n[^#]*/, `${table}\n`));
   const run = await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
@@ -273,7 +293,8 @@ it("stores no eligibility and skips the re-judge when the section can't be read"
   );
   expect(m.writeReport.mock.calls[0][0].evaluation).not.toContain("| Sponsorship | No |");
   expect(m.updateTracker.mock.calls[0][7]).toEqual({ facts: null, status: null });
-  expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
+  expect(m.updateTracker.mock.calls[0][2]).toBe("4.2");
+  expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1); // the profile may have changed meanwhile
 });
 
 // Which provider, model and key the run uses, and what it says about them.
@@ -403,7 +424,7 @@ describe("branches the main fixture doesn't reach", () => {
     expect(m.updateTracker).toHaveBeenCalledWith(
       "wall",
       "u1",
-      "4.2",
+      "2.0",
       7,
       "Umbrella",
       "2026-12-22",
@@ -429,7 +450,7 @@ describe("branches the main fixture doesn't reach", () => {
     const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
     expect(run.exitCode).toBe(0);
     expect(run.lines).toContain("[#cached] ❌ Failed to save report/tracker: MinIO unavailable");
-    expect(run.lines).toContain("[#pasted] ✅ Tracker → #pasted score=4.2/5  report=[008]");
+    expect(run.lines).toContain("[#pasted] ✅ Tracker → #pasted score=2.0/5  report=[008]");
     expect(run.lines).toContain("📊 1 evaluated  0 skipped  1 unreadable  1 errors");
     expect(m.updateTracker).not.toHaveBeenCalledWith(
       "cached",
@@ -444,11 +465,11 @@ describe("branches the main fixture doesn't reach", () => {
     expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
   });
 
-  it("doesn't count stored eligibility, or re-judge, when no row was updated", async () => {
+  it("doesn't re-judge when no row was updated", async () => {
     m.updateTracker.mockResolvedValue(false); // e.g. each row was deleted mid-run
     const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
     expect(run.exitCode).toBe(0);
-    expect(run.lines).not.toContain("[#cached] ✅ Tracker → #cached score=4.2/5  report=[007]");
+    expect(run.lines).not.toContain("[#cached] ✅ Tracker → #cached score=2.0/5  report=[007]");
     expect(run.lines).toContain("📊 2 evaluated  0 skipped  1 unreadable  0 errors");
     expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
   });

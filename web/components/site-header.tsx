@@ -10,6 +10,8 @@ import { LevelChip } from "@/components/level-chip";
 import { UserMenu } from "@/components/user-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { badgeText } from "@/lib/alerts-view";
+import { useScrollEdge } from "../lib/use-scroll-edge";
+import { BRAND } from "../../src/lib/brand";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -19,7 +21,8 @@ const NAV = [
 
 /**
  * Persistent app chrome: the wordmark, the two places the app has, the candidate's level,
- * the new-match badge and the account. Frosted and sticky, so orientation never scrolls away.
+ * the new-match badge and the account. Sticky, so orientation never scrolls away: part of the
+ * page while the page is at its top, frosted with a hairline once the page scrolls under it.
  */
 export function SiteHeader() {
   const pathname = usePathname();
@@ -28,15 +31,16 @@ export function SiteHeader() {
   const onboarding = pathname === "/onboarding";
   const { count } = useAlerts();
   const badge = badgeText(count);
+  const edge = useScrollEdge();
 
   return (
-    <header className="glass sticky top-0 z-30 border-b border-border/60">
+    <header data-edge={edge} className="chrome sticky top-0 z-30">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-7">
           <Link
             href={onboarding ? "/onboarding" : "/"}
             className="rounded-md transition-opacity duration-150 hover:opacity-80"
-            aria-label="CareerOps home"
+            aria-label={`${BRAND.name} home`}
           >
             <Wordmark size="sm" />
           </Link>
@@ -54,12 +58,11 @@ export function SiteHeader() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative inline-flex h-14 items-center px-2.5 text-sm font-medium transition-colors duration-150",
-                    // The current page is underlined on the header's own edge.
-                    "after:absolute after:inset-x-2.5 after:-bottom-px after:h-[2px] after:origin-left after:rounded-full after:bg-foreground after:transition-transform after:duration-300 after:ease-out",
+                    // The current page is a filled capsule; the other is plain text until pointed at.
+                    "inline-flex h-8 items-center rounded-full px-3.5 text-sm font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97]",
                     active
-                      ? "text-foreground after:scale-x-100"
-                      : "text-muted-foreground after:scale-x-0 hover:text-foreground",
+                      ? "bg-foreground/[0.08] text-foreground"
+                      : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
                   )}
                 >
                   {label}
@@ -74,7 +77,7 @@ export function SiteHeader() {
             <Link
               href="/#new-for-you"
               aria-label={`${count} new ${count === 1 ? "match" : "matches"}`}
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.94]"
             >
               <Bell className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
               <span

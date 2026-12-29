@@ -16,17 +16,6 @@ export const STATUS_OPTIONS = [
   AppStatus.SKIP,
 ] as const;
 
-export const STATUS_GROUP_ORDER = [
-  "interview",
-  "offer",
-  "responded",
-  "applied",
-  "evaluated",
-  "skip",
-  "rejected",
-  "discarded",
-] as const;
-
 export function normalizeStatus(raw: string): string {
   let s = raw.replace(/\*\*/g, "");
   s = s.trim().toLowerCase();

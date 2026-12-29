@@ -8,11 +8,13 @@ import {
   COOKIES,
   DB_BACKUP_DAYS,
   HOSTING,
+  LIST_SOURCES,
   LOG_RETENTION_DAYS,
   PRIVACY_CONTACT,
   PRIVACY_UPDATED,
 } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
+import { BRAND } from "../../../src/lib/brand";
 
 export const metadata = { title: "Privacy" };
 
@@ -40,9 +42,9 @@ export default function PrivacyPage() {
       </Link>
 
       <header className="enter space-y-3 pt-4">
-        <h1 className="font-display text-4xl font-semibold tracking-[-0.03em]">Privacy</h1>
+        <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-[-0.018em]">Privacy</h1>
         <p className="text-muted-foreground">
-          {`How CareerOps handles your data. Updated ${PRIVACY_UPDATED}.`}
+          {`How ${BRAND.name} handles your data. Updated ${PRIVACY_UPDATED}.`}
         </p>
       </header>
 
@@ -75,7 +77,7 @@ export default function PrivacyPage() {
           <li>
             <p>
               {`AI services. We use ${defaultProvider.name} (${defaultProvider.site}).`}
-              {otherProviders && ` CareerOps can also be set to use ${otherProviders}.`} What we
+              {otherProviders && ` ${BRAND.name} can also be set to use ${otherProviders}.`} What we
               send:
             </p>
             <ul className={cn(LIST, "mt-2")}>
@@ -100,8 +102,8 @@ export default function PrivacyPage() {
             browser contacts them when it shows the picture.
           </li>
           <li>
-            OpenStreetMap, which gets the letters you type in a location box so it can suggest place
-            names. It doesn&apos;t get your name or account.
+            Nobody, for the lists that open as you type: places, job titles, skills, schools and
+            companies come from lists inside {BRAND.name}, so what you type there stays with us.
           </li>
           <li>No ads, analytics or tracking.</li>
         </ul>
@@ -109,7 +111,7 @@ export default function PrivacyPage() {
 
       <Section title="Cookies">
         <p>
-          CareerOps sets sign-in cookies and one cookie for your time zone. On a secure connection
+          {BRAND.name} sets sign-in cookies and one cookie for your time zone. On a secure connection
           the sign-in cookies&apos; names start with <code className={CODE}>__Secure-</code> or{" "}
           <code className={CODE}>__Host-</code>.
         </p>
@@ -133,8 +135,8 @@ export default function PrivacyPage() {
         </ul>
         <p>Job listings are public and shared by everyone, so they stay when you leave.</p>
         <p>
-          The AI services and OpenStreetMap have their own rules for how long they keep what they
-          get, which CareerOps doesn&apos;t control.
+          The AI services have their own rules for how long they keep what they get, which{" "}
+          {BRAND.name} doesn&apos;t control.
         </p>
       </Section>
 
@@ -146,8 +148,8 @@ export default function PrivacyPage() {
               Profile → Your data
             </Link>{" "}
             → Download my data. You get one file with everything above, except sign-in tokens and
-            the logs of your runs. Files like your résumé are listed by name; download them in
-            CareerOps.
+            the logs of your runs. Files like your résumé are listed by name; download them in{" "}
+            {BRAND.name}.
           </li>
           <li>
             Delete:{" "}
@@ -158,6 +160,29 @@ export default function PrivacyPage() {
             {`Database backups clear within ${days(DB_BACKUP_DAYS)}.`}
           </li>
         </ul>
+      </Section>
+
+      <Section title="Where our lists come from">
+        <p>
+          The lists that open as you type are made from this public information, which we changed:
+        </p>
+        <ul className={LIST}>
+          {LIST_SOURCES.map(({ name, url, what, licence }) => (
+            <li key={name}>
+              <a href={url} target="_blank" rel="noreferrer" className={LINK}>
+                {name}
+              </a>
+              {`: ${what}. ${licence}.`}
+            </li>
+          ))}
+        </ul>
+        <p>
+          This page includes information from the O*NET 31.1 Database by the U.S. Department of
+          Labor, Employment and Training Administration (USDOL/ETA), used under the CC BY 4.0
+          license. O*NET® is a trademark of USDOL/ETA. {BRAND.name} has modified all or some of this
+          information. USDOL/ETA has not approved, endorsed, or tested these modifications. This
+          service uses the ESCO classification of the European Commission.
+        </p>
       </Section>
 
       <Section title="Contact">
@@ -182,7 +207,7 @@ const CODE = "rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.8125rem]";
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3 border-t border-border/70 pt-8 text-[0.9375rem] leading-relaxed">
-      <h2 className="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
+      <h2 className="h-title">{title}</h2>
       {children}
     </section>
   );
