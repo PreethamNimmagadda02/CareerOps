@@ -1539,7 +1539,7 @@ export function WorkPrefsCard({
       <div className="mt-5 space-y-5">
         <WhereYouWorkFields
           value={where}
-          onChange={(next, box) => { whereEdited.current = true; setWhere(next); edited(box); }}
+          onChange={(update, box) => { whereEdited.current = true; setWhere(update); edited(box); }}
           near={p?.candidate?.location}
           problem={problem}
           editing

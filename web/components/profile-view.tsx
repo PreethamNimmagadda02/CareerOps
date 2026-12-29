@@ -1026,7 +1026,7 @@ export function ProfileView() {
             {/* ── Location ── */}
             <div className="border-t border-border/70 pt-6">
               <Group title="Where you'll work" missing={placesMissing}>
-                <WhereYouWorkFields value={isEditing("preferences") ? draftWhere : openWhere(p)} onChange={(next, box) => { setDraftWhere(next); editedBox(box); }} editing={isEditing("preferences")} near={p.candidate?.location} problem={problem} />
+                <WhereYouWorkFields value={isEditing("preferences") ? draftWhere : openWhere(p)} onChange={(update, box) => { setDraftWhere(update); editedBox(box); }} editing={isEditing("preferences")} near={p.candidate?.location} problem={problem} />
               </Group>
             </div>
 

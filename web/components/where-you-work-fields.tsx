@@ -25,7 +25,7 @@ import {
 import { withTyped } from "../lib/typed-chips";
 import { type WhereDraft, type WorkProblem } from "../lib/work-save";
 import { Combobox } from "./ui/combobox";
-import { ChipPicker, SUGGESTION } from "./work-rights-fields";
+import { ChipPicker } from "./work-rights-fields";
 import { WorkSetupField } from "./work-setup-field";
 
 const RIGHTS_HELP =
@@ -45,8 +45,11 @@ export function WhereYouWorkFields({
   problem = null,
 }: {
   value: WhereDraft;
-  /** `box` is the question that changed, so the form can drop its error. */
-  onChange: (next: WhereDraft, box: WorkProblem["box"]) => void;
+  /**
+   * Changes the draft as it is by then, not as it was drawn: adding from a box changes it twice at
+   * once. `box` is the question that changed, so the form can drop its error.
+   */
+  onChange: (update: (before: WhereDraft) => WhereDraft, box: WorkProblem["box"]) => void;
   editing: boolean;
   /** Where to look for places first, while no country is given. */
   near?: string;
@@ -57,8 +60,14 @@ export function WhereYouWorkFields({
   const errorAt = (box: WorkProblem["box"], region?: string) =>
     problem?.box === box && problem.region === region ? problem.error : null;
   /** Text in a box isn't an edit until it is added; a save adds it. */
-  const type = (box: WorkProblem["box"], next: Partial<WhereDraft>) =>
-    onChange({ ...value, ...next }, box);
+  const type = (
+    box: WorkProblem["box"],
+    next: Partial<WhereDraft> | ((before: WhereDraft) => Partial<WhereDraft>),
+  ) =>
+    onChange(
+      (before) => ({ ...before, ...(typeof next === "function" ? next(before) : next) }),
+      box,
+    );
   const edit = (box: WorkProblem["box"], next: Partial<WhereDraft>) =>
     type(box, { ...next, changed: true });
 
@@ -119,7 +128,7 @@ export function WhereYouWorkFields({
         chips={places.value.map((place) => ({ key: place, label: placeLabel(place) }))}
         editing
         text={places.text}
-        onText={(text) => type("locations", { places: { ...places, text } })}
+        onText={(text) => type("locations", (before) => ({ places: { ...before.places, text } }))}
         problem={errorAt("locations")}
         onAdd={(input) => {
           const refusal = placeError(input);
@@ -162,7 +171,9 @@ export function WhereYouWorkFields({
                     row={row}
                     text={value.regionText[row.name] ?? ""}
                     onText={(text) =>
-                      type("countries", { regionText: { ...value.regionText, [row.name]: text } })
+                      type("countries", (before) => ({
+                        regionText: { ...before.regionText, [row.name]: text },
+                      }))
                     }
                     problem={errorAt("countries", row.name)}
                     onTick={(codes, on) =>
@@ -365,13 +376,10 @@ function RegionRow({
       problem={problem}
       onAdd={onAdd}
       onRemove={(key) => onTick(key === "all" ? (shortcut?.codes ?? []) : [key], false)}
-      extra={
-        shortcut &&
-        !isWhole && (
-          <button type="button" onClick={() => onTick(shortcut.codes, true)} className={SUGGESTION}>
-            {shortcut.label}
-          </button>
-        )
+      shortcut={
+        shortcut && !isWhole
+          ? { label: shortcut.label, onClick: () => onTick(shortcut.codes, true) }
+          : null
       }
     />
   );

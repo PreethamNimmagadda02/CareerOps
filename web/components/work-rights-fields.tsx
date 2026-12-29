@@ -27,7 +27,7 @@ interface HostProps {
 }
 
 /** A dashed button that suggests something to add. It grows with its text, which can wrap. */
-export const SUGGESTION =
+const SUGGESTION =
   "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-dashed border-input px-3 py-1.5 text-left text-[0.8125rem] font-medium text-muted-foreground transition-[border-color,background-color,color,transform] duration-150 ease-out hover:border-primary/60 hover:bg-accent/40 hover:text-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
 
 /**
@@ -50,7 +50,7 @@ export function ChipPicker({
   problem,
   onAdd,
   onRemove,
-  extra,
+  shortcut,
   below,
 }: {
   label: string;
@@ -72,8 +72,8 @@ export function ChipPicker({
   problem: string | null;
   onAdd: (input: string) => string | null;
   onRemove: (key: string) => void;
-  /** More buttons beside "Add". */
-  extra?: React.ReactNode;
+  /** A button beside "Add" that adds several at once, and goes when it has. */
+  shortcut?: { label: string; onClick: () => void } | null;
   /** Shown under the input while editing; announced when it changes. */
   below?: React.ReactNode;
 }) {
@@ -184,7 +184,19 @@ export function ChipPicker({
             >
               <Plus className="h-4 w-4" aria-hidden="true" /> Add
             </Button>
-            {extra}
+            {shortcut && (
+              <button
+                type="button"
+                onClick={() => {
+                  shortcut.onClick();
+                  // As with a chip's button: this one goes too.
+                  inputRef.current?.focus();
+                }}
+                className={SUGGESTION}
+              >
+                {shortcut.label}
+              </button>
+            )}
           </div>
           {error && (
             <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
