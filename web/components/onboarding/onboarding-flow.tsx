@@ -26,27 +26,25 @@ import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
 import { RunProgress } from "@/components/launch-pad";
 import { SalaryFields } from "@/components/salary-fields";
-import { WorkSetupField } from "@/components/work-setup-field";
 import { SavingFieldset } from "@/components/saving-fieldset";
-import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
+import { WhereYouWorkFields } from "@/components/where-you-work-fields";
+import { WorkLanguagesField } from "@/components/work-rights-fields";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
-import {
-  deriveMatchingDefaults,
-  relocationPlaces,
-} from "@/lib/matching-defaults";
-import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
+import { deriveMatchingDefaults } from "@/lib/matching-defaults";
+import { TITLES_HINT } from "@/lib/matching-hints";
 import { salaryDraft, type SalaryDraft } from "@/lib/salary";
+import { prefillLanguages, type WorkLanguage } from "@/lib/work-rights-options";
 import {
-  prefillLanguages,
-  savedWorkCountries,
-  workCountrySources,
-  type WorkLanguage,
-} from "@/lib/work-rights-options";
-import { matchingAfterEdit, onboardingWorkSave, type WorkProblem } from "@/lib/work-save";
+  matchingAfterEdit,
+  onboardingWorkSave,
+  openWhere,
+  type WhereDraft,
+  withSearch,
+  type WorkProblem,
+} from "@/lib/work-save";
 import { localTimeZone } from "../../../src/lib/dates";
 import { FACTOR_WEIGHTS } from "../../../src/lib/scoring";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
-import { setupsOf, type WorkSetup } from "../../../src/lib/work-setups";
 import type { OnboardingState } from "@/lib/types";
 import {
   canFinish,
@@ -1054,7 +1052,6 @@ function ExtractedFields({
   // raw inference would promise an exclusion that isn't in effect.
   const avoid: string[] = arr(p?.matching?.exclude_titles);
   const city: string = p?.location?.city || p?.candidate?.location || "";
-  const visa: string = p?.location?.visa_status ?? "";
   const email: string = p?.candidate?.email ?? "";
   const phone: string = p?.candidate?.phone ?? "";
   const links: string[] = [
@@ -1124,7 +1121,6 @@ function ExtractedFields({
   if (links.length) add("Links", <Chips items={links} />);
   if (nonEmpty(email)) add("Email", <span className="break-all">{email}</span>);
   if (nonEmpty(phone)) add("Phone", phone);
-  if (nonEmpty(visa)) add("Visa", visa);
 
   // ── editing ──
   const [editing, setEditing] = React.useState(false);
@@ -1135,9 +1131,6 @@ function ExtractedFields({
   const [dHeadline, setDHeadline] = React.useState("");
   const [dTitles, setDTitles] = React.useState("");
   const [dCity, setDCity] = React.useState("");
-  // Null until typed in: the preferences card can save a visa status while this
-  // form is open, and a copy made on opening would put the old one back.
-  const [dVisa, setDVisa] = React.useState<string | null>(null);
   const [dSummary, setDSummary] = React.useState("");
 
   const beginEdit = () => {
@@ -1146,7 +1139,6 @@ function ExtractedFields({
     setDHeadline(headline);
     setDTitles(titles.join(", "));
     setDCity(city);
-    setDVisa(null);
     setDSummary(summary);
     setEditing(true);
   };
@@ -1164,11 +1156,11 @@ function ExtractedFields({
         candidate: { ...(p.candidate ?? {}), full_name: dName.trim() },
         narrative: { ...(p.narrative ?? {}), headline: dHeadline.trim(), exit_story: dSummary.trim() },
         target_roles: { ...(p.target_roles ?? {}), primary },
-        location: { ...(p.location ?? {}), city: dCity.trim(), visa_status: (dVisa ?? visa).trim() },
+        location: { ...(p.location ?? {}), city: dCity.trim() },
       };
       // Keep the scan's matching prefs aligned with the edited titles/location.
       // From the whole profile: the patch above omits fields this form doesn't
-      // edit, like the relocation places in `compensation`.
+      // edit, like the note in `compensation`.
       nextProfile.matching = matchingAfterEdit(p, { ...p, ...nextProfile });
       await onSave({
         name: dName.trim(),
@@ -1207,14 +1199,9 @@ function ExtractedFields({
         <EditRow label="Target titles (comma-separated)" hint={TITLES_HINT}>
           <input className={inputCls} value={dTitles} onChange={(e) => setDTitles(e.target.value)} placeholder="Backend Engineer, Platform Engineer" />
         </EditRow>
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1">
-          <EditRow label="Location">
-            <input className={inputCls} value={dCity} onChange={(e) => setDCity(e.target.value)} placeholder="City / region" />
-          </EditRow>
-          <EditRow label="Visa status">
-            <input className={inputCls} value={dVisa ?? visa} onChange={(e) => setDVisa(e.target.value)} placeholder="e.g. Citizen, Needs sponsorship" />
-          </EditRow>
-        </div>
+        <EditRow label="Location">
+          <input className={inputCls} value={dCity} onChange={(e) => setDCity(e.target.value)} placeholder="City / region" />
+        </EditRow>
         <EditRow label="Professional summary">
           <textarea
             className="field min-h-[5.5rem] resize-y"
@@ -1417,13 +1404,11 @@ function RevealStep({
 // ── work preferences a résumé rarely states ─────────────────────────────────
 
 /**
- * Answers that decide whether a role is even possible — where they can work
- * without a sponsor, the languages they work in, work authorization, where
- * they'd move, and pay — and that résumés rarely state in full. Without them
- * the scan finds no on-site jobs abroad and only some at home (none for a résumé
- * with no address), and the fit check can't tell whether a job would need a
- * sponsor. Relocation places also join the scan's locations so those roles get
- * found in the first place.
+ * Answers that decide whether a role is even possible — how and where they'd
+ * work, whether they need a sponsor there, the languages they work in, and pay —
+ * and that résumés rarely state in full. Without them the scan finds no on-site
+ * jobs abroad and only some at home (none for a résumé with no address), and the
+ * fit check can't tell whether a job would need a sponsor.
  */
 export function WorkPrefsCard({
   ref,
@@ -1440,11 +1425,11 @@ export function WorkPrefsCard({
   const p = ((extracted as { profile?: any }).profile ?? {}) as any;
   const savedProfile = (extracted as { profile?: any }).profile ?? null;
   const savedCv = (extracted as { cv?: any }).cv ?? null;
-  const flex: string = p?.compensation?.location_flexibility ?? "";
-  const savedVisa: string = p?.location?.visa_status ?? "";
-  const savedRelocate = relocationPlaces(flex).join(", ");
   // As strings, so the effects below follow what's saved only when it changes.
-  const savedCountries = savedWorkCountries(savedProfile).join(",");
+  const savedWhere = React.useMemo(
+    () => JSON.stringify(openWhere(withSearch(savedProfile ?? {}))),
+    [savedProfile],
+  );
   const savedLanguages = React.useMemo(() => {
     const cvLanguages = (Array.isArray(savedCv?.languages) ? savedCv.languages : []).map((l: any) =>
       typeof l === "string" ? { language: l } : { language: l?.language, proficiency: l?.proficiency },
@@ -1457,25 +1442,14 @@ export function WorkPrefsCard({
     [savedProfile, currency],
   );
 
-  const [countries, setCountries] = React.useState<string[]>(() => (savedCountries ? savedCountries.split(",") : []));
+  const [where, setWhere] = React.useState<WhereDraft>(() => JSON.parse(savedWhere));
   const [languages, setLanguages] = React.useState<WorkLanguage[]>(() => JSON.parse(savedLanguages));
   const [salary, setSalary] = React.useState<SalaryDraft>(() => JSON.parse(savedSalary));
-  // What is typed in the two chip boxes but not added; a save adds it.
-  const [countryText, setCountryText] = React.useState("");
+  // What is typed in the box but not added; a save adds it.
   const [languageText, setLanguageText] = React.useState("");
   // Languages and salary may be pre-filled from the résumé; only what the user changed is saved.
-  const [countriesChanged, setCountriesChanged] = React.useState(false);
   const [languagesChanged, setLanguagesChanged] = React.useState(false);
   const [salaryChanged, setSalaryChanged] = React.useState(false);
-  const [visa, setVisa] = React.useState<string>(savedVisa);
-  // The countries follow the visa status as typed.
-  const countrySources = React.useMemo(
-    () => workCountrySources({ ...savedProfile, location: { ...savedProfile?.location, visa_status: visa } }),
-    [savedProfile, visa],
-  );
-  const [relocate, setRelocate] = React.useState<string>(savedRelocate);
-  const savedSetups = setupsOf(savedProfile?.matching).join(",");
-  const [setups, setSetups] = React.useState<WorkSetup[]>(() => savedSetups.split(",") as WorkSetup[]);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
@@ -1500,16 +1474,16 @@ export function WorkPrefsCard({
     setProblem((before) => (before && boxes.includes(before.box) ? null : before));
   }
 
-  // The résumé fields above save some of the same answers (visa), so follow
-  // what's saved; otherwise saving here would put back an older value. A save
-  // here counts too, even one that stores what was there before: the chips
-  // then differ from it, as when one was removed and typed again.
+  // The résumé fields above change some of the same answers (a new city is a
+  // place to search), so follow what's saved; otherwise saving here would put
+  // back an older value. A save here counts too, even one that stores what was
+  // there before: the chips then differ from it, as when one was removed and
+  // typed again.
   const [saves, setSaves] = React.useState(0);
-  React.useEffect(() => { setCountries(savedCountries ? savedCountries.split(",") : []); setCountriesChanged(false); }, [savedCountries, saves]);
+  /** Where they'll work was edited here since the last save, so what's shown stays. */
+  const whereEdited = React.useRef(false);
+  React.useEffect(() => { if (!whereEdited.current) setWhere(JSON.parse(savedWhere)); }, [savedWhere, saves]);
   React.useEffect(() => { setLanguages(JSON.parse(savedLanguages)); setLanguagesChanged(false); }, [savedLanguages, saves]);
-  React.useEffect(() => setVisa(savedVisa), [savedVisa]);
-  React.useEffect(() => setRelocate(savedRelocate), [savedRelocate]);
-  React.useEffect(() => setSetups(savedSetups.split(",") as WorkSetup[]), [savedSetups]);
   React.useEffect(() => {
     const stored: SalaryDraft = JSON.parse(savedSalary);
     // A period is stored only with an amount; without one, keep what was picked.
@@ -1527,10 +1501,7 @@ export function WorkPrefsCard({
         p,
         {
           salary: { value: salary, changed: salaryChanged },
-          relocate,
-          setups,
-          visaStatus: visa,
-          countries: { value: countries, changed: countriesChanged, text: countryText },
+          where,
           languages: { value: languages, changed: languagesChanged, text: languageText },
         },
         localTimeZone(),
@@ -1539,8 +1510,8 @@ export function WorkPrefsCard({
       if (!work.ok) return false;
       await onSave({ profile: work.profile });
       unsaved.current = false;
+      whereEdited.current = false;
       // Show what is stored now, the text left in the boxes included.
-      setCountryText("");
       setLanguageText("");
       setSaves((n) => n + 1);
       setSaved(true);
@@ -1565,20 +1536,11 @@ export function WorkPrefsCard({
         abroad, and may skip on-site jobs in your own country too.
       </p>
       <SavingFieldset saving={saving || busy}>
-      <div className="mt-5">
-        <WorkSetupField
-          value={setups}
-          onChange={(next) => { setSetups(next); edited("setups"); }}
-          error={problem?.box === "setups" ? problem.error : null}
-        />
-      </div>
-      <div className="mt-5 grid gap-5 sm:grid-cols-2">
-        <WorkCountriesField
-          value={countries}
-          sources={countrySources}
-          onChange={(next) => { setCountries(next); setCountriesChanged(true); edited(); }}
-          text={countryText}
-          onText={(next) => { setCountryText(next); edited("countries"); }}
+      <div className="mt-5 space-y-5">
+        <WhereYouWorkFields
+          value={where}
+          onChange={(next, box) => { whereEdited.current = true; setWhere(next); edited(box); }}
+          near={p?.candidate?.location}
           problem={problem}
           editing
         />
@@ -1590,24 +1552,6 @@ export function WorkPrefsCard({
           problem={problem}
           editing
         />
-      </div>
-      <div className="mt-5 grid gap-x-5 gap-y-4 sm:grid-cols-2">
-        <EditRow label="Work authorization / visa">
-          <input
-            className={inputCls}
-            value={visa}
-            onChange={(e) => { setVisa(e.target.value); edited(); }}
-            placeholder="e.g. Indian citizen; need sponsorship abroad"
-          />
-        </EditRow>
-        <EditRow label="Open to relocating to" hint={LOCATIONS_HINT}>
-          <input
-            className={inputCls}
-            value={relocate}
-            onChange={(e) => { setRelocate(e.target.value); edited(); }}
-            placeholder="Cities or countries, separated by commas"
-          />
-        </EditRow>
       </div>
       <div className="mt-5">
         <span className="label mb-1.5 block">Target salary</span>

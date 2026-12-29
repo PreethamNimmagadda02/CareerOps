@@ -4,7 +4,6 @@ import {
   buildMatchingPrefs,
   deriveMatchingDefaults,
   relocationPlaces,
-  withRelocationPlaces,
 } from "../web/lib/matching-defaults.ts";
 import { engineeringMatch, locationMatch, normalizeMatchingPrefs } from "../src/lib/matching.js";
 
@@ -218,33 +217,6 @@ describe("relocation places", () => {
     ).toEqual(["Berlin", "London"]);
     expect(relocationPlaces("Prefers hybrid work")).toEqual([]);
     expect(relocationPlaces(undefined)).toEqual([]);
-  });
-
-  it("rewrites only the relocation clause, keeping whatever else was written", () => {
-    expect(
-      withRelocationPlaces("Open to relocating to Berlin, London; needs visa sponsorship", [
-        "Berlin",
-        "Amsterdam",
-      ]),
-    ).toBe("Open to relocating to Berlin, Amsterdam; needs visa sponsorship");
-    expect(withRelocationPlaces("Prefers hybrid work", ["Berlin"])).toBe(
-      "Prefers hybrid work; Open to relocating to Berlin",
-    );
-    expect(withRelocationPlaces("Open to relocating to: Berlin", [])).toBe("");
-  });
-
-  it("keeps a condition on the relocation clause when its places change", () => {
-    const flex = "Open to relocating to Berlin or London with visa sponsorship";
-    expect(withRelocationPlaces(flex, ["Berlin", "London"])).toBe(
-      "Open to relocating to Berlin, London with visa sponsorship",
-    );
-    expect(
-      withRelocationPlaces("Willing to relocate to Berlin with visa sponsorship. Prefers hybrid.", [
-        "Munich",
-      ]),
-    ).toBe("Open to relocating to Munich with visa sponsorship; Prefers hybrid.");
-    // With no places left, the condition goes with its clause.
-    expect(withRelocationPlaces(flex, [])).toBe("");
   });
 
   it("makes relocation places scan locations, so re-deriving after an edit keeps them", () => {

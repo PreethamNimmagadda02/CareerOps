@@ -115,7 +115,8 @@ function withTownInCountry(entries: string[]): string[] {
   return placed || unknownTown(entry) === null ? entries : [entry, ...entries.slice(1)];
 }
 
-function uniqueLower(values: (string | undefined)[]): string[] {
+/** Each once, trimmed and in small letters, without blanks: how titles and places are stored. */
+export function uniqueLower(values: (string | undefined)[]): string[] {
   return [...new Set(values.map((v) => (v ?? "").trim().toLowerCase()).filter(Boolean))];
 }
 
@@ -183,13 +184,6 @@ export function buildMatchingPrefs(input: {
   };
 }
 
-/**
- * How relocation places are written into `compensation.location_flexibility`
- * — the wording the résumé reader is told to use (resume-extract.ts), so the
- * onboarding card and the extraction read and write one format.
- */
-export const RELOCATE_PREFIX = "Open to relocating to";
-
 /** The relocation clause, colon optional, up to the next ";" or line break. */
 const RELOCATE_RE = /\b(?:open|willing) to relocat(?:ing|e|ion)\b(?:\s+to\b)?\s*:?\s*([^;\n]*)/i;
 
@@ -252,22 +246,6 @@ export function withoutCovered(text: string): string {
   const clauses = rest.split(";").map((clause) => clause.trim());
   const kept = clauses.filter((clause) => clause !== "" && !SETUP_CLAUSE.test(clause));
   return kept.length === clauses.length ? text.trim() : kept.join("; ");
-}
-
-/**
- * `flexibility` with its relocation clause set to `places` (or removed when
- * there are none), leaving any other text in it untouched. A condition on the
- * clause ("… with visa sponsorship") stays with it.
- */
-export function withRelocationPlaces(flexibility: string | undefined, places: string[]): string {
-  const text = (flexibility ?? "").trim();
-  const found = findRelocation(text);
-  const condition = found ? text.slice(found.listEnd, found.end) : "";
-  const clause = places.length ? `${RELOCATE_PREFIX} ${places.join(", ")}${condition}` : "";
-  if (!found) return [text, clause].filter(Boolean).join("; ");
-  const before = text.slice(0, found.start).replace(/[\s;,.]+$/, "");
-  const after = text.slice(found.end).replace(/^[\s;,.]+/, "");
-  return [before, clause, after].filter(Boolean).join("; ");
 }
 
 /**

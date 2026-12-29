@@ -22,29 +22,29 @@ import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
 import { ProfileNav } from "@/components/profile-nav";
 import { SalaryFields } from "@/components/salary-fields";
-import { WorkSetupField } from "@/components/work-setup-field";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
-import { WorkCountriesField, WorkLanguagesField } from "@/components/work-rights-fields";
+import { WhereYouWorkFields } from "@/components/where-you-work-fields";
+import { WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
-import { LOCATIONS_HINT, TITLES_HINT } from "@/lib/matching-hints";
+import { TITLES_HINT } from "@/lib/matching-hints";
 import { isComposing } from "@/lib/ime";
-import { placeError } from "@/lib/matching-save";
-import { countryList, languageList, visaList, yearList } from "@/lib/options/built-in";
+import { languageList, yearList } from "@/lib/options/built-in";
 import { searchKey } from "@/lib/options/match";
 import { skillGroupOf } from "@/lib/options/skill-headings";
 import { hasDetails, type ResumeMode } from "@/lib/resume-merge";
 import type { OptionSource } from "@/lib/options/use-options";
-import { openRolesAndPlaces, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
+import { openRoles, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { withTyped } from "@/lib/typed-chips";
 import { cn } from "@/lib/utils";
-import { prefillLanguages, savedWorkCountries, workCountrySources, type WorkLanguage } from "@/lib/work-rights-options";
+import { prefillLanguages, type WorkLanguage } from "@/lib/work-rights-options";
+import { openWhere, type WhereDraft, type WorkProblem } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
 import type { Profile } from "../../src/lib/profile-store";
 import { profileCountry, profileCurrency } from "../../src/lib/user-locale";
@@ -234,26 +234,16 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, sourc
   source?: OptionSource;
   /**
    * What is typed in the box but not added. The form keeps it, since a save adds it (`withTyped`).
-   * `check` says why a text can't be added, and `problem` why the last save refused it.
    */
-  typed: { text: string; onText: (text: string) => void; check?: (text: string) => string | null; problem?: string | null };
+  typed: { text: string; onText: (text: string) => void };
 }) {
-  // Why "Add" refused the text, until it changes.
-  const [refused, setRefused] = React.useState<string | null>(null);
-  const error = typed.problem ?? refused;
-  const draft = typed.text;
-  const setDraft = (text: string) => { typed.onText(text); setRefused(null); };
+  const { text: draft, onText: setDraft } = typed;
 
   const inputRef = React.useRef<HTMLInputElement>(null);
   const inputId = React.useId();
   const hintId = React.useId();
-  const errorId = React.useId();
-
-  React.useEffect(() => { if (!editing) setRefused(null); }, [editing]);
 
   function add(text: string) {
-    const refusal = typed.check?.(text) ?? null;
-    if (refusal) { setRefused(refusal); return; }
     onChange(withTyped(values, text));
     setDraft("");
   }
@@ -262,9 +252,8 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, sourc
     id: inputId,
     value: draft,
     placeholder: placeholder ?? `Add ${label.toLowerCase()}…`,
-    "aria-describedby": [hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined,
-    "aria-invalid": error ? true : undefined,
-    className: "field h-10 min-w-0 flex-1 aria-[invalid=true]:border-destructive",
+    "aria-describedby": hint ? hintId : undefined,
+    className: "field h-10 min-w-0 flex-1",
   };
 
   return (
@@ -303,7 +292,6 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, sourc
               <Plus className="h-4 w-4" /> Add
             </Button>
           </form>
-          {error && <p id={errorId} role="alert" className="mt-2 text-xs font-medium text-destructive">{error}</p>}
           {hint && <p id={hintId} className="mt-2 max-w-prose text-xs leading-relaxed text-muted-foreground">{hint}</p>}
         </div>
       )}
@@ -634,12 +622,12 @@ export function ProfileView() {
   const [saving, setSaving] = React.useState<Partial<Record<SectionKey, boolean>>>({});
   const [errors, setErrors] = React.useState<Partial<Record<SectionKey, string | null>>>({});
   // The box that stopped the last save, until it is edited or the section closes.
-  const [problem, setProblem] = React.useState<{ box: string; error: string } | null>(null);
+  const [problem, setProblem] = React.useState<WorkProblem | null>(null);
   const pageRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (problem) pageRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [problem]);
-  const editedBox = (...boxes: string[]) => setProblem(before => (before && boxes.includes(before.box) ? null : before));
+  const editedBox = (...boxes: Array<WorkProblem["box"]>) => setProblem(before => (before && boxes.includes(before.box) ? null : before));
 
   // ── draft states ───────────────────────────────────────────────────────────
   // personal
@@ -652,30 +640,22 @@ export function ProfileView() {
   // career
   const [draftHeadline, setDraftHeadline] = React.useState("");
   const [draftExitStory, setDraftExitStory] = React.useState("");
-  // job preferences: right to work, languages, pay and time zone
+  // job preferences: where they'll work, languages, pay and time zone
   const [draftSalary, setDraftSalary] = React.useState<SalaryDraft>({ from: "", to: "", currency: "", period: "year" });
   // The amounts shown may be read from the old salary text, so they are saved only once changed.
   const [draftSalaryChanged, setDraftSalaryChanged] = React.useState(false);
-  const [draftLocFlex, setDraftLocFlex] = React.useState("");
   const [draftTimezone, setDraftTimezone] = React.useState("");
-  const [draftVisaStatus, setDraftVisaStatus] = React.useState("");
-  const [draftCountry, setDraftCountry] = React.useState("");
-  const [draftWorkCountries, setDraftWorkCountries] = React.useState<string[]>([]);
   const [draftWorkLanguages, setDraftWorkLanguages] = React.useState<WorkLanguage[]>([]);
   // Only a list the user changed is saved.
-  const [draftWorkCountriesChanged, setDraftWorkCountriesChanged] = React.useState(false);
   const [draftWorkLanguagesChanged, setDraftWorkLanguagesChanged] = React.useState(false);
   // What is typed in the two chip boxes but not added; a save adds it.
-  const [draftCountryText, setDraftCountryText] = React.useState("");
   const [draftLanguageText, setDraftLanguageText] = React.useState("");
   // job preferences: roles and places (drive the job-scan matchers — expanded via buildMatchingPrefs)
   const [draftTitles, setDraftTitles] = React.useState<string[]>([]);
   const [draftTitleText, setDraftTitleText] = React.useState("");
   const [draftAvoid, setDraftAvoid] = React.useState<string[]>([]);
   const [draftAvoidText, setDraftAvoidText] = React.useState("");
-  const [draftPrefLocations, setDraftPrefLocations] = React.useState<string[]>([]);
-  const [draftPrefText, setDraftPrefText] = React.useState("");
-  const [draftSetups, setDraftSetups] = React.useState<WorkSetup[]>([]);
+  const [draftWhere, setDraftWhere] = React.useState<WhereDraft>(() => openWhere(null));
   // cv
   const [draftExperience, setDraftExperience] = React.useState<Array<Editing<Experience>>>([]);
   const [draftSkills, setDraftSkills] = React.useState<Array<Editing<SkillGroup>>>([]);
@@ -746,7 +726,7 @@ export function ProfileView() {
   }
 
   /** Shows a refused save's error in its box, in place of the section's last one. */
-  function refuse(section: SectionKey, refusal: { box: string; error: string }) {
+  function refuse(section: SectionKey, refusal: WorkProblem) {
     setErrors(e => ({ ...e, [section]: null }));
     setProblem(refusal);
   }
@@ -784,20 +764,15 @@ export function ProfileView() {
     startEdit("career");
   }
   function startPreferences() {
-    const roles = openRolesAndPlaces(profile?.matching);
-    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid); setDraftSetups(roles.setups);
+    const roles = openRoles(profile?.matching);
+    setDraftTitles(roles.titles); setDraftAvoid(roles.avoid);
     setDraftTitleText(""); setDraftAvoidText("");
-    setDraftPrefLocations(roles.locations.value); setDraftPrefText(roles.locations.text);
-    const c = profile?.compensation ?? {}; const l = profile?.location ?? {};
-    setDraftSalary(salaryDraft(c, profileCountry(profile), profileCurrency(profile))); setDraftSalaryChanged(false);
-    // Flexibility and onsite-availability are now one field — merge them so
-    // anything already saved under the old, separate field isn't hidden.
-    setDraftLocFlex([c.location_flexibility, l.onsite_availability].filter(Boolean).join(" · "));
-    setDraftTimezone(l.timezone || localTimeZone()); setDraftVisaStatus(l.visa_status ?? ""); setDraftCountry(l.country ?? "");
-    setDraftWorkCountries(savedWorkCountries(profile as Profile | null));
+    setDraftSalary(salaryDraft(profile?.compensation ?? {}, profileCountry(profile), profileCurrency(profile))); setDraftSalaryChanged(false);
+    setDraftTimezone(profile?.location?.timezone || localTimeZone());
+    setDraftWhere(openWhere(profile));
     setDraftWorkLanguages(prefillLanguages(profile as Profile | null, cv?.languages ?? []));
-    setDraftWorkCountriesChanged(false); setDraftWorkLanguagesChanged(false);
-    setDraftCountryText(""); setDraftLanguageText("");
+    setDraftWorkLanguagesChanged(false);
+    setDraftLanguageText("");
     startEdit("preferences");
   }
   function startExperience() {
@@ -828,8 +803,6 @@ export function ProfileView() {
   const completionPct = Math.round((completedCount / checklist.length) * 100);
 
   // The visa statuses of the country the user lives in come first.
-  const homeCode = profileCountry({ location: { country: draftCountry } });
-  const visaOptions = React.useCallback(() => visaList(homeCode), [homeCode]);
 
   if (loading) return (
     <div className="mx-auto max-w-3xl animate-fade-in space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
@@ -874,18 +847,13 @@ export function ProfileView() {
   const sectionError = (s: SectionKey) => errors[s] ?? null;
   // Only this section shows it, and the first country read builds the place tables.
   const savedSalary = activeSection === "section-preferences" ? salaryText(p.compensation, profileCountry(p)) : "";
-  // While editing, the countries follow the country and visa status as typed.
-  const workSources = workCountrySources(activeSection !== "section-preferences" ? null : (isEditing("preferences")
-    ? { ...p, location: { ...p.location, country: draftCountry, visa_status: draftVisaStatus } }
-    : p) as Profile);
-
   // The dropdowns' lists: places and schools in the user's country come first, and so do its permits.
-  const home = (isEditing("preferences") ? draftCountry : p.location?.country) || p.candidate?.location;
+  const home = (isEditing("preferences") ? draftWhere.country : p.location?.country) || p.candidate?.location;
   const near = (list: string): OptionSource => ({ list, near: home });
 
   // What a scan still waits for: as typed while editing, as saved otherwise.
   const rolesMissing = isEditing("preferences") ? draftTitles.length === 0 : !hasRoleIndicator(p.matching);
-  const placesMissing = isEditing("preferences") ? draftPrefLocations.length === 0 && !draftSetups.includes("remote") : !hasLocationIndicator(p.matching);
+  const placesMissing = isEditing("preferences") ? draftWhere.places.value.length === 0 && !draftWhere.setups.includes("remote") : !hasLocationIndicator(p.matching);
 
   return (
     <div ref={pageRef} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
@@ -1024,14 +992,11 @@ export function ProfileView() {
               roles: {
                 titles: withTyped(draftTitles, draftTitleText),
                 avoid: withTyped(draftAvoid, draftAvoidText),
-                setups: draftSetups,
-                locations: { value: draftPrefLocations, text: draftPrefText },
               },
               work: {
                 salary: { value: draftSalary, changed: draftSalaryChanged },
-                flexibility: draftLocFlex,
-                timezone: draftTimezone, country: draftCountry, visaStatus: draftVisaStatus,
-                countries: { value: draftWorkCountries, changed: draftWorkCountriesChanged, text: draftCountryText },
+                timezone: draftTimezone,
+                where: draftWhere,
                 languages: { value: draftWorkLanguages, changed: draftWorkLanguagesChanged, text: draftLanguageText },
               },
             });
@@ -1050,7 +1015,7 @@ export function ProfileView() {
             {/* ── Roles ── */}
             <Group title="Roles" missing={rolesMissing}>
               <ChipsField label="Job titles you want" values={isEditing("preferences") ? draftTitles : (p.matching?.include_titles ?? [])} editing={isEditing("preferences")} onChange={setDraftTitles} placeholder="Search job titles…" source={LIST.titles} hint={TITLES_HINT} typed={{ text: draftTitleText, onText: setDraftTitleText }} />
-              <ChipsField label="Avoid these roles" values={isEditing("preferences") ? draftAvoid : openRolesAndPlaces(p.matching).avoid} editing={isEditing("preferences")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" source={LIST.avoid} typed={{ text: draftAvoidText, onText: setDraftAvoidText }} />
+              <ChipsField label="Avoid these roles" values={isEditing("preferences") ? draftAvoid : openRoles(p.matching).avoid} editing={isEditing("preferences")} onChange={setDraftAvoid} placeholder="e.g. senior, staff, sales, recruiter…" source={LIST.avoid} typed={{ text: draftAvoidText, onText: setDraftAvoidText }} />
               {!isEditing("preferences") && (p.matching?.include_titles?.length ?? 0) > 0 && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Both lists are inferred from your résumé — edit them to add anything we missed.
@@ -1060,29 +1025,15 @@ export function ProfileView() {
 
             {/* ── Location ── */}
             <div className="border-t border-border/70 pt-6">
-              <Group title="Location" missing={placesMissing}>
-                <ChipsField label="Preferred locations" values={isEditing("preferences") ? draftPrefLocations : (p.matching?.preferred_locations ?? [])} editing={isEditing("preferences")} onChange={setDraftPrefLocations} placeholder="Search cities, regions and countries…" source={near("places")} hint={LOCATIONS_HINT} typed={{ text: draftPrefText, onText: v => { setDraftPrefText(v); editedBox("locations"); }, check: placeError, problem: problem?.box === "locations" ? problem.error : null }} />
-
-                <WorkSetupField value={isEditing("preferences") ? draftSetups : setupsOf(p.matching)} onChange={v => { setDraftSetups(v); editedBox("setups"); }} editing={isEditing("preferences")} error={problem?.box === "setups" ? problem.error : null} />
-                <Field label="Anything else about location" helpText={isEditing("preferences") ? "(optional — used to score a job, never to hide one)" : undefined} value={isEditing("preferences") ? draftLocFlex : ([p.compensation?.location_flexibility, p.location?.onsite_availability].filter(Boolean).join(" · "))} editing={isEditing("preferences")} onChange={setDraftLocFlex} placeholder="Remote-first, open to hybrid; can travel occasionally if needed" />
+              <Group title="Where you'll work" missing={placesMissing}>
+                <WhereYouWorkFields value={isEditing("preferences") ? draftWhere : openWhere(p)} onChange={(next, box) => { setDraftWhere(next); editedBox(box); }} editing={isEditing("preferences")} near={p.candidate?.location} problem={problem} />
               </Group>
             </div>
 
             {/* ── Right to work and languages: the countries follow the two boxes above them ── */}
             <div className="border-t border-border/70 pt-6">
-              <Group title="Right to work and languages">
-                <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
-                  <Field label="Country you live in" value={isEditing("preferences") ? draftCountry : (p.location?.country ?? "")} editing={isEditing("preferences")} onChange={setDraftCountry} placeholder="e.g. Canada" options={{ source: countryList, browse: true, only: "No country matches" }} />
-                  <Field label="Visa status" value={isEditing("preferences") ? draftVisaStatus : (p.location?.visa_status ?? "")} editing={isEditing("preferences")} onChange={setDraftVisaStatus} placeholder="Your citizenship or work permit, e.g. Canadian citizen" options={{ source: visaOptions, browse: true }} />
-                </div>
-                <WorkCountriesField value={isEditing("preferences") ? draftWorkCountries : savedWorkCountries(p as Profile)} sources={workSources} editing={isEditing("preferences")} onChange={v => { setDraftWorkCountries(v); setDraftWorkCountriesChanged(true); }} text={draftCountryText} onText={v => { setDraftCountryText(v); editedBox("countries"); }} problem={problem} />
+              <Group title="Languages, pay and time zone">
                 <WorkLanguagesField value={isEditing("preferences") ? draftWorkLanguages : prefillLanguages(p as Profile, c.languages ?? [])} editing={isEditing("preferences")} onChange={v => { setDraftWorkLanguages(v); setDraftWorkLanguagesChanged(true); }} text={draftLanguageText} onText={v => { setDraftLanguageText(v); editedBox("languages"); }} problem={problem} />
-              </Group>
-            </div>
-
-            {/* ── Pay and time zone ── */}
-            <div className="border-t border-border/70 pt-6">
-              <Group title="Pay and time zone">
                 <div className={cn("grid grid-cols-1 gap-x-6 gap-y-5", !isEditing("preferences") && "sm:grid-cols-2")}>
                   {isEditing("preferences")
                     ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />

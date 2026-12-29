@@ -2211,36 +2211,3 @@ export function workRights(profile: Profile | null): WorkRights {
   const countries = inferred.known ? [...new Set([...saved, ...inferred.countries])] : saved;
   return { countries, known: true };
 }
-
-/**
- * The countries the profile already grants, as a list to offer to the user: when `workRights`
- * knows where the user can work, those countries (the saved list joined with what the visa status
- * reaches; a work visa alone is known and reaches none: `[]`); else, or when the visa status is only
- * about somewhere else (`unsaid`), the countries `location.country` names. No profile gives `[]`.
- * A new list every time.
- *
- * The last step is a guess: someone who says nothing about a visa is read as living and working at
- * home. That is fine for a form that offers the country and has the user add it by hand
- * (`workCountrySources` in web/lib/work-rights-options.ts), but nothing may show it as an answer or
- * save it without that step. The résumé merge in
- * `web/app/api/profile/resume/extract/route.ts` doesn't use this function: a saved right to work
- * at home would turn "unknown" into "ok" for a user who never stated a visa.
- */
-export function impliedWorkCountries(profile: Profile | null): string[] {
-  if (!profile) return [];
-  const rights = workRights(profile);
-  if (rights.known) return [...(rights.unsaid ?? rights.countries)];
-  return homeCountries(profileText(profile.location?.country));
-}
-
-/**
- * The countries the judge already counts as the user's: what `workRights` reads when it knows (the
- * saved `location.work_countries` joined with what the visa status reaches); else `[]`. Never the
- * home guess `impliedWorkCountries` adds, so a form can show it as chosen without inventing a
- * right. A new list every time.
- */
-export function knownWorkCountries(profile: Profile | null): string[] {
-  if (!profile) return [];
-  const rights = workRights(profile);
-  return rights.known ? [...rights.countries] : [];
-}

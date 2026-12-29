@@ -7,8 +7,7 @@ import {
   type EligibilityFacts,
 } from "../src/lib/eligibility.js";
 import type { Profile } from "../src/lib/profile-store.js";
-import { impliedWorkCountries, inferWorkRights, workRights } from "../src/lib/work-rights.js";
-import { homeOffer, workCountrySources } from "../web/lib/work-rights-options.js";
+import { inferWorkRights, workRights } from "../src/lib/work-rights.js";
 
 // A visa status that only talks about another country ("Need an H-1B to work in the US", written
 // in Bengaluru) says nothing about home, so a job at home is never blocked on it.
@@ -139,19 +138,5 @@ describe("judging jobs with a visa status about another country", () => {
     );
     if (parsed) expect(judgeEligibility(parsed, ctx, "Bengaluru, India").status).toBe("check");
     expect(parsed).not.toBeNull();
-  });
-});
-
-describe("the work-countries field with a visa status about another country", () => {
-  it("offers home to add, never as already chosen", () => {
-    const person = profile({ visa_status: "Need an H-1B to work in the US", country: "India" });
-    expect(impliedWorkCountries(person)).toEqual(["IN"]);
-    const sources = workCountrySources(person);
-    expect(sources).toEqual({
-      visa: [],
-      visaStatus: "Need an H-1B to work in the US",
-      home: ["IN"],
-    });
-    expect(homeOffer(sources.visa, sources.home)).not.toBeNull();
   });
 });

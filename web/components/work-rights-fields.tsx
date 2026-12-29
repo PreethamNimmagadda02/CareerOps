@@ -4,37 +4,19 @@ import * as React from "react";
 import { Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { countryName } from "../../src/lib/geo/countries";
-import { EEA_SHORTCUT, languageList, workCountryList } from "../lib/options/built-in";
-import type { Option } from "../lib/options/match";
+import { languageList } from "../lib/options/built-in";
+import type { OptionSource } from "../lib/options/use-options";
 import { Combobox } from "./ui/combobox";
-import {
-  EEA_SHORTCUT_LABEL,
-  addAllEea,
-  addCountry,
-  addLanguage,
-  areaOffers,
-  homeOffer,
-  keptAreas,
-  onlyFromVisa,
-  removeChip,
-  visaNote,
-  withCodes,
-  workCountryChips,
-  type WorkCountrySources,
-  type WorkLanguage,
-} from "@/lib/work-rights-options";
+import { addLanguage, type WorkLanguage } from "@/lib/work-rights-options";
 
 interface Chip {
   key: string;
   label: string;
   /** Shown after the label, quieter ("C1"). */
   detail?: string;
-  /** Only something else puts it here, so it has no remove button. */
-  fixed?: boolean;
 }
 
-/** What both fields take from the form that saves them. */
+/** What the form that saves it gives a field. */
 interface HostProps {
   /** What is typed in the box but not added. The form keeps it, since a save adds it. */
   text: string;
@@ -45,7 +27,7 @@ interface HostProps {
 }
 
 /** A dashed button that suggests something to add. It grows with its text, which can wrap. */
-const SUGGESTION =
+export const SUGGESTION =
   "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-dashed border-input px-3 py-1.5 text-left text-[0.8125rem] font-medium text-muted-foreground transition-[border-color,background-color,color,transform] duration-150 ease-out hover:border-primary/60 hover:bg-accent/40 hover:text-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
 
 /**
@@ -53,7 +35,7 @@ const SUGGESTION =
  * calls `onAdd`, which returns the error to show, if any. Read-only mode shows the chips,
  * or "Not set". The chips are the shared `.chip`, as in the profile page's `ChipsField`.
  */
-function ChipPicker({
+export function ChipPicker({
   label,
   help,
   placeholder,
@@ -75,7 +57,7 @@ function ChipPicker({
   help?: string;
   placeholder: string;
   /** What the dropdown lists. */
-  source: () => readonly Option[];
+  source: OptionSource;
   /** The options the list has already. */
   chosen: string[];
   /** What to say when no option matches, for a box that takes nothing else. */
@@ -92,11 +74,8 @@ function ChipPicker({
   onRemove: (key: string) => void;
   /** More buttons beside "Add". */
   extra?: React.ReactNode;
-  /**
-   * Shown under the input while editing; announced when it changes. A button in it that goes away
-   * once used calls `keepFocus`.
-   */
-  below?: (keepFocus: (e: React.MouseEvent) => void) => React.ReactNode;
+  /** Shown under the input while editing; announced when it changes. */
+  below?: React.ReactNode;
 }) {
   const id = React.useId();
   const labelId = `${id}-label`;
@@ -127,12 +106,6 @@ function ChipPicker({
     inputRef.current?.focus();
   }
 
-  // A key press on a button is a click with no `detail`. A tap leaves the focus alone: moving it to
-  // the input would open the on-screen keyboard.
-  function keepFocus(e: React.MouseEvent) {
-    if (e.detail === 0) inputRef.current?.focus();
-  }
-
   const describedBy = [help ? helpId : null, note ? noteId : null, error ? errorId : null]
     .filter(Boolean)
     .join(" ");
@@ -161,7 +134,7 @@ function ChipPicker({
               {chip.detail && (
                 <span className="font-normal text-muted-foreground">· {chip.detail}</span>
               )}
-              {editing && !chip.fixed && (
+              {editing && (
                 <button
                   type="button"
                   onClick={() => remove(chip.key)}
@@ -219,138 +192,9 @@ function ChipPicker({
             </p>
           )}
           {/* Always mounted when the field has one, so a screen reader hears what appears. */}
-          {below && <div aria-live="polite">{below(keepFocus)}</div>}
+          {below !== undefined && <div aria-live="polite">{below}</div>}
         </>
       )}
-    </div>
-  );
-}
-
-/**
- * Where the user can already work without a visa sponsor: ISO codes, with an EU/EEA shortcut. The
- * chips are the user's own list (`value`) and what the visa status gives: together, what the fit
- * check goes by. A country only the visa status gives can't be removed here, and a note says where
- * it comes from. The rest is only offered: the home country
- * while nothing says whether they can work there (`homeOffer`), and the other members of a listed
- * country's free-movement area, which only its citizens get (`areaOffers`).
- */
-export function WorkCountriesField({
-  value,
-  sources,
-  onChange,
-  text,
-  onText,
-  editing,
-  problem,
-}: HostProps & {
-  value: string[];
-  sources: WorkCountrySources;
-  onChange: (codes: string[]) => void;
-}) {
-  const shown = withCodes(value, sources.visa);
-  const chips = workCountryChips(shown);
-  const visaOnly = onlyFromVisa(value, sources);
-  const wholeEea = chips.some((chip) => chip.key === "EEA");
-  // The areas offered while editing: taking one of Ireland's two offers keeps the other.
-  const [kept, setKept] = React.useState<string[]>([]);
-  const offers = areaOffers(shown, kept);
-  const nextKept = keptAreas(shown, kept).join("\n");
-  const home = homeOffer(shown, sources.home);
-
-  React.useEffect(() => {
-    const next = editing && nextKept !== "" ? nextKept.split("\n") : [];
-    setKept((before) => (before.join("\n") === next.join("\n") ? before : next));
-  }, [editing, nextKept]);
-
-  return (
-    <ChipPicker
-      label="Where can you already work without a visa sponsor?"
-      help="Every country you can work in without a sponsor: where you're a citizen or permanent resident, the countries your citizenship also covers (an EU passport covers the EU/EEA and Switzerland), and any work permit not tied to one employer."
-      placeholder="Add a country"
-      source={workCountryList}
-      only="No country matches"
-      chosen={[...shown.map((code) => countryName(code)), ...(wholeEea ? [EEA_SHORTCUT] : [])]}
-      chips={chips.map((chip) => ({
-        key: chip.key,
-        label: chip.label,
-        fixed: chip.codes.every((code) => visaOnly.includes(code)),
-      }))}
-      note={visaNote(value, sources)}
-      editing={editing}
-      text={text}
-      onText={onText}
-      problem={problem?.box === "countries" ? problem.error : null}
-      onAdd={(input) => {
-        const result = addCountry(value, input);
-        if (result.codes !== value) onChange(result.codes);
-        return result.error;
-      }}
-      onRemove={(key) => {
-        const chip = chips.find((candidate) => candidate.key === key);
-        if (chip) onChange(removeChip(value, chip));
-      }}
-      extra={
-        <button
-          type="button"
-          onClick={() => onChange(addAllEea(value))}
-          disabled={wholeEea}
-          className={SUGGESTION}
-        >
-          {EEA_SHORTCUT_LABEL}
-        </button>
-      }
-      below={(keepFocus) => {
-        const add = (codes: string[]) => (e: React.MouseEvent) => {
-          onChange(withCodes(value, codes));
-          keepFocus(e);
-        };
-        return (
-          <>
-            {home && (
-              <SuggestedCountries
-                text={home.question}
-                buttons={home.countries.map(({ code, label }) => ({
-                  key: code,
-                  label,
-                  onClick: add([code]),
-                }))}
-              />
-            )}
-            {offers.length > 0 && (
-              <SuggestedCountries
-                text="Citizens can also work in these countries."
-                buttons={offers.map(({ key, label, codes }) => ({
-                  key,
-                  label,
-                  onClick: add(codes),
-                }))}
-              />
-            )}
-          </>
-        );
-      }}
-    />
-  );
-}
-
-/** A line of text and a button for each thing it suggests adding. */
-function SuggestedCountries({
-  text,
-  buttons,
-}: {
-  text: string;
-  buttons: Array<{ key: string; label: string; onClick: (e: React.MouseEvent) => void }>;
-}) {
-  return (
-    <div className="space-y-2 [&+&]:mt-3">
-      <p className="text-xs leading-relaxed text-muted-foreground">{text}</p>
-      <div className="flex flex-wrap gap-2">
-        {buttons.map((button) => (
-          <button key={button.key} type="button" onClick={button.onClick} className={SUGGESTION}>
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {button.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

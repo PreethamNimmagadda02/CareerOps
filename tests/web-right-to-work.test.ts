@@ -16,6 +16,7 @@ import {
   removeCountries,
   setAnswer,
   tickCountries,
+  tickTyped,
   type Where,
 } from "../web/lib/right-to-work.ts";
 
@@ -156,6 +157,23 @@ describe("changing an answer", () => {
     // One that is there already stays as it was answered.
     const no = answers({ no: ["CA"] });
     expect(addCountryRow(no, "Canada").answers).toMatchObject({ yes: [], no: ["CA"] });
+  });
+});
+
+describe("a country typed in a region's box", () => {
+  it("is ticked when the region has it, and refused when it doesn't", () => {
+    const dach = ["AT", "CH", "DE"];
+    expect(tickTyped(NONE, dach, " austria ")).toEqual({
+      answers: answers({ yes: ["AT"] }),
+      error: null,
+    });
+    expect(tickTyped(NONE, dach, "EU").answers.yes.sort()).toEqual(dach);
+    expect(tickTyped(NONE, dach, "Canada")).toEqual({
+      answers: NONE,
+      error: "Canada isn't in this list.",
+    });
+    expect(tickTyped(NONE, dach, "Narnia").error).toMatch(/^We don't know that country/);
+    expect(tickTyped(NONE, dach, " ")).toEqual({ answers: NONE, error: null });
   });
 });
 

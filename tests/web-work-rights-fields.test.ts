@@ -29,7 +29,10 @@ vi.mock("@/lib/work-save", () => import("../web/lib/work-save.ts"));
 vi.mock("@/lib/scan-telemetry", () => import("../web/lib/scan-telemetry.ts"));
 vi.mock("@/components/saving-fieldset", () => import("../web/components/saving-fieldset.tsx"));
 vi.mock("@/components/salary-fields", () => import("../web/components/salary-fields.tsx"));
-vi.mock("@/components/work-setup-field", () => import("../web/components/work-setup-field.tsx"));
+vi.mock(
+  "@/components/where-you-work-fields",
+  () => import("../web/components/where-you-work-fields.tsx"),
+);
 vi.mock(
   "@/components/work-rights-fields",
   () => import("../web/components/work-rights-fields.tsx"),
@@ -75,37 +78,30 @@ vi.mock("@/components/launch-pad", () => ({ RunProgress: () => null }));
 vi.mock("@/components/pipeline-provider", () => ({ usePipeline: () => ({}) }));
 
 import { locationMatch } from "../src/lib/matching.js";
-import type { Profile } from "../src/lib/profile-store.js";
 import { OnboardingFlow, WorkPrefsCard } from "../web/components/onboarding/onboarding-flow.tsx";
-import { WorkCountriesField, WorkLanguagesField } from "../web/components/work-rights-fields.tsx";
+import { WorkLanguagesField } from "../web/components/work-rights-fields.tsx";
 import { WorkSetupField } from "../web/components/work-setup-field.tsx";
 import { SavingFieldset } from "../web/components/saving-fieldset.tsx";
+import { WhereYouWorkFields } from "../web/components/where-you-work-fields.tsx";
 import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
-import { savedWorkCountries, workCountrySources } from "../web/lib/work-rights-options.ts";
+import { openWhere } from "../web/lib/work-save.ts";
 
 afterAll(() => {
   delete (globalThis as { React?: unknown }).React;
 });
 
-/** The countries field as either form shows it for a profile with this location. */
-function countriesField(
-  location: Partial<Profile["location"]>,
-  editing = true,
-  typed: { text?: string; problem?: { box: string; error: string } } = {},
-): string {
-  const profile = { location } as unknown as Profile;
-  return readable(
-    createElement(WorkCountriesField, {
-      value: savedWorkCountries(profile),
-      sources: workCountrySources(profile),
+/** The languages box, as both forms show it. */
+const languagesField = (props: object = {}): string =>
+  readable(
+    createElement(WorkLanguagesField, {
+      value: [],
       onChange: () => {},
       text: "",
       onText: () => {},
-      editing,
-      ...typed,
+      editing: true,
+      ...props,
     }),
   );
-}
 
 /** An element's HTML, without the lists of options and the icons. */
 function readable(element: unknown): string {
@@ -120,66 +116,9 @@ const text = (html: string) =>
     .replace(/&#x27;/g, "'")
     .replace(/\s+/g, " ");
 
-describe("WorkCountriesField", () => {
-  it("offers a home country, and doesn't show it as chosen", () => {
-    const html = countriesField({ country: "Nigeria", visa_status: "" });
-    expect(html).not.toContain("<li");
-    expect(text(html)).toContain("Can you work in Nigeria without a sponsor?");
-    expect(html).toMatch(/<button[^>]*>\s*Add Nigeria<\/button>/);
-    // An EU home gets the rest of the EU/EEA offered only once it is added.
-    expect(text(countriesField({ country: "Germany" }))).not.toContain("Also add");
-    expect(text(countriesField({ work_countries: ["DE"] }))).toContain("Also add");
-  });
-
-  it("offers nothing while the profile isn't being edited", () => {
-    const html = countriesField({ country: "Nigeria" }, false);
-    expect(text(html)).toContain("Not set");
-    expect(html).not.toContain("<button");
-  });
-
-  it.each([true, false])("says which countries the visa status gives (editing: %s)", (editing) => {
-    const html = countriesField(
-      { country: "India", visa_status: "Indian citizen", work_countries: ["CA"] },
-      editing,
-    );
-    expect(html.match(/<li/g)).toHaveLength(2);
-    expect(text(html)).toContain(
-      'From your visa status, "Indian citizen": India. Change that to change it.',
-    );
-    // Taking India off here would change nothing, so there is no button for it.
-    expect(html).not.toContain('aria-label="Remove India"');
-    expect(html.includes('aria-label="Remove Canada"')).toBe(editing);
-  });
-
-  it("lets go of a country the user listed too, and doesn't credit the visa status", () => {
-    const html = countriesField({
-      country: "United States",
-      visa_status: "Authorized to work in the US (EAD)",
-      work_countries: ["IN", "US"],
-    });
-    expect(html).toContain('aria-label="Remove United States"');
-    expect(html).not.toContain("From your visa status");
-  });
-
-  it("ties the note to the box", () => {
-    const html = countriesField({ visa_status: "Indian citizen" });
-    const id = /<p id="([^"]+)"[^>]*>From your visa status/.exec(html)?.[1];
-    expect(id).toBeDefined();
-    expect(/<input[^>]*aria-describedby="([^"]+)"/.exec(html)?.[1]?.split(" ")).toContain(id);
-  });
-});
-
 describe("the boxes' dropdowns", () => {
   it("are comboboxes of our own, closed until used, with no browser list", () => {
-    const html = renderToStaticMarkup(
-      createElement(WorkLanguagesField, {
-        value: [],
-        onChange: () => {},
-        text: "",
-        onText: () => {},
-        editing: true,
-      }),
-    );
+    const html = languagesField();
     const input = /<input[^>]*>/.exec(html)?.[0] ?? "";
     expect(input).toContain('role="combobox"');
     expect(input).toContain('aria-expanded="false"');
@@ -194,14 +133,14 @@ describe("the boxes' dropdowns", () => {
 });
 
 describe("a save the boxes refuse", () => {
-  const problem = { box: "countries", error: "We don't know that country." };
+  const problem = { box: "languages", error: "We don't know that language." };
 
   it("keeps the text, and ties the error to its box", () => {
-    const html = countriesField({ country: "Nigeria" }, true, { text: "Narnia", problem });
+    const html = languagesField({ text: "Klingon", problem });
     const input = /<input[^>]*>/.exec(html)?.[0] ?? "";
-    expect(input).toContain('value="Narnia"');
+    expect(input).toContain('value="Klingon"');
     expect(input).toContain('aria-invalid="true"');
-    const id = /<p id="([^"]+)" role="alert"[^>]*>We don&#x27;t know that country\./.exec(
+    const id = /<p id="([^"]+)" role="alert"[^>]*>We don&#x27;t know that language\./.exec(
       html,
     )?.[1];
     expect(id).toBeDefined();
@@ -209,8 +148,8 @@ describe("a save the boxes refuse", () => {
   });
 
   it("shows no error that is about another box", () => {
-    const other = { ...problem, box: "languages" };
-    expect(countriesField({}, true, { problem: other })).toBe(countriesField({}));
+    const other = { ...problem, box: "countries" };
+    expect(languagesField({ problem: other })).toBe(languagesField());
   });
 });
 
@@ -269,19 +208,23 @@ describe("the onboarding card", () => {
   const card = (profile: object) =>
     readable(createElement(WorkPrefsCard, { extracted: { profile }, onSave: async () => {} }));
 
-  it("starts with no countries for someone who only gave a home country", () => {
+  it("asks about the home country, with nothing answered for someone who said nothing", () => {
     const html = card({ location: { country: "Nigeria", visa_status: "" } });
-    expect(html).not.toContain("<li");
-    expect(html).toMatch(/<button[^>]*>\s*Add Nigeria<\/button>/);
+    expect(html.match(/type="radio"/g)).toHaveLength(2);
+    expect(html).not.toMatch(/type="radio"[^>]*checked=""/);
+    expect(text(html)).toContain("Nigeria");
   });
 
-  it("shows the countries a visa status from the résumé gives, and says where they are from", () => {
-    const html = card({ location: { country: "Nigeria", visa_status: "German citizen" } });
-    expect(html.match(/<li/g)).toHaveLength(1);
-    expect(text(html)).toContain(
-      'From your visa status, "German citizen". Change that to change these.',
-    );
-    expect(html).not.toContain("Add Nigeria");
+  it("opens with what the résumé gave: the places to move to, and the visa status", () => {
+    const html = card({
+      location: { country: "India", visa_status: "Indian citizen" },
+      compensation: { location_flexibility: "Remote only; Open to relocating to Berlin" },
+    });
+    expect(html).toContain('aria-label="Remove Berlin"');
+    expect(html.match(/type="checkbox"[^>]*checked=""/g)).toHaveLength(1);
+    // India yes, Germany no.
+    expect(html.match(/type="radio"[^>]*checked=""/g)).toHaveLength(2);
+    expect(html).toMatch(/<textarea[^>]*>Indian citizen<\/textarea>/);
   });
 
   it("holds every field in the part that locks during a save, and Save outside it", () => {
@@ -290,8 +233,8 @@ describe("the onboarding card", () => {
     const start = html.indexOf("<fieldset");
     const end = html.lastIndexOf("</fieldset>");
     const [before, fields, after] = [html.slice(0, start), html.slice(start, end), html.slice(end)];
-    expect(fields.match(/<input|<select/g)).toHaveLength(11);
-    expect(before + after).not.toMatch(/<input|<select/);
+    expect(fields.match(/<input|<select|<textarea/g)).toHaveLength(14);
+    expect(before + after).not.toMatch(/<input|<select|<textarea/);
     expect(text(after)).toContain("Save preferences");
   });
 
@@ -321,12 +264,6 @@ describe("the onboarding card", () => {
       }
     }
   });
-
-  it("shows the list the user saved", () => {
-    const html = card({ location: { country: "Nigeria", work_countries: ["CA"] } });
-    expect(html).toContain('aria-label="Remove Canada"');
-    expect(html).toMatch(/<button[^>]*>\s*Add Nigeria<\/button>/);
-  });
 });
 
 describe("SavingFieldset", () => {
@@ -341,19 +278,14 @@ describe("SavingFieldset", () => {
   });
 });
 
-describe("the two fields' small print", () => {
-  const html = [
-    countriesField({ country: "Germany", work_countries: ["DE"] }),
-    readable(
-      createElement(WorkLanguagesField, {
-        value: [],
-        onChange: () => {},
-        text: "",
-        onText: () => {},
-        editing: true,
-      }),
-    ),
-  ].join("");
+describe("the fields' small print", () => {
+  const html = readable(
+    createElement(WhereYouWorkFields, {
+      value: openWhere({ matching: { preferred_locations: ["europe"] } }),
+      onChange: () => {},
+      editing: true,
+    }),
+  );
 
   it("uses the full-strength muted colour", () => {
     // The input's placeholder is an example, not a hint.
@@ -371,12 +303,11 @@ describe("the two fields' small print", () => {
   });
 
   it("has no button with a fixed height, so wrapped text stays inside its box", () => {
-    const labels = [/All EU\/EEA/, /Also add the other/];
-    for (const label of labels) {
-      const button = (html.match(/<button[^>]*>.*?<\/button>/gs) ?? []).find((b) => label.test(b));
-      expect(button, String(label)).toMatch(/\bmin-h-8\b/);
-      expect(button, String(label)).not.toMatch(/[" ]h-\d/);
-    }
+    const button = (html.match(/<button[^>]*>.*?<\/button>/gs) ?? []).find((b) =>
+      b.includes("All EU/EEA"),
+    );
+    expect(button).toMatch(/\bmin-h-8\b/);
+    expect(button).not.toMatch(/[" ]h-\d/);
   });
 });
 

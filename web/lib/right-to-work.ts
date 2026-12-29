@@ -9,7 +9,7 @@ import { countryName } from "../../src/lib/geo/countries";
 import { nameKey } from "../../src/lib/geo/fold";
 import { REGIONS } from "../../src/lib/geo/regions";
 import { pickedPlaces } from "../../src/lib/picked-places";
-import type { Profile } from "../../src/lib/profile-store";
+import type { LocationPrefs, MatchingPrefs, Profile } from "../../src/lib/profile-store";
 import {
   askedCountries,
   cleanCountryCodes,
@@ -76,9 +76,12 @@ const without = (codes: readonly string[], gone: readonly string[]): string[] =>
  * so that saving them changes nothing. A visa needed in a whole region ("Need a visa to work in
  * Europe") gives no answers: it would fill the form with rows.
  */
-export function openAnswers(profile: Profile | null): Answers {
+export function openAnswers(
+  profile: { location?: Partial<LocationPrefs>; matching?: Partial<MatchingPrefs> } | null,
+): Answers {
   if (!profile) return NO_ANSWERS;
-  const rights = workRights(profile);
+  // It reads these two parts, and takes any field of them as missing.
+  const rights = workRights(profile as Profile);
   const yes = rights.countries;
   if (Array.isArray(profile.location?.sponsor_countries)) {
     return {
@@ -191,6 +194,22 @@ export function addCountryRow(
   return codes.length > 1
     ? { answers: tickCountries(answers, codes, true), error }
     : { answers: { ...answers, added: withCodes(answers.added, codes) }, error };
+}
+
+/** The country typed in a region's box, ticked. `members` are the ones that box can tick. */
+export function tickTyped(
+  answers: Answers,
+  members: readonly string[],
+  input: string,
+): { answers: Answers; error: string | null } {
+  const { codes, error } = addCountry([], input);
+  const inside = codes.filter((code) => members.includes(code));
+  if (inside.length > 0) return { answers: tickCountries(answers, inside, true), error: null };
+  const [other] = codes;
+  return {
+    answers,
+    error: other === undefined ? error : `${countryName(other)} isn't in this list.`,
+  };
 }
 
 export function removeCountries(answers: Answers, codes: readonly string[]): Answers {

@@ -1,30 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import type { Profile } from "../src/lib/profile-store.js";
-import { workRights } from "../src/lib/work-rights.js";
-import { salaryDraft, type SalaryDraft } from "../web/lib/salary.ts";
 import { deriveMatchingDefaults } from "../web/lib/matching-defaults.ts";
+import { setAnswer, tickCountries } from "../web/lib/right-to-work.ts";
+import { salaryDraft, type SalaryDraft } from "../web/lib/salary.ts";
 import {
   matchingAfterEdit,
   onboardingWorkSave,
-  profileWorkSave,
+  openWhere,
   type OnboardingWorkDraft,
+  profileWorkSave,
   type ProfileWorkDraft,
   type StoredWork,
+  type WhereDraft,
+  withSearch,
 } from "../web/lib/work-save.ts";
-import {
-  type FieldEdit,
-  savedWorkCountries,
-  withCodes,
-  workCountrySources,
-} from "../web/lib/work-rights-options.ts";
 
 const STORED = {
   candidate: { full_name: "A", languages: [{ name: "English" }] },
   compensation: {
     target_range: "€70k",
     currency: "",
-    location_flexibility: "Remote; Open to relocating to Berlin",
+    location_flexibility: "Can travel; Open to relocating to Berlin",
   },
   location: {
     country: "Germany",
@@ -47,26 +43,26 @@ const salary = (edits: Partial<SalaryDraft> | null, stored: StoredWork = STORED)
 });
 const untouched = { value: [], changed: false, text: "" };
 
+/** The questions about where they'll work as they open, with `edits` on top. */
+const where = (edits: Partial<WhereDraft> = {}, stored: StoredWork = STORED): WhereDraft => ({
+  ...openWhere(stored),
+  ...edits,
+});
+
 /** What the profile page holds when Job preferences opens for editing, with `edits` on top. */
 const page = (edits: Partial<ProfileWorkDraft> = {}): ProfileWorkDraft => ({
   salary: salary(null),
-  flexibility: STORED.compensation.location_flexibility,
   timezone: STORED.location.timezone,
-  country: STORED.location.country,
-  visaStatus: STORED.location.visa_status,
-  countries: untouched,
   languages: untouched,
+  where: where(),
   ...edits,
 });
 
 /** What the onboarding card holds when it opens, with `edits` on top. */
 const card = (edits: Partial<OnboardingWorkDraft> = {}): OnboardingWorkDraft => ({
   salary: salary(null),
-  relocate: "Berlin",
-  setups: ["remote", "hybrid", "on_site"],
-  visaStatus: STORED.location.visa_status,
-  countries: untouched,
   languages: untouched,
+  where: where(),
   ...edits,
 });
 
@@ -133,91 +129,252 @@ describe.each(Object.entries(FORMS))("what %s saves", (_form, send) => {
 });
 
 describe("text left in a box", () => {
-  type Lists = Partial<Pick<OnboardingWorkDraft, "countries" | "languages" | "visaStatus">>;
-  const forms = {
-    "the profile page": (lists: Lists, amounts: Partial<SalaryDraft> | null = null) =>
-      profileWorkSave(STORED, page({ salary: salary(amounts), ...lists })),
-    "the onboarding card": (lists: Lists, amounts: Partial<SalaryDraft> | null = null) =>
-      onboardingWorkSave(STORED, card({ salary: salary(amounts), ...lists }), "Asia/Tokyo"),
+  type Edits = {
+    where?: Partial<WhereDraft>;
+    languages?: ProfileWorkDraft["languages"];
+    salary?: Partial<SalaryDraft>;
   };
-  const DE = { value: ["DE"], changed: false };
+  const both = (edits: Edits) => ({
+    salary: salary(edits.salary ?? null),
+    languages: edits.languages ?? untouched,
+    where: where(edits.where),
+  });
+  const forms = {
+    "the profile page": (edits: Edits) => profileWorkSave(STORED, page(both(edits))),
+    "the onboarding card": (edits: Edits) =>
+      onboardingWorkSave(STORED, card(both(edits)), "Asia/Tokyo"),
+  };
   const ENGLISH = { value: [{ name: "English" }], changed: false };
 
   describe.each(Object.entries(forms))("%s", (_form, send) => {
-    const sent = (lists: Lists) => {
-      const saved = send(lists);
+    const sent = (edits: Edits) => {
+      const saved = send(edits);
       if (!saved.ok) throw new Error(saved.error);
       return saved.profile;
     };
 
-    it("adds a country or a language that was typed but not added", () => {
-      const profile = sent({
-        countries: { ...DE, text: " canada " },
-        languages: { ...ENGLISH, text: "French, German" },
-      });
-      expect(profile.location.work_countries).toEqual(["DE", "CA"]);
+    it("adds a language that was typed but not added", () => {
+      const profile = sent({ languages: { ...ENGLISH, text: "French, German" } });
       expect(profile.candidate?.languages).toEqual([
         { name: "English" },
         { name: "French" },
         { name: "German" },
       ]);
+      expect(sent({ languages: { ...ENGLISH, text: " " } })).not.toHaveProperty("candidate");
     });
 
-    it("sends no list for text that adds nothing", () => {
-      const nothing = {
-        countries: { ...DE, text: "Germany" },
-        languages: { ...ENGLISH, text: " " },
-      };
-      expect(sent(nothing).location).toEqual(STORED.location);
-      expect(sent(nothing)).not.toHaveProperty("candidate");
+    it("adds the EU typed in Another country, though nothing else was edited", () => {
+      const { location } = sent({ where: { answerText: " EU " } });
+      expect(location.work_countries).toHaveLength(31);
+      expect(location.sponsor_countries).toEqual([]);
     });
 
-    it("stores a country the user names though the visa status gives it too", () => {
-      const both = sent({ visaStatus: "Indian citizen", countries: { ...DE, text: "India" } });
-      expect(both.location.work_countries).toEqual(["DE", "IN"]);
-    });
-
-    it("saves nothing when the text names no country or language, and says which box", () => {
-      expect(send({ countries: { ...DE, changed: true, text: "Narnia" } })).toEqual({
+    it("ticks a country typed in a region's box, and says which box can't be read", () => {
+      const europe = { places: { value: ["bonn", "europe"], text: "" } };
+      const none = { yes: ["DE"], no: [], added: [] };
+      const typed = (text: string) => ({
+        where: { ...europe, answers: none, regionText: { europe: text, asia: "Narnia" } },
+      });
+      expect(sent(typed("France")).location.work_countries).toEqual(["DE", "FR"]);
+      expect(send(typed("Canada"))).toEqual({
         ok: false,
         box: "countries",
-        error: "We don't know that country. Pick one from the list.",
+        region: "europe",
+        error: "Canada isn't in this list.",
       });
-      expect(send({ languages: { ...ENGLISH, text: "French, Klingon" } })).toEqual({
+    });
+
+    it("asks for the answer of a country typed or added without one", () => {
+      const error = "Answer Yes or No for Canada, or remove it.";
+      const stopped = { ok: false, box: "countries", error };
+      expect(send({ where: { answerText: "Canada" } })).toEqual(stopped);
+      const added = { ...where().answers, added: ["CA"] };
+      expect(send({ where: { answers: added, changed: true } })).toEqual(stopped);
+      // One the form asks about by itself may stay blank.
+      const berlin = { places: { value: ["bonn"], text: "" }, answerText: "Germany" };
+      expect(send({ where: berlin })).toMatchObject({ ok: true });
+    });
+
+    it("saves nothing when a box can't be saved, and says which", () => {
+      const stops = (edits: Edits, box: string, error: string) =>
+        expect(send(edits)).toEqual({ ok: false, box, error });
+      stops({ where: { setups: [] } }, "setups", "Pick at least one.");
+      stops(
+        { where: { places: { value: [], text: "94107" } } },
+        "locations",
+        "Enter a city or country.",
+      );
+      stops(
+        { where: { answerText: "Narnia" } },
+        "countries",
+        "We don't know that country. Pick one from the list.",
+      );
+      stops(
+        { languages: { ...ENGLISH, text: "French, Klingon" } },
+        "languages",
+        "We don't know Klingon. Try its English name.",
+      );
+    });
+
+    it("takes a note of 1,000 characters, and no more", () => {
+      const note = "é".repeat(1000);
+      expect(sent({ where: { note, changed: true } }).compensation.location_flexibility).toBe(note);
+      expect(send({ where: { note: `${note}!`, changed: true } })).toEqual({
         ok: false,
-        box: "languages",
-        error: "We don't know Klingon. Try its English name.",
+        box: "note",
+        error: "Keep this under 1,000 characters.",
+      });
+    });
+
+    it("names the first problem down the page", () => {
+      const wrong: Partial<WhereDraft>[] = [
+        { setups: [] },
+        { places: { value: [], text: "94107" } },
+        { answerText: "Narnia" },
+        { note: "x".repeat(1001), changed: true },
+      ];
+      const boxes = ["setups", "locations", "countries", "note", "languages", "from"];
+      const rest = { languages: { ...ENGLISH, text: "Klingon" }, salary: { from: "lots" } };
+      boxes.forEach((box, at) => {
+        const left = Object.assign({}, ...wrong.slice(at)) as Partial<WhereDraft>;
+        const { languages, ...pay } = rest;
+        const edits = at < 5 ? { where: left, languages, ...pay } : pay;
+        expect(send(edits)).toMatchObject({ ok: false, box });
+      });
+    });
+  });
+});
+
+describe("the questions about where they'll work, saved", () => {
+  const sent = (edits: Partial<WhereDraft>, stored: StoredWork = STORED) => {
+    const saved = profileWorkSave(stored, page({ where: where(edits, stored) }));
+    if (!saved.ok) throw new Error(saved.error);
+    return saved.profile;
+  };
+
+  it("open with what is stored", () => {
+    expect(openWhere(STORED)).toEqual({
+      setups: ["remote", "hybrid", "on_site"],
+      country: "Germany",
+      places: { value: ["bonn"], text: "" },
+      // A German citizen's 31 countries.
+      answers: { yes: expect.arrayContaining(["DE", "FR", "CH"]), no: [], added: [] },
+      answerText: "",
+      regionText: {},
+      note: "Can travel · Citizen",
+      changed: false,
+    });
+    expect(openWhere(null)).toEqual({
+      setups: ["remote", "hybrid", "on_site"],
+      country: "",
+      places: { value: [], text: "" },
+      answers: { yes: [], no: [], added: [] },
+      answerText: "",
+      regionText: {},
+      note: "",
+      changed: false,
+    });
+  });
+
+  it("write every answer and the note together, and clear the fields these replace", () => {
+    const stored = { ...STORED, location: { ...STORED.location, onsite_availability: "Tuesdays" } };
+    const opened = where({}, stored);
+    const answers = setAnswer(opened.answers, "US", "no");
+    const { location, compensation } = sent({ answers, changed: true }, stored);
+    expect(location).toEqual({
+      ...STORED.location,
+      visa_status: "",
+      onsite_availability: "",
+      work_countries: expect.arrayContaining(opened.answers.yes),
+      sponsor_countries: ["US"],
+    });
+    expect(compensation.location_flexibility).toBe("Can travel · Citizen · Tuesdays");
+    // Opened again, it is the same.
+    const again = openWhere({ ...stored, location, compensation });
+    expect(again.note).toBe(opened.note);
+    expect([...again.answers.yes].sort()).toEqual([...opened.answers.yes].sort());
+  });
+
+  it("save the home country with the answer to it", () => {
+    const answers = { yes: ["FR"], no: [], added: [] };
+    const { location } = sent({ country: "France", answers, changed: true });
+    expect(location).toMatchObject({ country: "France", work_countries: ["FR"] });
+  });
+
+  it("answer for a place still in its box", () => {
+    const places = { value: ["bonn"], text: "Paris" };
+    const answers = { yes: ["DE"], no: ["FR"], added: [] };
+    expect(sent({ places, answers, changed: true }).location.sponsor_countries).toEqual(["FR"]);
+    // Typed and nothing else: the US has no answer yet, so it is in neither list.
+    const { location } = sent({ places: { value: ["bonn"], text: "New York" } });
+    expect(location.sponsor_countries).toEqual([]);
+    expect(location.work_countries).not.toContain("US");
+  });
+
+  describe("with no row answered", () => {
+    const blank = {
+      ...STORED,
+      location: { ...STORED.location, visa_status: "Ask me", work_countries: [] },
+    };
+
+    it("keep the visa status deciding, and save the note", () => {
+      const { location, compensation } = sent(
+        { note: "Ask me · Can travel", changed: true },
+        blank,
+      );
+      expect(location).toEqual(blank.location);
+      expect(location).not.toHaveProperty("sponsor_countries");
+      expect(compensation.location_flexibility).toBe("Ask me · Can travel");
+    });
+
+    it("drop the visa status with its words, since only the note shows it", () => {
+      expect(sent({ note: "Can travel", changed: true }, blank).location.visa_status).toBe("");
+    });
+
+    it("save no answers for someone who took theirs away", () => {
+      const canada = { ...STORED.location, visa_status: "", work_countries: ["CA"] };
+      const stored = { ...STORED, location: { ...canada, country: "" }, matching: {} };
+      const none = { yes: [], no: [], added: [] };
+      expect(sent({ answers: none, changed: true }, stored).location).toMatchObject({
+        work_countries: [],
+        sponsor_countries: [],
       });
     });
   });
 
-  it("names the first problem down the page", () => {
-    const lists = {
-      countries: { ...DE, text: "Narnia" },
-      languages: { ...ENGLISH, text: "Klingon" },
+  it("leave no old words on work setups for the scorer once another is ticked", () => {
+    const only = {
+      ...STORED,
+      compensation: { ...STORED.compensation, location_flexibility: "Remote only; can travel" },
+      matching: { ...STORED.matching, work_setups: ["remote" as const] },
     };
-    // Both forms ask for the countries, then the languages, then the salary.
-    for (const send of Object.values(forms)) {
-      expect(send(lists, { from: "lots" })).toMatchObject({ box: "countries" });
-      expect(send({ languages: lists.languages }, { from: "lots" })).toMatchObject({
-        box: "languages",
-      });
-    }
+    expect(sent({}, only).compensation.location_flexibility).toBe("Remote only; can travel");
+    const { compensation, location } = sent({ setups: ["remote", "hybrid"] }, only);
+    expect(compensation.location_flexibility).toBe("can travel");
+    expect(location).toEqual(STORED.location);
+  });
+
+  it("move a visa status from where older profiles hold it", () => {
+    const { visa_status, ...location } = STORED.location;
+    const older = { ...STORED, location, matching: { ...STORED.matching, visa_status } };
+    expect(sent({}, older).location.visa_status).toBe("Citizen");
   });
 });
 
 describe("profileWorkSave", () => {
-  it("sends every field of the section, and the lists the user changed", () => {
+  it("sends every field of the section, and the languages when they changed", () => {
     const saved = profileWorkSave(
-      { ...STORED, location: { ...STORED.location, onsite_availability: "Hybrid" } },
+      STORED,
       page({
         salary: salary({ to: "80,000" }),
-        flexibility: "Remote · Hybrid",
         timezone: "Europe/Paris",
-        country: "France",
-        visaStatus: "EU citizen",
-        countries: { value: ["DE", "FR"], changed: true, text: "" },
         languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
+        where: where({
+          country: "France",
+          answers: { yes: ["FR"], no: ["DE"], added: [] },
+          note: "Trains only",
+          changed: true,
+        }),
       }),
     );
     expect(saved).toEqual({
@@ -226,7 +383,7 @@ describe("profileWorkSave", () => {
         compensation: {
           target_range: "",
           currency: "EUR",
-          location_flexibility: "Remote · Hybrid",
+          location_flexibility: "Trains only",
           min_amount: 70000,
           max_amount: 80000,
           currency_code: "EUR",
@@ -236,9 +393,10 @@ describe("profileWorkSave", () => {
           country: "France",
           city: "Bonn",
           timezone: "Europe/Paris",
-          visa_status: "EU citizen",
+          visa_status: "",
           onsite_availability: "",
-          work_countries: ["DE", "FR"],
+          work_countries: ["FR"],
+          sponsor_countries: ["DE"],
         },
         candidate: { full_name: "A", languages: [{ name: "German", level: "C1" }] },
       },
@@ -246,142 +404,65 @@ describe("profileWorkSave", () => {
   });
 
   it("saves a first profile", () => {
-    const saved = profileWorkSave({}, page({ salary: salary(null, {}) }));
+    const saved = profileWorkSave({}, page({ salary: salary(null, {}), where: where({}, {}) }));
     expect(saved).toMatchObject({
       ok: true,
-      profile: { compensation: { target_range: "" } },
+      profile: { compensation: { target_range: "", location_flexibility: "" } },
     });
   });
 });
 
 describe("onboardingWorkSave", () => {
-  it("changes only the relocation clause, and searches the new places", () => {
-    const saved = onboardingWorkSave(
-      STORED,
-      card({
-        relocate: "Paris; Lyon",
-        visaStatus: " EU citizen ",
-        countries: { value: ["DE", "FR"], changed: true, text: "" },
-        languages: { value: [{ name: "French" }], changed: true, text: "" },
-      }),
-      "Asia/Tokyo",
-    );
+  const sent = (stored: StoredWork, edits: Partial<OnboardingWorkDraft>) => {
+    const saved = onboardingWorkSave(stored, card(edits), "Asia/Tokyo");
     if (!saved.ok) throw new Error(saved.error);
-    const { compensation, location, candidate, matching } = saved.profile;
-    expect(compensation.location_flexibility).toContain("Remote");
-    expect(compensation.location_flexibility).toContain("Paris, Lyon");
-    expect(compensation.location_flexibility).not.toContain("Berlin");
-    expect(location).toEqual({
-      ...STORED.location,
-      visa_status: "EU citizen",
-      work_countries: ["DE", "FR"],
+    return saved.profile;
+  };
+
+  it("searches the places and setups picked, and keeps the rest of the job search", () => {
+    const { matching } = sent(STORED, {
+      where: where({
+        setups: ["hybrid"],
+        places: { value: ["bonn", "Paris"], text: " Lyon " },
+        changed: true,
+      }),
     });
-    expect(candidate).toEqual({ full_name: "A", languages: [{ name: "French" }] });
-    expect(matching).toMatchObject({
+    expect(matching).toEqual({
       role_nouns: ["engineer"],
-      work_setups: ["remote", "hybrid", "on_site"],
-    });
-    const places = matching?.preferred_locations?.join(" ").toLowerCase();
-    expect(places).toContain("paris");
-    expect(places).not.toContain("berlin");
-  });
-
-  it("saves nothing while no work setup is ticked", () => {
-    expect(onboardingWorkSave(STORED, card({ setups: [] }), "Asia/Tokyo")).toEqual({
-      ok: false,
-      box: "setups",
-      error: "Pick at least one.",
+      work_setups: ["hybrid"],
+      preferred_locations: ["bonn", "paris", "lyon"],
     });
   });
 
-  it("fills in the time zone only when none is stored, and sends no matching without any", () => {
-    const zone = (timezone: string) => {
-      const { matching: _matching, ...stored } = STORED;
-      const saved = onboardingWorkSave(
-        { ...stored, location: { ...STORED.location, timezone } },
-        card(),
-        "Asia/Tokyo",
-      );
-      if (!saved.ok) throw new Error(saved.error);
-      expect(saved.profile).not.toHaveProperty("matching");
-      return saved.profile.location.timezone;
-    };
+  it("keeps a place to move to, though its words just left the note", () => {
+    const résumé = {
+      target_roles: { primary: ["Backend Engineer"] },
+      location: { ...STORED.location, visa_status: "", work_countries: undefined },
+      compensation: {
+        ...STORED.compensation,
+        location_flexibility: "Remote only; Open to relocating to Berlin",
+      },
+    } satisfies StoredWork;
+    const opened = openWhere(withSearch(résumé));
+    expect(opened).toMatchObject({ setups: ["remote"], note: "" });
+    expect(opened.places.value).toContain("berlin");
+    const answers = tickCountries(opened.answers, ["DE"], true);
+    const profile = sent(résumé, { where: { ...opened, answers, changed: true } });
+    expect(profile.compensation.location_flexibility).toBe("");
+    expect(profile.location.work_countries).toEqual(["DE"]);
+    expect(profile.matching).toEqual(deriveMatchingDefaults(résumé));
+  });
+
+  it("drops the visa status older profiles hold in the job search", () => {
+    const older = { ...STORED, matching: { ...STORED.matching, visa_status: "Citizen" } };
+    expect(sent(older, { where: where({}, older) }).matching).not.toHaveProperty("visa_status");
+  });
+
+  it("fills in the time zone only when none is stored", () => {
+    const zone = (timezone: string) =>
+      sent({ ...STORED, location: { ...STORED.location, timezone } }, {}).location.timezone;
     expect(zone("Europe/Berlin")).toBe("Europe/Berlin");
     expect(zone(" ")).toBe("Asia/Tokyo");
-  });
-});
-
-describe("the countries shown as chosen", () => {
-  const nigeria = { country: "Nigeria", visa_status: "" };
-  const german = { country: "Nigeria", visa_status: "German citizen" };
-  const LOCATIONS = {
-    "nothing but a home country": nigeria,
-    "a citizenship": german,
-    "a citizenship and a list": { ...german, work_countries: ["CA"] },
-    "a list saved with what the visa status gives": { ...german, work_countries: ["DE", "CA"] },
-    "a list that says nothing of home": { ...nigeria, work_countries: ["CA"] },
-    "a visa tied to an employer": { country: "United States", visa_status: "H-1B" },
-  };
-  const VISA_EDITS = ["", "Indian citizen", "H-1B", "US citizen or green card"];
-  const LIST_EDITS: Record<string, (codes: string[]) => string[]> = {
-    "adds a country": (codes) => [...codes, "BR"],
-    "clears the list": () => [],
-  };
-  const saves = (
-    location: object,
-    visaStatus: string,
-    countries: FieldEdit<string[]> & { text?: string },
-  ) => {
-    const stored = { ...STORED, location: { ...STORED.location, work_countries: [], ...location } };
-    const draft = { visaStatus, countries: { ...countries, text: countries.text ?? "" } };
-    return [
-      profileWorkSave(stored, page({ ...draft, country: stored.location.country })),
-      onboardingWorkSave(stored, card(draft), "Asia/Tokyo"),
-    ].map((saved) => {
-      if (!saved.ok) throw new Error(saved.error);
-      return { ...stored, ...saved.profile } as unknown as Profile;
-    });
-  };
-
-  // What the field shows for a list being edited, beside the visa status and country as typed.
-  const shown = (codes: string[], location: object) =>
-    withCodes(codes, workCountrySources({ location } as unknown as Profile).visa);
-
-  it.each(Object.entries(LOCATIONS))("are the ones used after a save: %s", (_, location) => {
-    const list = savedWorkCountries({ location } as unknown as Profile);
-    for (const visa of [location.visa_status, ...VISA_EDITS]) {
-      const edits = [{ value: list, changed: false }];
-      for (const edit of Object.values(LIST_EDITS))
-        edits.push({ value: edit(list), changed: true });
-      for (const countries of edits) {
-        const onScreen = shown(countries.value, { ...location, visa_status: visa });
-        for (const saved of saves(location, visa, countries)) {
-          const { countries: used } = workRights(saved);
-          expect([...used].sort(), `${visa} / ${countries.value}`).toEqual([...onScreen].sort());
-        }
-      }
-    }
-  });
-
-  it("are the ones used after a save with a country still typed", () => {
-    const countries = { value: ["CA"], changed: false, text: "India" };
-    for (const saved of saves(german, "German citizen", countries)) {
-      const used = [...workRights(saved).countries].sort();
-      expect(used).toEqual([...shown(["CA", "IN"], german)].sort());
-    }
-  });
-
-  it("stays unknown for someone who only gave a home country", () => {
-    for (const saved of saves(nigeria, "", { value: [], changed: false })) {
-      expect(workRights(saved)).toEqual({ countries: [], known: false });
-    }
-  });
-
-  it("follows a changed visa status, though a country was added to the list before", () => {
-    // Saving the German citizen's countries into the list would have kept them for good.
-    const [saved] = saves(german, "German citizen", { value: ["CA"], changed: true });
-    const [later] = saves(saved.location, "Indian citizen", { value: ["CA"], changed: false });
-    expect([...workRights(later).countries].sort()).toEqual(["CA", "IN"]);
   });
 });
 
@@ -432,13 +513,14 @@ describe("the job preferences after an edit during setup", () => {
   });
 
   it("keeps places set by hand when the onboarding card is saved", () => {
+    const opened = openWhere(stored);
     const saved = onboardingWorkSave(
       stored,
-      card({ setups: ["hybrid", "on_site"], relocate: "Berlin" }),
+      card({ where: { ...opened, setups: ["hybrid", "on_site"] } }),
       "Europe/Berlin",
     );
     if (!saved.ok) throw new Error(saved.error);
-    expect(saved.profile.matching?.preferred_locations).toEqual(["germany", "osaka", "berlin"]);
+    expect(saved.profile.matching?.preferred_locations).toEqual(["germany", "osaka"]);
     expect(saved.profile.matching?.work_setups).toEqual(["hybrid", "on_site"]);
   });
 });
