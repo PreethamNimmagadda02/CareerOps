@@ -4,11 +4,17 @@
  * under Postgres `~*` (line breaks and non-breaking spaces between words).
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
 import { db } from "../../src/lib/db.js";
-import { refreshPostingTrust, setPostingJD, upsertPostings } from "../../src/lib/postings.js";
+import {
+  backfillGroupKeys,
+  refreshPostingTrust,
+  setPostingJD,
+  upsertPostings,
+} from "../../src/lib/postings.js";
 import type { Job } from "../../src/types.js";
 
 const RUN = randomUUID();
@@ -267,6 +273,34 @@ describe("listing trust (live Postgres)", () => {
     });
     expect(stored.postedAt).toEqual(postedAt);
     expect(await trustOf(seen.url)).toEqual({ level: "medium", reasons: ["Listed for 3 months"] });
+  });
+
+  it("a posting saved with its setup in the group key joins the unmarked ones again", async () => {
+    const company = companyFor("setup-marks");
+    const marked = (location: string, active: boolean) =>
+      db.posting.create({
+        data: {
+          url: `https://e2e.example/${randomUUID()}`,
+          company,
+          title: "Cook",
+          location,
+          source: "e2e",
+          active,
+          // As the version before wrote it.
+          groupKey: `${company}|cook|berlin ${location.includes("Hybrid") ? "hybrid" : "on site"}`,
+        },
+      });
+    const ids = [
+      await marked("Berlin (Hybrid)", false),
+      await marked("Berlin (On-site)", true),
+    ].map((row) => row.id);
+
+    const migration = "../../prisma/migrations/20261230000001_regroup_setup_marks/migration.sql";
+    await db.$executeRawUnsafe(readFileSync(new URL(migration, import.meta.url), "utf8"));
+    await backfillGroupKeys();
+
+    const rows = await db.posting.findMany({ where: { id: { in: ids } } });
+    expect(rows.map((row) => row.groupKey)).toEqual(Array(2).fill(`${company}|cook|berlin`));
   });
 
   it("a talent-pool title in another language is open-ended", async () => {

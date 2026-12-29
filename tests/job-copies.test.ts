@@ -229,6 +229,24 @@ describe("cards the user already has", () => {
     expect(plan([second, listed], [])).toEqual({ create: [], update: [], remove: [] });
   });
 
+  it("show each other place as its posting writes it now", () => {
+    const listed = row("blr", "Bengaluru", { others: [{ url: url("munich"), place: "Munich" }] });
+    const now = (location: string) =>
+      planCards({
+        tracked: [listed],
+        postings: [],
+        open: new Map([listed, posting("munich", location)].map((job) => [job.url, job])),
+        rank,
+        sameText: () => true,
+      }).update;
+    expect(now("Munich (Hybrid)")).toEqual([
+      { id: "blr", others: [{ url: url("munich"), place: "Munich (Hybrid)" }] },
+    ]);
+    expect(now("Munich")).toEqual([]);
+    // One that no longer says where it is keeps the place the card has.
+    expect(now("")).toEqual([]);
+  });
+
   it("don't offer again a place that is already listed", () => {
     const listed = row("blr", "Bengaluru", { others: [{ url: url("berlin"), place: "Berlin" }] });
     expect(plan([listed], [posting("berlin", "Berlin")])).toEqual({

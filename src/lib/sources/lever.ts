@@ -3,6 +3,7 @@ import { fetchJson } from "./http.js";
 import {
   arr,
   boardLocation,
+  boardSetup,
   describedJob,
   parsePublishDate,
   plainText,
@@ -61,7 +62,7 @@ export const lever: JobSource = {
         // A location that isn't text reads as empty: the posting is kept, its location unknown.
         location: boardLocation(
           [{ text: plainText(job.categories?.location), country: job.country }],
-          job.workplaceType === "remote",
+          boardSetup(job.workplaceType),
         ),
         source,
         postedAt: parsePublishDate(job.createdAt),

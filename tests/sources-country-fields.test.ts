@@ -66,11 +66,11 @@ describe("a country read from a field that holds names", () => {
   });
 
   it("leaves the location as it is when the name field says NA, and adds Namibia when the code field does", () => {
-    expect(boardLocation([{ text: "Remote", countryName: "NA" }], true)).toBe("Remote");
-    expect(boardLocation([{ text: "Springfield", countryName: "NA" }], false)).toBe("Springfield");
-    expect(boardLocation([{ text: "", countryName: "NA" }], true)).toBe("Remote");
-    expect(boardLocation([{ text: "Remote", country: "NA" }], true)).toBe("Remote, Namibia");
-    expect(boardLocation([{ text: "Remote", countryName: "Namibia" }], true)).toBe(
+    expect(boardLocation([{ text: "Remote", countryName: "NA" }], "remote")).toBe("Remote");
+    expect(boardLocation([{ text: "Springfield", countryName: "NA" }], null)).toBe("Springfield");
+    expect(boardLocation([{ text: "", countryName: "NA" }], "remote")).toBe("Remote");
+    expect(boardLocation([{ text: "Remote", country: "NA" }], "remote")).toBe("Remote, Namibia");
+    expect(boardLocation([{ text: "Remote", countryName: "Namibia" }], "remote")).toBe(
       "Remote, Namibia",
     );
   });

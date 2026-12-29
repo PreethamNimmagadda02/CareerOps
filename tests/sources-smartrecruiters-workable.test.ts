@@ -153,7 +153,7 @@ describe("reading a SmartRecruiters board", () => {
         company: "Delivery Hero",
         title: "Backend-Entwickler (m/w/d)",
         url: "https://jobs.smartrecruiters.com/DeliveryHero/744000012345678",
-        location: "Berlin",
+        location: "Berlin (Hybrid)",
         source: srApi,
         postedAt: new Date("2026-11-03T10:12:55.123Z"),
       },
@@ -281,6 +281,20 @@ describe("reading a SmartRecruiters board", () => {
       false,
       false,
     ]);
+  });
+
+  it.each([
+    [{ remote: true, hybrid: true }, "Berlin (Hybrid)"],
+    [{ remote: true, hybrid: false }, "Berlin (Remote)"],
+    [{ remote: false, hybrid: true }, "Berlin (Hybrid)"],
+    // Neither says on-site: the board leaves both off when nobody answered.
+    [{ remote: false, hybrid: false }, "Berlin"],
+  ])("reads SmartRecruiters' flags %j as %s", async (flags, location) => {
+    const content = [{ id: "1", name: "A", location: { city: "Berlin", country: "de", ...flags } }];
+    routeFetch({
+      [`${srApi}?limit=100&offset=0`]: { body: { offset: 0, limit: 100, totalFound: 1, content } },
+    });
+    expect((await scanCompany(srCompany)).jobs.map((j) => j.location)).toEqual([location]);
   });
 
   it("pages through a board 100 at a time", async () => {

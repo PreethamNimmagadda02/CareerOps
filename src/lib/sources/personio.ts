@@ -280,7 +280,7 @@ function toJob(position: PersonioPosition, key: string, company: string, source:
     // Personio gives no country and no remote flag, only the offices' names.
     location: boardLocation(
       position.offices.map((text) => ({ text })),
-      false,
+      null,
     ),
     source,
     postedAt: parsePublishDate(position.createdAt),

@@ -167,7 +167,7 @@ function toJob(item: unknown, siteUrl: string, company: string, source: string, 
     // Workday's list gives no country.
     location: boardLocation(
       [{ text: workdayLocation(str(posting.locationsText), path ?? "") }],
-      false,
+      null,
     ),
     source,
     postedAt: workdayPostedOn(posting.postedOn, now),
