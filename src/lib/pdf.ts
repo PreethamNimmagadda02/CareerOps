@@ -70,7 +70,12 @@ export async function generatePdf(
   const source = "html" in opts ? opts.html : await readFile(resolve(opts.inputPath), "utf-8");
   const html = rewriteFontUrls(source, fontsDir);
 
-  const browser = await chromium.launch({ headless: true });
+  // With font hinting on, Linux Chromium rounds each letter's width, and the PDF's text reads back
+  // with gaps in its words ("krish n an @ example.com"): bad for the software employers read it with.
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--font-render-hinting=none"],
+  });
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: "networkidle" });
