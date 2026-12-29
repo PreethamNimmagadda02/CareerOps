@@ -59,6 +59,17 @@ const profile: Profile = {
 
 beforeEach(() => vi.clearAllMocks());
 
+describe("profileToYaml for a profile filled in by hand", () => {
+  // The Job preferences form saves only `matching`: no `target_roles`.
+  it("gives the scoring AI the titles from Job preferences", () => {
+    const { target_roles: _none, ...byHand } = profile;
+    const matching = { include_titles: ["account executive"] } as Profile["matching"];
+    expect(profileToYaml({ ...byHand, matching } as Profile)).toContain(
+      '  primary:\n    - "account executive"',
+    );
+  });
+});
+
 describe("cvToMarkdown", () => {
   it("renders all sections with the candidate name heading", () => {
     const md = cvToMarkdown(cv, "Ada Lovelace");

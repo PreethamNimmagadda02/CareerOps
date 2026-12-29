@@ -13,7 +13,7 @@ import { getCV, type CV } from "./cv-store.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { countryName } from "./geo/countries.js";
 import { log } from "./logger.js";
-import { cleanLanguages } from "./profile-validation.js";
+import { cleanLanguages, wantedTitles } from "./profile-validation.js";
 import { oneLine } from "./text.js";
 import { profileSalary } from "./user-locale.js";
 import { cleanCountryCodes, workRights } from "./work-rights.js";
@@ -179,7 +179,7 @@ export function profileToYaml(profile: Profile): string {
 
   lines.push("target_roles:");
   lines.push("  primary:");
-  for (const r of profile.target_roles.primary) lines.push(`    - "${r}"`);
+  for (const r of wantedTitles(profile)) lines.push(`    - "${r}"`);
   lines.push("");
 
   lines.push("narrative:");

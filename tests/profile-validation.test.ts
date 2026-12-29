@@ -62,6 +62,20 @@ describe("validateCandidateReadiness", () => {
     expect(r.missing).toContain("Your CV details (not set up yet)");
   });
 
+  // The Job preferences form saves only `matching`, so a profile filled in by hand has no
+  // `target_roles` at all.
+  it("takes the job titles from Job preferences, with or without the résumé's own", () => {
+    const matching = { include_titles: ["account executive"] } as MatchingPrefs;
+    const byHand = makeProfile({ matching });
+    delete (byHand as Partial<Profile>).target_roles;
+    expect(validateCandidateReadiness(byHand, makeCV())).toEqual({ ok: true, missing: [] });
+
+    const noTitles = { ...byHand, matching: { ...matching, include_titles: [] } };
+    expect(validateCandidateReadiness(noTitles, makeCV()).missing).toEqual([
+      "At least one job title you want (Job preferences)",
+    ]);
+  });
+
   it("flags a missing full name", () => {
     const profile = makeProfile();
     profile.candidate.full_name = "";
