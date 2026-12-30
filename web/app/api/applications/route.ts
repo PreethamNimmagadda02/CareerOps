@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { touchLastActive } from "../../../../src/lib/alerts";
 import { timeZoneFromCookies } from "../../../../src/lib/dates";
@@ -16,6 +16,7 @@ import { compressedJson } from "@/lib/json-response";
 import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
 import { requireUserId } from "@/lib/session";
 import { STATUS_OPTIONS } from "@/lib/status";
+import { wakeWorker } from "@/lib/wake-worker";
 import { AppStatus } from "@prisma/client";
 
 /**
@@ -69,6 +70,7 @@ export async function GET(request: Request) {
     );
     // The list asks for new scores by itself: that is no visit.
     if (scoredSince) return await compressedJson(request, await read);
+    if (!cursor) after(() => wakeWorker(userId));
 
     // Recording that the user is here runs beside the read, so it adds no wait,
     // and a failure to record it never fails the read.

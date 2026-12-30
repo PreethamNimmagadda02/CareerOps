@@ -16,9 +16,11 @@ vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
 vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
 vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
 vi.mock("@/lib/status", () => import("../web/lib/status.ts"));
+vi.mock("@/lib/wake-worker", () => ({ wakeWorker: vi.fn() }));
 
 import { markAlertsSeen, newMatchesForUser, touchLastActive } from "../src/lib/alerts.js";
 import { loadEligibilityContext } from "@/lib/eligibility-view";
+import { wakeWorker } from "@/lib/wake-worker";
 import { requireUserId } from "@/lib/session";
 import { readApplications } from "@/lib/tracker";
 import { GET as readAlerts } from "../web/app/api/alerts/route.ts";
@@ -127,6 +129,17 @@ describe("GET /api/applications", () => {
     vi.mocked(loadEligibilityContext).mockResolvedValue(ELIGIBILITY as never);
     vi.mocked(readApplications).mockResolvedValue(PAGE as never);
     vi.mocked(touchLastActive).mockResolvedValue(true);
+  });
+
+  it("has the worker ready when the list is opened, not for its later pages or new scores", async () => {
+    for (const query of ["?cursor=c1", "?scoredSince=2026-12-31T00%3A10%3A00.000Z"]) {
+      expect((await load(query)).status).toBe(200);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(wakeWorker).not.toHaveBeenCalled();
+
+    await load();
+    await vi.waitFor(() => expect(wakeWorker).toHaveBeenCalledWith(USER));
   });
 
   it("still returns the page, and says the user was active", async () => {

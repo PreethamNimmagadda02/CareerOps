@@ -10,6 +10,7 @@ vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
 vi.mock("@/lib/tracker", () => ({ addManualApplication: vi.fn() }));
 vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
 vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
+vi.mock("@/lib/wake-worker", () => ({ wakeWorker: vi.fn() }));
 vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
 vi.mock("@/lib/status", () => import("../web/lib/status.ts"));
 

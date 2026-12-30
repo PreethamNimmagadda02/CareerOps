@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
 import { requireUserId } from "@/lib/session";
+import { wakeWorker } from "@/lib/wake-worker";
 import { getOnboardingState, hasCompletedOnboarding } from "@/lib/onboarding";
 import { latestActiveJobForUser } from "../../../../src/lib/jobs";
 import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
@@ -29,6 +31,8 @@ export default async function OnboardingPage() {
 
   // Already onboarded → straight to the command center; never re-enter the flow.
   if (await hasCompletedOnboarding(userId)) redirect("/");
+
+  after(() => wakeWorker(userId));
 
   const [state, activeJob] = await Promise.all([
     getOnboardingState(userId),
