@@ -119,9 +119,10 @@ The switch for automatic matching says it scores "up to 50 each time" new jobs a
 - An answer gets 30 seconds, then is asked for again, three tries in all. In one test run 2 of 40
   calls never finished, and with today's 120-second limit one such call would hold up the end of a
   run.
-- If the AI service refuses calls for being too many, the run waits as long as it is told to, or 5
-  seconds, goes on with half as many at once, and asks for the refused jobs again. A job counts as an
-  error only when this goes on for 2 minutes without one answer.
+- If the AI service refuses calls for being too many, the run waits as long as it is told to, or a
+  second, goes on with half as many at once, and asks for the refused jobs again. Every answer lets
+  one more go at once, up to 40. A job counts as an error only when this goes on for 2 minutes
+  without one answer.
 - The account's limit isn't known. 80 calls in 37 seconds went through without a refusal, but no test
   was as long as a 324-job run. Checking the scores (below) takes over 1,000 calls, so it also
   measures what can be kept up. If that is a limit per minute, the calls are spread to fit it, and the

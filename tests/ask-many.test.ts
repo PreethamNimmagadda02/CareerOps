@@ -29,7 +29,7 @@ function service(reply: (call: number, prompt: string) => string | Error = () =>
     if (outcome instanceof Error) throw outcome;
     return outcome;
   };
-  return { send, calls, most: () => most, forgetMost: () => void (most = going) };
+  return { send, calls, most: () => most };
 }
 
 const start = Date.UTC(2026, 11, 31);
@@ -89,49 +89,56 @@ describe("askMany", () => {
   });
 
   it("waits as told after a refusal, and goes on with half as many", async () => {
-    // The first forty are answered, but one of the next is refused.
-    const { send, calls, most, forgetMost } = service((call) => (call === 40 ? refused(20) : "ok"));
+    // The first forty are answered, but one of the next is refused. The answers to the others say
+    // nothing about half as many: they were asked before.
+    const { send, calls } = service((call) => (call === 40 ? refused(20) : "ok"));
     const ask = askMany({ send, atOnce: 40 });
     const all = Promise.allSettled(prompts(200).map((p) => ask(p, good)));
     await vi.advanceTimersByTimeAsync(2000);
     const before = calls.length;
     await vi.advanceTimersByTimeAsync(19_500);
     expect(calls).toHaveLength(before);
-    forgetMost();
-    await vi.runAllTimersAsync();
-    expect((await all).every((o) => o.status === "fulfilled")).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(before + 20);
     expect(calls[before]!.at).toBe(22_000);
     expect(calls[before]!.prompt).toBe("p40");
-    expect(most()).toBe(20);
+    await vi.runAllTimersAsync();
+    expect((await all).every((o) => o.status === "fulfilled")).toBe(true);
   });
 
-  it("waits 5 seconds when the refusal doesn't say", async () => {
+  it("waits a second when the refusal doesn't say", async () => {
     const { send, calls } = service((call) => (call === 0 ? refused() : "ok"));
     await settle([askMany({ send, atOnce: 1 })("p", good)]);
-    expect(calls.map((c) => c.at)).toEqual([0, 6000]);
+    expect(calls.map((c) => c.at)).toEqual([0, 2000]);
+  });
+
+  it("speeds up again with every answer, to `atOnce` and no further", async () => {
+    // Eight are refused, then the four and the two and the one that follow.
+    const { send, calls } = service((call) => (call < 14 ? refused(1) : "ok"));
+    const ask = askMany({ send, atOnce: 8 });
+    await settle(prompts(40).map((p) => ask(p, good)));
+    const startedAt = (second: number) => calls.filter(({ at }) => at === second * 1000).length;
+    expect([0, 2, 4].map(startedAt)).toEqual([8, 4, 2]);
+    expect([6, 7, 8, 9, 10].map(startedAt)).toEqual([1, 2, 4, 8, 8]);
   });
 
   it("halves once for refusals of calls sent together", async () => {
-    const { send, most, forgetMost } = service((call) => (call < 40 ? refused(1) : "ok"));
+    const { send, calls } = service((call) => (call < 40 ? refused(1) : "ok"));
     const ask = askMany({ send, atOnce: 40 });
     const all = Promise.allSettled(prompts(80).map((p) => ask(p, good)));
-    await vi.advanceTimersByTimeAsync(1500);
-    forgetMost();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(calls).toHaveLength(40 + 20);
     await vi.runAllTimersAsync();
     await all;
-    expect(most()).toBe(20);
   });
 
   it("goes on halving while it is refused, down to one at a time", async () => {
-    const { send, most, forgetMost } = service((call) => (call < 7 ? refused(1) : "ok"));
+    const { send, calls } = service((call) => (call < 8 ? refused(1) : "ok"));
     const ask = askMany({ send, atOnce: 4 });
-    const all = Promise.allSettled(prompts(12).map((p) => ask(p, good)));
-    // Four refused, then two, then one.
-    await vi.advanceTimersByTimeAsync(5500);
-    forgetMost();
-    await vi.runAllTimersAsync();
-    expect((await all).every((o) => o.status === "fulfilled")).toBe(true);
-    expect(most()).toBe(1);
+    const outcomes = await settle(prompts(12).map((p) => ask(p, good)));
+    expect(outcomes.every((o) => o.status === "fulfilled")).toBe(true);
+    // Four refused, then two, then one, and one again.
+    expect(calls.slice(0, 9).map((c) => c.at)).toEqual([0, 0, 0, 0, 2000, 2000, 4000, 6000, 8000]);
   });
 
   it("doesn't count a refusal as a try", async () => {

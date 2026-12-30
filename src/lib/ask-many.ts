@@ -3,8 +3,8 @@
  *
  * One caller of a busy service can wait and try again by itself. Three hundred can't: each would
  * wait for its own refusal, and come back at the same moment as the others. Here they share one
- * queue, so a refusal slows all of them down once, and a service that is gone ends the run in
- * minutes instead of after every question has used up its tries.
+ * queue, so a refusal slows all of them down once, every answer speeds them up a little, and a
+ * service that is gone ends the run in minutes instead of after every question has used up its tries.
  */
 import { refusal, worthAnotherTry } from "./llm.js";
 import { log } from "./logger.js";
@@ -18,11 +18,14 @@ export type Ask = (prompt: string, usable: (answer: string) => boolean) => Promi
 export interface AskManyOptions {
   /** Makes one call, without tries of its own (`callLLM` with `onceWithinMs`). */
   send: (prompt: string) => Promise<string>;
-  /** The most calls going at the same time, until the service refuses one. */
+  /** The most calls going at the same time. */
   atOnce: number;
   /** How often a question is asked in all, refusals not counted. */
   tries?: number;
-  /** How long to wait after a refusal that doesn't say. */
+  /**
+   * How long to wait after a refusal that doesn't say. A service that is full lets some calls
+   * through among those it refuses, so asking again soon gets more answers than a long wait.
+   */
   refusedWaitMs?: number;
   /** How long to go on without one answer, and the longest wait a refusal may ask for. */
   giveUpMs?: number;
@@ -44,8 +47,10 @@ interface Question {
 }
 
 export function askMany(opts: AskManyOptions): Ask {
-  const { send, tries = 3, refusedWaitMs = 5_000, giveUpMs = 120_000 } = opts;
-  let limit = Math.max(1, opts.atOnce);
+  const { send, tries = 3, refusedWaitMs = 1_000, giveUpMs = 120_000 } = opts;
+  const most = Math.max(1, opts.atOnce);
+  /** How many calls may go now: halved by a refusal, one more with every answer. */
+  let limit = most;
   /** Asked, and neither answered nor given up. */
   const open = new Set<Question>();
   /** Those of them that wait for a call, in order. */
@@ -53,7 +58,7 @@ export function askMany(opts: AskManyOptions): Ask {
   let asked = 0;
   let going = 0;
   let calls = 0;
-  /** Refusals of calls before this one say nothing new: the limit was halved after they left. */
+  /** Calls before this one say nothing new about the limit: it was halved after they left. */
   let halvedAt = 0;
   let pausedUntil = 0;
   let resume: NodeJS.Timeout | undefined;
@@ -98,7 +103,8 @@ export function askMany(opts: AskManyOptions): Ask {
     pausedUntil = Math.max(pausedUntil, Date.now() + waitMs);
     if (call < halvedAt) return;
     halvedAt = calls;
-    limit = Math.max(1, Math.floor(limit / 2));
+    if (limit === 1) return;
+    limit = Math.floor(limit / 2);
     log.warn(
       `⏳ The AI service is busy. Going on in ${Math.round(waitMs / 1000)} s, ${limit} at once.`,
     );
@@ -111,6 +117,7 @@ export function askMany(opts: AskManyOptions): Ask {
       const answer = await send(question.prompt);
       if (over) return;
       waitForAnswer();
+      if (number >= halvedAt) limit = Math.min(most, limit + 1);
       if (question.usable(answer)) settle(question, () => question.resolve(answer));
       else retry(question, new Error("The AI's answer couldn't be used."));
     } catch (err) {
