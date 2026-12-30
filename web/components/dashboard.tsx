@@ -297,15 +297,16 @@ export function Dashboard({
     }
   }, [reads, refreshMetrics, forgetDetails]);
 
-  // Nothing to ask for when every job came with the page, unless Back brought an old page.
-  const cameWith = React.useRef(initial).current;
+  // Nothing to ask for when every job came with the page, unless Back brought an old page. A click
+  // on the logo sends the page again: this one stays, and only notes the new data for Back.
+  const started = React.useRef(false);
   React.useEffect(() => {
-    if (cameWith && cameWith.nextCursor === null && !shownBefore(cameWith)) {
-      lastLoadedAtRef.current = Date.now();
-    } else {
-      void load({ background: cameWith !== null });
-    }
-  }, [load, cameWith]);
+    const isNew = initial !== null && !shownBefore(initial);
+    if (started.current) return;
+    started.current = true;
+    if (isNew && initial.nextCursor === null) lastLoadedAtRef.current = Date.now();
+    else void load({ background: initial !== null });
+  }, [load, initial]);
 
   // Keep the "next step" accurate after the user edits their profile on the
   // /profile route and navigates/tabs back.
@@ -781,7 +782,7 @@ export function Dashboard({
                 onChange={setTab}
                 items={TABS.map((t) => ({ ...t, count: tabCounts ? tabCounts[t.key] : null }))}
               />
-              <div className="relative w-full sm:w-72">
+              <div className="relative w-full sm:w-80">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="app-search"

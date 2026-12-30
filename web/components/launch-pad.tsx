@@ -285,6 +285,7 @@ function StepAction({
     return (
       <Link
         href="/profile"
+        prefetch={false}
         className={cn(
           buttonVariants({ variant: primary ? "default" : step.done ? "ghost" : "outline", size: "sm" }),
         )}
@@ -350,6 +351,10 @@ export function LaunchPad({
   onRun,
 }: LaunchPadProps) {
   const [seen, setSeen] = React.useState<number | null>(closedScore ?? seenScore);
+  // Safari keeps a cookie written here for a week only, so each visit writes it again.
+  React.useEffect(() => {
+    if (seen !== null) document.cookie = seenScoreCookie(seen, window.location.protocol === "https:");
+  }, [seen]);
   // Hooks must run unconditionally, so drive the count-up before any early
   // return; it's only rendered in the reveal branch below.
   const revealScore = useCountUp(onboarding?.topScore ?? null);
@@ -382,7 +387,6 @@ export function LaunchPad({
   const dismissReveal = () => {
     if (onboarding.topScore == null) return;
     closedScore = onboarding.topScore;
-    document.cookie = seenScoreCookie(closedScore, window.location.protocol === "https:");
     setSeen(closedScore);
   };
 
@@ -404,7 +408,7 @@ export function LaunchPad({
             ones. Widen the net and we&apos;ll keep looking.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Link href="/profile" className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
+            <Link href="/profile" prefetch={false} className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
               <MapPin className="h-3.5 w-3.5" /> Widen locations
             </Link>
             <Button variant="outline" size="sm" onClick={() => onRun("scan:fallback")} disabled={busyAny}>

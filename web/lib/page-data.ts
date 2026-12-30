@@ -16,7 +16,7 @@ import type { AlertsResponse, Metrics, OnboardingState, TabCounts } from "./type
  * What a page needs, read while the server makes it. Asking for it from the browser instead costs
  * a round trip after the page's code has arrived, which is most of the wait for someone far from
  * the server. The API routes stay for everything after that. A part that can't be read is null,
- * and the browser then asks for it.
+ * and the browser then asks for it (except the running job, which then isn't followed).
  */
 
 /** What every signed-in page shows around its content. */

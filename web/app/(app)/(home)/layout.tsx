@@ -9,9 +9,6 @@ import { signedInUser } from "@/lib/signed-in-user";
  * Onboarding and normal usage are fully separate: after the flow is done we never route back into
  * it, so running fresh scans/evaluates from the dashboard (which transiently leaves roles
  * unevaluated) can't bounce the user back.
- *
- * A layout, because `loading.tsx` beside it covers the page: a redirect from there would come
- * after the placeholder instead of in its place.
  */
 export default async function HomeLayout({ children }: { children: React.ReactNode }) {
   const user = await signedInUser();

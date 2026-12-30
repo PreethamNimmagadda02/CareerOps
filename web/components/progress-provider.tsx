@@ -62,15 +62,17 @@ export function ProgressProvider({
   const toast = useToast();
   // Onboarding has no progress to show yet, and its header carries no level.
   const active = usePathname() !== "/onboarding";
+  // Finishing it earns the first points, so what came with that page is old by the next one.
+  const cameWith = React.useRef(active ? initial : null).current;
 
-  const [progress, setProgress] = React.useState<ProgressView | null>(initial);
+  const [progress, setProgress] = React.useState<ProgressView | null>(cameWith);
   const [unavailable, setUnavailable] = React.useState(false);
   const [gain, setGain] = React.useState<ProgressContextValue["gain"]>(null);
   const [fresh, setFresh] = React.useState<string[]>([]);
   const [confetti, setConfetti] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState("");
 
-  const lastRef = React.useRef<ProgressView | null>(initial);
+  const lastRef = React.useRef<ProgressView | null>(cameWith);
   const goalRef = React.useRef(DEFAULT_WEEKLY_GOAL);
   const loadedAtRef = React.useRef(0);
   const gainIdRef = React.useRef(0);
@@ -133,13 +135,10 @@ export function ProgressProvider({
   React.useEffect(() => {
     if (!active) return;
     showGoal(cleanWeeklyGoal(window.localStorage.getItem(WEEKLY_GOAL_KEY)));
-    if (lastRef.current && loadedAtRef.current === 0) {
-      loadedAtRef.current = Date.now(); // it came with the page
-    } else {
-      void refresh();
-    }
+    if (cameWith && loadedAtRef.current === 0) loadedAtRef.current = Date.now();
+    else void refresh();
     return () => window.clearTimeout(gainTimerRef.current);
-  }, [active, refresh, showGoal]);
+  }, [active, cameWith, refresh, showGoal]);
 
   // A tab left open overnight would show yesterday's week and streak.
   React.useEffect(() => {

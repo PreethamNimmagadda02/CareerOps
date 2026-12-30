@@ -77,6 +77,7 @@ export function SiteHeader({ user }: { user: MenuUser | null }) {
           {!onboarding && badge && (
             <Link
               href="/#new-for-you"
+              prefetch={false}
               aria-label={`${count} new ${count === 1 ? "match" : "matches"}`}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.94]"
             >

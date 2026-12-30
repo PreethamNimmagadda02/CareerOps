@@ -21,7 +21,8 @@ const NOTHING: ShellData = { alerts: null, progress: null, job: null };
  * here. What they show first comes with the page.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await signedInUser();
+  // The page reads the same user, and fails inside `error.tsx`, which doesn't cover this layout.
+  const user = await signedInUser().catch(() => null);
   const zone = timeZoneFromCookies((await headers()).get("cookie"));
   // Without a user the page itself redirects.
   const shell = user ? await readShellData(user.id, zone) : NOTHING;

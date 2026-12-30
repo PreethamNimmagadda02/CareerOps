@@ -6,19 +6,24 @@ import { usePathname } from "next/navigation";
 
 /**
  * A link to one of the app's own pages. The server makes those with the user's data, so the old
- * page stays until the new one is here. Pointing at the link, touching it or reaching it with Tab
- * already asks for the page, and a thin line shows that it is coming when it takes a moment.
+ * page stays until the new one is here, and a thin line shows that it is coming when it takes a
+ * moment. Pointing at the profile's link, touching it or reaching it with Tab already asks for the
+ * page. Not the dashboard's: a run can end before the click, and its jobs would be missing.
+ *
+ * Other links to these pages have `prefetch={false}`: left alone, Next asks for the page of every
+ * link in view, and gets nothing it can use.
  */
 export function PageLink({ children, ...link }: React.ComponentProps<typeof Link>) {
-  const here = usePathname() === link.href;
+  const pathname = usePathname();
+  const ahead = link.href === "/profile" && pathname !== "/profile";
   const [wanted, setWanted] = React.useState(false);
-  const want = () => setWanted(!here);
+  const want = () => setWanted(ahead);
   const leave = () => setWanted(false);
 
   return (
     <Link
       {...link}
-      prefetch={wanted ? true : null}
+      prefetch={wanted}
       onPointerEnter={want}
       onPointerLeave={leave}
       onFocus={want}

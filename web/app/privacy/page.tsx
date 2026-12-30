@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { Wordmark } from "@/components/brand";
 import {
   AI_PROVIDERS,
@@ -34,12 +32,14 @@ const DATA_LINK = "/profile#section-data";
 export default function PrivacyPage() {
   return (
     <main className="mx-auto min-h-dvh max-w-2xl space-y-10 px-5 pb-20 pt-6 sm:px-6">
-      <Link
+      {/* Links between here and the app load the page in full, or Back would show the app as it was. */}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+      <a
         href="/"
         className="inline-flex min-h-11 items-center rounded-lg transition-opacity duration-150 hover:opacity-80"
       >
         <Wordmark size="sm" />
-      </Link>
+      </a>
 
       <header className="enter space-y-3 pt-4">
         <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-[-0.018em]">Privacy</h1>
@@ -144,18 +144,18 @@ export default function PrivacyPage() {
         <ul className={LIST}>
           <li>
             Download:{" "}
-            <Link href={DATA_LINK} className={LINK}>
+            <a href={DATA_LINK} className={LINK}>
               Profile → Your data
-            </Link>{" "}
+            </a>{" "}
             → Download my data. You get one file with everything above, except sign-in tokens and
             the logs of your runs. Files like your résumé are listed by name; download them in{" "}
             {BRAND.name}.
           </li>
           <li>
             Delete:{" "}
-            <Link href={DATA_LINK} className={LINK}>
+            <a href={DATA_LINK} className={LINK}>
               Profile → Your data
-            </Link>{" "}
+            </a>{" "}
             → Delete my account. Everything above is deleted at once and you&apos;re signed out.{" "}
             {`Database backups clear within ${days(DB_BACKUP_DAYS)}.`}
           </li>

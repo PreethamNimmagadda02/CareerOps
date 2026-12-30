@@ -42,7 +42,7 @@ import type { OptionSource } from "@/lib/options/use-options";
 import { openRoles, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
-import { shownBefore } from "@/lib/shown-before";
+import { shownBefore, wasShown } from "@/lib/shown-before";
 import { withTyped } from "@/lib/typed-chips";
 import { cn } from "@/lib/utils";
 import { prefillLanguages, type WorkLanguage } from "@/lib/work-rights-options";
@@ -672,18 +672,24 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   const [draftCertifications, setDraftCertifications] = React.useState<Certification[]>([]);
   const [draftProjects, setDraftProjects] = React.useState<Array<Editing<Project>>>([]);
 
-  // Back shows the page as it first came: ask for what was saved since.
-  React.useEffect(() => {
-    if (!shownBefore(initial)) return;
-    void (async () => {
-      const res = await fetch("/api/profile", { cache: "no-store" }).catch(() => null);
-      if (!res?.ok) return;
+  // Back shows the page as it first came. It can't be edited until what was saved since is here,
+  // or a save would put the old details back.
+  const [old, setOld] = React.useState<"loading" | "failed" | null>(() => (wasShown(initial) ? "loading" : null));
+  const readAgain = React.useCallback(async () => {
+    setOld("loading");
+    try {
+      const res = await fetch("/api/profile", { cache: "no-store" });
+      if (!res.ok) throw new Error();
       const now = (await res.json()) as AccountData;
       setUser(now.user);
       setProfile(now.profile);
       setCv(now.cv);
-    })();
-  }, [initial]);
+      setOld(null);
+    } catch { setOld("failed"); }
+  }, []);
+  React.useEffect(() => {
+    if (shownBefore(initial)) void readAgain();
+  }, [initial, readAgain]);
 
   // Deep-link support (e.g. `/profile#section-data` from the privacy page) —
   // open directly on the linked section instead of always defaulting to the
@@ -720,8 +726,8 @@ export function ProfileView({ initial }: { initial: AccountData }) {
       setProfile((data.profile as ProfileData | null) ?? null);
       setCv((data.cv as CvData | null) ?? null);
       setEditing(e => ({ ...e, [section]: false }));
-      // Pages fetched ahead are from before this save, and so is the name in the header.
-      router.refresh();
+      // The server makes the header, which shows the name too.
+      if ("name" in body) router.refresh();
       // New job preferences delete the scanned jobs that no longer fit, so the save says how many.
       const removedNote = removedJobsNote(data.removedJobs);
       if (!quiet || removedNote) {
@@ -812,8 +818,6 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   const completedCount = checklist.filter(i => i.done).length;
   const completionPct = Math.round((completedCount / checklist.length) * 100);
 
-  // The visa statuses of the country the user lives in come first.
-
   const p = profile ?? {};
   const c = cv ?? {};
   const isEditing = (s: SectionKey) => editing[s] ?? false;
@@ -830,10 +834,20 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   const placesMissing = isEditing("preferences") ? draftWhere.places.value.length === 0 && !draftWhere.setups.includes("remote") : !hasLocationIndicator(p.matching);
 
   return (
-    <div ref={pageRef} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+    <>
+    {old === "failed" && (
+      <div className="mx-auto max-w-3xl px-4 pt-8 sm:px-6">
+        <div role="alert" className="notice-error flex flex-wrap items-center justify-between gap-3">
+          Your latest details didn&apos;t load, so these can&apos;t be edited yet.
+          <Button type="button" variant="outline" size="sm" onClick={() => void readAgain()}>Try again</Button>
+        </div>
+      </div>
+    )}
+    <div ref={pageRef} inert={old !== null} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
       <div className="enter">
         <Link
           href="/"
+          prefetch={false}
           className="-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.97]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to your pipeline
@@ -1214,5 +1228,6 @@ export function ProfileView({ initial }: { initial: AccountData }) {
         </div>
       )}
     </div>
+    </>
   );
 }

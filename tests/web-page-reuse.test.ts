@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import { seenScoreCookie, seenScoreFrom } from "../web/lib/seen-score.ts";
-import { shownBefore } from "../web/lib/shown-before.ts";
+import { shownBefore, wasShown } from "../web/lib/shown-before.ts";
 
 describe("shownBefore", () => {
   it("is false the first time a page's data shows, and true when Back shows the same data", () => {
     const data = { applications: [] };
     expect(shownBefore(data)).toBe(false);
     expect(shownBefore(data)).toBe(true);
+  });
+
+  it("can be asked without noting a showing, for a first render", () => {
+    const data = { applications: [] };
+    expect([wasShown(data), wasShown(data)]).toEqual([false, false]);
+    shownBefore(data);
+    expect(wasShown(data)).toBe(true);
   });
 
   it("tells apart two answers with the same content", () => {
