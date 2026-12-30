@@ -72,8 +72,13 @@ export type ListEvent =
   /** `visible`: the focus came by keyboard, as the browser tells it (`:focus-visible`). */
   | { type: "focus"; inside: boolean; visible: boolean };
 
-/** Whether someone is using the list after `event`, when they were or weren't before. */
-export function inListAfter(before: boolean, event: ListEvent): boolean {
+/**
+ * Whether someone is using the list after `event`, when they were or weren't before. `covered`: a
+ * window lies over the page. Whoever opened it from a row comes back to that row, so what happens
+ * meanwhile isn't leaving the list.
+ */
+export function inListAfter(before: boolean, event: ListEvent, covered = false): boolean {
+  if (covered) return before;
   switch (event.type) {
     case "enter":
       return true;

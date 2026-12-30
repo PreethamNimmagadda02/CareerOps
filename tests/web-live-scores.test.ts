@@ -62,6 +62,16 @@ describe("inListAfter", () => {
   ])("in the list: %s after %j is %s", (before, event, after) =>
     expect(inListAfter(before, event as ListEvent)).toBe(after),
   );
+
+  // The report's window lies over the list. Its reader comes back to the row they opened it from.
+  it.each([
+    { type: "leave", pointer: "mouse" },
+    { type: "down", inside: false },
+    { type: "focus", inside: false, visible: true },
+  ] satisfies ListEvent[])("%j over an open window changes nothing", (event) => {
+    expect(inListAfter(true, event, true)).toBe(true);
+    expect(inListAfter(false, event, true)).toBe(false);
+  });
 });
 
 describe("followScores", () => {

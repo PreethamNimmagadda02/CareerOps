@@ -9,7 +9,10 @@ export function useInList(): [ref: React.RefCallback<HTMLElement>, inList: boole
   const [inList, setInList] = React.useState(false);
   const ref = React.useCallback((list: HTMLElement | null) => {
     if (!list) return;
-    const heard = (event: ListEvent) => setInList((before) => inListAfter(before, event));
+    const heard = (event: ListEvent) => {
+      const covered = document.querySelector('[aria-modal="true"]') !== null;
+      setInList((before) => inListAfter(before, event, covered));
+    };
     const inside = (target: EventTarget | null) => target instanceof Node && list.contains(target);
     const enter = (e: PointerEvent) => heard({ type: "enter", pointer: e.pointerType });
     const leave = (e: PointerEvent) => {
