@@ -88,6 +88,16 @@ export function worthAnotherTry(err: unknown): boolean {
   return status === undefined || status === 408 || status === 409 || status >= 500;
 }
 
+/** The answer didn't come in the time the call had. */
+export function timedOut(err: unknown): boolean {
+  return (
+    err instanceof OpenAI.APIUserAbortError ||
+    err instanceof OpenAI.APIConnectionTimeoutError ||
+    // While the answer's text is read, the time limit fails by its own name.
+    ["AbortError", "TimeoutError"].includes((err as Error | null)?.name ?? "")
+  );
+}
+
 /**
  * Send a single-turn chat completion and return the message content.
  *

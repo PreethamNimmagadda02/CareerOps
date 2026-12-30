@@ -1,3 +1,4 @@
+import { APIUserAbortError } from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Writing the reports of jobs that are already scored. The parsers, the prompt, the tracker and the
@@ -240,6 +241,28 @@ describe("writeReportFor", () => {
     expect(m.callLLM).toHaveBeenCalledTimes(3);
     expect(m.uploadReport).not.toHaveBeenCalled();
     expect(m.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("asks again when an answer never comes, before it gives up", async () => {
+    vi.useRealTimers(); // only the clock is stopped so far
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      m.callLLM.mockImplementationOnce(
+        ({ onceWithinMs }: { onceWithinMs: number }) =>
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new APIUserAbortError()), onceWithinMs),
+          ),
+      );
+      const outcome = writeReportFor("user-1", "app-1");
+      await vi.waitFor(() => expect(m.callLLM).toHaveBeenCalled());
+      await vi.runAllTimersAsync();
+      expect(await outcome).toBe("written");
+      expect(m.callLLM).toHaveBeenCalledTimes(2);
+      // A slow answer is no lost one: reports have taken up to a minute.
+      expect(m.callLLM.mock.calls[0]![0].onceWithinMs).toBeGreaterThanOrEqual(75_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails without storing a link when the file can't be stored", async () => {

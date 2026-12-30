@@ -6,7 +6,7 @@
  * queue, so a refusal slows all of them down once, every answer speeds them up a little, and a
  * service that is gone ends the run in minutes instead of after every question has used up its tries.
  */
-import { refusal, worthAnotherTry } from "./llm.js";
+import { refusal, timedOut, worthAnotherTry } from "./llm.js";
 import { log } from "./logger.js";
 
 /**
@@ -20,10 +20,13 @@ export interface AskManyOptions {
   send: (prompt: string) => Promise<string>;
   /** The most calls going at the same time. */
   atOnce: number;
-  /** How often a question is asked in all, refusals not counted. */
+  /**
+   * How often a question is asked in all. Refusals don't count, nor do failures of the service
+   * while it answers nobody.
+   */
   tries?: number;
   /**
-   * How long to wait after a refusal that doesn't say. A service that is full lets some calls
+   * How long to wait after a failure, or a refusal that doesn't say. A service that is full lets some calls
    * through among those it refuses, so asking again soon gets more answers than a long wait.
    */
   refusedWaitMs?: number;
@@ -42,6 +45,8 @@ interface Question {
   prompt: string;
   usable: (answer: string) => boolean;
   triesLeft: number;
+  /** The last call for it that the service failed. */
+  failedCall?: number;
   resolve: (answer: string) => void;
   reject: (reason: unknown) => void;
 }
@@ -55,9 +60,13 @@ export function askMany(opts: AskManyOptions): Ask {
   const open = new Set<Question>();
   /** Those of them that wait for a call, in order. */
   const queue: Question[] = [];
+  /** Those the service failed, until it answers somebody or nothing else is left to ask. */
+  const aside: Question[] = [];
   let asked = 0;
   let going = 0;
   let calls = 0;
+  /** The newest call that was answered. */
+  let answered = -1;
   /** Calls before this one say nothing new about the limit: it was halved after they left. */
   let halvedAt = 0;
   let pausedUntil = 0;
@@ -89,6 +98,10 @@ export function askMany(opts: AskManyOptions): Ask {
     queue.splice(at === -1 ? queue.length : at, 0, question);
   }
 
+  function bringBack(): void {
+    for (const question of aside.splice(0)) putBack(question);
+  }
+
   function settle(question: Question, finish: () => void): void {
     open.delete(question);
     finish();
@@ -106,7 +119,7 @@ export function askMany(opts: AskManyOptions): Ask {
     if (limit === 1) return;
     limit = Math.floor(limit / 2);
     log.warn(
-      `⏳ The AI service is busy. Going on in ${Math.round(waitMs / 1000)} s, ${limit} at once.`,
+      `⏳ The AI service is busy or down. Going on in ${Math.round(waitMs / 1000)} s, ${limit} at once.`,
     );
   }
 
@@ -117,6 +130,8 @@ export function askMany(opts: AskManyOptions): Ask {
       const answer = await send(question.prompt);
       if (over) return;
       waitForAnswer();
+      answered = Math.max(answered, number);
+      bringBack();
       if (number >= halvedAt) limit = Math.min(most, limit + 1);
       if (question.usable(answer)) settle(question, () => question.resolve(answer));
       else retry(question, new Error("The AI's answer couldn't be used."));
@@ -126,12 +141,29 @@ export function askMany(opts: AskManyOptions): Ask {
       if (refused) {
         putBack(question);
         slowDown(number, refused.waitMs ?? refusedWaitMs);
-      } else if (worthAnotherTry(err)) retry(question, err);
+      } else if (worthAnotherTry(err) && !timedOut(err)) failed(question, number, err);
+      else if (worthAnotherTry(err)) retry(question, err);
       else settle(question, () => question.reject(err));
     } finally {
       going -= 1;
       fill();
     }
+  }
+
+  /**
+   * The service failed at once. When a call sent later was answered, the trouble is this question's
+   * own and costs it a try. Otherwise the service is down: 40 questions would use up their tries in
+   * a second. So it stands aside, for the others to find out when the service is back.
+   */
+  function failed(question: Question, number: number, reason: unknown): void {
+    const own = answered > (question.failedCall ?? number);
+    question.failedCall = number;
+    if (own) {
+      retry(question, reason);
+      return;
+    }
+    aside.push(question);
+    slowDown(number, refusedWaitMs);
   }
 
   function retry(question: Question, reason: unknown): void {
@@ -142,6 +174,7 @@ export function askMany(opts: AskManyOptions): Ask {
 
   /** Starts as many calls as the limit allows, or comes back when the pause is over. */
   function fill(): void {
+    if (queue.length === 0) bringBack();
     if (over || queue.length === 0) return;
     const pause = pausedUntil - Date.now();
     if (pause > 0) {

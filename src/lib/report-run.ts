@@ -46,7 +46,9 @@ const WORTH_APPLYING: Recommendation[] = ["APPLY_NOW", "APPLY_WITH_TWEAKS"];
 const REPORTS_AT_ONCE = 12;
 
 /** A report takes about half a minute. One this late is lost, and asked for again. */
-const REPORT_WITHIN_MS = 120_000;
+const REPORT_WITHIN_MS = 90_000;
+/** How long to go on without one report: long enough for a second try after a lost one. */
+const REPORTS_GIVE_UP_MS = 200_000;
 
 /** Who the reports are for, and the AI that writes them. */
 interface Author {
@@ -86,6 +88,7 @@ async function authorFor(userId: string, atOnce: number): Promise<Author> {
           onceWithinMs: REPORT_WITHIN_MS,
         }),
       atOnce,
+      giveUpMs: REPORTS_GIVE_UP_MS,
     }),
     providerLabel,
   };

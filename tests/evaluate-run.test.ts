@@ -284,7 +284,7 @@ describe("jobs their own description rules the user out of", () => {
   });
 
   it("aren't looked for when the run scored nothing", async () => {
-    m.callLLM.mockRejectedValue(new Error("model is down"));
+    m.callLLM.mockRejectedValue(Object.assign(new Error("the key is wrong"), { status: 401 }));
     m.getApplications.mockResolvedValue([row("a")]);
     await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow();
     expect(m.removeMisfits).toHaveBeenCalledTimes(1);

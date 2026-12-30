@@ -1,3 +1,4 @@
+import { APIConnectionError, APIUserAbortError } from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/lib/logger.js", () => ({
@@ -11,7 +12,7 @@ const httpError = (status: number, headers: Record<string, string> = {}) =>
   Object.assign(new Error(`HTTP ${status}`), { status, headers: new Headers(headers) });
 const refused = (seconds?: number) =>
   httpError(429, seconds === undefined ? {} : { "retry-after": String(seconds) });
-const timedOut = () => new Error("Request was aborted.");
+const timedOut = () => new APIUserAbortError();
 const good = (answer: string) => answer !== "";
 
 /** A service that answers a second after it is asked, unless the script says otherwise. */
@@ -79,6 +80,57 @@ describe("askMany", () => {
     const { send } = service((call) => (call < 2 ? httpError(503) : "ok"));
     const [outcome] = await settle([askMany({ send, atOnce: 1 })("p", good)]);
     expect(outcome!.status).toBe("fulfilled");
+  });
+
+  it.each([
+    ["503s", () => httpError(503)],
+    ["dropped connections", () => new APIConnectionError({ message: "Connection error." })],
+  ])(
+    "loses no question to %s that last a while, and goes on with the first ones",
+    async (_, trouble) => {
+      // Everything asked in the first 20 seconds fails at once.
+      const answered: string[] = [];
+      const calls: number[] = [];
+      const send = async (prompt: string) => {
+        calls.push(Date.now() - start);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (Date.now() - start < 20_000) throw trouble();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        answered.push(prompt);
+        return "ok";
+      };
+      const ask = askMany({ send, atOnce: 40 });
+      const outcomes = await settle(prompts(324).map((p) => ask(p, good)));
+      expect(reasons(outcomes).filter(Boolean)).toEqual([]);
+      expect(answered.slice(0, 40).filter((p) => Number(p.slice(1)) < 60).length).toBeGreaterThan(
+        35,
+      );
+      // It waits a second between looks, instead of asking all over again.
+      expect(calls.filter((at) => at < 20_000).length).toBeLessThan(120);
+    },
+  );
+
+  it("doesn't let one question that always fails hold up the others", async () => {
+    const calls: string[] = [];
+    const send = async (prompt: string) => {
+      calls.push(prompt);
+      await new Promise((resolve) => setTimeout(resolve, prompt === "p3" ? 5 : 1000));
+      if (prompt === "p3") throw httpError(500);
+      return "ok";
+    };
+    const ask = askMany({ send, atOnce: 4 });
+    const outcomes = await settle(prompts(60).map((p) => ask(p, good)));
+    expect(outcomes.map((o) => o.status).filter((s) => s === "rejected")).toHaveLength(1);
+    expect(outcomes[3]).toMatchObject({ status: "rejected", reason: { status: 500 } });
+    expect(calls.filter((p) => p === "p3").length).toBeLessThan(10);
+    expect(Date.now() - start).toBeLessThan(40_000);
+  });
+
+  it("gives up on a service that fails for 2 minutes", async () => {
+    const { send } = service(() => httpError(503));
+    const outcomes = await settle(prompts(60).map((p) => askMany({ send, atOnce: 40 })(p, good)));
+    expect(reasons(outcomes).every((reason) => reason instanceof NoAnswers)).toBe(true);
+    expect(Date.now() - start).toBeLessThan(125_000);
   });
 
   it("doesn't repeat a request that can't succeed", async () => {
