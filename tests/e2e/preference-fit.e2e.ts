@@ -30,7 +30,7 @@ const PROFILE = makeProfile({
     strong_titles: [],
     seniority_exclusions: [],
     preferred_locations: ["Bengaluru"],
-    remote_ok: true,
+    work_setups: ["remote", "hybrid", "on_site"],
   },
 });
 

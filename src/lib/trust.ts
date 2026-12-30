@@ -32,11 +32,18 @@ export function normaliseGroupPart(text: string): string {
   return s.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
+/**
+ * What a board says about working there, as `boardLocation` writes it after a place. Left out of
+ * the key: a job is the same job once its board starts stating it, or changes its mind.
+ */
+const SETUP_MARK = / \((?:Hybrid|On-site)\)/g;
+
 /** Builds the repost group key, or "" when the normalised title is empty. */
 export function groupKeyFor(job: { company: string; title: string; location: string }): string {
   const title = normaliseGroupPart(String(job.title ?? ""));
   if (!title) return "";
-  return `${String(job.company ?? "").trim()}|${title}|${normaliseGroupPart(String(job.location ?? ""))}`;
+  const place = String(job.location ?? "").replace(SETUP_MARK, "");
+  return `${String(job.company ?? "").trim()}|${title}|${normaliseGroupPart(place)}`;
 }
 
 export type TrustLevel = "high" | "medium" | "low";

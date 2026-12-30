@@ -110,7 +110,7 @@ function placeText(location: Record<string, unknown>): string {
   if (country === null || !REGION_CODE.test(code)) return written;
   // With no full location the country isn't in the text yet, so read it as boardLocation would.
   const settled = (text: string): boolean =>
-    readsAsOnly(boardLocation([{ text, country }], false), country);
+    readsAsOnly(boardLocation([{ text, country }], null), country);
   if (settled(written)) return written;
   const own = SUBDIVISIONS.find(
     (record) => record.country === country && record.codes.includes(code),
@@ -133,7 +133,8 @@ function toJob(item: unknown, id: string, company: string, source: string): Job 
         : `https://jobs.smartrecruiters.com/${id}/${encodeURIComponent(postingId)}`,
     location: boardLocation(
       [{ text: placeText(location), country: location.country }],
-      location.remote === true,
+      // A hybrid job may have both flags on.
+      location.hybrid === true ? "hybrid" : location.remote === true ? "remote" : null,
     ),
     source,
     postedAt: parsePublishDate(posting.releasedDate),

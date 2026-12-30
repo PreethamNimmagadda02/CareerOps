@@ -75,6 +75,13 @@ describe("groupKeyFor", () => {
     expect(groupKeyFor(base)).not.toBe(groupKeyFor({ ...base, company: "Globex" }));
   });
 
+  it("keeps a job's key when its board starts saying it is hybrid or on site", () => {
+    const key = (location: string) => groupKeyFor({ company: "Acme", title: "Cook", location });
+    expect(key("Berlin (Hybrid)")).toBe(key("Berlin"));
+    expect(key("Berlin (On-site); Munich (On-site)")).toBe(key("Berlin; Munich"));
+    expect(key("Berlin (Remote)")).not.toBe(key("Berlin"));
+  });
+
   it("gives no key when the title is only a requisition ID", () => {
     expect(groupKeyFor({ company: "Acme", title: "R-12345", location: "Remote" })).toBe("");
   });

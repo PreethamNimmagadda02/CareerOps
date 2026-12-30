@@ -274,9 +274,17 @@ export function planCards<P extends CopyPosting>(input: {
     cards.set(job, [...(cards.get(job) ?? []), card]);
   };
 
+  // The place as its open posting writes it now, for a list written when it said less.
+  const asPosted = ({ url, place }: OtherPlace): OtherPlace => {
+    const posting = open.get(url);
+    return { url, place: (posting && jobAndPlace(posting)?.label) ?? place };
+  };
+
   // The cards as they stand, without the listed places that have closed or have their own card.
   for (const row of input.tracked) {
-    let others = sorted(row.others.filter((o) => open.has(o.url) && !onCard.has(o.url)));
+    let others = sorted(
+      row.others.filter((o) => open.has(o.url) && !onCard.has(o.url)).map(asPosted),
+    );
     let current: CopyPosting = row;
     let moveTo: Card<P>["moveTo"];
     if (row.gone && row.removable) {

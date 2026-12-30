@@ -95,11 +95,17 @@ export async function POST(req: Request) {
     //  - it isn't known: save the résumé's countries only when one is where they live, as they are.
     //    Otherwise save none, so their rights stay unknown, and a posting that can't sponsor reads
     //    "check", not "ok", until they say what they hold.
-    // A list they saved is never touched.
+    // A list they saved is never touched, nor are their answers country by country, even with no
+    // country they can work in: `mergeResume` fills an empty list, so both are put back.
     const fromResume = cleanCountryCodes(extracted.profile?.location?.work_countries);
     const alreadySaved = cleanCountryCodes(currentProfile?.location?.work_countries);
+    const answers = currentProfile?.location;
     let profileToSave = mergedProfile;
-    if (fromResume.length > 0 && alreadySaved.length === 0) {
+    if (Array.isArray(answers?.sponsor_countries)) {
+      const { work_countries = [], sponsor_countries } = answers;
+      const location = { ...(mergedProfile.location as Record<string, unknown>), work_countries, sponsor_countries };
+      profileToSave = { ...mergedProfile, location };
+    } else if (fromResume.length > 0 && alreadySaved.length === 0) {
       const location = { ...(mergedProfile.location as Record<string, unknown> | undefined) };
       delete location.work_countries;
       const rights = workRights({ ...mergedProfile, location } as unknown as Parameters<typeof workRights>[0]);

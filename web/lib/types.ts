@@ -36,6 +36,11 @@ export interface Application {
   jobUrl: string | null;
   /** Where the role is based, as the job board lists it. */
   location: string | null;
+  /**
+   * The place doesn't say whether the job is hybrid or on site, and the candidate wants just one
+   * of the two.
+   */
+  setupUnstated: boolean;
   /** Other names of the job's cities, for the search box; absent when `location` has them all. */
   cityNames?: CityNames;
   /** Where else the same job is open, each with that posting's own link; [] for most jobs. */

@@ -17,7 +17,11 @@ const SAVED = {
     },
     narrative: { headline: "Data Analyst", exit_story: "Eight years in reporting." },
     target_roles: { primary: ["Data Analyst"], avoid: ["intern"] },
-    matching: { include_titles: ["Data Analyst"], preferred_locations: ["Pune"], remote_ok: false },
+    matching: {
+      include_titles: ["Data Analyst"],
+      preferred_locations: ["Pune"],
+      work_setups: ["hybrid", "on_site"],
+    },
     compensation: { target_range: "", min_amount: 3000000, currency: "INR", period: "year" },
     location: {
       country: "India",
@@ -188,7 +192,7 @@ describe("readResumeMode", () => {
   });
 });
 
-describe("the work setup, which is stored as two answers", () => {
+describe("the ways they want to work", () => {
   const read = normalizeExtraction({
     profile: {
       target_roles: { primary: ["Data Analyst"] },
@@ -198,14 +202,8 @@ describe("the work setup, which is stored as two answers", () => {
   const merged = (matching: object) =>
     mergeResume({ profile: { matching }, cv: {} }, read, "fill").profile.matching;
 
-  it("comes whole from the résumé when none is saved", () => {
-    expect(merged({})).toMatchObject({ remote_ok: true, remote_only: true });
-  });
-
-  it("stays whole as it was saved", () => {
-    expect(merged({ remote_ok: true })).not.toHaveProperty("remote_only");
-    expect(merged({ remote_ok: false })).toMatchObject({ remote_ok: false });
-    expect(merged({ remote_ok: false })).not.toHaveProperty("remote_only");
-    expect(merged({ remote_ok: true, remote_only: true })).toMatchObject({ remote_only: true });
+  it("come from the résumé when none are saved, and stay as they were saved", () => {
+    expect(merged({})).toMatchObject({ work_setups: ["remote"] });
+    expect(merged({ work_setups: ["hybrid"] })).toMatchObject({ work_setups: ["hybrid"] });
   });
 });

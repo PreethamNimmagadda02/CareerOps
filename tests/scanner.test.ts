@@ -197,7 +197,7 @@ describe("publish dates", () => {
       company: "Palantir",
       title: "Administrative Business Partner",
       url: "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd",
-      location: "Singapore, Singapore",
+      location: "Singapore, Singapore (Hybrid)",
       source: "https://api.lever.co/v0/postings/palantir?mode=json",
       postedAt: new Date("2026-08-11T17:38:11.368Z"),
     });

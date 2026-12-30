@@ -88,7 +88,7 @@ describe("remote with no place, in many languages", () => {
   it("matches a user who takes remote roles, wherever they are", () => {
     const prefs = normalizeMatchingPrefs({
       preferred_locations: ["nairobi", "kenya"],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
     for (const text of Object.values(OPEN).flat()) {
       expect(locationMatch(text, prefs).eligible, text).toBe(true);
@@ -169,7 +169,7 @@ describe("what isn't remote, or isn't known to be", () => {
   it("lets a country's code in an open limit in", () => {
     const prefs = normalizeMatchingPrefs({
       preferred_locations: ["pune", "india"],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
     expect(locationMatch("Remote, IN", prefs).eligible).toBe(true);
     expect(locationMatch("Remote, PA", prefs).eligible).toBe(false);

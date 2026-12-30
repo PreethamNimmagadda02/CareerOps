@@ -39,7 +39,7 @@ import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, structureResume } from "@/lib/resume-extract";
 import { normalizeExtraction, UnreadableResumeError } from "../web/lib/resume-extract.ts";
-import { onboardingWorkSave, profileWorkSave } from "../web/lib/work-save.ts";
+import { onboardingWorkSave, openWhere, profileWorkSave } from "../web/lib/work-save.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as postExtract } from "../web/app/api/profile/resume/extract/route.ts";
 
@@ -303,20 +303,16 @@ describe("PATCH /api/profile salary", () => {
         value: { from: "70,000", to: "80k", currency: "EUR", period: "year" as const },
         changed: true,
       },
-      visaStatus: "Citizen",
-      countries: { value: ["DE", "FR"], changed: true, text: "" },
+      where: {
+        ...openWhere(stored),
+        answers: { yes: ["DE", "FR"], no: ["US"], added: [] },
+        changed: true,
+      },
       languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
     };
     const forms = {
-      "the profile page": () =>
-        profileWorkSave(stored, {
-          ...edits,
-          flexibility: "",
-          timezone: "Europe/Berlin",
-          country: "Germany",
-        }),
-      "the onboarding card": () =>
-        onboardingWorkSave(stored, { ...edits, relocate: "", setup: "either" }, "Asia/Tokyo"),
+      "the profile page": () => profileWorkSave(stored, { ...edits, timezone: "Europe/Berlin" }),
+      "the onboarding card": () => onboardingWorkSave(stored, edits, "Asia/Tokyo"),
     };
 
     it.each(Object.entries(forms))("keeps them all: %s", async (_form, build) => {
@@ -328,24 +324,28 @@ describe("PATCH /api/profile salary", () => {
 
       expect(res.status).toBe(200);
       expect(patchProfile).toHaveBeenCalledTimes(1);
-      expect(patchProfile).toHaveBeenCalledWith(USER, {
-        compensation: {
-          target_range: "",
-          location_flexibility: "",
-          currency: "EUR",
-          min_amount: 70000,
-          max_amount: 80000,
-          currency_code: "EUR",
-          period: "year",
-        },
-        location: expect.objectContaining({
-          country: "Germany",
-          timezone: "Europe/Berlin",
-          visa_status: "Citizen",
-          work_countries: ["DE", "FR"],
+      expect(patchProfile).toHaveBeenCalledWith(
+        USER,
+        expect.objectContaining({
+          compensation: {
+            target_range: "",
+            location_flexibility: "Citizen",
+            currency: "EUR",
+            min_amount: 70000,
+            max_amount: 80000,
+            currency_code: "EUR",
+            period: "year",
+          },
+          location: expect.objectContaining({
+            country: "Germany",
+            timezone: "Europe/Berlin",
+            visa_status: "",
+            work_countries: ["DE", "FR"],
+            sponsor_countries: ["US"],
+          }),
+          candidate: { full_name: "A", languages: [{ name: "German", level: "C1" }] },
         }),
-        candidate: { full_name: "A", languages: [{ name: "German", level: "C1" }] },
-      });
+      );
     });
   });
 });
@@ -601,6 +601,22 @@ describe("POST /api/profile/resume/extract", () => {
 
       expect(savedCountries()).toEqual(["BR", "IN"]);
     });
+
+    it.each(["fill", "replace", "restart"])(
+      "leaves the user's own answers as they are, a yes list emptied by hand too: %s",
+      async (mode) => {
+        resumeSays(["Brazilian", "Indian"], { visa_status: "Indian citizen" });
+        const answers = { work_countries: [], sponsor_countries: ["BR", "IN"] };
+        vi.mocked(getProfile).mockResolvedValue({
+          location: { country: "Brazil", ...answers },
+        } as never);
+
+        const res = await extractResume({ mode });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(patchProfile).mock.calls[0]?.[1]).toMatchObject({ location: answers });
+      },
+    );
 
     describe("a US user who never stated a visa", () => {
       const BLANK_STATUS = { country: "United States", visa_status: "" };

@@ -213,12 +213,15 @@ describe("deriveMatchingDefaults", () => {
   });
 
   it("welcomes remote work unless the résumé says otherwise", () => {
-    expect(deriveMatchingDefaults(makeInput()).remote_ok).toBe(true);
+    expect(deriveMatchingDefaults(makeInput()).work_setups).toEqual([
+      "remote",
+      "hybrid",
+      "on_site",
+    ]);
     const says = (location_flexibility: string) =>
       deriveMatchingDefaults({ compensation: { location_flexibility } });
-    expect(says("Remote only")).toMatchObject({ remote_ok: true, remote_only: true });
-    expect(says("No remote work")).toMatchObject({ remote_ok: false });
-    expect(says("No remote work")).not.toHaveProperty("remote_only");
+    expect(says("Remote only").work_setups).toEqual(["remote"]);
+    expect(says("No remote work").work_setups).toEqual(["hybrid", "on_site"]);
   });
 
   it("adds places the résumé names without a word about moving", () => {
@@ -249,7 +252,7 @@ describe("deriveMatchingDefaults", () => {
       strong_titles: [],
       seniority_exclusions: [],
       preferred_locations: [],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
       eligible_locations: [],
     });
   });
@@ -345,11 +348,11 @@ describe("normalizeProfile — consistency & coercion", () => {
     const p = normalizeExtraction({
       profile: {
         target_roles: { primary: ["Backend Engineer"] },
-        matching: { include_titles: ["hacked"], remote_ok: false },
+        matching: { include_titles: ["hacked"], work_setups: ["hybrid", "on_site"] },
       },
     }).profile;
     expect(p.matching?.include_titles).toEqual(["backend engineer"]);
-    expect(p.matching?.remote_ok).toBe(true);
+    expect(p.matching?.work_setups).toEqual(["remote", "hybrid", "on_site"]);
   });
 });
 

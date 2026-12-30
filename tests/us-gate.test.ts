@@ -43,7 +43,7 @@ function prefsFor(profile: UsGateProfile) {
     role_nouns: ["engineer"],
     preferred_locations: [...lists.preferred_locations],
     eligible_locations: [...lists.eligible_locations],
-    remote_ok: true,
+    work_setups: ["remote", "hybrid", "on_site"],
   });
 }
 
@@ -123,7 +123,7 @@ describe("the US-user gate for lists filled from a résumé", () => {
       role_domains: ["software"],
       role_nouns: ["engineer"],
       preferred_locations: [...preferred],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
   }
 
@@ -168,7 +168,7 @@ describe("the US-user gate for a place typed as city and state", () => {
       role_domains: ["software"],
       role_nouns: ["engineer"],
       preferred_locations: [US_GATE_TYPED[typed]],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
   }
 
@@ -216,7 +216,7 @@ describe("the US-user gate for a résumé that names no country", () => {
       role_domains: ["software"],
       role_nouns: ["engineer"],
       preferred_locations: [...US_GATE_UNSTATED[resume].saved],
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     });
   }
 

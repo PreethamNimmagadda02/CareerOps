@@ -1,30 +1,28 @@
 /**
- * What the profile page's Job preferences section sends when saved, and what its role and place
- * boxes open with. Pure, so tests can run a save without a browser.
+ * What the profile page's Job preferences section sends when saved, and what its role boxes open
+ * with. Pure, so tests can run a save without a browser.
  */
 import type { MatchingPrefs } from "../../src/lib/profile-store";
-import { matchingSave, type MatchingDraft, type MatchingSave } from "./matching-save";
+import { buildMatchingPrefs } from "./matching-defaults";
 import {
+  openWhere,
+  pickedIn,
   profileWorkSave,
   type ProfileWorkDraft,
   type StoredWork,
-  type WorkProblem,
+  type WhereDraft,
   type WorkSave,
 } from "./work-save";
-import { setupOf } from "./work-setup";
 
-/** The boxes that decide which jobs a scan finds. */
-export type RolesAndPlaces = Omit<MatchingDraft, "eligible">;
-
-export interface PreferencesDraft {
-  roles: RolesAndPlaces;
-  work: ProfileWorkDraft;
+export interface Roles {
+  titles: string[];
+  avoid: string[];
 }
 
-export type PreferencesSave =
-  | Extract<WorkSave, { ok: true }>
-  | Extract<MatchingSave, { ok: false }>
-  | WorkProblem;
+export interface PreferencesDraft {
+  roles: Roles;
+  work: ProfileWorkDraft;
+}
 
 /**
  * What the "Saved" message adds when the new preferences deleted scanned jobs that no longer fit
@@ -37,37 +35,36 @@ export function removedJobsNote(removed: unknown): string {
     : ` Removed ${removed} scanned jobs that no longer fit.`;
 }
 
-/** The role and place boxes as they open for editing. */
-export function openRolesAndPlaces(stored: Partial<MatchingPrefs> | undefined): RolesAndPlaces {
+/** The role boxes as they open for editing. */
+export function openRoles(stored: Partial<MatchingPrefs> | undefined): Roles {
   return {
     titles: stored?.include_titles ?? [],
     // A save writes "Avoid these roles" to both lists, so together they are what was typed.
     avoid: [
       ...new Set([...(stored?.exclude_titles ?? []), ...(stored?.seniority_exclusions ?? [])]),
     ],
-    setup: setupOf(stored),
-    locations: { value: stored?.preferred_locations ?? [], text: "" },
   };
 }
 
-function sameBoxes(a: RolesAndPlaces, b: RolesAndPlaces): boolean {
-  const key = ({ titles, avoid, setup, locations }: RolesAndPlaces) =>
-    JSON.stringify([titles, avoid, setup, locations.value, locations.text.trim()]);
-  return key(a) === key(b);
-}
+/** The boxes that decide which jobs a scan finds, to tell whether any changed. */
+const searchKey = ({ titles, avoid }: Roles, where: WhereDraft): string =>
+  JSON.stringify([titles, avoid, where.setups, pickedIn(where)]);
 
 /**
  * The `profile` part of the PATCH body, or the first box down the page to fix. `matching` is sent
- * only when a role or place box changed: a save rebuilds its lists from the titles, so sending it
- * with, say, a new salary could change which jobs match.
+ * only when a role, a place or a work setup changed: a save rebuilds its lists from the titles, so
+ * sending it with, say, a new salary could change which jobs match.
  */
-export function preferencesSave(
-  stored: StoredWork,
-  { roles, work }: PreferencesDraft,
-): PreferencesSave {
-  const search = matchingSave({ ...roles, eligible: stored.matching?.eligible_locations ?? [] });
-  if (!search.ok) return search;
-  const rest = profileWorkSave(stored, work);
-  if (!rest.ok || sameBoxes(roles, openRolesAndPlaces(stored.matching))) return rest;
-  return { ok: true, profile: { ...rest.profile, matching: search.matching } };
+export function preferencesSave(stored: StoredWork, { roles, work }: PreferencesDraft): WorkSave {
+  const saved = profileWorkSave(stored, work);
+  const before = searchKey(openRoles(stored.matching), openWhere(stored));
+  if (!saved.ok || searchKey(roles, work.where) === before) return saved;
+  const matching = buildMatchingPrefs({
+    ...roles,
+    setups: work.where.setups,
+    locations: pickedIn(work.where),
+    // Saved before the box went: kept, so no remote role stops matching.
+    eligibleLocations: stored.matching?.eligible_locations,
+  });
+  return { ok: true, profile: { ...saved.profile, matching } };
 }

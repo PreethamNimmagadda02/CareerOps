@@ -1,6 +1,7 @@
 import { fetchJson } from "./http.js";
 import {
   boardLocation,
+  boardSetup,
   describedJob,
   parsePublishDate,
   plainText,
@@ -26,8 +27,8 @@ export const ashby: JobSource = {
         title: job.title,
         // No link and no id leaves no URL, and a posting without one can't be stored.
         url: job.jobUrl || job.applyUrl || (job.id ? `${company.careers_url}/${job.id}` : ""),
-        // A location that isn't text reads as empty: the job is kept, its location unknown. The
-        // remote flag counts only for a fully remote job: Ashby's `isRemote` is true for hybrid too.
+        // A location that isn't text reads as empty: the job is kept, its location unknown.
+        // `isRemote` isn't read: it is true for hybrid jobs too.
         location: boardLocation(
           [
             {
@@ -35,7 +36,7 @@ export const ashby: JobSource = {
               countryName: job.address?.postalAddress?.addressCountry,
             },
           ],
-          job.workplaceType === "Remote",
+          boardSetup(job.workplaceType),
         ),
         source,
         postedAt: parsePublishDate(job.publishedAt),

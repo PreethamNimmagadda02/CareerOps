@@ -14,6 +14,7 @@ import { PAY_PERIODS, type PayPeriod } from "./money.js";
 import type { Profile } from "./profile-store.js";
 import { withoutRetiredSettings } from "./retired-settings.js";
 import { cleanCountryCodes } from "./work-rights.js";
+import { knownSetups, setupsOf } from "./work-setups.js";
 
 export interface ReadinessResult {
   ok: boolean;
@@ -99,7 +100,8 @@ export function validateMatchingReadiness(profile: Profile | null): ReadinessRes
     );
   }
 
-  const hasLocationConfig = (m.preferred_locations?.length ?? 0) > 0 || m.remote_ok !== false;
+  const hasLocationConfig =
+    (m.preferred_locations?.length ?? 0) > 0 || setupsOf(m).includes("remote");
   if (!hasLocationConfig) {
     missing.push(
       "At least one preferred location — or allow remote roles (Job preferences section)",
@@ -190,20 +192,26 @@ function cleanCompensation(value: Record<string, unknown>): Record<string, unkno
 /**
  * A copy of a profile patch with the work-rights and salary fields made safe, and without the
  * settings the app no longer asks for (`withoutRetiredSettings`).
- * location.work_countries → cleanCountryCodes. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
+ * location.work_countries and location.sponsor_countries → cleanCountryCodes, and a country in both
+ * stays in the first alone. candidate.languages → { name ≤ 60 chars, level? ≤ 40 }
  * entries: strings accepted as names, blanks dropped, one per languageCode (or folded name), at
- * most 20. A non-array value for either drops the key. compensation → cleanCompensation, or dropped
- * when it isn't an object. Every other field is untouched.
+ * most 20. A value that isn't a list drops any of the three. compensation → cleanCompensation, or dropped
+ * when it isn't an object. matching.work_setups → the setups the app knows; a list of none is
+ * dropped, since it would fit no job. Every other field is untouched.
  */
 export function cleanProfilePatch(patch: Record<string, unknown>): Record<string, unknown> {
   const profile = withoutRetiredSettings(patch);
   const out: Record<string, unknown> = { ...profile };
 
-  if (isRecord(profile.location) && "work_countries" in profile.location) {
-    const { work_countries, ...rest } = profile.location;
-    out.location = Array.isArray(work_countries)
-      ? { ...rest, work_countries: cleanCountryCodes(work_countries) }
-      : rest;
+  if (isRecord(profile.location)) {
+    const { work_countries, sponsor_countries, ...rest } = profile.location;
+    const yes = Array.isArray(work_countries) ? cleanCountryCodes(work_countries) : null;
+    const no = Array.isArray(sponsor_countries) ? cleanCountryCodes(sponsor_countries) : null;
+    out.location = {
+      ...rest,
+      ...(yes ? { work_countries: yes } : {}),
+      ...(no ? { sponsor_countries: no.filter((code) => !yes?.includes(code)) } : {}),
+    };
   }
 
   if (isRecord(profile.candidate) && "languages" in profile.candidate) {
@@ -211,6 +219,12 @@ export function cleanProfilePatch(patch: Record<string, unknown>): Record<string
     out.candidate = Array.isArray(languages)
       ? { ...rest, languages: cleanLanguages(languages) }
       : rest;
+  }
+
+  if (isRecord(profile.matching) && "work_setups" in profile.matching) {
+    const { work_setups, ...rest } = profile.matching;
+    const setups = knownSetups(work_setups);
+    out.matching = setups.length > 0 ? { ...rest, work_setups: setups } : rest;
   }
 
   if (isRecord(profile.compensation)) out.compensation = cleanCompensation(profile.compensation);

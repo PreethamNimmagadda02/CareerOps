@@ -6,6 +6,7 @@ import { db } from "./db.js";
 import type { PayPeriod } from "./money.js";
 import { withoutRetiredSettings } from "./retired-settings.js";
 import { fromRow, saveUserJson } from "./user-json.js";
+import type { WorkSetup } from "./work-setups.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -67,6 +68,11 @@ export interface LocationPrefs {
   onsite_availability?: string;
   /** ISO codes of the countries where the user can work without sponsorship; when set, it wins over `visa_status`. */
   work_countries?: string[];
+  /**
+   * ISO codes of the countries where the user said they need a sponsor. Once this is saved, even
+   * empty, it and `work_countries` are the user's answers and decide alone (`workRights`).
+   */
+  sponsor_countries?: string[];
 }
 
 /**
@@ -96,10 +102,8 @@ export interface MatchingPrefs {
   seniority_exclusions: string[];
   /** Location keywords where the candidate can work (cities, regions, countries). */
   preferred_locations: string[];
-  /** Whether remote roles are acceptable. */
-  remote_ok: boolean;
-  /** Only remote roles are: an on-site or hybrid job in a listed place doesn't count. */
-  remote_only?: boolean;
+  /** How the user wants to work; missing, every way is welcome. Read it with `setupsOf`. */
+  work_setups?: WorkSetup[];
   /**
    * Countries where the candidate is eligible to work. No longer asked: `work_countries` and the
    * visa status say it. A list saved before then counts only while those name no country

@@ -79,7 +79,7 @@ function toJob(item: unknown, company: string, source: string): Job {
     company,
     title: str(offer.title),
     url: str(offer.careers_url),
-    location: boardLocation(placesOf(offer), offer.remote === true),
+    location: boardLocation(placesOf(offer), offer.remote === true ? "remote" : null),
     source,
     postedAt: parsePublishDate(offer.published_at),
   };

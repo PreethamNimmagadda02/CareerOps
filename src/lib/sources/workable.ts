@@ -112,7 +112,7 @@ function toJob(item: unknown, account: string, company: string, source: string):
       shortcode !== ""
         ? `https://apply.workable.com/${account}/j/${encodeURIComponent(shortcode)}/`
         : str(job.url) || str(job.application_url),
-    location: boardLocation(placesOf(job), job.telecommuting === true),
+    location: boardLocation(placesOf(job), job.telecommuting === true ? "remote" : null),
     source,
     postedAt: parsePublishDate(job.published_on),
   };

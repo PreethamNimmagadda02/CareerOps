@@ -422,7 +422,9 @@ describe("EU job boards", () => {
     const r = await scanCompany({ name: "Acme", careers_url: "https://jobs.eu.lever.co/acme" });
     expect(r.method).toBe("lever");
     expect(r.error).toBe("");
-    expect(r.jobs).toMatchObject([{ title: "Backend Engineer", location: "Berlin", source: api }]);
+    expect(r.jobs).toMatchObject([
+      { title: "Backend Engineer", location: "Berlin (Hybrid)", source: api },
+    ]);
   });
 });
 
@@ -457,20 +459,20 @@ describe("joinDistinct", () => {
 
 describe("a board's location with its country and remote flag", () => {
   it.each([
-    [[{ text: "Berlin", country: "DE" }], false, "Berlin"],
-    [[{ text: "Bangalore", country: "in" }], false, "Bangalore"],
-    [[{ text: "Houston, TX", country: "USA" }], false, "Houston, TX"],
-    [[{ text: "Kifisia", country: "Greece" }], false, "Kifisia, Greece"],
-    [[{ text: "", country: "de" }], true, "Germany (Remote)"],
-    [[{ text: "Remote", country: "US" }], true, "Remote, United States"],
-    [[{ text: "Remoto", country: "MX" }], true, "Remoto, Mexico"],
-    [[{ text: "São Paulo", country: "BR" }], true, "São Paulo (Remote)"],
+    [[{ text: "Berlin", country: "DE" }], null, "Berlin"],
+    [[{ text: "Bangalore", country: "in" }], null, "Bangalore"],
+    [[{ text: "Houston, TX", country: "USA" }], null, "Houston, TX"],
+    [[{ text: "Kifisia", country: "Greece" }], null, "Kifisia, Greece"],
+    [[{ text: "", country: "de" }], "remote", "Germany (Remote)"],
+    [[{ text: "Remote", country: "US" }], "remote", "Remote, United States"],
+    [[{ text: "Remoto", country: "MX" }], "remote", "Remoto, Mexico"],
+    [[{ text: "São Paulo", country: "BR" }], "remote", "São Paulo (Remote)"],
     [
       [
         { text: "Lisbon", country: "PT" },
         { text: "Berlin", country: "DE" },
       ],
-      false,
+      null,
       "Lisbon; Berlin",
     ],
     [
@@ -478,15 +480,15 @@ describe("a board's location with its country and remote flag", () => {
         { text: "Berlin", country: "DE" },
         { text: "", country: "PT" },
       ],
-      true,
+      "remote",
       "Berlin (Remote); Portugal (Remote)",
     ],
-    [[{ text: "Berlin" }, { text: " berlin " }], false, "Berlin"],
-    [[{ text: "Springfield", country: "ZZ" }], false, "Springfield"],
-    [[], false, ""],
-    [[], true, "Remote"],
-  ])("adds the board's country and remote flag only when missing: %j %s", (places, remote, out) => {
-    expect(boardLocation(places, remote)).toBe(out);
+    [[{ text: "Berlin" }, { text: " berlin " }], null, "Berlin"],
+    [[{ text: "Springfield", country: "ZZ" }], null, "Springfield"],
+    [[], null, ""],
+    [[], "remote", "Remote"],
+  ])("adds the board's country and remote flag only when missing: %j %s", (places, setup, out) => {
+    expect(boardLocation(places, setup)).toBe(out);
   });
 
   it("marks each place of a remote job on its own, and never one that says remote", () => {
@@ -496,34 +498,49 @@ describe("a board's location with its country and remote flag", () => {
           { text: "Remote", country: "US" },
           { text: "Berlin", country: "DE" },
         ],
-        true,
+        "remote",
       ),
     ).toBe("Remote, United States; Berlin (Remote)");
   });
 });
 
+describe("a board's work setup", () => {
+  it.each([
+    [[{ text: "Berlin" }], "hybrid", "Berlin (Hybrid)"],
+    [[{ text: "Berlin" }, { text: "Munich" }], "on_site", "Berlin (On-site); Munich (On-site)"],
+    [[{ text: "Berlin (Hybrid)" }], "on_site", "Berlin (Hybrid)"],
+    [[{ text: "Remote - Germany" }], "hybrid", "Remote - Germany"],
+    [[{ text: "Berlin" }], "remote", "Berlin (Remote)"],
+    [[{ text: "Berlin" }], null, "Berlin"],
+    [[], "hybrid", ""],
+    [[], "remote", "Remote"],
+  ] as const)("boardLocation(%j, %s) is %j", (places, setup, text) => {
+    expect(boardLocation(places, setup)).toBe(text);
+  });
+});
+
 describe("a board's country is never added against the text", () => {
   it.each([
-    ["Remote - Worldwide", "US", true, "Remote - Worldwide"],
-    ["Anywhere", "US", true, "Anywhere"],
-    ["Global", "US", true, "Global (Remote)"],
-    ["Global", "US", false, "Global"],
-    ["Remote - Europe", "US", true, "Remote - Europe"],
-    ["Remote - Europe", "DE", true, "Remote - Europe"],
-    ["Remote - EMEA", "GB", true, "Remote - EMEA"],
-    ["Toronto, Canada", "US", false, "Toronto, Canada"],
-    ["Remote (Canada)", "US", true, "Remote (Canada)"],
-    ["Remote - SEA", "SG", true, "Remote - SEA"],
-    ["Remote - EU", "DE", true, "Remote - EU"],
-    ["Georgia", "GE", false, "Georgia"],
-    ["Georgia", "US", false, "Georgia, United States"],
-    ["Sea Point", "ZA", false, "Sea Point, South Africa"],
-    ["Remote", "US", true, "Remote, United States"],
-    ["Kifisia", "GR", false, "Kifisia, Greece"],
-    ["Berlin", "DE", false, "Berlin"],
-    ["", "DE", true, "Germany (Remote)"],
-  ])("%j with %s (remote: %s) is %j", (text, country, remote, out) => {
-    expect(boardLocation([{ text, country }], remote)).toBe(out);
+    ["Remote - Worldwide", "US", "remote", "Remote - Worldwide"],
+    ["Anywhere", "US", "remote", "Anywhere"],
+    ["Global", "US", "remote", "Global (Remote)"],
+    ["Global", "US", null, "Global"],
+    ["Remote - Europe", "US", "remote", "Remote - Europe"],
+    ["Remote - Europe", "DE", "remote", "Remote - Europe"],
+    ["Remote - EMEA", "GB", "remote", "Remote - EMEA"],
+    ["Toronto, Canada", "US", null, "Toronto, Canada"],
+    ["Remote (Canada)", "US", "remote", "Remote (Canada)"],
+    ["Remote - SEA", "SG", "remote", "Remote - SEA"],
+    ["Remote - EU", "DE", "remote", "Remote - EU"],
+    ["Georgia", "GE", null, "Georgia"],
+    ["Georgia", "US", null, "Georgia, United States"],
+    ["Sea Point", "ZA", null, "Sea Point, South Africa"],
+    ["Remote", "US", "remote", "Remote, United States"],
+    ["Kifisia", "GR", null, "Kifisia, Greece"],
+    ["Berlin", "DE", null, "Berlin"],
+    ["", "DE", "remote", "Germany (Remote)"],
+  ])("%j with %s (%s) is %j", (text, country, setup, out) => {
+    expect(boardLocation([{ text, country }], setup)).toBe(out);
   });
 });
 
@@ -535,45 +552,43 @@ describe("a city alone does not block the board's country", () => {
     ["Valencia", "VE", "Valencia, Venezuela", "VE"],
     ["Toronto", "US", "Toronto, United States", "US"],
   ])("%j with %s is %j, and reads as %s", (text, country, out, read) => {
-    const location = boardLocation([{ text, country }], false);
+    const location = boardLocation([{ text, country }], null);
     expect(location).toBe(out);
     expect(placeInfo(location).countries).toEqual([read]);
   });
 
   it("still leaves the text alone when it names another country outright", () => {
-    expect(boardLocation([{ text: "Toronto, Canada", country: "US" }], false)).toBe(
+    expect(boardLocation([{ text: "Toronto, Canada", country: "US" }], null)).toBe(
       "Toronto, Canada",
     );
-    expect(boardLocation([{ text: "London (Canada)", country: "US" }], false)).toBe(
+    expect(boardLocation([{ text: "London (Canada)", country: "US" }], null)).toBe(
       "London (Canada)",
     );
-    expect(boardLocation([{ text: "Paris / Canada", country: "US" }], false)).toBe(
-      "Paris / Canada",
-    );
-    expect(boardLocation([{ text: "Dallas, TX", country: "CA" }], false)).toBe("Dallas, TX");
+    expect(boardLocation([{ text: "Paris / Canada", country: "US" }], null)).toBe("Paris / Canada");
+    expect(boardLocation([{ text: "Dallas, TX", country: "CA" }], null)).toBe("Dallas, TX");
   });
 
   it("counts a country the text names in any segment", () => {
-    expect(boardLocation([{ text: "London, Canada; Berlin", country: "US" }], false)).toBe(
+    expect(boardLocation([{ text: "London, Canada; Berlin", country: "US" }], null)).toBe(
       "London, Canada; Berlin",
     );
-    expect(boardLocation([{ text: "Austin, TX", country: "US" }], false)).toBe("Austin, TX");
+    expect(boardLocation([{ text: "Austin, TX", country: "US" }], null)).toBe("Austin, TX");
   });
 });
 
 describe("a board location that names several places", () => {
   it.each([
-    ["Berlin; Paris", "DE", true, "Berlin (Remote); Paris (Remote)"],
-    ["Berlin | Paris", "DE", true, "Berlin (Remote); Paris (Remote)"],
-    ["Berlin\nParis", "DE", true, "Berlin (Remote); Paris (Remote)"],
-    ["Berlin\r\nParis", "DE", false, "Berlin; Paris"],
-    ["Berlin;", "DE", true, "Berlin (Remote)"],
-    ["; ;", "DE", true, "Germany (Remote)"],
-    ["Berlin; berlin", "DE", false, "Berlin"],
-    ["Remote (US; Canada)", "US", true, "Remote (US; Canada)"],
-    ["Remote (US; Canada); Berlin", "US", true, "Remote (US; Canada); Berlin (Remote)"],
-  ])("splits %j with %s (remote: %s) into %j", (text, country, remote, out) => {
-    expect(boardLocation([{ text, country }], remote)).toBe(out);
+    ["Berlin; Paris", "DE", "remote", "Berlin (Remote); Paris (Remote)"],
+    ["Berlin | Paris", "DE", "remote", "Berlin (Remote); Paris (Remote)"],
+    ["Berlin\nParis", "DE", "remote", "Berlin (Remote); Paris (Remote)"],
+    ["Berlin\r\nParis", "DE", null, "Berlin; Paris"],
+    ["Berlin;", "DE", "remote", "Berlin (Remote)"],
+    ["; ;", "DE", "remote", "Germany (Remote)"],
+    ["Berlin; berlin", "DE", null, "Berlin"],
+    ["Remote (US; Canada)", "US", "remote", "Remote (US; Canada)"],
+    ["Remote (US; Canada); Berlin", "US", "remote", "Remote (US; Canada); Berlin (Remote)"],
+  ])("splits %j with %s (%s) into %j", (text, country, setup, out) => {
+    expect(boardLocation([{ text, country }], setup)).toBe(out);
   });
 });
 
@@ -582,7 +597,7 @@ describe("field mapping of the three boards", () => {
   const leverCompany: Company = { name: "Acme", careers_url: "https://jobs.lever.co/acme" };
   const leverApi = "https://api.lever.co/v0/postings/acme?mode=json";
 
-  it("adds Lever's country and remote flag", async () => {
+  it("adds Lever's country and work setup", async () => {
     routeFetch({
       [leverApi]: {
         body: [
@@ -611,8 +626,30 @@ describe("field mapping of the three boards", () => {
       },
     });
     const r = await scanCompany(leverCompany);
-    expect(r.jobs.map((j) => j.location)).toEqual(["Remote, Germany", "Toronto", "Kifisia"]);
+    expect(r.jobs.map((j) => j.location)).toEqual([
+      "Remote, Germany",
+      "Toronto (On-site)",
+      "Kifisia",
+    ]);
     expect(r.complete).toBeUndefined();
+  });
+
+  it.each([
+    ["remote", "Berlin (Remote)"],
+    ["hybrid", "Berlin (Hybrid)"],
+    ["onsite", "Berlin (On-site)"],
+    ["on-site", "Berlin (On-site)"],
+    ["unspecified", "Berlin"],
+    [undefined, "Berlin"],
+  ])("reads Lever's workplaceType %s as %s", async (workplaceType, location) => {
+    const job = {
+      text: "Cook",
+      categories: { location: "Berlin" },
+      workplaceType,
+      hostedUrl: lever1,
+    };
+    routeFetch({ [leverApi]: { body: [job] } });
+    expect((await scanCompany(leverCompany)).jobs.map((j) => j.location)).toEqual([location]);
   });
 
   it("maps a Lever posting: text, hostedUrl or applyUrl, categories.location", async () => {
@@ -653,7 +690,7 @@ describe("field mapping of the three boards", () => {
   const ashbyCompany: Company = { name: "Acme", careers_url: "https://jobs.ashbyhq.com/acme" };
   const ashbyApi = "https://api.ashbyhq.com/posting-api/job-board/acme";
 
-  it("adds Ashby's address country and remote flag, never for hybrid", async () => {
+  it("adds Ashby's address country and work setup, and never calls a hybrid job remote", async () => {
     routeFetch({
       [ashbyApi]: {
         body: {
@@ -692,9 +729,20 @@ describe("field mapping of the three boards", () => {
     const r = await scanCompany(ashbyCompany);
     expect(r.jobs.map((j) => j.location)).toEqual([
       "Remote, United States",
-      "Berlin",
-      "Kifisia, Greece",
+      "Berlin (Hybrid)",
+      "Kifisia, Greece (On-site)",
     ]);
+  });
+
+  it.each([
+    ["Remote", "Berlin (Remote)"],
+    ["Hybrid", "Berlin (Hybrid)"],
+    ["OnSite", "Berlin (On-site)"],
+    [null, "Berlin"],
+  ])("reads Ashby's workplaceType %s as %s", async (workplaceType, location) => {
+    const job = { id: "1", title: "Cook", location: "Berlin", workplaceType };
+    routeFetch({ [ashbyApi]: { body: { jobs: [job] } } });
+    expect((await scanCompany(ashbyCompany)).jobs.map((j) => j.location)).toEqual([location]);
   });
 
   it("maps an Ashby job: jobUrl or applyUrl or the careers URL and id, location or locationName", async () => {

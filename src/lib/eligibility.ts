@@ -57,6 +57,7 @@ import {
 } from "./quote-evidence.js";
 import { fold, hasEnglishWords, isInAnotherLanguage } from "./text-language.js";
 import { homeCountries, type SponsorshipNeed, type WorkRights, workRights } from "./work-rights.js";
+import { setupsOf, type WorkSetup } from "./work-setups.js";
 import {
   EXCLUSION_CUE_WORDS,
   EXCLUSION_WORDS,
@@ -1003,6 +1004,11 @@ function rightsHeld(facts: EligibilityFacts | null, rights: WorkRights): "all" |
     : "none";
 }
 
+/** The user hasn't said whether they can work in this country, or in the one it is a territory of. */
+function isUnsaid(country: string, { unsaid = [] }: WorkRights): boolean {
+  return unsaid.includes(country) || unsaid.includes(sovereignOf(country) ?? "");
+}
+
 /**
  * Whether this user needs a sponsor for this job. Unknown rights say nothing. A remote role with no
  * limit is where the user lives, else where they can work (Ruling 4). A country they can work in
@@ -1017,9 +1023,9 @@ function rightsHeld(facts: EligibilityFacts | null, rights: WorkRights): "all" |
  * One that asks for a region they can work in only partly may be in the other part: unknown.
  * Anyone else needs one only for a pinned country and only when no such time zone opens the job to
  * another country, so a region, a job with no place, or "US time zones" at a Toronto office stays
- * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. A user whose visa
- * status is only about another country (`homeUnsaid`) hasn't said whether they need one at home, so a
- * job that is or may be there is unknown, as is one with no place. The sponsor
+ * unknown (Ruling 5), while "US time zones" at an Austin office still needs one. A country the user
+ * left unanswered (`unsaid`) blocks nothing: a job that is or may be there is unknown, as is one
+ * with no place. The sponsor
  * country is a pinned country the user lives in, else the first pinned one, else their first home
  * country (Ruling 10).
  */
@@ -1044,10 +1050,9 @@ export function jobNeed(
   if (where.some(workable)) return { need: "no_need", country: null };
   const held = places.pinned.length === 0 ? rightsHeld(facts, rights) : "none";
   if (held !== "none") return { need: held === "all" ? "no_need" : "unknown", country: null };
-  const unsaid = rights.homeUnsaid ?? [];
-  const mayBeHome = (country: string): boolean =>
-    unsaid.includes(country) || unsaid.includes(sovereignOf(country) ?? "");
-  if (unsaid.length > 0 && (where.length === 0 || [...where, ...unpinned].some(mayBeHome))) {
+  const mayBeUnsaid = (country: string): boolean => isUnsaid(country, rights);
+  const open = (rights.unsaid?.length ?? 0) > 0;
+  if (open && (where.length === 0 || [...where, ...unpinned].some(mayBeUnsaid))) {
     return { need: "unknown", country: null };
   }
   const opensWider = places.zoned.some((country) => !pinnedWhere.includes(country));
@@ -1074,6 +1079,8 @@ export interface EligibilityContext {
   home: string[];
   /** The years of work on their CV (`yearsWorked`); null or left out when it doesn't say. */
   years?: number | null;
+  /** The ways they want to work (`setupsOf`); left out without a job search. No rule reads them. */
+  setups?: WorkSetup[];
 }
 
 /** A fresh context that knows nothing: no profile, or a profile that can't be read. */
@@ -1287,7 +1294,7 @@ function onlyPinned(places: Places): boolean {
  * (`fitsEntry`); and, when it doesn't, whether it surely leaves them out as far as their home
  * says, and whether it can block them. It leaves them out only when their home is known, the
  * quote was found in the posting, and every entry is a pinned country; it blocks only when their
- * rights are known too (Rulings 5 and 6).
+ * rights are known too (Rulings 5 and 6), and none of those countries is one they left unanswered.
  */
 function judgePlaces(
   written: readonly string[],
@@ -1298,7 +1305,8 @@ function judgePlaces(
   const theirs = new Set([...ctx.rights.countries, ...ctx.home]);
   const fits = read.some((places) => fitsEntry(places, ctx.rights, theirs));
   const leavesOut = !fits && ctx.home.length > 0 && quote !== null && read.every(onlyPinned);
-  return { entries, read, fits, leavesOut, blocks: leavesOut && ctx.rights.known };
+  const unsaid = read.some(({ pinned }) => pinned.some((code) => isUnsaid(code, ctx.rights)));
+  return { entries, read, fits, leavesOut, blocks: leavesOut && ctx.rights.known && !unsaid };
 }
 
 /**
@@ -1507,5 +1515,6 @@ export function eligibilityContext(
     languages: candidateLanguages(profile, cv),
     home: homeCountries(profileText(profile.location?.country)),
     ...(cv?.experience ? { years: yearsWorked(cv.experience, new Date()) } : {}),
+    ...(profile.matching ? { setups: setupsOf(profile.matching) } : {}),
   };
 }

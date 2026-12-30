@@ -11,7 +11,7 @@ function match(preferred: string[], job: string, eligible: string[] = []) {
     normalizeMatchingPrefs({
       preferred_locations: preferred,
       eligible_locations: eligible,
-      remote_ok: true,
+      work_setups: ["remote", "hybrid", "on_site"],
     }),
   );
 }
@@ -265,7 +265,7 @@ describe("a country listed with one of its places", () => {
   it("doesn't take a remote job for someone who wants none", () => {
     const prefs = normalizeMatchingPrefs({
       preferred_locations: ["austin", "texas", "usa"],
-      remote_ok: false,
+      work_setups: ["hybrid", "on_site"],
     });
     expect(locationMatch("Remote - United States", prefs).eligible).toBe(false);
     expect(locationMatch("United States", prefs).eligible).toBe(true);

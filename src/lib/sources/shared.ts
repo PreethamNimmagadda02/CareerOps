@@ -3,6 +3,7 @@ import { COUNTRY_CODES, countryFromName, countryName } from "../geo/countries.js
 import { foldText, nameKey, unicodeWordPattern } from "../geo/fold.js";
 import { locationWithCountry, placeInfo } from "../geo/places.js";
 import { REGIONS, REGION_NAMES, regionMembers } from "../geo/regions.js";
+import { statedThere, type WorkSetup } from "../work-setups.js";
 import { REMOTE_WORDS, WORLDWIDE_WORDS } from "../world-words.js";
 import type { BoardJobs } from "./types.js";
 
@@ -303,7 +304,7 @@ function withBoardCountry(text: string, code: string): string {
 
 /**
  * A job's location text from the places its board names, so every later reader (matching,
- * eligibility, trust) sees the board's country and remote flag.
+ * eligibility, trust) sees the board's country and work setup.
  * - A place gets the board's country when placeCountry(place) knows it and withBoardCountry
  *   allows it. This reads the place's whole text, as Part 1 does: when any part of it names the
  *   country already, nothing is added.
@@ -312,11 +313,12 @@ function withBoardCountry(text: string, code: string): string {
  * - The places are joined with "; ". It is the only separator Part 1's `placeInfo` splits
  *   places on (with "|" and line breaks); in one part it drops places that disagree, so
  *   "Berlin / Portugal" would read as Portugal alone.
- * - When `remote` is true, each place with no REMOTE_WORDS word gets " (Remote)" appended on its
- *   own, so a limit like "Remote, United States" and an open place never share one part. With
- *   no place at all the location is "Remote".
+ * - A `setup` is written after each place on its own, so a limit like "Remote, United States" and
+ *   an open place never share one part: " (Remote)" when the place has no REMOTE_WORDS word, and
+ *   " (Hybrid)" or " (On-site)" when it states no setup yet. With no place at all a remote job's
+ *   location is "Remote".
  */
-export function boardLocation(places: readonly BoardPlace[], remote: boolean): string {
+export function boardLocation(places: readonly BoardPlace[], setup: WorkSetup | null): string {
   const named: string[] = [];
   for (const place of places) {
     const code = placeCountry(place);
@@ -325,9 +327,27 @@ export function boardLocation(places: readonly BoardPlace[], remote: boolean): s
     named.push(...splitPlaces(code === null ? text : withBoardCountry(text, code)));
   }
   const distinct = distinctTexts(named);
-  if (!remote) return distinct.join("; ");
-  if (distinct.length === 0) return "Remote";
+  if (setup === null) return distinct.join("; ");
+  if (setup === "remote" && distinct.length === 0) return "Remote";
+  const stated = (text: string): boolean =>
+    REMOTE_PATTERN.test(foldText(text)) || (setup !== "remote" && statedThere(text) !== null);
   return distinct
-    .map((text) => (REMOTE_PATTERN.test(foldText(text)) ? text : `${text} (Remote)`))
+    .map((text) => (stated(text) ? text : `${text} (${SETUP_MARKS[setup]})`))
     .join("; ");
+}
+
+/** How a setup is written after a place. `groupKeyFor` (trust.ts) leaves out the last two. */
+const SETUP_MARKS: Record<WorkSetup, string> = {
+  remote: "Remote",
+  hybrid: "Hybrid",
+  on_site: "On-site",
+};
+
+/** The setup a board's own word names, however it writes it ("OnSite", "on-site"); null for none. */
+export function boardSetup(word: unknown): WorkSetup | null {
+  const written = str(word)
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+  if (written === "onsite") return "on_site";
+  return written === "remote" || written === "hybrid" ? written : null;
 }

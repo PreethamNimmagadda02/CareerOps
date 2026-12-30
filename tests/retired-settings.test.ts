@@ -50,7 +50,25 @@ describe("withoutRetiredSettings", () => {
       target_roles: { primary: ["backend engineer"], avoid: ["sales"] },
       narrative: { headline: "Engineer", exit_story: "Ships." },
       compensation,
+      matching: {
+        include_titles: ["backend engineer"],
+        work_setups: ["remote", "hybrid", "on_site"],
+      },
     });
+  });
+
+  it("turns the two older answers on remote work into the list of setups", () => {
+    const matching = (stored: object) => withoutRetiredSettings({ matching: stored }).matching;
+    expect(matching({ remote_ok: false, preferred_locations: ["berlin"] })).toEqual({
+      preferred_locations: ["berlin"],
+      work_setups: ["hybrid", "on_site"],
+    });
+    expect(matching({ remote_ok: true, remote_only: true })).toEqual({ work_setups: ["remote"] });
+    expect(matching({ remote_ok: false, work_setups: ["hybrid"] })).toEqual({
+      work_setups: ["hybrid"],
+    });
+    // Nothing answered yet stays so: a résumé may still say.
+    expect(matching({ role_nouns: ["cook"] })).toEqual({ role_nouns: ["cook"] });
   });
 
   it("changes nothing in a profile that has none of it, twice over, and never its input", () => {

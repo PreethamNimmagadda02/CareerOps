@@ -33,8 +33,9 @@
  * domain's.
  */
 
+import { citiesNamed } from "../../src/lib/geo/cities";
 import { countryFromName } from "../../src/lib/geo/countries";
-import { foldText, unicodeWordPattern } from "../../src/lib/geo/fold";
+import { foldText, nameKey, unicodeWordPattern } from "../../src/lib/geo/fold";
 import {
   countryEntry,
   isBareCode,
@@ -42,10 +43,12 @@ import {
   unknownTown,
 } from "../../src/lib/geo/place-entries";
 import { placeInfo } from "../../src/lib/geo/places";
-import { subdivisionIdForCode } from "../../src/lib/geo/subdivisions";
+import { regionMembers } from "../../src/lib/geo/regions";
+import { subdivisionIdForCode, subdivisionsNamed } from "../../src/lib/geo/subdivisions";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { splitTitle } from "../../src/lib/title-words";
-import { placesOnly, plainAddress, workSetup } from "./resume-preferences";
+import { setupsOf, type WorkSetup } from "../../src/lib/work-setups";
+import { placesOnly, plainAddress, statedSetups } from "./resume-preferences";
 
 /**
  * The relocation places as entries to store. The clause splits "Austin, TX" at its comma, so a
@@ -114,7 +117,8 @@ function withTownInCountry(entries: string[]): string[] {
   return placed || unknownTown(entry) === null ? entries : [entry, ...entries.slice(1)];
 }
 
-function uniqueLower(values: (string | undefined)[]): string[] {
+/** Each once, trimmed and in small letters, without blanks: how titles and places are stored. */
+export function uniqueLower(values: (string | undefined)[]): string[] {
   return [...new Set(values.map((v) => (v ?? "").trim().toLowerCase()).filter(Boolean))];
 }
 
@@ -154,10 +158,8 @@ export function buildMatchingPrefs(input: {
   avoid?: string[];
   /** Locations the candidate can work from. */
   locations: string[];
-  /** Whether remote roles are acceptable. */
-  remoteOk: boolean;
-  /** Whether only remote roles are. */
-  remoteOnly?: boolean;
+  /** The ways they want to work; an empty list is every way. */
+  setups: readonly WorkSetup[];
   /** Countries the candidate is eligible to work in without a visa (optional). */
   eligibleLocations?: string[];
 }): MatchingPrefs {
@@ -179,18 +181,10 @@ export function buildMatchingPrefs(input: {
     strong_titles: [],
     seniority_exclusions: cleanAvoid,
     preferred_locations: uniqueLower(input.locations),
-    remote_ok: input.remoteOk,
-    ...(input.remoteOk && input.remoteOnly ? { remote_only: true } : {}),
+    work_setups: setupsOf({ work_setups: input.setups }),
     eligible_locations: uniqueLower(input.eligibleLocations ?? []),
   };
 }
-
-/**
- * How relocation places are written into `compensation.location_flexibility`
- * — the wording the résumé reader is told to use (resume-extract.ts), so the
- * onboarding card and the extraction read and write one format.
- */
-export const RELOCATE_PREFIX = "Open to relocating to";
 
 /** The relocation clause, colon optional, up to the next ";" or line break. */
 const RELOCATE_RE = /\b(?:open|willing) to relocat(?:ing|e|ion)\b(?:\s+to\b)?\s*:?\s*([^;\n]*)/i;
@@ -232,20 +226,44 @@ export function relocationPlaces(flexibility: string | undefined): string[] {
   return findRelocation(flexibility ?? "")?.places ?? [];
 }
 
+/** A whole clause that the question about work setups now asks, in the words the résumé reader uses. */
+const SETUP_CLAUSE =
+  /^(?:remote only|no remote work|remote(?:,| or) (?:hybrid or )?on[- ]site|on[- ]site or hybrid only)\.?$/i;
+
+/** Whether `name` is a place by itself, with no other word: "Berlin", not "Berlin next year". */
+const isPlaceName = (name: string): boolean =>
+  countryFromName(name) !== null ||
+  regionMembers(name) !== null ||
+  subdivisionsNamed(name).length > 0 ||
+  citiesNamed(name).length > 0;
+
+/** Whether the picked `places` show every one of `moves`: "paris, france" shows "Paris". */
+function arePicked(moves: string[], places: readonly string[]): boolean {
+  const picked = new Set(
+    places.flatMap((place) => [place, place.split(",")[0] ?? ""].map(nameKey)),
+  );
+  return relocationEntries(moves).every((move) => isPlaceName(move) && picked.has(nameKey(move)));
+}
+
 /**
- * `flexibility` with its relocation clause set to `places` (or removed when
- * there are none), leaving any other text in it untouched. A condition on the
- * clause ("… with visa sponsorship") stays with it.
+ * `text` without what the form now asks on its own: a clause about work setups, and one about
+ * moving to places that are all among the picked `places`. "Open to relocating to Berlin with visa
+ * sponsorship" stays whole, since it says more than the place does.
  */
-export function withRelocationPlaces(flexibility: string | undefined, places: string[]): string {
-  const text = (flexibility ?? "").trim();
+export function withoutCovered(text: string, places: readonly string[]): string {
   const found = findRelocation(text);
-  const condition = found ? text.slice(found.listEnd, found.end) : "";
-  const clause = places.length ? `${RELOCATE_PREFIX} ${places.join(", ")}${condition}` : "";
-  if (!found) return [text, clause].filter(Boolean).join("; ");
-  const before = text.slice(0, found.start).replace(/[\s;,.]+$/, "");
-  const after = text.slice(found.end).replace(/^[\s;,.]+/, "");
-  return [before, clause, after].filter(Boolean).join("; ");
+  const wholeClause =
+    found !== null &&
+    found.places.length > 0 &&
+    arePicked(found.places, places) &&
+    /(?:^|[;.\n])\s*$/.test(text.slice(0, found.start)) &&
+    text.slice(found.listEnd, found.end).trim() === "";
+  const rest = wholeClause
+    ? `${text.slice(0, found.start)};${text.slice(found.end).replace(/^[\s;,.]+/, "")}`
+    : text;
+  const clauses = rest.split(";").map((clause) => clause.trim());
+  const kept = clauses.filter((clause) => clause !== "" && !SETUP_CLAUSE.test(clause));
+  return kept.length === clauses.length ? text.trim() : kept.join("; ");
 }
 
 /**
@@ -266,7 +284,7 @@ export function withRelocationPlaces(flexibility: string | undefined, places: st
  * `engineeringMatch`: "Backend Engineer" + "Data Scientist" admit "Engineer,
  * Backend Platform" but not "Data Engineer", which has to be listed itself.
  *
- * Whether they want remote work, and places they name without a word about
+ * How they want to work, and places they name without a word about
  * moving, come from the same free text (`resume-preferences.ts`).
  */
 export function deriveMatchingDefaults(profile: {
@@ -291,20 +309,15 @@ export function deriveMatchingDefaults(profile: {
     countryNamed(country) ??
     home.map(countryNamed).find((code) => code !== null) ??
     // A code left open leaves the country open too: "Ulm, DE" may be in Germany or Delaware.
-    (home.some(isBareCode)
-      ? null
-      : placeInfo(address ?? "").namedCountries[0]) ??
+    (home.some(isBareCode) ? null : placeInfo(address ?? "").namedCountries[0]) ??
     null;
   const places = wantsWholeCountry(moves, homeCountry)
     ? home.filter((entry) => countryNamed(entry) !== null)
     : withTownInCountry(home.filter((entry) => homeCountry !== null || !narrows(entry, moves)));
-  const locations = [...places, ...moves];
-  const setup = workSetup(flexibility);
   return buildMatchingPrefs({
     titles,
     avoid,
-    locations,
-    remoteOk: setup !== "on_site",
-    remoteOnly: setup === "remote",
+    locations: [...places, ...moves],
+    setups: statedSetups(flexibility),
   });
 }

@@ -6,9 +6,11 @@
  * What one of them alone says is kept, in the setting that replaced it:
  *  - GitHub link → the website, printed on the résumé, when there is no other;
  *  - lowest pay → the target salary's text, when there is no target;
- *  - target roles → the job titles the scan looks for, when there are any: one list, not two.
+ *  - target roles → the job titles the scan looks for, when there are any: one list, not two;
+ *  - whether remote work will do, and whether only that will → the list of work setups.
  * The text beside a target salary in numbers goes too: the numbers are the target.
  */
+import { setupsOf } from "./work-setups.js";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -52,6 +54,14 @@ export function withoutRetiredSettings<T extends object>(stored: T): T {
       rest.target_range = minimum;
     }
     profile.compensation = rest;
+  }
+
+  if (
+    isRecord(profile.matching) &&
+    ("remote_ok" in profile.matching || "remote_only" in profile.matching)
+  ) {
+    const { remote_ok: _remoteOk, remote_only: _remoteOnly, ...rest } = profile.matching;
+    profile.matching = { ...rest, work_setups: setupsOf(profile.matching) };
   }
 
   return profile as T;

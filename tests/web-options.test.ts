@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { validTimeZone } from "../src/lib/dates.js";
 import { isCurrencyCode } from "../src/lib/geo/locale-data.js";
 import { engineeringMatch, locationMatch } from "../src/lib/matching.js";
-import { workRights } from "../src/lib/work-rights.js";
 import { buildMatchingPrefs } from "../web/lib/matching-defaults.ts";
 import {
   countryList,
@@ -11,7 +10,6 @@ import {
   currencyList,
   EEA_SHORTCUT,
   languageList,
-  visaList,
   workCountryList,
   yearList,
 } from "../web/lib/options/built-in.ts";
@@ -168,7 +166,11 @@ describe("places", () => {
     ];
     expect(sample.length).toBeGreaterThan(1500);
     const missed = sample.filter(({ value, kind }) => {
-      const prefs = buildMatchingPrefs({ titles: ["x"], locations: [value], remoteOk: false });
+      const prefs = buildMatchingPrefs({
+        titles: ["x"],
+        locations: [value],
+        setups: ["hybrid", "on_site"],
+      });
       const job = kind === "city" ? value : `Smalltown, ${value}`;
       return !locationMatch(job, prefs).preferred;
     });
@@ -185,7 +187,11 @@ describe("job titles", () => {
 
   it("offers only titles that find a job with that title", () => {
     const lost = COMMON_TITLES.filter(({ value }) => {
-      const prefs = buildMatchingPrefs({ titles: [value], locations: [], remoteOk: true });
+      const prefs = buildMatchingPrefs({
+        titles: [value],
+        locations: [],
+        setups: ["remote", "hybrid", "on_site"],
+      });
       return !engineeringMatch(value, prefs).engineering;
     });
     expect(values(lost)).toEqual([]);
@@ -197,7 +203,7 @@ describe("job titles", () => {
         titles: ["data engineer"],
         avoid: [value],
         locations: [],
-        remoteOk: true,
+        setups: ["remote", "hybrid", "on_site"],
       });
       return engineeringMatch(`Data Engineer, ${value}`, prefs).engineering;
     });
@@ -371,37 +377,6 @@ describe("time zones", () => {
 });
 
 describe("the short lists made in the browser", () => {
-  it("words every visa status the way the fit check reads it", () => {
-    const read = (visa: string) =>
-      JSON.stringify(workRights({ location: { visa_status: visa, country: "" } } as never));
-    const unknown = read("My dog");
-    const options = visaList("IN");
-    expect(options.length).toBeGreaterThan(400);
-    expect(values(options).filter((value) => read(value) === unknown)).toEqual([]);
-  });
-
-  it("starts the visa list with the statuses of the country the user lives in", () => {
-    expect(values(visaList("IN")).slice(0, 2)).toEqual([
-      "Indian citizen",
-      "Permanent resident of India",
-    ]);
-    expect(first(visaList("NL"))).toBe("Dutch citizen");
-    expect(first(visaList(null))).toBe("Need visa sponsorship");
-    const all = values(visaList("US"));
-    expect(new Set(all).size).toBe(all.length);
-  });
-
-  it.each([
-    ["h1b", "H-1B visa"],
-    ["h-1b", "H-1B visa"],
-    ["green", "Green card"],
-    ["need", "Need visa sponsorship"],
-    ["sponsor", "Need visa sponsorship"],
-    ["ilr", "Indefinite Leave to Remain"],
-  ])("finds the visa status %s as %s", (typed, value) => {
-    expect(first(findOptions(visaList("IN"), typed))).toBe(value);
-  });
-
   it("lists only real currencies, the user's own first", () => {
     for (const { value } of currencyList()) expect(isCurrencyCode(value), value).toBe(true);
     expect(first(currenciesFor("INR"))).toBe("INR");

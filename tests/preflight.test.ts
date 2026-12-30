@@ -33,7 +33,7 @@ const fullProfile: Profile = {
     strong_titles: [],
     seniority_exclusions: [],
     preferred_locations: ["berlin"],
-    remote_ok: true,
+    work_setups: ["remote", "hybrid", "on_site"],
     eligible_locations: [],
   },
 };
@@ -62,7 +62,11 @@ describe("preflightPipeline — scan", () => {
   it("blocks scan when the user allows no locations at all", async () => {
     getProfileMock.mockResolvedValueOnce({
       ...fullProfile,
-      matching: { ...fullProfile.matching, preferred_locations: [], remote_ok: false },
+      matching: {
+        ...fullProfile.matching,
+        preferred_locations: [],
+        work_setups: ["hybrid", "on_site"],
+      },
     });
     const msg = await preflightPipeline("scan:fallback", "user-1");
     expect(msg).toMatch(/Scan skipped/);

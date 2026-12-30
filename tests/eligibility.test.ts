@@ -1487,7 +1487,12 @@ describe("eligibilityContext", () => {
           { visa_status: "Indian citizen; need sponsorship abroad" },
         ),
       ),
-    ).toEqual({ rights: { countries: ["IN"], known: true }, languages: [], home: ["IN"] });
+    ).toEqual({
+      rights: { countries: ["IN"], known: true },
+      languages: [],
+      home: ["IN"],
+      setups: ["remote", "hybrid", "on_site"],
+    });
   });
 
   it("lets saved work countries win over the visa status", () => {
