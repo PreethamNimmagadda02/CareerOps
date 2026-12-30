@@ -122,6 +122,15 @@ describe("validateJobUrls", () => {
     expect(stored()).toEqual([]);
   });
 
+  it.each([429, 500, 503])(
+    "keeps a job whose page answers %i, which isn't about the job",
+    async (status) => {
+      const page = { status, wholeText: "Try again later", jd: "Try again later" };
+      expect(await kept({ a: page })).toEqual(["a"]);
+      expect(stored()).toEqual([]);
+    },
+  );
+
   it("keeps the job when its description can't be stored", async () => {
     m.fillPostingJD.mockRejectedValue(new Error("db down"));
     expect(await kept({ a: open })).toEqual(["a"]);

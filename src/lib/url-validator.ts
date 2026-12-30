@@ -112,9 +112,10 @@ export async function validateJobUrls(
 /** Why the page shows the job can't be opened any more, or null when it can. */
 function closedReason(page: Awaited<ReturnType<typeof visitJobPage>>): string | null {
   if (page.status === null && !isJdOk(page.jd)) return page.jd.replace(/^\(|\)$/g, "");
-  // A 403 is a bot check, which says nothing about the job.
-  if (page.status !== null && page.status >= 400 && page.status !== 403) {
-    return `HTTP ${page.status}`;
+  // A bot check (403), too many visits (429) or a broken server say nothing about the job.
+  const { status } = page;
+  if (status !== null && status >= 400 && status < 500 && status !== 403 && status !== 429) {
+    return `HTTP ${status}`;
   }
   const text = page.wholeText.toLowerCase();
   return CLOSED_PHRASES.some((phrase) => text.includes(phrase)) ? "the page says so" : null;

@@ -157,7 +157,7 @@ A board's list can keep a job that is closed, so a user's scan checks each job i
 - **Greenhouse, SmartRecruiters, Lever and Ashby** are asked about that one job, which takes under a second (`src/lib/job-opening.ts`). For Lever and Ashby it is the job's page that is asked, because their lists are the ones that go stale.
 - **Everything else**, and any job whose board was busy or refused, is opened in a browser.
 
-A closed job is left out. An open one gets its description stored if it had none.
+A closed job is left out. A page that answers 403, 429 or a server error says nothing about the job, so that job stays. An open one gets its description stored if it had none.
 
 ## Deduplication
 
