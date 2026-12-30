@@ -24,7 +24,7 @@ exports[`makes no AI calls with --dry-run 1`] = `
   "   limit       : 5  dry-run=true  recheck=false",
   "   concurrency : 1",
   "",
-  "⏭️  Skipping 1 application(s) that already have a report and score.",
+  "⏭️  Skipping 1 application(s) that already have a score.",
   "📄 Reading 1 missing job description(s) first:",
   "[#wall] 📄 Fetching JD...",
   "[#wall] 📄 ⚠️  unreadable (256 chars)",
@@ -62,187 +62,187 @@ exports[`scores pending rows up to --limit and skips complete ones 1`] = `
   [
     "cached",
     "u1",
-    "2.0",
-    7,
-    "Acme",
-    "2026-12-22",
     {
-      "archetype": null,
-      "comp": null,
-      "dimensions": [
-        {
-          "key": "technical",
-          "label": "Skills match",
-          "reason": "Go and Postgres in real work.",
-          "score": 4,
-          "weight": 0.5,
+      "eligibility": {
+        "facts": {
+          "clearance": {
+            "quote": null,
+            "value": false,
+          },
+          "languages": {
+            "quote": null,
+            "value": [],
+          },
+          "minYears": {
+            "quote": "5+ years of experience",
+            "value": 5,
+          },
+          "remoteScope": {
+            "quote": null,
+            "value": "not_remote",
+          },
+          "sponsorship": {
+            "quote": "must be authorized to work in the US without sponsorship",
+            "value": "no",
+          },
+          "workAuthorization": {
+            "quote": null,
+            "value": [],
+          },
         },
-        {
-          "key": "level",
-          "label": "Experience level",
-          "reason": "the scope is what the CV shows.",
-          "score": 5,
-          "weight": 0.278,
-        },
-        {
-          "key": "domain",
-          "label": "Role fit",
-          "reason": "a backend role in a new field.",
-          "score": 3.5,
-          "weight": 0.222,
-        },
-      ],
-      "gaps": [],
-      "inputs": {
-        "level": {
-          "reason": "the scope is what the CV shows.",
-          "score": 5,
-        },
-        "location": {
-          "reason": "where the candidate lives.",
-          "score": 5,
-        },
-        "pay": null,
-        "role": {
-          "reason": "a backend role in a new field.",
-          "score": 3.5,
-        },
-        "skills": {
-          "reason": "Go and Postgres in real work.",
-          "score": 4,
-        },
-        "why": "Strong technical fit.",
-        "yearsAsked": 5,
+        "status": "blocked",
       },
-      "limit": "Can't sponsor visas",
-      "recommendation": "SKIP",
-      "recommendationNote": "Can't sponsor visas",
-      "remote": null,
+      "insights": {
+        "archetype": null,
+        "comp": null,
+        "dimensions": [
+          {
+            "key": "technical",
+            "label": "Skills match",
+            "reason": "Go and Postgres in real work.",
+            "score": 4,
+            "weight": 0.5,
+          },
+          {
+            "key": "level",
+            "label": "Experience level",
+            "reason": "the scope is what the CV shows.",
+            "score": 5,
+            "weight": 0.278,
+          },
+          {
+            "key": "domain",
+            "label": "Role fit",
+            "reason": "a backend role in a new field.",
+            "score": 3.5,
+            "weight": 0.222,
+          },
+        ],
+        "gaps": [],
+        "inputs": {
+          "level": {
+            "reason": "the scope is what the CV shows.",
+            "score": 5,
+          },
+          "location": {
+            "reason": "where the candidate lives.",
+            "score": 5,
+          },
+          "pay": null,
+          "role": {
+            "reason": "a backend role in a new field.",
+            "score": 3.5,
+          },
+          "skills": {
+            "reason": "Go and Postgres in real work.",
+            "score": 4,
+          },
+          "why": "Strong technical fit.",
+          "yearsAsked": 5,
+        },
+        "limit": "Can't sponsor visas",
+        "recommendation": "SKIP",
+        "recommendationNote": "Can't sponsor visas",
+        "remote": null,
+        "score": "2.0",
+        "scoreNumeric": 2,
+        "tldr": null,
+      },
       "score": "2.0",
-      "scoreNumeric": 2,
-      "tldr": null,
-    },
-    {
-      "facts": {
-        "clearance": {
-          "quote": null,
-          "value": false,
-        },
-        "languages": {
-          "quote": null,
-          "value": [],
-        },
-        "minYears": {
-          "quote": "5+ years of experience",
-          "value": 5,
-        },
-        "remoteScope": {
-          "quote": null,
-          "value": "not_remote",
-        },
-        "sponsorship": {
-          "quote": "must be authorized to work in the US without sponsorship",
-          "value": "no",
-        },
-        "workAuthorization": {
-          "quote": null,
-          "value": [],
-        },
-      },
-      "status": "blocked",
+      "text": "Backend Engineer, Payments. What you will do: own the payments API end to end and mentor two engineers. Requirements: 5+ years of experience with Go and Postgres, and strong skills in distributed systems. Candidates must be authorized to work in the US without sponsorship. Benefits: health, dental and a yearly learning budget.",
     },
   ],
   [
     "pasted",
     "u1",
-    "2.0",
-    8,
-    "Globex",
-    "2026-12-22",
     {
-      "archetype": null,
-      "comp": null,
-      "dimensions": [
-        {
-          "key": "technical",
-          "label": "Skills match",
-          "reason": "Go and Postgres in real work.",
-          "score": 4,
-          "weight": 0.5,
+      "eligibility": {
+        "facts": {
+          "clearance": {
+            "quote": null,
+            "value": false,
+          },
+          "languages": {
+            "quote": null,
+            "value": [],
+          },
+          "minYears": {
+            "quote": "5+ years of experience",
+            "value": 5,
+          },
+          "remoteScope": {
+            "quote": null,
+            "value": "not_remote",
+          },
+          "sponsorship": {
+            "quote": "must be authorized to work in the US without sponsorship",
+            "value": "no",
+          },
+          "workAuthorization": {
+            "quote": null,
+            "value": [],
+          },
         },
-        {
-          "key": "level",
-          "label": "Experience level",
-          "reason": "the scope is what the CV shows.",
-          "score": 5,
-          "weight": 0.278,
-        },
-        {
-          "key": "domain",
-          "label": "Role fit",
-          "reason": "a backend role in a new field.",
-          "score": 3.5,
-          "weight": 0.222,
-        },
-      ],
-      "gaps": [],
-      "inputs": {
-        "level": {
-          "reason": "the scope is what the CV shows.",
-          "score": 5,
-        },
-        "location": {
-          "reason": "where the candidate lives.",
-          "score": 5,
-        },
-        "pay": null,
-        "role": {
-          "reason": "a backend role in a new field.",
-          "score": 3.5,
-        },
-        "skills": {
-          "reason": "Go and Postgres in real work.",
-          "score": 4,
-        },
-        "why": "Strong technical fit.",
-        "yearsAsked": 5,
+        "status": "blocked",
       },
-      "limit": "Can't sponsor visas",
-      "recommendation": "SKIP",
-      "recommendationNote": "Can't sponsor visas",
-      "remote": null,
+      "insights": {
+        "archetype": null,
+        "comp": null,
+        "dimensions": [
+          {
+            "key": "technical",
+            "label": "Skills match",
+            "reason": "Go and Postgres in real work.",
+            "score": 4,
+            "weight": 0.5,
+          },
+          {
+            "key": "level",
+            "label": "Experience level",
+            "reason": "the scope is what the CV shows.",
+            "score": 5,
+            "weight": 0.278,
+          },
+          {
+            "key": "domain",
+            "label": "Role fit",
+            "reason": "a backend role in a new field.",
+            "score": 3.5,
+            "weight": 0.222,
+          },
+        ],
+        "gaps": [],
+        "inputs": {
+          "level": {
+            "reason": "the scope is what the CV shows.",
+            "score": 5,
+          },
+          "location": {
+            "reason": "where the candidate lives.",
+            "score": 5,
+          },
+          "pay": null,
+          "role": {
+            "reason": "a backend role in a new field.",
+            "score": 3.5,
+          },
+          "skills": {
+            "reason": "Go and Postgres in real work.",
+            "score": 4,
+          },
+          "why": "Strong technical fit.",
+          "yearsAsked": 5,
+        },
+        "limit": "Can't sponsor visas",
+        "recommendation": "SKIP",
+        "recommendationNote": "Can't sponsor visas",
+        "remote": null,
+        "score": "2.0",
+        "scoreNumeric": 2,
+        "tldr": null,
+      },
       "score": "2.0",
-      "scoreNumeric": 2,
-      "tldr": null,
-    },
-    {
-      "facts": {
-        "clearance": {
-          "quote": null,
-          "value": false,
-        },
-        "languages": {
-          "quote": null,
-          "value": [],
-        },
-        "minYears": {
-          "quote": "5+ years of experience",
-          "value": 5,
-        },
-        "remoteScope": {
-          "quote": null,
-          "value": "not_remote",
-        },
-        "sponsorship": {
-          "quote": "must be authorized to work in the US without sponsorship",
-          "value": "no",
-        },
-        "workAuthorization": {
-          "quote": null,
-          "value": [],
-        },
-      },
-      "status": "blocked",
+      "text": "Backend Engineer, Payments. What you will do: own the payments API end to end and mentor two engineers. Requirements: 5+ years of experience with Go and Postgres, and strong skills in distributed systems. Candidates must be authorized to work in the US without sponsorship. Benefits: health, dental and a yearly learning budget.",
     },
   ],
 ]
@@ -250,90 +250,13 @@ exports[`scores pending rows up to --limit and skips complete ones 1`] = `
 
 exports[`scores pending rows up to --limit and skips complete ones 2`] = `
 [
-  [
-    {
-      "company": "Acme",
-      "evaluation": "## A) ROLE SUMMARY
-A backend payments role; the CV's Go and Postgres work fits it closely.
-
-## ELIGIBILITY
-- SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"
-- WORK_AUTHORIZATION: NONE — none
-- MIN_YEARS: 5 — "5+ years of experience"
-- CLEARANCE: NO — none
-- REMOTE_SCOPE: NOT_REMOTE — none
-- LANGUAGES: NONE — none
-
-## SCORE BREAKDOWN
-- Skills match: 4/5 — Go and Postgres in real work. (50% of the score)
-- Experience level: 5/5 — the scope is what the CV shows. (28% of the score)
-- Role fit: 3.5/5 — a backend role in a new field. (22% of the score)
-- Location: 5/5 — where the candidate lives. (can only limit the score)
-
-**OVERALL_SCORE: 2.0/5**
-
-Kept down because: Can't sponsor visas
-
-This is the score on the day of the report. The job's page has the current one, which follows your profile.
-
-## RECOMMENDATION
-VERDICT: SKIP — Can't sponsor visas
-",
-      "num": 7,
-      "providerLabel": "nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b",
-      "role": "Backend Engineer",
-      "url": "https://jobs.test/cached",
-      "userId": "u1",
-    },
-  ],
-  [
-    {
-      "company": "Globex",
-      "evaluation": "## A) ROLE SUMMARY
-A backend payments role; the CV's Go and Postgres work fits it closely.
-
-## ELIGIBILITY
-- SPONSORSHIP: NO — "must be authorized to work in the US without sponsorship"
-- WORK_AUTHORIZATION: NONE — none
-- MIN_YEARS: 5 — "5+ years of experience"
-- CLEARANCE: NO — none
-- REMOTE_SCOPE: NOT_REMOTE — none
-- LANGUAGES: NONE — none
-
-## SCORE BREAKDOWN
-- Skills match: 4/5 — Go and Postgres in real work. (50% of the score)
-- Experience level: 5/5 — the scope is what the CV shows. (28% of the score)
-- Role fit: 3.5/5 — a backend role in a new field. (22% of the score)
-- Location: 5/5 — where the candidate lives. (can only limit the score)
-
-**OVERALL_SCORE: 2.0/5**
-
-Kept down because: Can't sponsor visas
-
-This is the score on the day of the report. The job's page has the current one, which follows your profile.
-
-## RECOMMENDATION
-VERDICT: SKIP — Can't sponsor visas
-",
-      "num": 8,
-      "providerLabel": "nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b",
-      "role": "Platform Engineer",
-      "url": "https://jobs.test/pasted",
-      "userId": "u1",
-    },
-  ],
-]
-`;
-
-exports[`scores pending rows up to --limit and skips complete ones 3`] = `
-[
   "🤖 evaluate-agent",
   "   provider    : nvidia  (https://integrate.api.nvidia.com/v1)",
   "   model       : nvidia/nemotron-3.5-super-vl-120b-a12b",
   "   limit       : 5  dry-run=false  recheck=false",
   "   concurrency : 1",
   "",
-  "⏭️  Skipping 1 application(s) that already have a report and score.",
+  "⏭️  Skipping 1 application(s) that already have a score.",
   "📄 Reading 1 missing job description(s) first:",
   "[#wall] 📄 Fetching JD...",
   "[#wall] 📄 ⚠️  unreadable (256 chars)",
@@ -353,8 +276,7 @@ exports[`scores pending rows up to --limit and skips complete ones 3`] = `
   "[#cached] 📊 Score: 2.0/5",
   "[#cached] 🎯 Verdict: SKIP",
   "[#cached] 🛂 Eligibility: sponsorship no (quoted), 5+ years",
-  "[#cached] ☁️  Uploaded → 007-acme-2026-12-22.md",
-  "[#cached] ✅ Tracker → #cached score=2.0/5  report=[007]",
+  "[#cached] ✅ Saved",
   "📊 Progress: 1/3 roles evaluated",
   "────────────────────────────────────────────────────────────",
   "[#pasted] Globex — Platform Engineer",
@@ -365,8 +287,7 @@ exports[`scores pending rows up to --limit and skips complete ones 3`] = `
   "[#pasted] 📊 Score: 2.0/5",
   "[#pasted] 🎯 Verdict: SKIP",
   "[#pasted] 🛂 Eligibility: sponsorship no (quoted), 5+ years",
-  "[#pasted] ☁️  Uploaded → 008-globex-2026-12-22.md",
-  "[#pasted] ✅ Tracker → #pasted score=2.0/5  report=[008]",
+  "[#pasted] ✅ Saved",
   "📊 Progress: 2/3 roles evaluated",
   "────────────────────────────────────────────────────────────",
   "[#wall] Umbrella — Site Reliability Engineer",
@@ -375,7 +296,5 @@ exports[`scores pending rows up to --limit and skips complete ones 3`] = `
   "📊 Progress: 3/3 roles evaluated",
   "════════════════════════════════════════════════════════════",
   "📊 2 evaluated  0 skipped  1 unreadable  0 errors",
-  "☁️  Reports  → MinIO / test-bucket/",
-  "📋 Tracker  → Postgres (Application table)",
 ]
 `;

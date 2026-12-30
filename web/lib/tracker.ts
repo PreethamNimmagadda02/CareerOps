@@ -98,6 +98,7 @@ export async function readApplications(
       insights: true,
       pdf: true,
       reportUrl: true,
+      scoredText: true,
       manual: true,
     },
     // The row's Tailor button and download icon need only these two; drafts stay unread.

@@ -6,7 +6,7 @@
  *
  * loadCandidateContext() — used by the evaluate CLI.
  *   Reads CV + Profile and serializes them to the string format
- *   that buildPrompt() expects. Throws if either record is missing.
+ *   that the prompts (prompt.ts) expect. Throws if either record is missing.
  */
 
 import { getCV, type CV } from "./cv-store.js";

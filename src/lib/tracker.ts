@@ -12,7 +12,7 @@ import type { CV } from "./cv-store.js";
 import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
-import { reportObjectUrl, uploadReport } from "./minio.js";
+import { uploadReport } from "./minio.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { personFrom, rescoreJobs } from "./rescore.js";
 
@@ -21,6 +21,7 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
   const apps = await db.application.findMany({
     where: { userId },
     orderBy: { createdAt: "asc" },
+    omit: { scoredText: true },
   });
 
   return apps.map((app) => ({
@@ -44,7 +45,7 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
 /**
  * Record why a row's job description couldn't be read on this scoring
  * attempt, so the dashboard can say so and ask for the text. Cleared when the
- * row is scored (`updateTracker`) or the candidate pastes a description.
+ * row is scored (`saveScore`) or the candidate pastes a description.
  * A description pasted while this attempt was still fetching the page wins:
  * the row is left alone.
  */
@@ -151,50 +152,36 @@ export function eligibilityColumns({
   };
 }
 
-/**
- * Update an application's score, report filename, MinIO report URL, and —
- * when provided — the parsed evaluation insights (recommendation, dimension
- * scores, archetype, comp…), so the dashboard never has to re-read report
- * markdown to display them. `eligibility`, when given, replaces the stored
- * eligibility facts and status; leave it out to keep what is there.
- *
- * `report` stores the exact MinIO object name (e.g. "005-acme-2026-06-16.md")
- * and `reportUrl` stores its resolvable MinIO URL.
- */
-export async function updateTracker(
-  id: string,
-  userId: string,
-  score: string,
-  reportNum: number,
-  company: string,
-  date: string,
-  insights?: EvaluationInsights,
-  eligibility?: StoredEligibility,
-): Promise<boolean> {
-  const filename = reportFilename(reportNum, company, date);
-  const reportUrl = reportObjectUrl(userId, filename);
+/** What scoring a job gave: the score, what it was worked out from, and the text it was made from. */
+export interface ScoredJob {
+  /** "4.2", as `scoreJob` gives it. */
+  score: string;
+  insights: EvaluationInsights;
+  eligibility: StoredEligibility;
+  /** The description the model saw. The report is written from the same text later. */
+  text: string;
+}
 
-  try {
-    const { count } = await db.application.updateMany({
-      where: { id, userId },
-      data: {
-        score: score === "N/A" ? "N/A" : `${score}/5`,
-        reportName: filename,
-        reportUrl,
-        ...(insights ? insightColumns(insights) : {}),
-        ...(eligibility !== undefined ? eligibilityColumns(eligibility) : {}),
-        jdError: null,
-        updatedAt: new Date(),
-      },
-    });
-    return count > 0;
-  } catch (err) {
-    console.error(
-      `[tracker] could not update application ${id}:`,
-      err instanceof Error ? err.message : "unknown error",
-    );
-    return false;
-  }
+/**
+ * Save a job's score. Its report is written afterwards (`report-run.ts`), so the
+ * report of an earlier score is taken off the row. False when the row is gone: the
+ * user deleted the job while it was being scored.
+ */
+export async function saveScore(id: string, userId: string, scored: ScoredJob): Promise<boolean> {
+  const { count } = await db.application.updateMany({
+    where: { id, userId },
+    data: {
+      score: `${scored.score}/5`,
+      ...insightColumns(scored.insights),
+      ...eligibilityColumns(scored.eligibility),
+      scoredText: scored.text,
+      jdError: null,
+      reportName: "",
+      reportUrl: null,
+      updatedAt: new Date(),
+    },
+  });
+  return count > 0;
 }
 
 /**

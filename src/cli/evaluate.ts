@@ -3,8 +3,8 @@
  * career-ops evaluate — automatically evaluate shortlisted N/A jobs.
  *
  * Reads pending rows from Postgres, takes the best fits for the CV first,
- * fetches each JD that isn't stored via Playwright, runs a structured A–F evaluation through an OpenAI-compatible provider,
- * uploads the report to MinIO, and updates the Postgres row with a real score.
+ * fetches each JD that isn't stored via Playwright, asks an
+ * OpenAI-compatible provider to rate the job, and saves the score to its Postgres row.
  *
  * The scoring itself lives in `evaluatePending` (src/lib/evaluate-run.ts),
  * which the background refresh shares; this CLI reads its flags, prints the
@@ -15,9 +15,9 @@
  *                       [--provider zen|nvidia] [--model NAME]
  *                       [--concurrency N]
  *
- *   --recheck  also re-evaluate jobs that already have a score and report
- *              (e.g. after the prompt or model changes). Overwrites their
- *              score, verdict and report link; never changes their status.
+ *   --recheck  also re-evaluate jobs that already have a score (e.g. after the
+ *              prompt or model changes). Overwrites their score and verdict,
+ *              takes off their report, and never changes their status.
  *              --recheck also refreshes eligibility.
  */
 import { parseArgs } from "node:util";
@@ -25,7 +25,7 @@ import { parseArgs } from "node:util";
 import "dotenv/config";
 
 import { numberOr, SWITCH, TEXT } from "../lib/args.js";
-import { evaluatePending, resolveEvaluateProvider } from "../lib/evaluate-run.js";
+import { evaluatePending, resolveEvaluateProvider, SCORES_AT_ONCE } from "../lib/evaluate-run.js";
 import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   const providerArg = String(values.provider ?? (process.env.CAREER_OPS_PROVIDER || "nvidia"));
   const modelArg =
     values.model === undefined ? (process.env.CAREER_OPS_MODEL ?? null) : String(values.model);
-  const concurrency = numberOr(values.concurrency, 8);
+  const concurrency = numberOr(values.concurrency, SCORES_AT_ONCE);
   const recheck = values.recheck === true;
 
   const { provider, model, missingKeyWarning } = resolveEvaluateProvider({

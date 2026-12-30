@@ -125,8 +125,8 @@ export function childEnv(
 /** The compiled CLI each command runs on the worker tier, and its flags. */
 const COMMAND_ARGS: Record<PipelineCommand, readonly string[]> = {
   "scan:fallback": ["dist/cli/scan.js", "--compact", "--fallback", "--browser-concurrency", "12"],
-  "evaluate:all": ["dist/cli/evaluate.js", "--limit", "99999", "--concurrency", "12"],
-  refresh: ["dist/cli/refresh.js", "--concurrency", "12"],
+  "evaluate:all": ["dist/cli/evaluate.js", "--limit", "99999"],
+  refresh: ["dist/cli/refresh.js"],
   tailor: ["dist/cli/tailor.js"],
   "render-cv": ["dist/cli/render-cv.js"],
 };

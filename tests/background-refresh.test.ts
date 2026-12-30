@@ -104,7 +104,7 @@ describe("countEvaluatedSince", () => {
 
 describe("refreshUser", () => {
   it("matches without low-trust postings, then scores what's left of the day's 20", async () => {
-    const result = await refreshUser("u1", NOW, { concurrency: 12 });
+    const result = await refreshUser("u1", NOW);
 
     // A scan that found nothing active must not delete the user's matches.
     expect(m.matchNewPostingsForUser).toHaveBeenCalledWith("u1", {
@@ -121,7 +121,6 @@ describe("refreshUser", () => {
       newestFirst: true,
       skipUnreadable: true,
       skipClosedOut: true,
-      concurrency: 12,
     });
     expect(result).toEqual({ status: "done", added: 3, scoreLimit: 13, evaluated: 4 });
     expect(output()).toContain("🔔 Background refresh for new matches");
@@ -259,7 +258,7 @@ describe("refreshUser", () => {
   });
 
   it("lets the environment pick the model: it passes neither a model nor a provider", async () => {
-    await refreshUser("u1", NOW, { concurrency: 3 });
+    await refreshUser("u1", NOW);
 
     const options = m.evaluatePending.mock.calls[0]?.[1] as object;
     expect(options).not.toHaveProperty("model");

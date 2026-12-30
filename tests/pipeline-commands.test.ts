@@ -105,7 +105,7 @@ describe("what each command runs", () => {
     process.env.NODE_ENV = "production";
     expect(resolveCommandProcess("refresh")).toEqual({
       cmd: "node",
-      args: ["dist/cli/refresh.js", "--concurrency", "12"],
+      args: ["dist/cli/refresh.js"],
     });
   });
 
@@ -135,7 +135,7 @@ describe("what each command runs", () => {
       "dist/cli/scan.js --compact --fallback --browser-concurrency 12",
     );
     expect(resolveCommandProcess("evaluate:all").args.join(" ")).toBe(
-      "dist/cli/evaluate.js --limit 99999 --concurrency 12",
+      "dist/cli/evaluate.js --limit 99999",
     );
   });
 

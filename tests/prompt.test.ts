@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseEligibility } from "../src/lib/eligibility.js";
 import { parseDimensions, parseEvaluation } from "../src/lib/evaluation.js";
-import { buildPrompt, buildReportPrompt, buildScorePrompt, parseScore } from "../src/lib/prompt.js";
+import { buildReportPrompt, buildScorePrompt, parseScore } from "../src/lib/prompt.js";
 import { readScoreInputs, scoreJob, type Standing } from "../src/lib/scoring.js";
 
 const FORMAT_LINES = [
@@ -14,16 +14,22 @@ const FORMAT_LINES = [
   'LANGUAGES: <every required language, including English, or NONE> — "<quote or none>"',
 ];
 
-const BLANK_PROMPT = buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y" });
+const BLANK_PROMPT = buildScorePrompt({
+  cv: "",
+  profileYml: "",
+  jdText: "",
+  company: "X",
+  role: "Y",
+});
 
-describe("buildPrompt", () => {
+describe("buildScorePrompt", () => {
   it("asks for the job's own field, not for one of a list of software roles", () => {
     expect(BLANK_PROMPT).toContain("| Kind of work |");
     expect(BLANK_PROMPT).not.toMatch(/archetype|Agentic|LLMOps/i);
   });
 
   it("embeds cv, profile, jd and job identity", () => {
-    const prompt = buildPrompt({
+    const prompt = buildScorePrompt({
       cv: "CV-CONTENT",
       profileYml: "PROFILE-YML",
       jdText: "JD-TEXT",
@@ -53,7 +59,14 @@ describe("buildPrompt", () => {
 
   it("gives the years counted from the CV, in months below one year", () => {
     const withYears = (candidateYears: number | null) =>
-      buildPrompt({ cv: "", profileYml: "", jdText: "", company: "X", role: "Y", candidateYears });
+      buildScorePrompt({
+        cv: "",
+        profileYml: "",
+        jdText: "",
+        company: "X",
+        role: "Y",
+        candidateYears,
+      });
     expect(withYears(6.24)).toContain("counted from the dates in the CV: 6.2 years.");
     expect(withYears(0.5)).toContain("counted from the dates in the CV: 6 months.");
     expect(withYears(0)).toContain("counted from the dates in the CV: 0 months.");
@@ -62,7 +75,7 @@ describe("buildPrompt", () => {
 
   it("asks for the pay on a line of its own, in the candidate's currency when it is known", () => {
     expect(BLANK_PROMPT).toContain("PAY: <ISO code> <lowest>-<highest> a year");
-    const inEuros = buildPrompt({
+    const inEuros = buildScorePrompt({
       cv: "",
       profileYml: "",
       jdText: "",
@@ -74,10 +87,10 @@ describe("buildPrompt", () => {
   });
 });
 
-describe("buildPrompt eligibility section", () => {
+describe("buildScorePrompt eligibility section", () => {
   it("asks for the eligibility section before the score", () => {
     const prompt = BLANK_PROMPT;
-    expect(prompt.indexOf("## F) INTERVIEW PREP")).toBeLessThan(prompt.indexOf("## ELIGIBILITY"));
+    expect(prompt.indexOf("## D) COMPENSATION")).toBeLessThan(prompt.indexOf("## ELIGIBILITY"));
     expect(prompt.indexOf("## ELIGIBILITY")).toBeLessThan(prompt.indexOf("## SCORE BREAKDOWN"));
     for (const line of FORMAT_LINES) {
       expect(prompt).toContain(line);
@@ -145,9 +158,9 @@ describe("buildPrompt eligibility section", () => {
   });
 });
 
-describe("buildPrompt country, currency and pay", () => {
+describe("buildScorePrompt country, currency and pay", () => {
   const build = (extra: { candidateCountry?: string | null; candidateCurrency?: string | null }) =>
-    buildPrompt({
+    buildScorePrompt({
       cv: "",
       profileYml: "PROFILE-YML",
       jdText: "JD-TEXT",
@@ -180,25 +193,11 @@ describe("buildPrompt country, currency and pay", () => {
     expect(BLANK_PROMPT).not.toContain("Country:");
     expect(BLANK_PROMPT).not.toContain("Currency:");
   });
-
-  it("asks for pay in the job's currency, with local sources", () => {
-    expect(BLANK_PROMPT).toContain("in that country's currency, with its ISO 4217 code");
-    // A format, not figures a model could copy or anchor on.
-    expect(BLANK_PROMPT).toContain('(for example "<ISO code> <low>–<high> a year")');
-    expect(BLANK_PROMPT).not.toContain("SGD 96,000");
-    expect(BLANK_PROMPT).toContain('in brackets, marked "about"');
-    expect(BLANK_PROMPT).toContain("Glassdoor or Levels.fyi where they cover that country");
-    expect(BLANK_PROMPT).toContain("If you have no data, say so instead of guessing.");
-    expect(BLANK_PROMPT).toContain("Does it meet the candidate's target based on their profile?");
-    expect(BLANK_PROMPT).not.toContain(
-      "Estimated salary range for this role in the candidate's location",
-    );
-  });
 });
 
-describe("buildPrompt job location", () => {
+describe("buildScorePrompt job location", () => {
   const build = (jobLocation?: string | null) =>
-    buildPrompt({
+    buildScorePrompt({
       cv: "",
       profileYml: "PROFILE-YML",
       jdText: "JD-TEXT",
@@ -259,14 +258,9 @@ const STANDING: Standing = {
 };
 const headings = (prompt: string) =>
   prompt.match(/^## (?:[A-F]\) .+|ELIGIBILITY|SCORE BREAKDOWN)$/gm);
-const from = (text: string, mark: string) => {
-  expect(text).toContain(mark);
-  return text.slice(text.indexOf(mark));
-};
 
 describe("buildScorePrompt", () => {
   const prompt = buildScorePrompt(JOB);
-  const full = buildPrompt(JOB);
 
   it("asks for the parts a score is read from, and no others", () => {
     expect(headings(prompt)).toEqual([
@@ -276,16 +270,6 @@ describe("buildScorePrompt", () => {
       "## ELIGIBILITY",
       "## SCORE BREAKDOWN",
     ]);
-  });
-
-  it("gives the same candidate, job and rating rules as the full report", () => {
-    const before = (text: string) => text.slice(0, text.indexOf("## A)"));
-    expect(before(prompt)).toBe(before(full));
-    expect(before(prompt)).toContain("Location as listed: Pune\nJD TEXT");
-    const rules = "- Level Match, the scope";
-    expect(from(prompt, rules)).toBe(from(full, rules));
-    const eligibility = (text: string) => from(text, "## ELIGIBILITY").split("## SCORE")[0];
-    expect(eligibility(prompt)).toBe(eligibility(full));
   });
 
   it("asks for the pay line in the candidate's currency", () => {
@@ -390,11 +374,34 @@ describe("buildReportPrompt", () => {
     expect(prompt).not.toMatch(/X\/5|PAY: /);
   });
 
-  it("asks for the same six sections as before, less the pay line only a score is read from", () => {
-    const full = from(buildPrompt(JOB), "## A) ROLE").split("## ELIGIBILITY")[0]!;
-    const sections = full.replace(/^- Last, one line in exactly this form.*\nPAY: .*\n/m, "");
-    expect(sections).not.toBe(full);
-    expect(from(prompt, "## A) ROLE").trim()).toBe(sections.trim());
+  it("gives the same candidate and job as the prompt for the score", () => {
+    const opening = (text: string) => text.slice(0, text.indexOf("Location as listed: Pune"));
+    expect(opening(prompt)).toContain("CV TEXT");
+    expect(opening(prompt)).toBe(opening(buildScorePrompt(JOB)));
+    expect(prompt).toContain("Location as listed: Pune\nJD TEXT\n");
+  });
+
+  it("asks for evidence, ways to frame the application, CV changes and stories", () => {
+    for (const text of [
+      "| JD Requirement | CV Evidence | Strength (Strong/Partial/Gap) |",
+      "list any hard blockers (no CV coverage) + mitigation",
+      "How to frame the application",
+      "| # | Section | Current | Proposed change | Why |",
+      "| # | JD Requirement | STAR Story | Result | Reflection |",
+    ]) {
+      expect(prompt).toContain(text);
+    }
+  });
+
+  it("asks for pay in the job's currency, with local sources", () => {
+    expect(prompt).toContain("in that country's currency, with its ISO 4217 code");
+    // A format, not figures a model could copy or anchor on.
+    expect(prompt).toContain('(for example "<ISO code> <low>–<high> a year")');
+    expect(prompt).not.toContain("SGD 96,000");
+    expect(prompt).toContain('in brackets, marked "about"');
+    expect(prompt).toContain("Glassdoor or Levels.fyi where they cover that country");
+    expect(prompt).toContain("If you have no data, say so instead of guessing.");
+    expect(prompt).toContain("Does it meet the candidate's target based on their profile?");
   });
 
   it("tells it what was found when the job was scored", () => {

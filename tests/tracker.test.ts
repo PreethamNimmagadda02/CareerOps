@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 import type { CV } from "../src/lib/cv-store.js";
 import type { EligibilityFacts } from "../src/lib/eligibility.js";
+import { parseEvaluation } from "../src/lib/evaluation.js";
 import { getProfile, type Profile } from "../src/lib/profile-store.js";
 import { rescoreJobs } from "../src/lib/rescore.js";
 import {
@@ -11,7 +12,7 @@ import {
   rejudgeAfterEvaluate,
   rejudgeEligibility,
   reportFilename,
-  updateTracker,
+  saveScore,
   writeReport,
 } from "../src/lib/tracker.js";
 import { db } from "../src/lib/db.js";
@@ -53,53 +54,6 @@ describe("reportFilename", () => {
 // property and can't be meaningfully asserted with a mock — it's covered in
 // tests/e2e/postgres-tracker.e2e.ts against the live Postgres stack.
 
-describe("updateTracker", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("updates score, report filename, and MinIO report URL for the owning user", async () => {
-    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as any);
-
-    const ok = await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16");
-
-    expect(ok).toBe(true);
-    expect(db.application.updateMany).toHaveBeenCalledWith({
-      where: { id: "app-1", userId: "user-1" },
-      data: {
-        score: "3.8/5",
-        reportName: "005-acme-2026-06-16.md",
-        reportUrl: "https://minio.local/careerops/Reports/user-1/005-acme-2026-06-16.md",
-        // A scored row's description was read, so any "couldn't read" marker goes.
-        jdError: null,
-        updatedAt: expect.any(Date),
-      },
-    });
-  });
-
-  it("returns false when no row matches the id + user", async () => {
-    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as any);
-
-    const ok = await updateTracker("missing", "user-1", "1.0", 1, "X", "2026-06-16");
-    expect(ok).toBe(false);
-  });
-
-  // FR3-M14: a failed write is logged, never silent.
-  it("logs the application id and the error when the write fails, and returns false", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(db.application.updateMany).mockRejectedValue(new Error("connection reset"));
-
-    const ok = await updateTracker("app-7", "user-1", "3.8", 5, "Acme", "2026-06-16");
-
-    expect(ok).toBe(false);
-    expect(log).toHaveBeenCalledOnce();
-    const line = log.mock.calls[0]!.join(" ");
-    expect(line).toContain("app-7");
-    expect(line).toContain("connection reset");
-    log.mockRestore();
-  });
-});
-
 /** Facts with nothing in the posting that matters; tests override what they need. */
 function factsWith(overrides: Partial<EligibilityFacts> = {}): EligibilityFacts {
   return {
@@ -113,43 +67,67 @@ function factsWith(overrides: Partial<EligibilityFacts> = {}): EligibilityFacts 
   };
 }
 
-describe("updateTracker eligibility", () => {
+describe("saveScore", () => {
+  const INSIGHTS = {
+    ...parseEvaluation(""),
+    scoreNumeric: 3.8,
+    recommendation: "APPLY_WITH_TWEAKS" as const,
+    tldr: "Builds payment APIs.",
+  };
+  const save = (extra: Partial<Parameters<typeof saveScore>[2]> = {}) =>
+    saveScore("app-1", "user-1", {
+      score: "3.8",
+      insights: INSIGHTS,
+      eligibility: { facts: null, status: null },
+      text: "The description the score was made from.",
+      ...extra,
+    });
+  const written = () => vi.mocked(db.application.updateMany).mock.calls[0]![0]!;
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as any);
   });
 
-  const written = () =>
-    vi.mocked(db.application.updateMany).mock.calls[0]![0]!.data as Record<string, unknown>;
+  it("stores the score, its insights and the description it was made from, for the owner's row", async () => {
+    expect(await save()).toBe(true);
+    expect(db.application.updateMany).toHaveBeenCalledTimes(1);
+    expect(written().where).toEqual({ id: "app-1", userId: "user-1" });
+    expect(written().data).toMatchObject({
+      score: "3.8/5",
+      scoreNumeric: 3.8,
+      recommendation: "APPLY_WITH_TWEAKS",
+      tldr: "Builds payment APIs.",
+      evaluatedAt: expect.any(Date),
+      scoredText: "The description the score was made from.",
+      // A scored row's description was read, so any "couldn't read" marker goes.
+      jdError: null,
+    });
+  });
+
+  // A report there described an older score.
+  it("takes away the report of an earlier score", async () => {
+    await save();
+    expect(written().data).toMatchObject({ reportName: "", reportUrl: null });
+  });
+
+  it("returns false when the row is gone", async () => {
+    vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as any);
+    expect(await save()).toBe(false);
+  });
 
   it("stores eligibility facts and status next to the insights", async () => {
-    const facts = factsWith({
-      sponsorship: { value: "no", quote: "We cannot sponsor visas" },
-    });
-
-    await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16", undefined, {
-      facts,
-      status: "check",
-    });
-
-    expect(written()).toMatchObject({ eligibility: facts, eligibilityStatus: "check" });
+    const facts = factsWith({ sponsorship: { value: "no", quote: "We cannot sponsor visas" } });
+    await save({ eligibility: { facts, status: "check" } });
+    expect(written().data).toMatchObject({ eligibility: facts, eligibilityStatus: "check" });
   });
 
   it("clears old facts when a re-score has no eligibility section", async () => {
-    await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16", undefined, {
-      facts: null,
-      status: null,
+    await save();
+    expect(written().data).toMatchObject({
+      eligibility: Prisma.DbNull,
+      eligibilityStatus: null,
     });
-
-    expect(written().eligibility).toBe(Prisma.DbNull);
-    expect(written().eligibilityStatus).toBeNull();
-  });
-
-  it("leaves eligibility alone when none is given", async () => {
-    await updateTracker("app-1", "user-1", "3.8", 5, "Acme", "2026-06-16");
-
-    expect(written()).not.toHaveProperty("eligibility");
-    expect(written()).not.toHaveProperty("eligibilityStatus");
   });
 });
 
@@ -406,6 +384,8 @@ describe("getApplications", () => {
     expect(db.application.findMany).toHaveBeenCalledWith({
       where: { userId: "user-1" },
       orderBy: { createdAt: "asc" },
+      // The text a score was made from is only for its report.
+      omit: { scoredText: true },
     });
     expect(rows).toEqual([expect.objectContaining({ num: "app-1", jdText: null, jdError: "x" })]);
   });

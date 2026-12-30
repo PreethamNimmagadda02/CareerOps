@@ -135,6 +135,9 @@ model Application {
   /// Why the last scoring attempt couldn't read the job description; null
   /// once it was read. Such rows stay unscored until the text is pasted.
   jdError   String?
+  /// The description the job was scored from, kept until its report is written
+  /// from the same text (scoring comes first). Null when no report is due.
+  scoredText String? @db.Text
   /// When the candidate first moved this job into Applied, Responded,
   /// Interview or Offer. Null until then (and for rows from before this was
   /// tracked, whose real date is unknown).

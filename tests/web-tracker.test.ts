@@ -590,7 +590,7 @@ describe("readApplications: the list and a job's details", () => {
   it("leaves out what only an opened job shows, and doesn't read it", async () => {
     vi.mocked(db.application.findMany).mockResolvedValue([EVALUATED] as never);
     const { applications } = await readApplications(USER);
-    const hidden = ["archetype", "tldr", "remote", "comp", "insights"];
+    const hidden = ["archetype", "tldr", "remote", "comp", "insights", "scoredText"];
     expect(vi.mocked(db.application.findMany).mock.calls[0]?.[0]).toMatchObject({
       omit: Object.fromEntries(hidden.map((name) => [name, true])),
     });

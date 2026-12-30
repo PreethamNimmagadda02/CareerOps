@@ -54,11 +54,7 @@ export interface RefreshResult {
   evaluated: number;
 }
 
-export async function refreshUser(
-  userId: string,
-  now: Date,
-  opts: { concurrency?: number } = {},
-): Promise<RefreshResult> {
+export async function refreshUser(userId: string, now: Date): Promise<RefreshResult> {
   log.info("🔔 Background refresh for new matches");
 
   // The switch may have been turned off after this job was queued.
@@ -114,7 +110,6 @@ export async function refreshUser(
     newestFirst: true,
     skipUnreadable: true,
     skipClosedOut: true,
-    concurrency: opts.concurrency,
   });
   let evaluated = 0;
   if (scored.status === "done") {

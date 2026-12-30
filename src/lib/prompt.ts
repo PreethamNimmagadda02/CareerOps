@@ -77,8 +77,8 @@ function payLine(candidateCurrency: string | null | undefined): string {
 PAY: ${currency ?? "<ISO code>"} <lowest>-<highest> a year`;
 }
 
-/** Sections A to F of a report. `payEnd` ends the section about pay. */
-const reportSections = (payEnd = ""): string => `## A) ROLE SUMMARY
+/** Sections A to F of a report. */
+const REPORT_SECTIONS = `## A) ROLE SUMMARY
 | Field | Value |
 |---|---|
 | Kind of work | the job's own field in two to four words, such as "Brand design", "Backend engineering" or "Financial control" |
@@ -104,7 +104,7 @@ Map each key JD requirement to a specific line/project from the CV:
 - If the candidate's currency (see CANDIDATE COUNTRY AND CURRENCY) is different, add the range in the candidate's currency in brackets, marked "about".
 - Name the pay sources you used: ones people in the job's country rely on (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country). If you have no data, say so instead of guessing.
 - Does it meet the candidate's target based on their profile?
-${payEnd}
+
 ## E) CV PERSONALIZATION (Top 5 changes)
 | # | Section | Current | Proposed change | Why |
 |---|---|---|---|---|
@@ -141,8 +141,8 @@ How to choose each value:
   otherwise the countries remote work is limited to.
 - LANGUAGES: every language the posting requires, including English, or NONE.`;
 
-/** The ratings a score is worked out from. `skillsFrom` is where the answer lists the skills. */
-const ratings = (skillsFrom: string): string => `## SCORE BREAKDOWN
+/** The ratings a score is worked out from. */
+const RATINGS = `## SCORE BREAKDOWN
 Rate how well this job and this candidate fit, from 1 to 5; halves such as 3.5 are allowed. Use
 the whole range: most jobs are not a 4. Rate each line on its own evidence, so one problem lowers
 one line only. Write exactly these lines, each reason one short sentence that speaks to the
@@ -153,7 +153,7 @@ candidate as "you":
 - Location: X/5 — reason
 WHY: <one sentence: what speaks most for this job, and what speaks most against it>
 How to choose each rating:
-- Skills Match, from ${skillsFrom}: 5 when the CV shows every required skill in real
+- Skills Match, from section B: 5 when the CV shows every required skill in real
   work; 4 when it shows the main ones and a lesser one is missing; 3 when about half are there;
   2 when only a few are, or only as a side note; 1 when it is other work. Close relatives (one SQL
   database for another, React for Vue) count as half. Preferred skills only settle a tie.
@@ -170,7 +170,7 @@ Don't write an overall score, a verdict or whether to apply: that is worked out 
 
 /**
  * The prompt for a job's score: only what the score, the verdict and the row are read from, in the
- * headings and line forms of the full report, so the same code reads both. The answer rates the
+ * headings and line forms of a stored report, so the same code reads both. The answer rates the
  * job; the score and the verdict are worked out from it in `scoring.ts`.
  */
 export function buildScorePrompt(job: JobPrompt): string {
@@ -191,7 +191,7 @@ Only ${payLine(job.candidateCurrency)}
 
 ${ELIGIBILITY}
 
-${ratings("section B")}`;
+${RATINGS}`;
 }
 
 /** What scoring a job found out: its ratings, the score worked out from them, and the facts. */
@@ -227,16 +227,7 @@ function foundWhenScored({ inputs, result, facts }: GivenScore): string {
  * has. The eligibility and score sections are added from what is stored (`report-run.ts`).
  */
 export function buildReportPrompt(job: JobPrompt, given: GivenScore): string {
-  return `${opening(job, foundWhenScored(given))}${reportSections()}`;
-}
-
-/** The full report with its ratings, in one answer. */
-export function buildPrompt(job: JobPrompt): string {
-  return `${opening(job)}${reportSections(`- Last, ${payLine(job.candidateCurrency)}\n`)}
-
-${ELIGIBILITY}
-
-${ratings("the table in section B")}`;
+  return `${opening(job, foundWhenScored(given))}${REPORT_SECTIONS}`;
 }
 
 /**
