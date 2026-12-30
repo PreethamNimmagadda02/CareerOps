@@ -11,15 +11,11 @@ export interface Application {
   date: string;
   company: string;
   role: string;
-  /** Raw score cell, e.g. "4.2/5" or "N/A". */
-  scoreRaw: string;
   /** Parsed numeric score, or null when unscored. */
   score: number | null;
   status: string;
   /** Normalized canonical status (e.g. "evaluated", "applied"). */
   normStatus: string;
-  /** The tracker's PDF cell says ✅. Rows made by the old CLI set it too, so it can't link a file. */
-  hasPdf: boolean;
   /**
    * The tailored résumé's status: "drafting" | "draft" | "rendering" | "ready" | "failed",
    * or null when none has been started for this job.
@@ -31,8 +27,6 @@ export interface Application {
    */
   tailoredPdf: boolean;
   reportNumber: string | null;
-  reportPath: string | null;
-  reportUrl: string | null;
   jobUrl: string | null;
   /** Where the role is based, as the job board lists it. */
   location: string | null;
@@ -47,8 +41,6 @@ export interface Application {
   otherPlaces: OtherPlace[];
   /** The candidate's private notes on this application. */
   notes: string | null;
-  /** True when the candidate added this job by hand. */
-  manual: boolean;
   /**
    * Why scoring couldn't read this job's description (e.g. the page needs a
    * login); null when it could, or it hasn't been tried. The row stays

@@ -777,6 +777,23 @@ function openBeside(text: string, info: PlaceInfo, pinned: readonly string[]): r
  */
 function readPlace(location: string | null): Places {
   if (location === null || location.trim() === "") return NO_PLACES;
+  const known = placesRead.get(location);
+  if (known !== undefined) return known;
+  const places = readPlaceText(location);
+  if (location.length <= MAX_REMEMBERED_PLACE_CHARS) {
+    if (placesRead.size >= MAX_REMEMBERED_PLACES) placesRead.clear();
+    placesRead.set(location, places);
+  }
+  return places;
+}
+
+/** Few texts place most jobs, and each is read again on every visit to the list of jobs. */
+const placesRead = new Map<string, Places>();
+/** A full memory is emptied, so what it can hold is fixed. */
+const MAX_REMEMBERED_PLACES = 5000;
+const MAX_REMEMBERED_PLACE_CHARS = 200;
+
+function readPlaceText(location: string): Places {
   const text = withExclusionsSpelledOut(location);
   const members = regionMembers(text);
   if (members !== null) return { ...NO_PLACES, countries: members, open: members };

@@ -3,9 +3,10 @@ import { NextResponse } from "next/server";
 import { setAlertsEnabled } from "../../../../src/lib/alerts";
 import { db } from "../../../../src/lib/db";
 import { cancelBackgroundJobs } from "../../../../src/lib/jobs";
-import { getProfile, patchProfile } from "../../../../src/lib/profile-store";
-import { getCV, patchCV } from "../../../../src/lib/cv-store";
+import { patchProfile } from "../../../../src/lib/profile-store";
+import { patchCV } from "../../../../src/lib/cv-store";
 import { cleanProfilePatch } from "../../../../src/lib/profile-validation";
+import { readAccountData } from "@/lib/account-data";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { changesJobMatching, removeMisfitsAfterSave } from "@/lib/misfit-removal";
 import { requireUserId } from "@/lib/session";
@@ -13,38 +14,12 @@ import { requireUserId } from "@/lib/session";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// What the page needs to know about the user. GET and PATCH answer with the same fields.
-const USER_SELECT = {
-  id: true,
-  name: true,
-  email: true,
-  image: true,
-  resumeKey: true,
-  resumeUpdatedAt: true,
-  alertsEnabled: true,
-} as const;
-
-async function safeGetProfile(userId: string) {
-  try { return await getProfile(userId); } catch { return null; }
-}
-
-async function safeGetCV(userId: string) {
-  try { return await getCV(userId); } catch { return null; }
-}
-
 export async function GET() {
   const userId = await requireUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const [user, profile, cv] = await Promise.all([
-      db.user.findUnique({
-        where: { id: userId },
-        select: USER_SELECT,
-      }),
-      safeGetProfile(userId),
-      safeGetCV(userId),
-    ]);
+    const { user, profile, cv } = await readAccountData(userId);
 
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
     return NextResponse.json({ user, profile, cv });
@@ -103,14 +78,7 @@ export async function PATCH(request: Request) {
       await patchCV(userId, body.cv as Parameters<typeof patchCV>[1]);
     }
 
-    const [user, profile, cv] = await Promise.all([
-      db.user.findUnique({
-        where: { id: userId },
-        select: USER_SELECT,
-      }),
-      safeGetProfile(userId),
-      safeGetCV(userId),
-    ]);
+    const { user, profile, cv } = await readAccountData(userId);
 
     // Their visa status, country, target pay or years of work may have changed: bring each
     // job's stored status and score in line. This never fails the save.

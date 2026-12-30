@@ -46,9 +46,16 @@ export function useAlerts(): AlertsContextValue {
  * The count and the list come from one response and are stored as one value, so the
  * strip never shows a fresh count beside a stale list.
  */
-export function AlertsProvider({ children }: { children: React.ReactNode }) {
+export function AlertsProvider({
+  initial,
+  children,
+}: {
+  /** The answer that came with the page; null asks for one at once. */
+  initial: AlertsResponse | null;
+  children: React.ReactNode;
+}) {
   const toast = useToast();
-  const [answer, setAlerts] = React.useState<AlertsResponse | null>(null);
+  const [answer, setAlerts] = React.useState<AlertsResponse | null>(initial);
   const alerts = answer ?? NO_ALERTS;
   const counted = answer !== null;
   const [marking, setMarking] = React.useState(false);
@@ -107,7 +114,9 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [toast]);
 
+  const cameWithPage = initial !== null;
   React.useEffect(() => {
+    if (cameWithPage) lastFetchedRef.current ??= Date.now();
     const check = () => {
       if (
         nextPollAction(document.visibilityState, lastFetchedRef.current, Date.now()) === "fetch"
@@ -122,7 +131,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [refresh]);
+  }, [refresh, cameWithPage]);
 
   const value = React.useMemo<AlertsContextValue>(
     () => ({ count: alerts.count, items: alerts.items, counted, marking, refresh, markAllSeen }),

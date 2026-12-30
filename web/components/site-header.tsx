@@ -7,7 +7,8 @@ import { Bell } from "lucide-react";
 import { useAlerts } from "@/components/alerts-provider";
 import { Wordmark } from "@/components/brand";
 import { LevelChip } from "@/components/level-chip";
-import { UserMenu } from "@/components/user-menu";
+import { PageLink } from "@/components/page-link";
+import { UserMenu, type MenuUser } from "@/components/user-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { badgeText } from "@/lib/alerts-view";
 import { useScrollEdge } from "../lib/use-scroll-edge";
@@ -24,7 +25,7 @@ const NAV = [
  * the new-match badge and the account. Sticky, so orientation never scrolls away: part of the
  * page while the page is at its top, frosted with a hairline once the page scrolls under it.
  */
-export function SiteHeader() {
+export function SiteHeader({ user }: { user: MenuUser | null }) {
   const pathname = usePathname();
   // During onboarding the dashboard is gated (until the first evaluation
   // completes), so we hide primary nav — no dead links that just bounce back.
@@ -37,13 +38,13 @@ export function SiteHeader() {
     <header data-edge={edge} className="chrome sticky top-0 z-30">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-7">
-          <Link
+          <PageLink
             href={onboarding ? "/onboarding" : "/"}
             className="rounded-md transition-opacity duration-150 hover:opacity-80"
             aria-label={`${BRAND.name} home`}
           >
             <Wordmark size="sm" />
-          </Link>
+          </PageLink>
 
           {/* Below sm the wordmark is the way home and the avatar the way to the profile. */}
           <nav
@@ -53,7 +54,7 @@ export function SiteHeader() {
             {NAV.map(({ href, label }) => {
               const active = pathname === href;
               return (
-                <Link
+                <PageLink
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
@@ -66,7 +67,7 @@ export function SiteHeader() {
                   )}
                 >
                   {label}
-                </Link>
+                </PageLink>
               );
             })}
           </nav>
@@ -76,6 +77,7 @@ export function SiteHeader() {
           {!onboarding && badge && (
             <Link
               href="/#new-for-you"
+              prefetch={false}
               aria-label={`${count} new ${count === 1 ? "match" : "matches"}`}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.94]"
             >
@@ -89,7 +91,7 @@ export function SiteHeader() {
             </Link>
           )}
           <ThemeToggle />
-          <UserMenu />
+          {user && <UserMenu user={user} />}
         </div>
       </div>
     </header>

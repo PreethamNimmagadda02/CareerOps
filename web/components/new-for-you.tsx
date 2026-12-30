@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { foundAgo, stripSummary } from "@/lib/alerts-view";
-import { localTimeZone } from "../../src/lib/dates";
+import { useTimeZone } from "./time-zone";
 
 /**
  * "New for you": the jobs that became a good match since the user last looked,
@@ -18,6 +18,7 @@ import { localTimeZone } from "../../src/lib/dates";
 export function NewForYou() {
   const { count, items, marking, markAllSeen } = useAlerts();
   const headingId = React.useId();
+  const zone = useTimeZone();
 
   if (items.length === 0) return null;
   const now = new Date();
@@ -84,8 +85,9 @@ export function NewForYou() {
                   {item.role}
                 </span>
               </p>
-              <p className="text-xs text-muted-foreground">
-                {foundAgo(new Date(item.foundAt), now, localTimeZone())}
+              {/* Minutes pass between the server making the page and the browser taking it over. */}
+              <p className="text-xs text-muted-foreground" suppressHydrationWarning>
+                {foundAgo(new Date(item.foundAt), now, zone)}
               </p>
             </div>
             <a

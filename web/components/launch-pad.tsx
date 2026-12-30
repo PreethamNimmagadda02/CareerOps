@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/card";
 import { Confetti } from "@/components/ui/confetti";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { seenScoreCookie } from "@/lib/seen-score";
+import { isSetUp, scoreLabel } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import type { OnboardingState } from "@/lib/types";
 import type { PipelineCommand } from "@/lib/pipeline";
@@ -24,6 +26,8 @@ type DashboardStep = "profile" | "scan" | "evaluate";
 interface LaunchPadProps {
   onboarding: OnboardingState | null;
   loading: boolean;
+  /** The best score whose celebration the user closed before, from the cookie. */
+  seenScore: number | null;
   /** The pipeline command currently running, if any. */
   running: PipelineCommand | null;
   /** 0–100 for the step the current run is on, or null while its length isn't known. */
@@ -98,25 +102,39 @@ export function RunProgress({
  * progress of a run under them.
  */
 export function PipelineActions({
+  pending,
   running,
   percent,
   progressLabel,
   onRun,
-}: Pick<LaunchPadProps, "running" | "percent" | "progressLabel" | "onRun">) {
+}: Pick<LaunchPadProps, "running" | "percent" | "progressLabel" | "onRun"> & {
+  /** How many roles wait for a score. The button that gives it leads while there are any. */
+  pending: number;
+}) {
   const active = runningStep(running);
   const busy = running !== null;
   return (
     <div className="flex flex-col sm:items-end">
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => onRun("evaluate:all")} disabled={busy}>
+        <Button
+          variant={pending > 0 ? "default" : "outline"}
+          size="sm"
+          onClick={() => onRun("evaluate:all")}
+          disabled={busy}
+        >
           {active === "evaluate" ? (
             <Spinner className="h-3.5 w-3.5" decorative />
           ) : (
             <Sparkles className="h-3.5 w-3.5" />
           )}
-          {active === "evaluate" ? "Scoring…" : "Score matches"}
+          {active === "evaluate" ? "Scoring…" : scoreLabel(pending)}
         </Button>
-        <Button size="sm" onClick={() => onRun("scan:fallback")} disabled={busy}>
+        <Button
+          variant={pending > 0 ? "outline" : "default"}
+          size="sm"
+          onClick={() => onRun("scan:fallback")}
+          disabled={busy}
+        >
           {active === "scan" ? (
             <Spinner className="h-3.5 w-3.5" decorative />
           ) : (
@@ -267,6 +285,7 @@ function StepAction({
     return (
       <Link
         href="/profile"
+        prefetch={false}
         className={cn(
           buttonVariants({ variant: primary ? "default" : step.done ? "ghost" : "outline", size: "sm" }),
         )}
@@ -297,10 +316,9 @@ function StepAction({
   );
 }
 
-// The highest score we've already celebrated for this user, persisted so the
-// reveal fires once per new personal best (a re-scan that surfaces a stronger
-// role re-triggers it) rather than on every dashboard load.
-const REVEAL_KEY = "careerops:reveal-topscore";
+// The score closed since this page was opened. Back shows the dashboard as it first came, with the
+// cookie's older score.
+let closedScore: number | null = null;
 
 /** Ease-out count-up from 0 → target over `duration` ms. The reward animation. */
 function useCountUp(target: number | null, duration = 800): number {
@@ -325,20 +343,18 @@ function useCountUp(target: number | null, duration = 800): number {
 
 export function LaunchPad({
   onboarding,
+  seenScore,
   loading,
   running,
   percent,
   progressLabel,
   onRun,
 }: LaunchPadProps) {
-  // Read synchronously on the client (LaunchPad only renders after the
-  // dashboard's client-side onboarding fetch, so `window` is always defined
-  // here — the guard just keeps any SSR path safe).
-  const [seenScore, setSeenScore] = React.useState<number | null>(() => {
-    if (typeof window === "undefined") return null;
-    const raw = window.localStorage.getItem(REVEAL_KEY);
-    return raw == null ? null : Number(raw);
-  });
+  const [seen, setSeen] = React.useState<number | null>(closedScore ?? seenScore);
+  // Safari keeps a cookie written here for a week only, so each visit writes it again.
+  React.useEffect(() => {
+    if (seen !== null) document.cookie = seenScoreCookie(seen, window.location.protocol === "https:");
+  }, [seen]);
   // Hooks must run unconditionally, so drive the count-up before any early
   // return; it's only rendered in the reveal branch below.
   const revealScore = useCountUp(onboarding?.topScore ?? null);
@@ -366,17 +382,18 @@ export function LaunchPad({
   const strong = onboarding.evaluate.strong;
   // A strong match we haven't celebrated yet — fires once per new personal best.
   const hasNewBest =
-    onboarding.topScore != null && (seenScore == null || onboarding.topScore > seenScore);
+    onboarding.topScore != null && (seen == null || onboarding.topScore > seen);
 
   const dismissReveal = () => {
-    if (onboarding.topScore != null && typeof window !== "undefined") {
-      window.localStorage.setItem(REVEAL_KEY, String(onboarding.topScore));
-    }
-    setSeenScore(onboarding.topScore);
+    if (onboarding.topScore == null) return;
+    closedScore = onboarding.topScore;
+    setSeen(closedScore);
   };
 
   // ── Setup is done: a reframe, a reveal, or nothing (in priority order). ──
-  if (onboarding.complete) {
+  if (isSetUp(onboarding)) {
+    // Both sum up a finished run, so they wait until every role is scored.
+    if (!onboarding.complete) return null;
     // R5 — Weak-scan reframe: setup is done, but nothing cleared the bar.
     // For a career-switcher, "0 matches" reads as "I'm unqualified" — so frame
     // the empty result as the product doing its job (screening out noise), and
@@ -391,7 +408,7 @@ export function LaunchPad({
             ones. Widen the net and we&apos;ll keep looking.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Link href="/profile" className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
+            <Link href="/profile" prefetch={false} className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
               <MapPin className="h-3.5 w-3.5" /> Widen locations
             </Link>
             <Button variant="outline" size="sm" onClick={() => onRun("scan:fallback")} disabled={busyAny}>

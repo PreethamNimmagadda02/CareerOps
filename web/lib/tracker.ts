@@ -90,7 +90,16 @@ export async function readApplications(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
-    omit: { archetype: true, tldr: true, remote: true, comp: true, insights: true },
+    omit: {
+      archetype: true,
+      tldr: true,
+      remote: true,
+      comp: true,
+      insights: true,
+      pdf: true,
+      reportUrl: true,
+      manual: true,
+    },
     // The row's Tailor button and download icon need only these two; drafts stay unread.
     include: { tailoredResume: { select: { status: true, pdfKey: true } } },
   });
@@ -167,11 +176,9 @@ export async function readApplications(
   const apps: Application[] = [];
 
   for (const app of pageRows) {
-    const scoreRaw = app.score ?? "";
-    const scoreMatch = scoreRaw.match(reScore);
+    const scoreMatch = (app.score ?? "").match(reScore);
     const status = app.status ?? "";
-    const reportCell = app.reportName ?? "";
-    const numMatch = reportCell.match(reReportNum);
+    const numMatch = (app.reportName ?? "").match(reReportNum);
     const posting = app.url ? postingByUrl.get(app.url) : undefined;
     // Postings closed before `closedAt` existed fall back to the last scan that saw them.
     const postingClosedAt =
@@ -189,25 +196,19 @@ export async function readApplications(
       date: app.date ?? "",
       company: app.company ?? "",
       role: app.role ?? "",
-      scoreRaw,
       score: app.scoreNumeric ?? (scoreMatch ? parseFloat(scoreMatch[1] as string) : null),
       status,
       normStatus: normalizeStatus(status),
-      hasPdf: (app.pdf ?? "").includes("✅"),
       tailorStatus: app.tailoredResume?.status ?? null,
       // The review's `hasPdf` rule: a stored PDF downloads whatever the status (P5-FW-I1).
       tailoredPdf: app.tailoredResume?.pdfKey != null,
       reportNumber: numMatch ? (numMatch[1] as string) : null,
-      // `report` now stores the MinIO object name directly.
-      reportPath: reportCell || null,
-      reportUrl: app.reportUrl ?? null,
       jobUrl: app.url ?? null,
       location: app.location ?? null,
       setupUnstated: wantsOneOfTwo && setupUnstated(app.location ?? ""),
       cityNames: otherCityNames(app.location ?? null),
       otherPlaces: readOtherPlaces(app.otherPlaces),
       notes: app.notes ?? null,
-      manual: app.manual,
       jdError: app.jdError ?? null,
       appliedAt: app.appliedAt?.toISOString() ?? null,
       lastFollowUpAt: app.lastFollowUpAt?.toISOString() ?? null,

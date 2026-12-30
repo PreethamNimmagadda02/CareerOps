@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { signOut } from "next-auth/react";
 
 import { Button } from "@/components/ui/button";
@@ -114,12 +113,12 @@ export function YourData() {
         <h2 className="h-section">Your data</h2>
         <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
           Download a copy of everything {BRAND.name} keeps about you, or delete your account.{" "}
-          <Link
+          <a
             href="/privacy"
             className="font-medium underline transition-colors duration-150 hover:text-foreground"
           >
             How we handle your data
-          </Link>
+          </a>
         </p>
       </div>
 

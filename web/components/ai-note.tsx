@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { aiProviderNames } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +9,7 @@ export function AiNote({ className }: { className?: string }) {
   return (
     <p className={cn("text-xs leading-relaxed text-muted-foreground", className)}>
       {`Your résumé is sent to an AI service (${aiProviderNames()}) to fill in your profile.`}{" "}
-      <Link
+      <a
         href="/privacy"
         target="_blank"
         rel="noreferrer"
@@ -19,7 +17,7 @@ export function AiNote({ className }: { className?: string }) {
       >
         Privacy
         <span className="sr-only">{" (opens in a new tab)"}</span>
-      </Link>
+      </a>
     </p>
   );
 }

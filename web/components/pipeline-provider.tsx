@@ -102,7 +102,14 @@ interface JobStatusResponse {
  * instead. The captured `log` is still tracked so the scan screen's live
  * activity feed and counters can parse it.
  */
-export function PipelineProvider({ children }: { children: React.ReactNode }) {
+export function PipelineProvider({
+  job,
+  children,
+}: {
+  /** The run that was going when the page was made, to follow again. */
+  job: { id: string; command: PipelineCommand } | null;
+  children: React.ReactNode;
+}) {
   const toast = useToast();
   const [running, setRunning] = React.useState<PipelineCommand | null>(null);
   const [lastOutcome, setLastOutcome] = React.useState<RunOutcome | null>(null);
@@ -241,23 +248,10 @@ export function PipelineProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Reattach to an in-flight run after a page reload so progress isn't lost.
+  const firstJob = React.useRef(job);
   React.useEffect(() => {
-    let stale = false;
-    void (async () => {
-      try {
-        const res = await fetch("/api/pipeline/active", { cache: "no-store" });
-        if (!res.ok) return;
-        const { job } = (await res.json()) as {
-          job: { id: string; command: PipelineCommand } | null;
-        };
-        if (!stale && job && !runningRef.current) attach(job.id, job.command);
-      } catch {
-        /* ignore — nothing to resume */
-      }
-    })();
-    return () => {
-      stale = true;
-    };
+    const going = firstJob.current;
+    if (going && !runningRef.current) attach(going.id, going.command);
   }, [attach]);
 
   // Derived from the log, but reduced to primitives before they reach the
