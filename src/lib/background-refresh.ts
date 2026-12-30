@@ -4,11 +4,12 @@
  *   1. match the shared corpus against the user's preferences (new postings
  *      are added to their Applications), then
  *   2. score the unscored jobs that fit the CV best, the newest first among
- *      equals, except ones marked Discarded, Rejected or SKIP, up to what is
- *      left of the day's cap.
+ *      equals, except ones marked Discarded, Rejected or SKIP, then
+ *   3. write the reports of the best jobs that have none yet.
  *
- * Scoring is capped at BACKGROUND_SCORE_DAILY_CAP a day per user, counted from
- * the rows scored in the last 24 hours (a user's own runs count too). A user
+ * Each refresh scores at most REFRESH_SCORES jobs and writes at most
+ * REFRESH_REPORTS reports, so many new matches can't hold up the worker for
+ * long: the next refresh goes on where this one stopped. A user
  * who has stopped visiting gets no refresh at all: `enqueueBackgroundRefresh`,
  * the queueing side, checks that, not `refreshUser`.
  */
@@ -19,26 +20,20 @@ import { evaluatePending, resolveEvaluateProvider } from "./evaluate-run.js";
 import { latestActiveJobForUser } from "./jobs.js";
 import { log } from "./logger.js";
 import { TARGETED_COMMANDS } from "./pipeline-commands.js";
+import { writeBestReports } from "./report-run.js";
 import { matchNewPostingsForUser } from "./user-match.js";
 import { ensureWorkerRunning } from "./worker-scaling.js";
 
-/** The most jobs background runs score for one user in a rolling 24 hours. */
-export const BACKGROUND_SCORE_DAILY_CAP = 20;
+/** The most jobs one refresh scores. */
+const REFRESH_SCORES = 50;
 
-export const DAY_MS = 86_400_000;
+/** The most reports one refresh writes. The others are written when they are opened. */
+const REFRESH_REPORTS = 10;
+
+const DAY_MS = 86_400_000;
 
 /** A user who hasn't opened the dashboard for this many days gets no background runs. */
 export const ACTIVE_WINDOW_DAYS = 14;
-
-/** How many more jobs a background run may score, given what was scored in the last 24 hours. */
-export function backgroundScoreLimit(evaluatedLast24h: number): number {
-  return Math.max(0, BACKGROUND_SCORE_DAILY_CAP - evaluatedLast24h);
-}
-
-/** How many of a user's jobs were scored since a time. */
-export async function countEvaluatedSince(userId: string, since: Date): Promise<number> {
-  return db.application.count({ where: { userId, evaluatedAt: { gte: since } } });
-}
 
 export interface RefreshResult {
   /**
@@ -48,20 +43,20 @@ export interface RefreshResult {
   status: "alerts_off" | "stepped_aside" | "done";
   /** Jobs the matching step added to the user's Applications. */
   added: number;
-  /** How many jobs this run was allowed to score (0 once the day's cap is used). */
-  scoreLimit: number;
   /** Jobs this run scored. */
   evaluated: number;
+  /** Reports this run wrote. */
+  reports: number;
 }
 
-export async function refreshUser(userId: string, now: Date): Promise<RefreshResult> {
+export async function refreshUser(userId: string): Promise<RefreshResult> {
   log.info("🔔 Background refresh for new matches");
 
   // The switch may have been turned off after this job was queued.
   const user = await db.user.findUnique({ where: { id: userId }, select: { alertsEnabled: true } });
   if (!user?.alertsEnabled) {
     log.info("🔕 Automatic matching is off for this account — nothing to do.");
-    return { status: "alerts_off", added: 0, scoreLimit: 0, evaluated: 0 };
+    return { status: "alerts_off", added: 0, evaluated: 0, reports: 0 };
   }
 
   // This job may have waited in the queue while the user started a run of their
@@ -69,7 +64,7 @@ export async function refreshUser(userId: string, now: Date): Promise<RefreshRes
   // gives way; the next shared scan queues a fresh one.
   if (await latestActiveJobForUser(userId)) {
     log.info("⏭️  A run the user started is in progress — skipping this background refresh.");
-    return { status: "stepped_aside", added: 0, scoreLimit: 0, evaluated: 0 };
+    return { status: "stepped_aside", added: 0, evaluated: 0, reports: 0 };
   }
 
   // Low-trust postings are left out, and a scan that found nothing active must
@@ -86,15 +81,6 @@ export async function refreshUser(userId: string, now: Date): Promise<RefreshRes
     log.warn(`⚠️  Matching skipped for user ${userId}: ${describeStatus(match)}`);
   }
 
-  const used = await countEvaluatedSince(userId, new Date(now.getTime() - DAY_MS));
-  const scoreLimit = backgroundScoreLimit(used);
-  if (scoreLimit === 0) {
-    log.info(
-      `⏸️  Daily scoring limit reached (${used} scored in the last 24 hours) — the rest wait for a later run.`,
-    );
-    return { status: "done", added, scoreLimit, evaluated: 0 };
-  }
-
   // The model is left to CAREER_OPS_MODEL (null would force the provider's default).
   const { missingKeyWarning } = resolveEvaluateProvider();
   if (missingKeyWarning) {
@@ -102,11 +88,9 @@ export async function refreshUser(userId: string, now: Date): Promise<RefreshRes
     log.warn(`   (background refresh for user ${userId})`);
   }
 
-  log.info(
-    `🎯 Scoring up to ${scoreLimit} new job(s) (daily limit ${BACKGROUND_SCORE_DAILY_CAP}).`,
-  );
+  log.info(`🎯 Scoring up to ${REFRESH_SCORES} new job(s).`);
   const scored = await evaluatePending(userId, {
-    limit: scoreLimit,
+    limit: REFRESH_SCORES,
     newestFirst: true,
     skipUnreadable: true,
     skipClosedOut: true,
@@ -120,7 +104,18 @@ export async function refreshUser(userId: string, now: Date): Promise<RefreshRes
     log.warn(`⚠️  Scoring skipped for user ${userId}: ${describeStatus(scored)}`);
   }
 
-  return { status: "done", added, scoreLimit, evaluated };
+  // A report needs the same details of the user as a score.
+  let reports = 0;
+  if (scored.status !== "not_ready") {
+    try {
+      reports = (await writeBestReports(userId, { limit: REFRESH_REPORTS })).written;
+    } catch (err) {
+      // The scores are saved, and a report that is missing is written when it is opened.
+      log.warn(`⚠️  Reports skipped for user ${userId}: ${(err as Error).message}`);
+    }
+  }
+
+  return { status: "done", added, evaluated, reports };
 }
 
 /** A short reason for the log: the status, and the fields a profile is missing. Never profile data. */

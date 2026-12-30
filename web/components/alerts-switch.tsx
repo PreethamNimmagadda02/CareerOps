@@ -36,7 +36,7 @@ export function AlertsSwitch({
           Find and score new matches for me automatically
         </h2>
         <p id={helpId} className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-          {`When new jobs are posted, ${BRAND.name} adds the ones that fit you and scores up to 20 a day. It pauses if you haven't opened ${BRAND.name} for 14 days.`}
+          {`When new jobs are posted, ${BRAND.name} adds the ones that fit you and scores up to 50 each time. It pauses if you haven't opened ${BRAND.name} for 14 days.`}
         </p>
       </div>
       <button

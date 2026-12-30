@@ -27,7 +27,7 @@ beforeEach(() => {
     throw new Error("network disabled in tests");
   });
   m.resolveOwnerUserId.mockResolvedValue("u1");
-  m.refreshUser.mockResolvedValue({ status: "done", added: 0, scoreLimit: 20, evaluated: 0 });
+  m.refreshUser.mockResolvedValue({ status: "done", added: 0, evaluated: 0, reports: 0 });
 });
 
 afterEach(() => {
@@ -39,7 +39,7 @@ it("refreshes the job's owner", async () => {
   const run = await runCli(load, [], m.closeDb);
 
   expect(run.exitCode).toBe(0);
-  expect(m.refreshUser).toHaveBeenCalledWith("u1", expect.any(Date));
+  expect(m.refreshUser).toHaveBeenCalledWith("u1");
 });
 
 it("resolves the owner before it refreshes", async () => {
@@ -50,16 +50,8 @@ it("resolves the owner before it refreshes", async () => {
   expect(first(m.resolveOwnerUserId)).toBeLessThan(first(m.refreshUser));
 });
 
-it("passes the time it started, not a fixed one", async () => {
-  const before = Date.now();
-  await runCli(load, [], m.closeDb);
-  const now = (m.refreshUser.mock.calls[0]?.[1] as Date).getTime();
-  expect(now).toBeGreaterThanOrEqual(before);
-  expect(now).toBeLessThanOrEqual(Date.now());
-});
-
 it("exits 0 when the user has switched automatic matching off", async () => {
-  m.refreshUser.mockResolvedValue({ status: "alerts_off", added: 0, scoreLimit: 0, evaluated: 0 });
+  m.refreshUser.mockResolvedValue({ status: "alerts_off", added: 0, evaluated: 0, reports: 0 });
   const run = await runCli(load, [], m.closeDb);
   expect(run.exitCode).toBe(0);
 });
