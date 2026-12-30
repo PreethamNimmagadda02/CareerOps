@@ -12,6 +12,9 @@ const nextConfig = {
   // runtime by route handlers (resume extraction).
   serverExternalPackages: ["unpdf", "mammoth"],
   experimental: {
+    // How long a page fetched ahead (`components/page-link.tsx`) may wait for its click: the
+    // shortest Next takes. Its usual five minutes would show jobs from before a run.
+    staleTimes: { static: 30 },
     serverActions: {
       bodySizeLimit: "9mb", // cover resume uploads up to 8 MB
     },

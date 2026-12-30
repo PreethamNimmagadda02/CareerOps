@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { AiNote } from "@/components/ai-note";
 import { AlertsSwitch } from "@/components/alerts-switch";
@@ -25,8 +26,8 @@ import { SalaryFields } from "@/components/salary-fields";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { useTimeZone } from "@/components/time-zone";
 import { useToast } from "@/components/ui/toast";
 import { WhereYouWorkFields } from "@/components/where-you-work-fields";
 import { WorkLanguagesField } from "@/components/work-rights-fields";
@@ -41,6 +42,7 @@ import type { OptionSource } from "@/lib/options/use-options";
 import { openRoles, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
+import { shownBefore } from "@/lib/shown-before";
 import { withTyped } from "@/lib/typed-chips";
 import { cn } from "@/lib/utils";
 import { prefillLanguages, type WorkLanguage } from "@/lib/work-rights-options";
@@ -167,9 +169,9 @@ const isSpokenLanguage = (item: string) =>
 
 // ── Primitives ─────────────────────────────────────────────────────────────────
 
-function fmt(d: string | null | undefined) {
+function fmt(d: string | null | undefined, zone: string) {
   if (!d) return "—";
-  return formatDay(new Date(d), localTimeZone()) || "—";
+  return formatDay(new Date(d), zone) || "—";
 }
 
 /** Every single-line box on the page, and the salary boxes. */
@@ -422,6 +424,7 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onE
   onUploaded: (key: string, updatedAt: string) => void;
   onExtracted: (profile: ProfileData | null, cv: CvData | null, mode: ResumeMode) => void;
 }) {
+  const zone = useTimeZone();
   const [uploading, setUploading] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [extracting, setExtracting] = React.useState(false);
@@ -543,7 +546,7 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onE
             <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">resume.{ext}</p>
-              <p className="text-xs text-muted-foreground">Uploaded {fmt(resumeUpdatedAt)}</p>
+              <p className="text-xs text-muted-foreground"><span suppressHydrationWarning>Uploaded {fmt(resumeUpdatedAt, zone)}</span></p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -609,13 +612,19 @@ const SECTION_LABEL: Record<SectionKey, string> = {
   alerts: "Automatic matching",
 };
 
-export function ProfileView() {
+export interface AccountData {
+  user: UserData | null;
+  profile: ProfileData | null;
+  cv: CvData | null;
+}
+
+export function ProfileView({ initial }: { initial: AccountData }) {
   const toast = useToast();
-  const [user, setUser] = React.useState<UserData | null>(null);
-  const [profile, setProfile] = React.useState<ProfileData | null>(null);
-  const [cv, setCv] = React.useState<CvData | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [pageError, setPageError] = React.useState<string | null>(null);
+  const router = useRouter();
+  const zone = useTimeZone();
+  const [user, setUser] = React.useState<UserData | null>(initial.user);
+  const [profile, setProfile] = React.useState<ProfileData | null>(initial.profile);
+  const [cv, setCv] = React.useState<CvData | null>(initial.cv);
   const [activeSection, setActiveSection] = React.useState<string>(SECTION_NAV[0].id);
 
   const [editing, setEditing] = React.useState<Partial<Record<SectionKey, boolean>>>({});
@@ -663,22 +672,18 @@ export function ProfileView() {
   const [draftCertifications, setDraftCertifications] = React.useState<Certification[]>([]);
   const [draftProjects, setDraftProjects] = React.useState<Array<Editing<Project>>>([]);
 
-  // ── load ───────────────────────────────────────────────────────────────────
-
-  const load = React.useCallback(async () => {
-    setLoading(true); setPageError(null);
-    try {
-      const res = await fetch("/api/profile", { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load");
-      setUser(data.user as UserData);
-      setProfile((data.profile as ProfileData | null) ?? null);
-      setCv((data.cv as CvData | null) ?? null);
-    } catch (err) { setPageError((err as Error).message); }
-    finally { setLoading(false); }
-  }, []);
-
-  React.useEffect(() => { void load(); }, [load]);
+  // Back shows the page as it first came: ask for what was saved since.
+  React.useEffect(() => {
+    if (!shownBefore(initial)) return;
+    void (async () => {
+      const res = await fetch("/api/profile", { cache: "no-store" }).catch(() => null);
+      if (!res?.ok) return;
+      const now = (await res.json()) as AccountData;
+      setUser(now.user);
+      setProfile(now.profile);
+      setCv(now.cv);
+    })();
+  }, [initial]);
 
   // Deep-link support (e.g. `/profile#section-data` from the privacy page) —
   // open directly on the linked section instead of always defaulting to the
@@ -690,7 +695,10 @@ export function ProfileView() {
 
   // Only one section is rendered at a time (tab-style navigation), so each
   // starts at the top of the page. `ProfileNav` keeps the active tab in view.
+  const scrolledFor = React.useRef(activeSection);
   React.useEffect(() => {
+    if (scrolledFor.current === activeSection) return;
+    scrolledFor.current = activeSection;
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [activeSection]);
 
@@ -712,6 +720,8 @@ export function ProfileView() {
       setProfile((data.profile as ProfileData | null) ?? null);
       setCv((data.cv as CvData | null) ?? null);
       setEditing(e => ({ ...e, [section]: false }));
+      // Pages fetched ahead are from before this save, and so is the name in the header.
+      router.refresh();
       // New job preferences delete the scanned jobs that no longer fit, so the save says how many.
       const removedNote = removedJobsNote(data.removedJobs);
       if (!quiet || removedNote) {
@@ -803,42 +813,6 @@ export function ProfileView() {
   const completionPct = Math.round((completedCount / checklist.length) * 100);
 
   // The visa statuses of the country the user lives in come first.
-
-  if (loading) return (
-    <div className="mx-auto max-w-3xl animate-fade-in space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
-      <div className="space-y-3">
-        <Skeleton className="h-4 w-32" />
-        <Skeleton className="h-8 w-44" />
-        <Skeleton className="h-4 w-72 max-w-full" />
-      </div>
-      <div className="flex gap-5 border-b border-border/70 pb-3.5">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-4 w-16" />
-        ))}
-      </div>
-      {Array.from({ length: 2 }).map((_, i) => (
-        <div key={i} className="surface space-y-5 p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-3">
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="h-8 w-16 rounded-lg" />
-          </div>
-          <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
-            {Array.from({ length: 4 }).map((_, j) => (
-              <div key={j} className="space-y-2">
-                <Skeleton className="h-3 w-20" />
-                <Skeleton className="h-4 w-4/5" />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-  if (pageError) return (
-    <div className="mx-auto max-w-3xl px-4 pt-8 sm:px-6 sm:pt-10">
-      <div role="alert" className="notice-error">{pageError}</div>
-    </div>
-  );
 
   const p = profile ?? {};
   const c = cv ?? {};
@@ -1038,7 +1012,7 @@ export function ProfileView() {
                   {isEditing("preferences")
                     ? <SalaryFields draft={draftSalary} onChange={v => { setDraftSalary(v); setDraftSalaryChanged(true); editedBox("from", "to", "currency"); }} currencyHint={profileCurrency(p)} inputClassName={inputCls} problem={problem} />
                     : <Field label="Target salary" value={savedSalary || (p.compensation?.target_range ?? "")} editing={false} onChange={() => {}} />}
-                  <Field label="Time zone" value={isEditing("preferences") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("preferences")} onChange={setDraftTimezone} placeholder={localTimeZone()} options={{ source: near("zones"), browse: true, only: "No time zone matches" }} />
+                  <Field label="Time zone" value={isEditing("preferences") ? draftTimezone : (p.location?.timezone ?? "")} editing={isEditing("preferences")} onChange={setDraftTimezone} placeholder={zone} options={{ source: near("zones"), browse: true, only: "No time zone matches" }} />
                 </div>
               </Group>
             </div>

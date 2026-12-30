@@ -132,6 +132,20 @@ Pure, testable building blocks. Each module has a single responsibility.
 
 Next.js app with App Router, server components, and shadcn/ui components.
 
+#### How a page gets its data
+
+A page comes with what it shows: the server reads it while making the page, so the browser doesn't
+ask for it afterwards, a round trip later. The API routes are for everything after that.
+
+| File | Purpose |
+|------|---------|
+| `web/lib/page-data.ts` | The dashboard's jobs, counts and setup steps, and what the header shows |
+| `web/lib/account-data.ts` | The profile page's data, and `/api/profile`'s answer |
+| `web/lib/signed-in-user.ts` | Who is signed in, read once per page |
+| `web/lib/shown-before.ts` | Tells when Back shows an old page, which then asks for its data again |
+| `web/components/page-link.tsx` | A link that fetches its page once it is pointed at |
+| `web/lib/warm-up.ts` | A new server opens its own pages first, so the first visitor doesn't wait |
+
 #### API Routes (`web/app/api/`)
 
 | Route | Method | Purpose |
@@ -142,7 +156,6 @@ Next.js app with App Router, server components, and shadcn/ui components.
 | `/api/metrics`, `/api/progress` | GET | Totals, and the user's progress |
 | `/api/reports/:num` | GET | One report |
 | `/api/pipeline/:command` | POST | Queue a run; answers 202 with a job id |
-| `/api/pipeline/active` | GET | The user's current run |
 | `/api/pipeline/jobs/:id` | GET | A run's status and log |
 | `/api/pipeline/jobs/:id/cancel` | POST | Cancel a run |
 | `/api/profile` | GET, PATCH | Read and update the profile |
@@ -312,7 +325,7 @@ A push to `main` builds the image, runs migrations and restarts the services (`.
 ### Add a New Web Component
 
 1. Create component in `web/components/`
-2. Import in a page or layout (`web/app/(app)/page.tsx`, etc.)
+2. Import in a page or layout (`web/app/(app)/(home)/page.tsx`, etc.)
 3. Use shadcn/ui primitives (button, modal, table, etc.) for consistency
 
 ### Add a New API Endpoint

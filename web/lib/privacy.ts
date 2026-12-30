@@ -51,7 +51,7 @@ export const DB_BACKUP_DAYS = 1;
 /** Auth.js's default session length; `web/auth.config.ts` sets none. */
 export const SIGN_IN_DAYS = 30;
 
-/** The cookies the app sets: Auth.js's, and `tz`, which the browser writes. */
+/** The cookies the app sets: Auth.js's, and `tz` and `seen-score`, which the browser writes. */
 export const COOKIES: readonly { name: string; purpose: string }[] = [
   {
     name: "authjs.session-token",
@@ -67,17 +67,17 @@ export const COOKIES: readonly { name: string; purpose: string }[] = [
   {
     name: "tz",
     purpose:
-      "Your time zone, sent with each request so a job you add by hand is dated with your day. Kept for a year.",
+      "Your time zone, sent with each request so the days on your pages, and the day of a job you add by hand, are yours. Kept for a year.",
+  },
+  {
+    name: "seen-score",
+    purpose: "Your best score so far, so its celebration shows once. Kept for a year.",
   },
 ];
 
 /** What the app keeps in the browser's local storage. */
 export const BROWSER_STORAGE: readonly { name: string; purpose: string }[] = [
   { name: "theme", purpose: "Your light or dark theme." },
-  {
-    name: "careerops:reveal-topscore",
-    purpose: "Your best score so far, so its celebration shows once.",
-  },
   {
     name: "careerops:weekly-goal",
     purpose: "How many applications you aim to send each week.",

@@ -16,7 +16,6 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useSession } from "next-auth/react";
 import dynamic from "next/dynamic";
 
 import { ApplicationInsights } from "@/components/application-detail";
@@ -57,8 +56,12 @@ import type {
   OnboardingState,
   TabCounts,
 } from "@/lib/types";
+import type { DashboardData } from "@/lib/page-data";
 import type { PipelineCommand } from "@/lib/pipeline";
+import { isSetUp } from "@/lib/setup";
+import { shownBefore } from "@/lib/shown-before";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
+import { useHydrating } from "@/lib/use-hydrating";
 import { cn } from "@/lib/utils";
 import { followUpState } from "../../src/lib/follow-up";
 import { TAILOR_ERRORS } from "../../src/lib/tailor";
@@ -122,6 +125,8 @@ function summaryLine(toApply: number | null, followUps: number): string {
 
 /** How many jobs the table draws at first, and how many more each "Show more" adds. */
 const ROWS_AT_ONCE = 100;
+/** How many come with the page: enough for a tall screen. */
+const ROWS_AT_FIRST = 20;
 
 /** How long the pointer rests on a row before its details are read, ready for a click. */
 const PEEK_MS = 80;
@@ -179,11 +184,18 @@ function inTab(app: Application, key: TabKey): boolean {
   return norm === key;
 }
 
-export function Dashboard({ firstName }: { firstName?: string | null }) {
-  return <DashboardInner firstName={firstName ?? null} />;
-}
-
-function DashboardInner({ firstName }: { firstName: string | null }) {
+export function Dashboard({
+  name,
+  seenScore,
+  initial,
+}: {
+  name: string | null;
+  /** The best score whose celebration the user has closed. */
+  seenScore: number | null;
+  /** What came with the page; null when it couldn't be read, and the browser asks for it. */
+  initial: DashboardData | null;
+}) {
+  const firstName = name?.trim().split(/\s+/)[0] || null;
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
   const { run, running, percent, progressLabel } = usePipelineStatus();
@@ -191,14 +203,17 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   const alertCount = counted ? count : null;
   const { refresh: refreshProgress } = useProgress();
   const toast = useToast();
-  const senderName = useSession().data?.user?.name ?? null;
 
-  const [apps, setApps] = React.useState<Application[]>([]);
+  const [apps, setApps] = React.useState<Application[]>(() =>
+    initial ? (JSON.parse(initial.applications) as Application[]) : [],
+  );
   const { details, read: readDetails, forget: forgetDetails } = useApplicationDetails();
-  const [metrics, setMetrics] = React.useState<Metrics | null>(null);
-  const [tabCounts, setTabCounts] = React.useState<TabCounts | null>(null);
-  const [onboarding, setOnboarding] = React.useState<OnboardingState | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const [metrics, setMetrics] = React.useState<Metrics | null>(initial?.metrics ?? null);
+  const [tabCounts, setTabCounts] = React.useState<TabCounts | null>(initial?.tabCounts ?? null);
+  const [onboarding, setOnboarding] = React.useState<OnboardingState | null>(
+    initial?.onboarding ?? null,
+  );
+  const [loading, setLoading] = React.useState(initial === null);
   const [error, setError] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<TabKey>("all");
   const [sort, setSort] = React.useState<SortMode>("score");
@@ -206,7 +221,8 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   const [hideStale, setHideStale] = React.useState(false);
   const [hideBlocked, setHideBlocked] = React.useState(false);
   const [search, setSearch] = React.useState("");
-  const [rowsShown, setRowsShown] = React.useState(ROWS_AT_ONCE);
+  // The page comes with the rows a screen can show; the browser draws the others itself.
+  const [rowsShown, setRowsShown] = React.useState(useHydrating() ? ROWS_AT_FIRST : ROWS_AT_ONCE);
   const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
   const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
@@ -281,9 +297,15 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
     }
   }, [reads, refreshMetrics, forgetDetails]);
 
+  // Nothing to ask for when every job came with the page, unless Back brought an old page.
+  const cameWith = React.useRef(initial).current;
   React.useEffect(() => {
-    void load();
-  }, [load]);
+    if (cameWith && cameWith.nextCursor === null && !shownBefore(cameWith)) {
+      lastLoadedAtRef.current = Date.now();
+    } else {
+      void load({ background: cameWith !== null });
+    }
+  }, [load, cameWith]);
 
   // Keep the "next step" accurate after the user edits their profile on the
   // /profile route and navigates/tabs back.
@@ -364,9 +386,9 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
     return { rows, hiddenStale: hidden, hiddenBlocked: blockedHidden };
   }, [apps, tab, sort, grouped, search, hideStale, hideBlocked]);
 
-  // A new way of looking at the list starts at its top again.
+  // A new way of looking at the list starts at its top again. Drawing the rows can wait for a click.
   React.useEffect(() => {
-    setRowsShown(ROWS_AT_ONCE);
+    React.startTransition(() => setRowsShown(ROWS_AT_ONCE));
   }, [tab, sort, grouped, search, hideStale, hideBlocked]);
 
   // The opened row is always drawn, however far down "Next up" found it.
@@ -658,7 +680,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
 
   const hasApps = apps.length > 0;
   const staleNote = hiddenStaleNote(hiddenStale);
-  const setupDone = onboarding?.complete === true;
+  const setupDone = onboarding !== null && isSetUp(onboarding);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
@@ -678,6 +700,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
           </Button>
           {setupDone && (
             <PipelineActions
+              pending={onboarding.evaluate.pending}
               running={running}
               percent={percent}
               progressLabel={progressLabel}
@@ -699,6 +722,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
       <LaunchPad
         onboarding={onboarding}
         loading={loading && onboarding === null}
+        seenScore={seenScore}
         running={running}
         percent={percent}
         progressLabel={progressLabel}
@@ -837,7 +861,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
                   expandedNum={expandedNum}
                   flashNum={flashNum}
                   onToggleExpanded={toggleExpanded}
-                  senderName={senderName}
+                  senderName={name}
                   onChangeStatus={changeStatus}
                   onFollowUp={followUp}
                   onOpenReport={openReportFor}

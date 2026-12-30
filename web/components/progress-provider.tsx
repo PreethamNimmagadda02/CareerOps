@@ -51,19 +51,26 @@ export function useProgress(): ProgressContextValue {
  * confetti for the big ones). Only a change seen while the page is open is celebrated, so
  * opening the app never replays an old one.
  */
-export function ProgressProvider({ children }: { children: React.ReactNode }) {
+export function ProgressProvider({
+  initial,
+  children,
+}: {
+  /** The progress that came with the page, for the usual weekly goal; null asks for it. */
+  initial: ProgressView | null;
+  children: React.ReactNode;
+}) {
   const toast = useToast();
   // Onboarding has no progress to show yet, and its header carries no level.
   const active = usePathname() !== "/onboarding";
 
-  const [progress, setProgress] = React.useState<ProgressView | null>(null);
+  const [progress, setProgress] = React.useState<ProgressView | null>(initial);
   const [unavailable, setUnavailable] = React.useState(false);
   const [gain, setGain] = React.useState<ProgressContextValue["gain"]>(null);
   const [fresh, setFresh] = React.useState<string[]>([]);
   const [confetti, setConfetti] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState("");
 
-  const lastRef = React.useRef<ProgressView | null>(null);
+  const lastRef = React.useRef<ProgressView | null>(initial);
   const goalRef = React.useRef(DEFAULT_WEEKLY_GOAL);
   const loadedAtRef = React.useRef(0);
   const gainIdRef = React.useRef(0);
@@ -114,12 +121,25 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
     }
   }, [toast]);
 
+  /** Puts a goal beside the progress that is here, which counts the same whatever the goal. */
+  const showGoal = React.useCallback((goal: number) => {
+    goalRef.current = goal;
+    const withGoal = (p: ProgressView | null) =>
+      p && p.weekly.goal !== goal ? { ...p, weekly: { ...p.weekly, goal } } : p;
+    lastRef.current = withGoal(lastRef.current);
+    setProgress(withGoal);
+  }, []);
+
   React.useEffect(() => {
     if (!active) return;
-    goalRef.current = cleanWeeklyGoal(window.localStorage.getItem(WEEKLY_GOAL_KEY));
-    void refresh();
+    showGoal(cleanWeeklyGoal(window.localStorage.getItem(WEEKLY_GOAL_KEY)));
+    if (lastRef.current && loadedAtRef.current === 0) {
+      loadedAtRef.current = Date.now(); // it came with the page
+    } else {
+      void refresh();
+    }
     return () => window.clearTimeout(gainTimerRef.current);
-  }, [active, refresh]);
+  }, [active, refresh, showGoal]);
 
   // A tab left open overnight would show yesterday's week and streak.
   React.useEffect(() => {
@@ -133,14 +153,9 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
 
   const setWeeklyGoal = React.useCallback((goal: number) => {
     const clean = cleanWeeklyGoal(goal);
-    goalRef.current = clean;
     window.localStorage.setItem(WEEKLY_GOAL_KEY, String(clean));
-    // Shown at once; the reload only confirms it.
-    setProgress((p) => (p ? { ...p, weekly: { ...p.weekly, goal: clean } } : p));
-    if (lastRef.current) {
-      lastRef.current = { ...lastRef.current, weekly: { ...lastRef.current.weekly, goal: clean } };
-    }
-  }, []);
+    showGoal(clean);
+  }, [showGoal]);
 
   const value = React.useMemo<ProgressContextValue>(
     () => ({

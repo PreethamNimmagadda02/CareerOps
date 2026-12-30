@@ -6,23 +6,16 @@ import { BellRing, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { showsAppliedLine, showsClosedNotice } from "@/lib/tracker-rules";
 import type { Application } from "@/lib/types";
-import { formatDay, localTimeZone } from "../../src/lib/dates";
+import { useTimeZone } from "./time-zone";
+import { formatDay } from "../../src/lib/dates";
 import { followUpState } from "../../src/lib/follow-up";
 
-/** The browser's time zone, read once per page load rather than for every row. */
-let zone: string | undefined;
-const browserZone = () => (zone ??= localTimeZone());
-
-/**
- * An ISO timestamp as a day ("9 Dec 2026") in the browser's time zone; "" when it
- * can't be read. Shown only under data fetched in the browser: on the server the
- * zone is UTC.
- */
-const day = (iso: string) => formatDay(new Date(iso), browserZone());
+/** An ISO timestamp as a day ("9 Dec 2026") in the reader's time zone; "" when it can't be read. */
+const day = (iso: string, zone: string) => formatDay(new Date(iso), zone);
 
 /** Words for a posting the employer's board stopped listing. */
-function closedNotice(closedAt: string): string {
-  const when = day(closedAt);
+function closedNotice(closedAt: string, zone: string): string {
+  const when = day(closedAt, zone);
   return when
     ? `Taken down from the employer's site around ${when}`
     : "Taken down from the employer's site";
@@ -34,10 +27,11 @@ function closedNotice(closedAt: string): string {
  * the most pressing of those and nothing else.
  */
 export function RowSignal({ app }: { app: Application }) {
+  const zone = useTimeZone();
   if (showsClosedNotice(app)) {
     return (
       <span className="mt-0.5 block text-xs text-ctp-yellow">
-        {closedNotice(app.postingClosedAt)}
+        {closedNotice(app.postingClosedAt, zone)}
       </span>
     );
   }
@@ -49,7 +43,7 @@ export function RowSignal({ app }: { app: Application }) {
       </span>
     );
   }
-  const applied = showsAppliedLine(app) ? day(app.appliedAt) : "";
+  const applied = showsAppliedLine(app) ? day(app.appliedAt, zone) : "";
   if (applied) {
     return <span className="mt-0.5 block text-xs text-muted-foreground">Applied {applied}</span>;
   }
@@ -70,6 +64,7 @@ export function TrackerActions({
   onFollowUp: (app: Application, action: "done" | "dismiss") => Promise<void>;
 }) {
   const [busy, setBusy] = React.useState(false);
+  const zone = useTimeZone();
 
   const showClosed = showsClosedNotice(app);
   const followUp = followUpState(app, new Date());
@@ -91,7 +86,7 @@ export function TrackerActions({
         <div className="notice-warn flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="flex items-center gap-2">
             <TriangleAlert className="h-4 w-4 shrink-0 text-ctp-yellow" />
-            {closedNotice(app.postingClosedAt)}
+            {closedNotice(app.postingClosedAt, zone)}
           </p>
           <Button size="sm" variant="outline" onClick={() => onChangeStatus(app, "Discarded")}>
             Mark as closed

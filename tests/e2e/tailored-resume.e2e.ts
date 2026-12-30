@@ -343,12 +343,12 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     expect(view(keyless.id)).toEqual({ tailorStatus: "ready", tailoredPdf: false });
 
     // The row's icon and "With PDF" agree: the jobs with ✅ are exactly the jobs with a PDF.
-    const ids = (pick: (a: (typeof applications)[number]) => boolean) =>
-      applications
-        .filter(pick)
-        .map((a) => a.num)
-        .sort();
-    expect(ids((a) => a.tailoredPdf)).toEqual(ids((a) => a.hasPdf));
+    const ticked = await db.application.findMany({
+      where: { userId: user.id, pdf: { contains: "✅" } },
+      select: { id: true },
+    });
+    const withIcon = applications.filter((a) => a.tailoredPdf).map((a) => a.num);
+    expect(withIcon.sort()).toEqual(ticked.map((a) => a.id).sort());
     expect(await withPdf(user.id)).toBe(4);
   });
 

@@ -186,16 +186,17 @@ describe("the privacy notice", () => {
   });
 
   it("lists the tz cookie, and no longer says every cookie is a sign-in cookie", () => {
-    // web/components/time-zone-cookie.tsx writes `tz`; only POST /api/applications reads it, to
-    // date a job added by hand with the user's day. The browser shows dates in its own zone.
+    // web/components/time-zone-cookie.tsx writes `tz`. The app's layout reads it, to make a page
+    // with the user's days, and POST /api/applications does, to date a job added by hand.
     const purpose =
-      "Your time zone, sent with each request so a job you add by hand is dated with your day. Kept for a year.";
+      "Your time zone, sent with each request so the days on your pages, and the day of a job you add by hand, are yours. Kept for a year.";
     expect(COOKIES).toContainEqual({ name: "tz", purpose });
     const html = renderToStaticMarkup(createElement(PrivacyPage));
-    expect(html).toContain(`${BRAND.name} sets sign-in cookies and one cookie for your time zone.`);
+    expect(html).toContain(
+      `${BRAND.name} sets sign-in cookies, one for your time zone and one for your best score.`,
+    );
     expect(html).not.toContain("sets only sign-in cookies");
     expect(html).toContain(purpose);
-    expect(html).not.toContain("so dates show in your local time");
   });
 
   it("states the tz cookie's path and lifetime as the code sets them", () => {

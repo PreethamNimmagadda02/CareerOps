@@ -111,9 +111,9 @@ export default function PrivacyPage() {
 
       <Section title="Cookies">
         <p>
-          {BRAND.name} sets sign-in cookies and one cookie for your time zone. On a secure connection
-          the sign-in cookies&apos; names start with <code className={CODE}>__Secure-</code> or{" "}
-          <code className={CODE}>__Host-</code>.
+          {BRAND.name} sets sign-in cookies, one for your time zone and one for your best score. On a
+          secure connection the sign-in cookies&apos; names start with{" "}
+          <code className={CODE}>__Secure-</code> or <code className={CODE}>__Host-</code>.
         </p>
         <NamedList items={COOKIES} />
         <p>Your browser also stores:</p>

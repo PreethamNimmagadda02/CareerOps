@@ -17,20 +17,15 @@ function job(o: Partial<Application> = {}): Application {
     date: "2026-12-20",
     company: "Northwind",
     role: "Backend Engineer",
-    scoreRaw: "4.2/5",
     score: 4.2,
     status: "Evaluated",
     normStatus: "evaluated",
-    hasPdf: false,
     tailorStatus: null,
     tailoredPdf: false,
     reportNumber: null,
-    reportPath: null,
-    reportUrl: null,
     jobUrl: "https://jobs.example.com/1",
     location: null,
     notes: null,
-    manual: false,
     jdError: null,
     appliedAt: null,
     lastFollowUpAt: null,
@@ -120,7 +115,7 @@ describe("nextSteps", () => {
   });
 
   it("suggests applying to the best open strong match, with its score", () => {
-    const strong = job({ company: "Strong", role: "Data Engineer", score: 4.6, scoreRaw: "4.6/5" });
+    const strong = job({ company: "Strong", role: "Data Engineer", score: 4.6 });
     const weaker = job({ company: "Weaker", score: 4.0 });
 
     const step = nextSteps([weaker, strong], NOW).find((s) => s.kind === "apply");
@@ -152,7 +147,7 @@ describe("nextSteps", () => {
 
   it("leaves out jobs that aren't open to apply to", () => {
     const apps = [
-      job({ score: null, scoreRaw: "N/A" }),
+      job({ score: null }),
       job({ postingClosedAt: daysAgo(2) }),
       job({ trustLevel: "low" }),
       job({ eligibility: { status: "blocked", reasons: [], sponsorHistory: null } as never }),
