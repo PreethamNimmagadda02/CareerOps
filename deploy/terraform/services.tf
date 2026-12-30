@@ -9,7 +9,7 @@ resource "aws_db_instance" "postgres" {
   identifier             = "${var.app_name}-postgres"
   engine                 = "postgres"
   engine_version         = "16"
-  instance_class         = "db.t3.micro"
+  instance_class         = "db.t4g.micro"
   allocated_storage      = 20
   max_allocated_storage  = 50
   storage_type           = "gp2"
