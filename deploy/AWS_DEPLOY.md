@@ -161,8 +161,8 @@ Wait for it to complete.
 ## Phase 4 — Force Deploy ECS Services
 
 ```bash
-aws ecs update-service --cluster careerops --service careerops-app    --force-new-deployment
-aws ecs update-service --cluster careerops --service careerops-worker --force-new-deployment
+aws ecs update-service --cluster careerops --service careerops-app    --task-definition careerops-app    --force-new-deployment
+aws ecs update-service --cluster careerops --service careerops-worker --task-definition careerops-worker --force-new-deployment
 ```
 
 Wait for the app service to stabilize (~2–3 minutes):
@@ -246,6 +246,9 @@ give the task definitions new revisions without the three `DYNAMODB_`
 variables, which the scan's schedule then follows. If it changes anything else,
 stop and find out why. This deletes the old copies for good.
 
+Whenever `terraform apply` replaces task definitions, the running app and worker
+stay on the old ones until the next deploy, which moves them to the newest.
+
 ---
 
 ## Day-to-Day Operations
@@ -271,7 +274,7 @@ aws secretsmanager update-secret \
   --secret-string '{"NVIDIA_API_KEY":"new-key",...}'
 
 # Then force a new deployment so containers pick up the new value
-aws ecs update-service --cluster careerops --service careerops-app --force-new-deployment
+aws ecs update-service --cluster careerops --service careerops-app --task-definition careerops-app --force-new-deployment
 ```
 
 ### Scale the worker
