@@ -30,7 +30,7 @@ function barTone(score: number): string {
 }
 
 /** Horizontal 1–5 bars for the factors behind the overall score, each with its reason. */
-function ScoreBreakdown({ dimensions }: { dimensions: ScoreDimensionView[] }) {
+export function ScoreBreakdown({ dimensions }: { dimensions: ScoreDimensionView[] }) {
   return (
     <div className="space-y-4">
       {dimensions.map((d, i) => (
@@ -131,7 +131,7 @@ function EligibilitySummary({ view }: { view: EligibilityView }) {
 }
 
 /** Holds the place of details that are on their way. */
-function LinesOnTheirWay({ widths }: { widths: string[] }) {
+export function LinesOnTheirWay({ widths }: { widths: string[] }) {
   return (
     <div aria-hidden="true" className="space-y-2.5">
       {widths.map((width) => (

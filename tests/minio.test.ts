@@ -137,9 +137,15 @@ describe("downloadReport", () => {
     expect(await downloadReport("user-1", "001-acme.md")).toBe("# Hello");
   });
 
-  it("returns null when the object is missing", async () => {
-    s3send.mockRejectedValueOnce(new Error("NoSuchKey"));
+  it("returns null when the object is missing, and says only what kind of error it was", async () => {
+    const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const missing = Object.assign(new Error("no Reports/user-1/missing.md"), { name: "NoSuchKey" });
+    s3send.mockRejectedValueOnce(missing);
     expect(await downloadReport("user-1", "missing.md")).toBeNull();
+    expect(written.mock.calls.map(([line]) => line)).toEqual([
+      "[minio] couldn't read a report: NoSuchKey\n",
+    ]);
+    written.mockRestore();
   });
 });
 

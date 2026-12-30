@@ -25,6 +25,8 @@ import {
   type ObjectIdentifier,
 } from "@aws-sdk/client-s3";
 
+import { log } from "./logger.js";
+
 const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 
 /** Build the MinIO object key for a user's report. */
@@ -157,7 +159,11 @@ export async function downloadReport(userId: string, filename: string): Promise<
   try {
     const res = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
     return (await res.Body?.transformToString("utf-8")) ?? null;
-  } catch {
+  } catch (err) {
+    // Only the name: a message can carry the file's path, and so whose it is.
+    log.warn(
+      `[minio] couldn't read a report: ${err instanceof Error ? err.name : "unknown error"}`,
+    );
     return null;
   }
 }

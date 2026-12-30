@@ -68,13 +68,13 @@ import { TAILOR_ERRORS } from "../../src/lib/tailor";
 
 /** Stands in for a window whose code didn't arrive, and says so when it is asked for. */
 function MissingWindow(props: {
-  reportNumber?: string | null;
+  application?: Application | null;
   applicationId?: string | null;
   onClose: (changed: boolean) => void;
 }) {
   const { onClose } = props;
   const toast = useToast();
-  const asked = Boolean(props.reportNumber ?? props.applicationId);
+  const asked = Boolean(props.application ?? props.applicationId);
   React.useEffect(() => {
     if (!asked) return;
     toast.error("Couldn't open that", "Reload the page and try again.");
@@ -84,7 +84,11 @@ function MissingWindow(props: {
 }
 
 // Both open on a click, so the page doesn't wait for their code: it comes once the page is up.
-const ReportModal = dynamic<{ reportNumber: string | null; title?: string; onClose: () => void }>(
+const ReportModal = dynamic<{
+  application: Application | null;
+  details: DetailsState | undefined;
+  onClose: () => void;
+}>(
   () => import("@/components/report-modal").then((m) => m.ReportModal, () => MissingWindow),
   { ssr: false },
 );
@@ -223,7 +227,7 @@ export function Dashboard({
   const [search, setSearch] = React.useState("");
   // The page comes with the rows a screen can show; the browser draws the others itself.
   const [rowsShown, setRowsShown] = React.useState(useHydrating() ? ROWS_AT_FIRST : ROWS_AT_ONCE);
-  const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
+  const [openReport, setOpenReport] = React.useState<Application | null>(null);
   const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
   /** The row whose "Tailor my résumé" request is in flight. */
@@ -567,10 +571,15 @@ export function Dashboard({
     [changeRow, running, toast, launchRun],
   );
 
+  // While a report is being written, its window shows what the score rests on.
   const openReportFor = React.useCallback(
-    (r: { num: string; title: string }) => setOpenReport(r),
-    [],
+    (app: Application) => {
+      setOpenReport(app);
+      void readDetails(app.num);
+    },
+    [readDetails],
   );
+  const closeReport = React.useCallback(() => setOpenReport(null), []);
 
   // The row's Tailor button. A job with a tailored résumé opens its review. One without starts
   // tailoring first, then opens the review, which follows the job as it runs.
@@ -920,9 +929,9 @@ export function Dashboard({
       )}
 
       <ReportModal
-        reportNumber={openReport?.num ?? null}
-        title={openReport?.title}
-        onClose={() => setOpenReport(null)}
+        application={openReport}
+        details={openReport ? details.get(openReport.num) : undefined}
+        onClose={closeReport}
       />
       <TailoredResumeModal
         applicationId={openTailor?.num ?? null}
@@ -1032,7 +1041,7 @@ interface RowHandlers {
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
   onFollowUp: (app: Application, action: "done" | "dismiss") => Promise<void>;
-  onOpenReport: (r: { num: string; title: string }) => void;
+  onOpenReport: (app: Application) => void;
   onReferralCopied: (num: string) => void;
   onSaveNotes: (num: string, notes: string) => Promise<void>;
   onSaveJd: (num: string, jdText: string) => Promise<void>;
@@ -1056,15 +1065,13 @@ function RowLinks({
     : "inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.94]";
   return (
     <>
-      {app.reportNumber && (
+      {(app.score !== null || app.reportNumber !== null) && (
         <button
           type="button"
           className={link}
-          onClick={() =>
-            onOpenReport({ num: app.reportNumber!, title: `${app.company} — ${app.role}` })
-          }
-          title={named ? undefined : `Open report #${app.reportNumber}`}
-          aria-label={named ? undefined : `Open report ${app.reportNumber}`}
+          onClick={() => onOpenReport(app)}
+          title={named ? undefined : "Open report"}
+          aria-label={named ? undefined : "Open report"}
         >
           <FileText className="h-4 w-4" />
           {named && "Report"}

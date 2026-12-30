@@ -230,6 +230,11 @@ export async function latestJobForTarget(
   });
 }
 
+/** How many of the user's jobs with this command are waiting or going on. */
+export async function countActiveJobs(userId: string, command: PipelineCommand): Promise<number> {
+  return db.job.count({ where: { userId, command, status: { in: ["Queued", "Running"] } } });
+}
+
 /** Queue the reports of the user's best jobs, unless that is waiting or going on already. */
 export async function queueReports(userId: string): Promise<void> {
   const active = await db.job.findFirst({
