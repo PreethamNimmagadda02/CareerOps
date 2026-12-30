@@ -1,6 +1,6 @@
 import { db } from "../../src/lib/db";
 import { latestJobForTarget } from "../../src/lib/jobs";
-import { downloadReport, reportObjectKey } from "../../src/lib/minio";
+import { downloadReport, newestReportNumbered, reportObjectKey } from "../../src/lib/minio";
 import { reportText } from "../../src/lib/report-text";
 import type { ReportPayload } from "./types";
 
@@ -37,11 +37,22 @@ function parseReportSummary(text: string) {
 }
 
 async function readReport(userId: string, reportName: string): Promise<ReportPayload> {
-  const markdown = await downloadReport(userId, reportName);
+  const number = /^\d+/.exec(reportName)?.[0] ?? "";
+  let name = reportName;
+  let markdown = await downloadReport(userId, name);
+  if (!markdown && number) {
+    // Until 2026-12-31 a run that went past midnight (UTC) put one day in the file's name and the
+    // day before in the row's. The number is the same.
+    const other = await newestReportNumbered(userId, number);
+    if (other && other !== name) {
+      name = other;
+      markdown = await downloadReport(userId, name);
+    }
+  }
   if (!markdown) throw new UnreadableReportError();
-  const path = reportObjectKey(userId, reportName);
+  const path = reportObjectKey(userId, name);
   return {
-    number: /^\d+/.exec(reportName)?.[0] ?? "",
+    number,
     path,
     absolutePath: `MinIO/${path}`,
     markdown,

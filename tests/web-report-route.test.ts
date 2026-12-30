@@ -56,10 +56,17 @@ vi.mock("../src/lib/postings.js", () => ({
 }));
 vi.mock("@aws-sdk/client-s3", () => {
   class Command {
-    constructor(readonly input: { Key: string }) {}
+    constructor(readonly input: { Key: string; Prefix?: string }) {}
   }
   class S3Client {
     async send({ input }: Command) {
+      // A file's place in the store says how old it is: the last one is the newest.
+      if (input.Prefix !== undefined) {
+        const Contents = [...store.files.keys()]
+          .map((Key, age) => ({ Key, LastModified: new Date(age) }))
+          .filter(({ Key }) => Key.startsWith(input.Prefix!));
+        return { Contents: Contents.length > 0 ? Contents : undefined };
+      }
       const text = store.files.get(input.Key);
       if (text === undefined) {
         throw Object.assign(new Error(`no ${input.Key} for user-1`), { name: "NoSuchKey" });
@@ -200,6 +207,22 @@ describe.each([
       },
     });
     expect(store.jobs).toEqual([]);
+  });
+
+  // A run that went past midnight (UTC) named the file by one day and the row by the other.
+  it("finds a report whose file has another date than the row says", async () => {
+    job({ reportName: FILE });
+    const file = (name: string) => `Reports/${USER_ID}/${name}`;
+    store.files.set(file("007-acme-2026-12-30.md"), "an older one");
+    store.files.set(file("007-acme-2027-01-01.md"), MARKDOWN);
+    store.files.set(file("0071-globex-2027-01-02.md"), "another job's");
+    store.files.set("Reports/user-2/007-acme-2027-01-02.md", "someone else's");
+    const { status, body } = await ask(method);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      state: "ready",
+      report: { number: "007", path: file("007-acme-2027-01-01.md"), markdown: MARKDOWN },
+    });
   });
 
   it("says so when the stored file can't be read, and logs only the error's name", async () => {

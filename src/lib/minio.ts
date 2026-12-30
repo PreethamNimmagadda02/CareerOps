@@ -168,6 +168,27 @@ export async function downloadReport(userId: string, filename: string): Promise<
   }
 }
 
+/**
+ * The name of the user's newest report file with this number, or null when there is none or the
+ * store can't be asked. `number` is written as in the file's name, e.g. "007".
+ */
+export async function newestReportNumbered(userId: string, number: string): Promise<string | null> {
+  const folder = reportObjectKey(userId, "");
+  try {
+    const res = await resolveConfig().send(
+      new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `${folder}${number}-` }),
+    );
+    const age = (file: { LastModified?: Date }) => file.LastModified?.getTime() ?? 0;
+    const newest = (res.Contents ?? []).sort((a, b) => age(b) - age(a))[0]?.Key;
+    return newest?.slice(folder.length) ?? null;
+  } catch (err) {
+    log.warn(
+      `[minio] couldn't look for a report: ${err instanceof Error ? err.name : "unknown error"}`,
+    );
+    return null;
+  }
+}
+
 // ─── One user's files ─────────────────────────────────────────────────────────
 
 /** DeleteObjects accepts at most this many keys per request. */
