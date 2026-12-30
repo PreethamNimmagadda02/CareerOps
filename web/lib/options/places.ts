@@ -65,6 +65,8 @@ const REGIONS: ReadonlyArray<[name: string, also?: string]> = [
   ["Oceania"],
 ];
 
+const REGION_KEYS = new Set(REGIONS.map(([name]) => searchKey(name)));
+
 /** States that share their name with a bigger city, so the plain name finds the city's jobs. */
 const NAMED_AFTER_CITY = new Set(["New York", "Washington"]);
 
@@ -91,7 +93,7 @@ function isTakenForAnother(name: string, country: string): boolean {
   return (
     key.length < 3 ||
     (named !== null && named !== country) ||
-    REGIONS.some(([region]) => searchKey(region) === key) ||
+    REGION_KEYS.has(key) ||
     (areaCountries.has(key) && !areaCountries.get(key)?.includes(country))
   );
 }

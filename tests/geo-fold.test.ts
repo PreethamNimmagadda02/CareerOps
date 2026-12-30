@@ -363,3 +363,24 @@ describe("unicodeWordPattern compile time on a long word list", () => {
     expect(buildAndTestTwice(keywords)).toBeLessThan(LIMIT_MS);
   });
 });
+
+// Plain ASCII takes a shorter way through the folding. An accented letter at the end sends the same
+// text the long way, so the two must agree.
+describe("folding plain ASCII", () => {
+  const ASCII = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
+
+  it("gives what the long way gives, for every character", () => {
+    for (const char of ASCII) {
+      for (const text of [char, `a${char}B`, `${char}${char} x`, ` A${char} `]) {
+        expect(foldText(`${text}|e`), JSON.stringify(text)).toBe(foldText(`${text}|é`));
+        expect(foldTextKeepingCase(`${text}|e`)).toBe(foldTextKeepingCase(`${text}|é`));
+      }
+    }
+  });
+
+  it("still trims, collapses spaces, lowers case and makes quotes plain", () => {
+    expect(foldText("  O`Reilly \t\r\n  MEDIA ")).toBe("o'reilly media");
+    expect(foldTextKeepingCase("  O`Reilly \t MEDIA ")).toBe("O'Reilly MEDIA");
+    expect(foldText("")).toBe("");
+  });
+});
