@@ -3,7 +3,9 @@
  * to build on the small production server, so they are ready before anybody types in a box.
  */
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { allPlaces } = await import("./lib/options/places");
-  allPlaces();
+  // Inside the `if`, or the middleware's file gets the whole place list too.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { allPlaces } = await import("./lib/options/places");
+    allPlaces();
+  }
 }
