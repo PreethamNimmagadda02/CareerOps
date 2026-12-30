@@ -1,6 +1,6 @@
 # Score first, reports after
 
-Date: 2026-12-30. Status: approved.
+Date: 2026-12-30. Status: built, not released. The score check isn't passed yet (see "Results so far").
 
 ## Why
 
@@ -240,6 +240,48 @@ different fields, with two full reports per job as the yardstick. It may ship wh
 - no job that both full reports call worth applying to comes out as "Skip".
 
 If tuning doesn't get there, the owner decides what to do next with the numbers in hand.
+
+### Results so far (31 December 2026)
+
+Four made-up people (backend engineer, marketing manager, financial controller, designer), up to 50 real
+jobs each, two full reports per job. "Gap" is how much less often the answer agrees with a report's
+verdict than two reports agree with each other, in points. It may be 5 at most.
+
+| Round | What the AI writes before it rates the job         | Jobs | Gap | Average score moves by |
+| ----- | -------------------------------------------------- | ---- | --- | ---------------------- |
+| 0     | the required skills with their strength            | 200  | 11  | −0.12                  |
+| 1     | the key requirements instead of the skills         | 62   | 12  | −0.08                  |
+| 2     | the same as a table                                | 15   | 7   | −0.02                  |
+| 3     | the table and one line about the level             | 124  | 10  | −0.16                  |
+| 4     | the table with a few words of evidence from the CV | 94   | 17  | −0.13                  |
+| 5     | sections A to C of the report, word for word       | 24   | 6   | −0.01                  |
+
+- None passes. The skills rating causes nearly all of it. Taken from a report instead, the gap is gone.
+  Averaging two or three short answers doesn't close it.
+- Round 5 is the last of the five. Its answers are half as long as a report. On its 24 jobs its score
+  is as close to a report's as two reports are to each other (0.19 against 0.21 points; round 0 on the
+  same jobs: 0.28). For the verdicts 24 jobs are too few to tell.
+- It couldn't be finished: from about 02:07 the AI service answered every call for this model with 404,
+  "function not found", while other models answered. The confirming run on 200 other jobs is open too.
+- Not covered: people whose work isn't done at a desk.
+
+## Measured speed (31 December 2026)
+
+In a browser, with the production build, the built worker and real postings. The AI was a stand-in that
+replays real answers after 4 to 10 seconds, with the short form of round 0.
+
+| What                                                 | Time            |
+| ---------------------------------------------------- | --------------- |
+| First scores on screen after the click               | 6 to 8 s        |
+| 60 jobs                                              | 17 s            |
+| 300 jobs                                             | 59 s            |
+| 300 jobs with 6 s of failures of the AI service      | 78 s, none lost |
+| A new user, from "Start the scan" to the first score | 15 s            |
+
+The real AI service answered 200 short questions in 51 s and wrote 200 full reports in 172 s between
+00:05 and 00:26. From 00:41 it refused most calls and let 3 to 5 a minute through. A run at such a time
+is slow, or gives up after 2 minutes without an answer and leaves the rest for the next run. With the
+answers of round 5, expect the first scores after about 15 s.
 
 ## Testing
 
