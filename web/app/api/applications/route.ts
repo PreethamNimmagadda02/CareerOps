@@ -12,6 +12,7 @@ import {
   updateApplicationStatus,
 } from "@/lib/tracker";
 import { loadEligibilityContext } from "@/lib/eligibility-view";
+import { compressedJson } from "@/lib/json-response";
 import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
 import { requireUserId } from "@/lib/session";
 import { STATUS_OPTIONS } from "@/lib/status";
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
         return false;
       }),
     ]);
-    return NextResponse.json({ applications, nextCursor });
+    return await compressedJson(request, { applications, nextCursor });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

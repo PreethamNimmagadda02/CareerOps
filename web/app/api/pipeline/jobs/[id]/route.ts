@@ -1,4 +1,5 @@
 import { getJobForUser, isValidJobId } from "../../../../../../src/lib/jobs";
+import { compressedJson } from "@/lib/json-response";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /** Poll a job's status + captured log. Scoped to the signed-in owner. */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const userId = await requireUserId();
@@ -18,7 +19,7 @@ export async function GET(
   if (!job) return Response.json({ error: "Job not found" }, { status: 404 });
 
   const done = ["Succeeded", "Failed", "Canceled"].includes(job.status);
-  return Response.json({
+  return compressedJson(request, {
     id: job.id,
     command: job.command,
     status: job.status,
