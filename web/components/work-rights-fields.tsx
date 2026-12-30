@@ -138,7 +138,7 @@ export function ChipPicker({
                 <button
                   type="button"
                   onClick={() => remove(chip.key)}
-                  className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
+                  className="-my-0.5 -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
                   aria-label={`Remove ${chip.label}`}
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
