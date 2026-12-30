@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
+import dynamic from "next/dynamic";
 
 import { ApplicationInsights } from "@/components/application-detail";
 import { ApplicationNotes } from "@/components/application-notes";
@@ -38,10 +39,8 @@ import { PipelineFunnel } from "@/components/pipeline-funnel";
 import { usePipelineStatus } from "@/components/pipeline-provider";
 import { useProgress } from "@/components/progress-provider";
 import { LaunchPad, PipelineActions } from "@/components/launch-pad";
-import { ReportModal } from "@/components/report-modal";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
-import { TailoredResumeModal } from "@/components/tailored-resume-modal";
 import { useToast } from "@/components/ui/toast";
 import { hasMoreMatches } from "@/lib/alerts-view";
 import { readAllApplications } from "@/lib/all-applications";
@@ -63,6 +62,16 @@ import { useApplicationDetails, type DetailsState } from "@/lib/use-application-
 import { cn } from "@/lib/utils";
 import { followUpState } from "../../src/lib/follow-up";
 import { TAILOR_ERRORS } from "../../src/lib/tailor";
+
+// Both open on a click, so the page doesn't wait for their code: it comes once the page is up.
+const ReportModal = dynamic(
+  () => import("@/components/report-modal").then((m) => m.ReportModal),
+  { ssr: false },
+);
+const TailoredResumeModal = dynamic(
+  () => import("@/components/tailored-resume-modal").then((m) => m.TailoredResumeModal),
+  { ssr: false },
+);
 
 type SortMode = "score" | "date" | "company" | "status";
 
