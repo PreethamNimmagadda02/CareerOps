@@ -127,7 +127,9 @@ function whereToSave(
   // Saved without an answer it would vanish, and count as a no.
   const open = rows.find((row) => row.kind === "country" && row.removable && row.answer === null);
   if (open?.kind === "country") {
-    const error = `Answer Yes or No for ${open.label}, or remove it.`;
+    const error = where.answers.added.includes(open.code)
+      ? `Answer Yes or No for ${open.label}, or remove it.`
+      : `Press Add, then answer Yes or No for ${open.label}.`;
     return { ok: false, box: "countries", error };
   }
 
@@ -141,7 +143,9 @@ function whereToSave(
       ok: true,
       location: { ...stored.location, visa_status },
       // The scorer reads this text too, and "Remote only" may no longer be true.
-      flexibility: sameSetups ? flexibility : withoutCovered(flexibility),
+      flexibility: sameSetups
+        ? flexibility
+        : withoutCovered(flexibility, stored.matching?.preferred_locations ?? []),
     };
   }
 

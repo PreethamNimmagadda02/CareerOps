@@ -8,7 +8,7 @@
 import { countryName } from "../../src/lib/geo/countries";
 import { nameKey } from "../../src/lib/geo/fold";
 import { REGIONS } from "../../src/lib/geo/regions";
-import { pickedPlaces } from "../../src/lib/picked-places";
+import { ownCountry, pickedPlaces } from "../../src/lib/picked-places";
 import type { LocationPrefs, MatchingPrefs, Profile } from "../../src/lib/profile-store";
 import {
   askedCountries,
@@ -95,7 +95,7 @@ export function openAnswers(
   const needs = visaNeeds(visaText(profile), country);
   const asked = without(
     askedCountries(country, profile.matching?.preferred_locations),
-    rights.unsaid ?? [],
+    (rights.unsaid ?? []).map(ownCountry),
   );
   const no = withCodes(asked, needs.length > MAX_HOMES ? [] : needs);
   return { yes, no: without(no, yes), added: [] };
@@ -116,7 +116,8 @@ function regionShortcut(
 
 /**
  * The rows, in order: the home country, each country behind a picked place, each picked region,
- * then any other country with an answer or added by hand, A–Z.
+ * then any other country with an answer or added by hand, A–Z. A no has a row even inside a picked
+ * region, whose own row only shows what is ticked: with no row it would be lost at the next save.
  */
 export function answerRows(answers: Answers, where: Where): AnswerRow[] {
   // "Europe" as the home is asked about as a picked region is.
@@ -140,7 +141,8 @@ export function answerRows(answers: Answers, where: Where): AnswerRow[] {
     };
   };
 
-  const own = withCodes(asked, answers.added);
+  const others = without(withCodes(answers.added, answers.no), asked);
+  const own = [...asked, ...others];
   const regions = picked.regions.flatMap(({ name, members: all }): AnswerRow[] => {
     const members = without(all, own);
     if (members.length === 0) return [];
@@ -149,11 +151,10 @@ export function answerRows(answers: Answers, where: Where): AnswerRow[] {
   });
 
   const inRegion = picked.regions.flatMap(({ members }) => members);
-  const answered = [...new Set([...answers.yes, ...answers.no])];
-  const rest = without(answered, [...own, ...inRegion]);
+  const rest = without(answers.yes, [...own, ...inRegion]);
   const wholeEea = eeaCodes().every((code) => answers.yes.includes(code));
   const grouped = wholeEea ? rest.filter((code) => eeaCodes().includes(code)) : [];
-  const single = [...without(answers.added, asked), ...without(rest, grouped)].sort((a, b) =>
+  const single = [...others, ...without(rest, grouped)].sort((a, b) =>
     countryName(a).localeCompare(countryName(b), "en"),
   );
   return [

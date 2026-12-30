@@ -7,12 +7,15 @@ describe("what the questions above the note already cover", () => {
   it.each([
     ["Remote or on site; Open to relocating to Berlin, London", ""],
     ["Open to relocating to: Berlin", ""],
+    ["Open to relocating to Austin, TX", ""],
     ["Remote only", ""],
     ["No remote work; can travel", "can travel"],
     ["On site or hybrid only", ""],
     ["Open to relocating to Berlin, London; needs visa sponsorship", "needs visa sponsorship"],
   ])("is left out of %j", (text, left) => {
-    expect(withoutCovered(text)).toBe(left);
+    expect(withoutCovered(text, ["berlin", "london, united kingdom", "austin", "texas"])).toBe(
+      left,
+    );
   });
 
   it.each([
@@ -22,9 +25,19 @@ describe("what the questions above the note already cover", () => {
     ["Remote only if the team is remote"],
     ["Prefers hybrid work"],
     ["Open to relocation"],
+    ["Open to relocating to Canada (have PR); can travel"],
+    ["Open to relocating to Germany - need a Blue Card"],
+    ["Open to relocating to Berlin, but only after June 2027"],
+    ["Open to relocating to Berlin or London for the right role"],
+    ["Willing to relocate within 3 months"],
+    // Not a place they picked, so no chip says it.
+    ["Open to relocating to Toronto"],
+    ["Open to relocating to Berlin and Toronto"],
     [""],
   ])("leaves %j whole", (text) => {
-    expect(withoutCovered(text)).toBe(text);
+    // Even when a résumé's words were taken for places.
+    const junk = ["canada (have pr)", "london for the right role", "within 3 months"];
+    expect(withoutCovered(text, ["berlin", "canada", "germany", "london", ...junk])).toBe(text);
   });
 });
 
@@ -53,6 +66,16 @@ describe("openNote", () => {
     const old = { matching: { visa_status: "Green card" }, location: {} };
     expect(openNote(old)).toBe("Green card");
     expect(openNote({ ...old, location: { sponsor_countries: [] } })).toBe("");
+  });
+
+  it("keeps a wish to move that no picked place shows", () => {
+    const words = "Open to relocating to Berlin; can travel";
+    const picked = (...preferred_locations: string[]) => ({
+      ...stored(words),
+      matching: { preferred_locations },
+    });
+    expect(openNote(picked("berlin"))).toBe("can travel");
+    expect(openNote(picked("pune"))).toBe(words);
   });
 
   it("may be as long as the server keeps", () => {

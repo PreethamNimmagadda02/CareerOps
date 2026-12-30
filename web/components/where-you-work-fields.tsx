@@ -169,6 +169,7 @@ export function WhereYouWorkFields({
                 ) : row.kind === "region" ? (
                   <RegionRow
                     row={row}
+                    answered={answers.yes.length + answers.no.length > 0}
                     text={value.regionText[row.name] ?? ""}
                     onText={(text) =>
                       type("countries", (before) => ({
@@ -340,6 +341,7 @@ function CountryRow({
 /** A region picked whole: the countries in it where the user can work, ticked one by one. */
 function RegionRow({
   row,
+  answered,
   text,
   onText,
   problem,
@@ -347,6 +349,8 @@ function RegionRow({
   onAdd,
 }: {
   row: Extract<AnswerRow, { kind: "region" }>;
+  /** Any country has an answer: only then do the ones left out count as a no. */
+  answered: boolean;
   text: string;
   onText: (text: string) => void;
   problem: string | null;
@@ -369,7 +373,11 @@ function RegionRow({
         ...(isWhole && shortcut ? [{ key: "all", label: shortcut.label }] : []),
         ...single.map((code) => ({ key: code, label: countryName(code) })),
       ]}
-      note="Countries you don't tick count as No."
+      note={
+        answered
+          ? "Countries you don't tick count as No."
+          : "Once you answer for a country, the ones you don't tick count as No."
+      }
       editing
       text={text}
       onText={onText}

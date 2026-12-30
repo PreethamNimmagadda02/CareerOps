@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { Profile } from "../src/lib/profile-store.js";
+import { ownCountry } from "../src/lib/picked-places.js";
 import { askedCountries, workRights } from "../src/lib/work-rights.js";
 import {
   addCountryRow,
@@ -119,6 +120,16 @@ describe("the rows of the right-to-work question", () => {
     }
   });
 
+  it("show a No inside a picked region too, once no picked place asks about it", () => {
+    const rows = answerRows(answers({ no: ["FR"] }), inIndia("europe"));
+    expect(countryRow(rows, "FR")).toMatchObject({ answer: "no", removable: true });
+    expect(regionRow(rows).members).not.toContain("FR");
+    expect(answersToSave(rows)).toEqual({ work_countries: [], sponsor_countries: ["FR"] });
+    const cleared = answerRows(removeCountries(answers({ no: ["FR"] }), ["FR"]), inIndia("europe"));
+    expect(countryRow(cleared, "FR")).toBeUndefined();
+    expect(regionRow(cleared).members).toContain("FR");
+  });
+
   it("ask about the countries the checks count as asked, and no region as a home", () => {
     for (const where of [inIndia("berlin", "austin"), { country: "Europe", places: ["pune"] }]) {
       const asked = answerRows(NONE, where).flatMap((row) =>
@@ -223,9 +234,13 @@ describe("the answers a saved profile opens with", () => {
       { country: "United States", visa_status: "Green card holder" },
       { country: "France", visa_status: "EU citizen" },
       { country: "Puerto Rico", visa_status: "US citizen" },
+      // The need is inside a picked region, and home isn't said.
+      { visa_status: "Need sponsorship in the UK" },
+      { country: "Puerto Rico", visa_status: "Need sponsorship in the UK" },
+      { visa_status: "Indian citizen, need sponsorship in Germany" },
     ];
     for (const location of locations) {
-      for (const places of [[], ["berlin"], ["europe", "austin"]]) {
+      for (const places of [[], ["berlin"], ["europe"], ["europe", "austin"], ["dach", "pune"]]) {
         const old = profile(location, places);
         const rows = answerRows(openAnswers(old), {
           country: old.location.country,
@@ -237,7 +252,10 @@ describe("the answers a saved profile opens with", () => {
         const what = JSON.stringify([location, places]);
         expect([...now.countries].sort(), what).toEqual([...before.countries].sort());
         expect(now.known, what).toBe(before.known);
-        expect(now.unsaid ?? [], what).toEqual(before.unsaid ?? []);
+        // A territory and its country are one answer.
+        expect((now.unsaid ?? []).map(ownCountry), what).toEqual(
+          (before.unsaid ?? []).map(ownCountry),
+        );
       }
     }
   });

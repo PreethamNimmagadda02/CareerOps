@@ -33,8 +33,9 @@
  * domain's.
  */
 
+import { citiesNamed } from "../../src/lib/geo/cities";
 import { countryFromName } from "../../src/lib/geo/countries";
-import { foldText, unicodeWordPattern } from "../../src/lib/geo/fold";
+import { foldText, nameKey, unicodeWordPattern } from "../../src/lib/geo/fold";
 import {
   countryEntry,
   isBareCode,
@@ -42,7 +43,8 @@ import {
   unknownTown,
 } from "../../src/lib/geo/place-entries";
 import { placeInfo } from "../../src/lib/geo/places";
-import { subdivisionIdForCode } from "../../src/lib/geo/subdivisions";
+import { regionMembers } from "../../src/lib/geo/regions";
+import { subdivisionIdForCode, subdivisionsNamed } from "../../src/lib/geo/subdivisions";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { splitTitle } from "../../src/lib/title-words";
 import { setupsOf, type WorkSetup } from "../../src/lib/work-setups";
@@ -228,16 +230,32 @@ export function relocationPlaces(flexibility: string | undefined): string[] {
 const SETUP_CLAUSE =
   /^(?:remote only|no remote work|remote(?:,| or) (?:hybrid or )?on[- ]site|on[- ]site or hybrid only)\.?$/i;
 
+/** Whether `name` is a place by itself, with no other word: "Berlin", not "Berlin next year". */
+const isPlaceName = (name: string): boolean =>
+  countryFromName(name) !== null ||
+  regionMembers(name) !== null ||
+  subdivisionsNamed(name).length > 0 ||
+  citiesNamed(name).length > 0;
+
+/** Whether the picked `places` show every one of `moves`: "paris, france" shows "Paris". */
+function arePicked(moves: string[], places: readonly string[]): boolean {
+  const picked = new Set(
+    places.flatMap((place) => [place, place.split(",")[0] ?? ""].map(nameKey)),
+  );
+  return relocationEntries(moves).every((move) => isPlaceName(move) && picked.has(nameKey(move)));
+}
+
 /**
- * `text` without what the form now asks on its own: a clause about work setups, and the places to
- * move to. "Open to relocating to Berlin with visa sponsorship" stays whole, since its condition
- * says more than the place does.
+ * `text` without what the form now asks on its own: a clause about work setups, and one about
+ * moving to places that are all among the picked `places`. "Open to relocating to Berlin with visa
+ * sponsorship" stays whole, since it says more than the place does.
  */
-export function withoutCovered(text: string): string {
+export function withoutCovered(text: string, places: readonly string[]): string {
   const found = findRelocation(text);
   const wholeClause =
     found !== null &&
     found.places.length > 0 &&
+    arePicked(found.places, places) &&
     /(?:^|[;.\n])\s*$/.test(text.slice(0, found.start)) &&
     text.slice(found.listEnd, found.end).trim() === "";
   const rest = wholeClause

@@ -185,11 +185,15 @@ describe("text left in a box", () => {
     });
 
     it("asks for the answer of a country typed or added without one", () => {
-      const error = "Answer Yes or No for Canada, or remove it.";
-      const stopped = { ok: false, box: "countries", error };
-      expect(send({ where: { answerText: "Canada" } })).toEqual(stopped);
+      const stopped = (error: string) => ({ ok: false, box: "countries", error });
+      // Its row isn't there yet, so the message names the button that brings it.
+      expect(send({ where: { answerText: "Canada" } })).toEqual(
+        stopped("Press Add, then answer Yes or No for Canada."),
+      );
       const added = { ...where().answers, added: ["CA"] };
-      expect(send({ where: { answers: added, changed: true } })).toEqual(stopped);
+      expect(send({ where: { answers: added, changed: true } })).toEqual(
+        stopped("Answer Yes or No for Canada, or remove it."),
+      );
       // One the form asks about by itself may stay blank.
       const berlin = { places: { value: ["bonn"], text: "" }, answerText: "Germany" };
       expect(send({ where: berlin })).toMatchObject({ ok: true });
@@ -261,7 +265,8 @@ describe("the questions about where they'll work, saved", () => {
       answers: { yes: expect.arrayContaining(["DE", "FR", "CH"]), no: [], added: [] },
       answerText: "",
       regionText: {},
-      note: "Can travel · Citizen",
+      // Berlin isn't among the places, so only these words say it.
+      note: "Can travel; Open to relocating to Berlin · Citizen",
       changed: false,
     });
     expect(openWhere(null)).toEqual({
@@ -288,7 +293,9 @@ describe("the questions about where they'll work, saved", () => {
       work_countries: expect.arrayContaining(opened.answers.yes),
       sponsor_countries: ["US"],
     });
-    expect(compensation.location_flexibility).toBe("Can travel · Citizen · Tuesdays");
+    expect(compensation.location_flexibility).toBe(
+      "Can travel; Open to relocating to Berlin · Citizen · Tuesdays",
+    );
     // Opened again, it is the same.
     const again = openWhere({ ...stored, location, compensation });
     expect(again.note).toBe(opened.note);
@@ -339,6 +346,18 @@ describe("the questions about where they'll work, saved", () => {
         work_countries: [],
         sponsor_countries: [],
       });
+    });
+  });
+
+  it("keep a need for a visa inside a picked region when only the note changed", () => {
+    const uk = {
+      ...STORED,
+      location: { country: "India", visa_status: "Need sponsorship in the UK" },
+      matching: { ...STORED.matching, preferred_locations: ["europe"] },
+    };
+    expect(sent({ note: "Can travel", changed: true }, uk).location).toMatchObject({
+      work_countries: [],
+      sponsor_countries: ["GB"],
     });
   });
 

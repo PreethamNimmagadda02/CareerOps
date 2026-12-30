@@ -11,9 +11,9 @@ export const NOTE_MAX = 1000;
  * the questions above it now ask.
  */
 export function openNote(stored: StoredWork): string {
-  const { compensation, location } = stored;
+  const { compensation, location, matching } = stored;
   const parts = [
-    withoutCovered(compensation?.location_flexibility ?? ""),
+    withoutCovered(compensation?.location_flexibility ?? "", matching?.preferred_locations ?? []),
     visaText(stored),
     (location?.onsite_availability ?? "").trim(),
   ];
