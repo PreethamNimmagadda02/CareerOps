@@ -70,8 +70,6 @@
   - `buildReportPrompt(job: JobPrompt, given: GivenScore): string`
 - `buildPrompt(job: JobPrompt)` stays, word for word the same, until Task 4: Task 2 measures against it.
 
-- [ ]
-
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
@@ -138,11 +136,7 @@ describe("buildReportPrompt", () => {
 });
 ```
 
-- [ ]
-
 - [ ] **Step 2: Run `npx vitest run tests/prompt.test.ts`.** Expected: FAIL, `buildScorePrompt` is not exported.
-
-- [ ]
 
 - [ ] **Step 3: Implement both.** Split today's text into constants used by all three builders: the opening (candidate and job), sections A to F, the ELIGIBILITY rules, the SCORE BREAKDOWN rules. "Skills Match, from the table in section B" becomes "from section B" in the short prompt only. The short prompt's own sections are:
 
@@ -165,11 +159,7 @@ The posting's required skills, at most eight, on one line each and nothing else 
 
 The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after the job: each rating with its reason, the verdict and why, the yearly pay when known, and `describeEligibilityFacts(facts)`. It ends: "These are settled. Don't rate the job again, and don't contradict them."
 
-- [ ]
-
 - [ ] **Step 4: Prove the parsers read it.** Add to `tests/prompt.test.ts` a sample short answer in this form; `parseEvaluation` gives its kind of work, summary, remote and gaps, `parseEligibility` six facts, `readScoreInputs` four ratings, the pay and `why`. The same answer cut off before `## SCORE BREAKDOWN`, and `""`, both give `scoreJob(...).score === null`.
-
-- [ ]
 
 - [ ] **Step 5: Run the tests.** Expected: PASS, the existing `buildPrompt` tests unchanged.
 
@@ -189,30 +179,18 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
 - Consumes: `buildPrompt`, `buildScorePrompt`.
 - Produces: the final wording of `buildScorePrompt`; the calls a minute the service kept up, and whether it refused any, for Task 3.
 
-- [ ]
-
 - [ ] **Step 1: Write the script.** Four made-up people with a CV, profile, places and target pay each: a backend engineer in Bengaluru, a nurse in Manchester, a financial controller in Berlin, a brand designer in São Paulo. For each, 100 open postings with a stored description from the local database: 60 with a title in their field and 40 from neighbouring fields, picked by `md5(url)`, at most two per employer. Everything goes through the real `parseEligibility`, `readScoreInputs`, `standingOn` and `scoreJob`. Results are appended to a file per call, so a stopped run goes on where it was and new wording repeats only the short answers.
-
-- [ ]
 
 - [ ] **Step 2: Write two full reports per pair** with `buildPrompt`, 40 at once, in the background (800 calls). Note refusals, `retry-after` and calls a minute.
 
-- [ ]
-
 - [ ] **Step 3: Ask for the short answers** for the first 50 pairs of each person, and print per person and in total: average difference, same verdict, average change of each rating, facts that differ, and the pairs where both reports say apply and the short answer says "Skip".
 
-- [ ]
-
 - [ ] **Step 4: Tune on those 200 pairs,** at most five rounds, one change of wording at a time. The known lean is a skills rating 0.24 to 0.33 too low.
-
-- [ ]
 
 - [ ] **Step 5: Confirm once on the other 200 pairs.** Pass, with F the share of pairs where the two reports agree on the verdict and S the average share where the short answer agrees with each of them:
   - S is at least F minus 5 points;
   - the average score differs from the reports' by at most 0.1;
   - no pair has two reports saying "Apply now" or "Apply with tweaks" and a short answer saying "Skip".
-
-- [ ]
 
 - [ ] **Step 6: If any of the three fails, stop.** Give the owner the table and wait. Otherwise write the results into the design, run `npx vitest run tests/prompt.test.ts` and commit `feat(score): tune the short prompt against full reports`.
 
@@ -235,8 +213,6 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - `class NoAnswers extends Error`
   - `askMany(opts: AskManyOptions): Ask`, where `type Ask = (prompt: string, usable: (answer: string) => boolean) => Promise<string>` and `AskManyOptions = { send: (prompt: string) => Promise<string>; atOnce: number; tries?: number; refusedWaitMs?: number; giveUpMs?: number; perMinute?: number }`, defaults 3, 5_000, 120_000 and none
 
-- [ ]
-
 - [ ] **Step 1: Write the failing tests** with fake timers and a scripted `send`. Test names and what each asserts:
 
 | Test                                                                  | Asserts                                                                                                             |
@@ -252,23 +228,13 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
 | gives up after 2 minutes without one answer                           | every open ask rejects with `NoAnswers`; an answer meanwhile restarts the 2 minutes                                 |
 | **fails at once when told to wait longer than that** (Review Focus 1) | `waitMs: 86_400_000`: all 300 asks reject with `NoAnswers`, no further calls; an ask made later rejects at once too |
 
-- [ ]
-
 - [ ] **Step 2: Add to `tests/llm-retry.test.ts`,** against its local server: with `onceWithinMs: 100` a server that sends headers and then nothing rejects in under 400 ms and `worthAnotherTry` is true for it; a 429 is asked once and `refusal` gives `{ waitMs: 7000 }` for `Retry-After: 7`, also as a date, and `{ waitMs: null }` without the header.
-
-- [ ]
 
 - [ ] **Step 3: Run both files.** Expected: FAIL, module and option missing.
 
-- [ ]
-
 - [ ] **Step 4: Implement.** In `callLLM`, `onceWithinMs` sets `maxRetries: 0` and passes `signal: AbortSignal.timeout(onceWithinMs)`: the client's own timeout stops counting once headers arrive. `askMany` holds one queue, the number going, the time until which it is paused, the limit, and the time of the last answer. A refusal halves the limit (never under 1) only when its call was sent after the last halving.
 
-- [ ]
-
 - [ ] **Step 5: `perMinute`.** Build and test it (starts are spread evenly over the minute) only if Task 2 met a per-minute limit. Otherwise remove it from `AskManyOptions`.
-
-- [ ]
 
 - [ ] **Step 6: Run the tests.** Expected: PASS, the four existing `callLLM` retry tests unchanged.
 
@@ -292,8 +258,6 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - `saveScore(id: string, userId: string, scored: { score: string; insights: EvaluationInsights; eligibility: StoredEligibility; text: string }): Promise<boolean>`
   - `SCORES_AT_ONCE = 40`, exported from `evaluate-run.ts`; `EvaluateOptions.concurrency` defaults to it
 
-- [ ]
-
 - [ ] **Step 1: Write the failing tests**
   - `saveScore` writes `score: "4.2/5"`, the insight and eligibility columns, `scoredText`, `jdError: null`, `reportName: ""` and `reportUrl: null`, where `{ id, userId }`; false when no row matches; on a failed write it logs the id and returns false.
   - "a scored job without a report isn't scored again", and "an old job with a report and a score keeps both".
@@ -303,19 +267,11 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - The account export has no `scoredText` key, and `EXPORT_ABOUT` ends "Sign-in tokens, run logs and the job text kept for a report still to be written are left out."
   - `getApplications` and `readApplications` ask Prisma to omit `scoredText`.
 
-- [ ]
-
 - [ ] **Step 2: Run them.** Expected: FAIL.
-
-- [ ]
 
 - [ ] **Step 3: Implement.** `isComplete` checks only the score pattern. The model call becomes `ask(buildScorePrompt(...), (answer) => scoreOf(answer).score !== null)`, with `send` calling `callLLM` with `onceWithinMs: 30_000` and `maxTokens: 1500`. `updateTracker` goes. `--concurrency` leaves the evaluate and refresh commands in `COMMAND_ARGS` and `package.json`; reading pages uses its own `PAGES_AT_ONCE = 12`. The skip line says "that already have a score".
 
-- [ ]
-
 - [ ] **Step 4: Bring the pinned tests in line.** In the two evaluate files, expectations of a report upload and number become expectations of `saveScore`; log lines the web reads (`Score: n/5`, `Progress: n/total roles evaluated`, the closing summary) stay exactly as they are.
-
-- [ ]
 
 - [ ] **Step 5: Run the five files, `tests/web-run-progress.test.ts` and `tests/scan-telemetry.test.ts`, then apply the migration to a throwaway database.** Expected: PASS.
 
@@ -334,8 +290,6 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
 
 - Produces: `readJobDescription(browser: () => Promise<Browser>, posting: DescribedPosting): Promise<string>`; `employerKey(company: string): string` from `job-copies.ts`, the key `sharedTexts` compares employers by.
 
-- [ ]
-
 - [ ] **Step 1: Write the failing tests.** `reading` is a promise the test settles by hand.
   - "scores stored descriptions while the missing ones are read": rows `best` (stored) and `new` (missing). `best` is saved before `reading` settles, `new` after.
   - "waits for the rest of an employer's jobs": Acme rows `a` (stored) and `b` (missing), and `other` at Globex. Only `other` is saved before `reading` settles.
@@ -345,19 +299,11 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - **"keeps the scores when the browser can't start"** (Review Focus 2): `launch` rejects; stored jobs are saved, unread ones count in `errors`, and `markJdUnreadable` isn't called. Same when `fetchJD` rejects for one job.
   - "counts descriptions only while nothing can be scored": with a stored job in the run no "descriptions read" line is logged; with none, they are as today.
 
-- [ ]
-
 - [ ] **Step 2: Run the file.** Expected: FAIL.
-
-- [ ]
 
 - [ ] **Step 3: Implement.** Split `targets` into `ready` and `waiting`: no description, or another target with the same `employerKey` has none. Run `scoreAll(ready)` and `readMissing().then(() => scoreAll(sortByFit(waiting)))` together, both through the one `askMany`. The page test (`notDescriptions`) is worked out once for `ready` and again after reading. The browser comes from a function that imports `playwright` and launches on first use and is closed at the end; `evaluate-run.ts` no longer imports it at the top. A read that throws leaves the job without a description, which counts as an error with a log line.
 
-- [ ]
-
 - [ ] **Step 4: Replace two tests that pin the old order:** "reads the missing descriptions first, keeps them, and sorts by what they say" (keeps its checks on what is stored and closed) and "closes the browser when reading fails" (now also: the run doesn't throw while another job was scored).
-
-- [ ]
 
 - [ ] **Step 5: Run the files.** Expected: PASS.
 
@@ -386,8 +332,6 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - `latestJobForTarget(userId, target, commands?)`, by default `["tailor", "render-cv"]`
   - `queueReports(userId): Promise<void>`; `claimNextJob(opts?: { background?: boolean })`, by default true
 
-- [ ]
-
 - [ ] **Step 1: Write the failing tests for `report-run.ts`**
   - The stored file has today's opening, then A to F, `## ELIGIBILITY` with the saved facts' lines, `## SCORE BREAKDOWN` and `## RECOMMENDATION`; `parseEvaluation` reads the row's score and verdict from it.
   - With no saved facts the eligibility section holds `UNCHECKED_ELIGIBILITY_NOTE`; an answer that adds its own score or eligibility section has it replaced.
@@ -397,8 +341,6 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - **"doesn't save a report about an old score"** (Review Focus 3): `evaluatedAt` changed meanwhile gives `"changed"`.
   - `writeBestReports` asks for `status: "Evaluated"`, `reportName: ""`, verdict in `["APPLY_NOW", "APPLY_WITH_TWEAKS"]`, `scoreNumeric` descending, `take: limit`; one failure doesn't stop the rest; the profile and CV are read once.
 
-- [ ]
-
 - [ ] **Step 2: Write the failing tests for the queue**
   - `isUserCommand` is false for both; `report` needs a target; both have a compiled CLI and an npm script.
   - `latestJobForTarget(u, id)` never returns a `report` job; with `["report"]` only that.
@@ -407,23 +349,13 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - `claimNextJob({ background: false })` leaves out background commands.
   - The evaluate CLI queues `reports` after a finished run, also when nothing was left to score; not after a dry run, `--job`, or a profile that isn't ready.
 
-- [ ]
-
 - [ ] **Step 3: Run them.** Expected: FAIL.
-
-- [ ]
 
 - [ ] **Step 4: Implement.** The score section comes from the stored row (`insights.dimensions`, `limit`, `recommendationNote`, `score`, `recommendation`) turned into a `JobScore`, never from `scoreJob`. Append a bare `## ELIGIBILITY` heading to the answer before `reportWithCheckedEligibility`. `report.ts` follows `src/cli/tailor.ts` and exits 1 unless the outcome is `"written"` or `"already"`. Log `[#id] report written in 31 s` or the outcome.
 
-- [ ]
-
 - [ ] **Step 5: The worker.** `POLL_INTERVAL_MS = 500`; slot 0 calls `claimNextJob({ background: true })`, the others `{ background: false }`.
 
-- [ ]
-
 - [ ] **Step 6: Live tests in `tests/e2e/score-first.e2e.ts`:** two `saveReport` calls at once on one row store one name; `claimNextJob({ background: false })` takes the user's `evaluate:all` past two waiting `reports`, and returns null when only those wait. Run on a throwaway database.
-
-- [ ]
 
 - [ ] **Step 7: Run every file named above.** Expected: PASS. Update the README's command table.
 
@@ -443,17 +375,11 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
 - Consumes: `writeBestReports`.
 - Produces: `REFRESH_SCORES = 50`, `REFRESH_REPORTS = 10`; `RefreshResult { status; added; evaluated; reports }`. `BACKGROUND_SCORE_DAILY_CAP`, `backgroundScoreLimit`, `countEvaluatedSince` and `scoreLimit` go.
 
-- [ ]
-
 - [ ] **Step 1: Rewrite the tests that pin the daily limit.** New ones: "scores at most the 50 best fits, whatever was scored today" (`evaluatePending` gets `limit: 50, newestFirst: true, skipUnreadable: true, skipClosedOut: true`); "then writes at most 10 reports" (`writeBestReports` gets `{ limit: 10 }`, after scoring); "writes reports when there was nothing left to score"; "keeps the scores when reports fail" (logged, `status: "done"`); no reports when the profile isn't ready, alerts are off or the user has a run going.
-
-- [ ]
 
 - [ ] **Step 2: Run the file.** Expected: FAIL.
 
 - [ ] **Step 3: Implement.** The switch text becomes "adds the ones that fit you and scores up to 50 each time", the README line the same.
-
-- [ ]
 
 - [ ] **Step 4: Run it.** Expected: PASS, and `grep -rn "20 a day" src web/components README.md` finds nothing.
 
@@ -477,8 +403,6 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - `readReportView(userId: string, id: string): Promise<ReportView | null>`, null when they have no such job
   - `followReport(steps: { ask(method: "GET" | "POST"): Promise<ReportView>; show(view: ReportView): void; wait(): Promise<void>; closed(): boolean }): Promise<void>`
 
-- [ ]
-
 - [ ] **Step 1: Write the failing route tests**
   - 401 signed out; 404 for an id that isn't a UUID, a missing job and another user's job, on both methods, with nothing queued.
   - `GET`: `ready` with the file named on the row; `writing` for a queued or running `report` job; `failed` for a failed or canceled one; `none` with no job; `no_text` when nothing is left to write from and no report job is going.
@@ -486,25 +410,15 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - A fourth report: 429 with the copy above. The user's three can be for any jobs; another user's don't count.
   - A stored file that can't be read answers 502 "We couldn't open this report.", and logs the error's name only.
 
-- [ ]
-
 - [ ] **Step 2: Write the failing tests for `followReport`:** `none` leads to one `POST`, then `GET` until `ready`; opening while `writing` sends no `POST`; `failed` and `no_text` are shown and end it; nothing is shown or asked once `closed()`; one failed `GET` while waiting is tried again, three in a row reject.
-
-- [ ]
 
 - [ ] **Step 3: Run them.** Expected: FAIL.
 
 - [ ] **Step 4: Implement the route and the two modules.** `ReportPayload` keeps its fields.
 
-- [ ]
-
 - [ ] **Step 5: The window.** `ReportModal` takes `{ application: Application | null; details: DetailsState | undefined; onClose(): void }`. While writing: the two sentences of copy, then the score, the verdict badge, the verdict's reason and "Why this score", from the row and its details, which `openReportFor` reads. It asks every 2 seconds, not while the tab is hidden, and puts the report in place with today's fade. Failure shows "We couldn't write this report." and "Try again"; `no_text` shows "This job's description is gone, so its report can't be written." without it. The state line is `role="status"`.
 
-- [ ]
-
 - [ ] **Step 6: The button.** `RowLinks` shows Report when `app.score !== null || app.reportNumber !== null`, labelled "Open report".
-
-- [ ]
 
 - [ ] **Step 7: Run the tests and `grep -rn "api/reports" web src`.** Expected: PASS, nothing found.
 
@@ -532,11 +446,7 @@ The report prompt puts a "## WHAT WAS FOUND WHEN THE JOB WAS SCORED" block after
   - `inListAfter(inList: boolean, event: ListEvent): boolean` and the hook `useInList(ref): boolean`
   - `forget(nums?: readonly string[])` in `useApplicationDetails`
 
-- [ ]
-
 - [ ] **Step 1: Write the failing server tests:** `scoredSince` narrows the query for this user only and keeps the row shape; `asOf` is 5 seconds before the read; `?scoredSince=yesterday` is 400; the narrowed request doesn't record a visit. Live: two jobs scored 1 minute apart, one asked for.
-
-- [ ]
 
 - [ ] **Step 2: Write the failing tests for `live-scores.ts`**
 
@@ -566,13 +476,9 @@ it.each([
 
 `followScores`, with fake timers: asks at 0, 2, 4 seconds and reads the numbers at 10; asks nothing while hidden and at once when shown again; a failed ask doesn't stop it; ends when stopped, and never has two asks going.
 
-- [ ]
-
 - [ ] **Step 3: Run them.** Expected: FAIL.
 
 - [ ] **Step 4: Implement the library and the route.**
-
-- [ ]
 
 - [ ] **Step 5: The dashboard.**
   - While `running === "evaluate:all"`, `followScores` asks from the last `asOf` (at first the page's or the last full load's), forgets those rows' details, and merges `reads.withChanges(scored)` into the list.
@@ -581,8 +487,6 @@ it.each([
   - Pressing it, leaving the list, or changing the tab, sort, grouping, search or a filter ends the hold. Without new scores the list behaves as today.
   - While the run goes on, a row without a score says "Waiting for its score" where the verdict goes, unless its description couldn't be read.
   - The end of the run loads everything again, and the hold goes on.
-
-- [ ]
 
 - [ ] **Step 6: Run the tests.** Expected: PASS.
 
@@ -602,17 +506,11 @@ it.each([
 - Consumes: `ensureWorkerRunning`, `rateLimitCooldown`, `WARM_UP_USER`.
 - Produces: `wakeWorker(userId: string): Promise<void>`, never throws.
 
-- [ ]
-
 - [ ] **Step 1: Write the failing tests:** asks once for two visits in a minute, by the same or another user, and again after it; never for `WARM_UP_USER.id`, which also doesn't use up the minute; a rejection is swallowed.
-
-- [ ]
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
 - [ ] **Step 3: Implement,** called through `after()` in the three places; not for a `scoredSince` request or a later page of the list.
-
-- [ ]
 
 - [ ] **Step 4: Run them with `tests/web-applications-route.test.ts`.** Expected: PASS.
 
@@ -624,15 +522,9 @@ it.each([
 
 **Files:** `tests/e2e/score-first.e2e.ts`, `README.md`, the design's status line
 
-- [ ]
-
 - [ ] **Step 1: Suite and gates.** The three shards at once, then types (both), lint and format. Expected: all pass. Then every live test on a throwaway database.
 
-- [ ]
-
 - [ ] **Step 2: Build** with `npm run build` and `(cd web && npx next build)`. Expected: no errors.
-
-- [ ]
 
 - [ ] **Step 3: In a browser,** on a throwaway database with a made-up candidate and about 60 real postings, a few without a description, web and worker started for this on their own ports:
   - Press Score: note the seconds to the first score on screen and to the end.
@@ -642,14 +534,8 @@ it.each([
   - Sign up from the start through to the first scores.
   - No console errors, in light and dark.
 
-- [ ]
-
 - [ ] **Step 4: Compare a real run with the goals** (first scores about 10 s, about 300 jobs under 5 minutes) and write the numbers into the design, whatever they are.
 
-- [ ]
-
 - [ ] **Step 5: Final review** of the whole branch by a fresh reviewer, with this plan's Review Focus. Fix what matters, each with a failing test first; run the suite and gates again.
-
-- [ ]
 
 - [ ] **Step 6: Ask the owner before pushing, opening a pull request or deploying.** After a release: time a click to the first score and the end of a run in production, and press "Try again" on any report the old worker failed during the switch.

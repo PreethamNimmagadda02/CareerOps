@@ -1,0 +1,164 @@
+/**
+ * Asking the AI many short questions at once, as a scoring run does.
+ *
+ * One caller of a busy service can wait and try again by itself. Three hundred can't: each would
+ * wait for its own refusal, and come back at the same moment as the others. Here they share one
+ * queue, so a refusal slows all of them down once, and a service that is gone ends the run in
+ * minutes instead of after every question has used up its tries.
+ */
+import { refusal, worthAnotherTry } from "./llm.js";
+import { log } from "./logger.js";
+
+/**
+ * Ask one question. `usable` says whether an answer is worth keeping: one that isn't (it was cut
+ * off, say) is asked for again. Rejects with the last error once the tries are used up.
+ */
+export type Ask = (prompt: string, usable: (answer: string) => boolean) => Promise<string>;
+
+export interface AskManyOptions {
+  /** Makes one call, without tries of its own (`callLLM` with `onceWithinMs`). */
+  send: (prompt: string) => Promise<string>;
+  /** The most calls going at the same time, until the service refuses one. */
+  atOnce: number;
+  /** How often a question is asked in all, refusals not counted. */
+  tries?: number;
+  /** How long to wait after a refusal that doesn't say. */
+  refusedWaitMs?: number;
+  /** How long to go on without one answer, and the longest wait a refusal may ask for. */
+  giveUpMs?: number;
+}
+
+/** The service gave no answer for so long that nothing more was asked. */
+export class NoAnswers extends Error {
+  override name = "NoAnswers";
+}
+
+interface Question {
+  /** Its place in the order the questions came in, kept when it is asked again. */
+  place: number;
+  prompt: string;
+  usable: (answer: string) => boolean;
+  triesLeft: number;
+  resolve: (answer: string) => void;
+  reject: (reason: unknown) => void;
+}
+
+export function askMany(opts: AskManyOptions): Ask {
+  const { send, tries = 3, refusedWaitMs = 5_000, giveUpMs = 120_000 } = opts;
+  let limit = Math.max(1, opts.atOnce);
+  /** Asked, and neither answered nor given up. */
+  const open = new Set<Question>();
+  /** Those of them that wait for a call, in order. */
+  const queue: Question[] = [];
+  let asked = 0;
+  let going = 0;
+  let calls = 0;
+  /** Refusals of calls before this one say nothing new: the limit was halved after they left. */
+  let halvedAt = 0;
+  let pausedUntil = 0;
+  let resume: NodeJS.Timeout | undefined;
+  let patience: NodeJS.Timeout | undefined;
+  let over: NoAnswers | null = null;
+
+  function giveUp(why: string): void {
+    over = new NoAnswers(why);
+    clearTimeout(resume);
+    clearTimeout(patience);
+    queue.length = 0;
+    for (const question of open) question.reject(over);
+    open.clear();
+  }
+
+  /** Starts the wait for an answer anew, or ends it when no question is open. */
+  function waitForAnswer(): void {
+    clearTimeout(patience);
+    if (over || open.size === 0) return;
+    patience = setTimeout(
+      () => giveUp(`The AI service gave no answer for ${Math.round(giveUpMs / 1000)} seconds.`),
+      giveUpMs,
+    );
+  }
+
+  function putBack(question: Question): void {
+    const at = queue.findIndex(({ place }) => place > question.place);
+    queue.splice(at === -1 ? queue.length : at, 0, question);
+  }
+
+  function settle(question: Question, finish: () => void): void {
+    open.delete(question);
+    finish();
+    if (open.size === 0) waitForAnswer();
+  }
+
+  function slowDown(call: number, waitMs: number): void {
+    if (waitMs > giveUpMs) {
+      giveUp("The AI service asked to wait longer than a run can.");
+      return;
+    }
+    pausedUntil = Math.max(pausedUntil, Date.now() + waitMs);
+    if (call < halvedAt) return;
+    halvedAt = calls;
+    limit = Math.max(1, Math.floor(limit / 2));
+    log.warn(
+      `⏳ The AI service is busy. Going on in ${Math.round(waitMs / 1000)} s, ${limit} at once.`,
+    );
+  }
+
+  async function call(question: Question): Promise<void> {
+    const number = calls++;
+    going += 1;
+    try {
+      const answer = await send(question.prompt);
+      if (over) return;
+      waitForAnswer();
+      if (question.usable(answer)) settle(question, () => question.resolve(answer));
+      else retry(question, new Error("The AI's answer couldn't be used."));
+    } catch (err) {
+      if (over) return;
+      const refused = refusal(err);
+      if (refused) {
+        putBack(question);
+        slowDown(number, refused.waitMs ?? refusedWaitMs);
+      } else if (worthAnotherTry(err)) retry(question, err);
+      else settle(question, () => question.reject(err));
+    } finally {
+      going -= 1;
+      fill();
+    }
+  }
+
+  function retry(question: Question, reason: unknown): void {
+    question.triesLeft -= 1;
+    if (question.triesLeft > 0) putBack(question);
+    else settle(question, () => question.reject(reason));
+  }
+
+  /** Starts as many calls as the limit allows, or comes back when the pause is over. */
+  function fill(): void {
+    if (over || queue.length === 0) return;
+    const pause = pausedUntil - Date.now();
+    if (pause > 0) {
+      clearTimeout(resume);
+      resume = setTimeout(fill, pause);
+      return;
+    }
+    while (going < limit) {
+      const next = queue.shift();
+      if (!next) return;
+      void call(next);
+    }
+  }
+
+  return (prompt, usable) =>
+    new Promise((resolve, reject) => {
+      if (over) {
+        reject(over);
+        return;
+      }
+      const question = { place: asked++, prompt, usable, triesLeft: tries, resolve, reject };
+      open.add(question);
+      queue.push(question);
+      if (open.size === 1) waitForAnswer();
+      fill();
+    });
+}

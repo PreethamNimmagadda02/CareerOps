@@ -51,6 +51,14 @@ export function resolveProvider(providerArg: string): ProviderConfig {
 
 const MAX_WAIT_SECONDS = 60;
 
+/** How long an answer's `Retry-After` asks to wait, given in seconds or as a date; null without one. */
+function waitAskedFor(headers: Headers): number | null {
+  const after = headers.get("retry-after");
+  if (!after) return null;
+  const ms = Number.isNaN(Number(after)) ? Date.parse(after) - Date.now() : Number(after) * 1000;
+  return Number.isNaN(ms) ? null : Math.max(0, ms);
+}
+
 /**
  * `fetch`, marking an answer not to be retried when it asks for a longer wait than
  * MAX_WAIT_SECONDS. The client waits as long as it is told, and a spent daily quota
@@ -58,14 +66,26 @@ const MAX_WAIT_SECONDS = 60;
  */
 async function fetchWithShortWaits(...request: Parameters<typeof fetch>): Promise<Response> {
   const res = await fetch(...request);
-  const after = res.headers.get("retry-after") ?? "";
-  const seconds = Number.isNaN(Number(after))
-    ? (Date.parse(after) - Date.now()) / 1000
-    : Number(after);
-  if (!(seconds > MAX_WAIT_SECONDS)) return res;
+  if ((waitAskedFor(res.headers) ?? 0) <= MAX_WAIT_SECONDS * 1000) return res;
   const headers = new Headers(res.headers);
   headers.set("x-should-retry", "false");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+/** What the client's errors say about the answer; an error without a status had none. */
+const answerOf = (err: unknown) => err as { status?: number; headers?: Headers } | null | undefined;
+
+/** The service refused the call for being one too many. `waitMs` is the wait it asked for, if any. */
+export function refusal(err: unknown): { waitMs: number | null } | null {
+  const { status, headers } = answerOf(err) ?? {};
+  if (status !== 429) return null;
+  return { waitMs: headers ? waitAskedFor(headers) : null };
+}
+
+/** The call can work when it is made again: no answer came, or the service itself failed. */
+export function worthAnotherTry(err: unknown): boolean {
+  const { status } = answerOf(err) ?? {};
+  return status === undefined || status === 408 || status === 409 || status >= 500;
 }
 
 /**
@@ -84,25 +104,35 @@ export async function callLLM(opts: {
   model: string;
   temperature?: number;
   maxTokens?: number;
+  /**
+   * Ask only once, and fail when the whole answer isn't here after this long. For a caller that
+   * tries again itself (`askMany`). The client's own timeout ends with the headers.
+   */
+  onceWithinMs?: number;
 }): Promise<string> {
   const maxTokens = opts.maxTokens ?? 4096;
   const client = new OpenAI({
     apiKey: opts.apiKey,
     baseURL: opts.baseURL,
-    maxRetries: 4,
+    maxRetries: opts.onceWithinMs === undefined ? 4 : 0,
     // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
     // running (6-8k chars of output); 60s cut slower answers off under load.
     timeout: 120_000,
     fetch: fetchWithShortWaits,
   });
 
-  const resp = await client.chat.completions.create({
-    model: opts.model,
-    messages: [{ role: "user", content: opts.prompt }],
-    temperature: opts.temperature ?? 0.3,
-    max_tokens: maxTokens,
-    ...MODEL_EXTRA_BODY[opts.model],
-  });
+  const resp = await client.chat.completions.create(
+    {
+      model: opts.model,
+      messages: [{ role: "user", content: opts.prompt }],
+      temperature: opts.temperature ?? 0.3,
+      max_tokens: maxTokens,
+      ...MODEL_EXTRA_BODY[opts.model],
+    },
+    opts.onceWithinMs === undefined
+      ? undefined
+      : { signal: AbortSignal.timeout(opts.onceWithinMs) },
+  );
   const choice = resp.choices[0];
   // OpenAI-style APIs say "length"; some compatible providers say "max_tokens".
   const finish: string | null | undefined = choice?.finish_reason;
