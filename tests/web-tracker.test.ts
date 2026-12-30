@@ -33,6 +33,7 @@ import type { WorkSetup } from "../src/lib/work-setups.js";
 import { toEligibilityView } from "../web/lib/eligibility-view.ts";
 import {
   addManualApplication,
+  readApplicationDetails,
   readApplications,
   recordFollowUp,
   recordReferralDraft,
@@ -574,6 +575,69 @@ describe("follow-ups and copied referral drafts", () => {
     expect(db.application.updateMany).not.toHaveBeenCalled();
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("readApplications: the list and a job's details", () => {
+  const EVALUATED = {
+    id: ROW_ID,
+    userId: USER,
+    status: "Evaluated",
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+  };
+  const DIMENSION = { key: "skills", label: "Skills", weight: 0.4, score: 4, reason: "Go" };
+
+  it("leaves out what only an opened job shows, and doesn't read it", async () => {
+    vi.mocked(db.application.findMany).mockResolvedValue([EVALUATED] as never);
+    const { applications } = await readApplications(USER);
+    const hidden = ["archetype", "tldr", "remote", "comp", "insights"];
+    expect(vi.mocked(db.application.findMany).mock.calls[0]?.[0]).toMatchObject({
+      omit: Object.fromEntries(hidden.map((name) => [name, true])),
+    });
+    for (const name of [...hidden, "dimensions", "gaps", "recommendationNote"]) {
+      expect(applications[0]).not.toHaveProperty(name);
+    }
+  });
+
+  it("gives up to 500 jobs at once, and says where the next ones start", async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => ({ ...EVALUATED, id: `job-${i}` }));
+    vi.mocked(db.application.findMany).mockResolvedValue(rows as never);
+    const page = await readApplications(USER);
+    expect(page.applications).toHaveLength(500);
+    expect(page.nextCursor).toBe("job-499");
+  });
+
+  it("reads one job's details, only for the user it belongs to", async () => {
+    vi.mocked(db.application.findFirst).mockResolvedValue({
+      archetype: "Platform engineer",
+      tldr: "Builds the payments platform.",
+      remote: null,
+      comp: "€90k",
+      insights: { dimensions: [DIMENSION], gaps: ["No Kotlin"], recommendationNote: "Strong fit" },
+    } as never);
+    expect(await readApplicationDetails(USER, ROW_ID)).toEqual({
+      archetype: "Platform engineer",
+      tldr: "Builds the payments platform.",
+      remote: null,
+      comp: "€90k",
+      dimensions: [DIMENSION],
+      gaps: ["No Kotlin"],
+      recommendationNote: "Strong fit",
+    });
+    expect(firstWhere(db.application.findFirst)).toEqual({ id: ROW_ID, userId: USER });
+  });
+
+  it("gives empty details for a job with none stored, and null for one that isn't theirs", async () => {
+    const none = { archetype: null, tldr: null, remote: null, comp: null };
+    vi.mocked(db.application.findFirst).mockResolvedValue({ ...none, insights: "broken" } as never);
+    expect(await readApplicationDetails(USER, ROW_ID)).toEqual({
+      ...none,
+      dimensions: [],
+      gaps: [],
+      recommendationNote: null,
+    });
+    vi.mocked(db.application.findFirst).mockResolvedValue(null);
+    expect(await readApplicationDetails(USER, ROW_ID)).toBeNull();
   });
 });
 

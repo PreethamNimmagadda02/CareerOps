@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  hasMoreMatches,
   ALERTS_POLL_MS,
   ALERTS_TICK_MS,
   alertsFromPoll,
@@ -100,5 +101,22 @@ describe("alerts view helpers", () => {
     expect(alertsFromPoll(200, { count: 3 })).toBeNull();
     expect(alertsFromPoll(200, { items: [item] })).toBeNull();
     expect(alertsFromPoll(200, null)).toBeNull();
+  });
+});
+
+describe("hasMoreMatches", () => {
+  it("is true when a poll finds more than the one before it", () => {
+    expect(hasMoreMatches(3, 4)).toBe(true);
+    expect(hasMoreMatches(0, 1)).toBe(true);
+  });
+
+  it("is false when nothing new was found", () => {
+    expect(hasMoreMatches(4, 4)).toBe(false);
+    expect(hasMoreMatches(4, 0)).toBe(false);
+  });
+
+  it("is false for the first answer, which has nothing to be compared with", () => {
+    expect(hasMoreMatches(null, 8)).toBe(false);
+    expect(hasMoreMatches(null, null)).toBe(false);
   });
 });

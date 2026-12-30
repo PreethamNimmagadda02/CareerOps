@@ -16,16 +16,14 @@ import { otherCityNames } from "./city-names";
 import { toEligibilityView } from "./eligibility-view";
 import { JD_PASTE_MAX_CHARS, NOTES_MAX_CHARS } from "./limits";
 import { normalizeStatus } from "./status";
-import type { Application, ScoreDimensionView } from "./types";
+import type { Application, ApplicationDetails, ScoreDimensionView } from "./types";
 import { AppStatus, Prisma } from "@prisma/client";
 
-/** Default page size for a single applications request. */
-export const APPLICATIONS_PAGE_SIZE = 200;
-/** Hard cap so a client can never request an unbounded page. */
-export const APPLICATIONS_MAX_PAGE_SIZE = 500;
+/** The most jobs one request gives, and what it gives when not told. */
+export const APPLICATIONS_PAGE_SIZE = 500;
 
 export interface ReadApplicationsOptions {
-  /** Page size (clamped to APPLICATIONS_MAX_PAGE_SIZE). */
+  /** Page size (clamped to APPLICATIONS_PAGE_SIZE). */
   limit?: number;
   /** Opaque cursor — the `id` of the last row from the previous page. */
   cursor?: string | null;
@@ -43,11 +41,7 @@ export interface ApplicationsPage {
   nextCursor: string | null;
 }
 
-interface StoredInsights {
-  dimensions?: ScoreDimensionView[];
-  gaps?: string[];
-  recommendationNote?: string | null;
-}
+type StoredInsights = Pick<ApplicationDetails, "dimensions" | "gaps" | "recommendationNote">;
 
 /** Keeps the string entries of a stored `trustReasons` array; anything else gives []. */
 function readTrustReasons(value: unknown): string[] {
@@ -58,12 +52,11 @@ function readTrustReasons(value: unknown): string[] {
 
 /** Safely unwrap the `insights` JSON column. */
 function readInsights(value: unknown): StoredInsights {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const v = value as Record<string, unknown>;
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   return {
-    dimensions: Array.isArray(v.dimensions) ? (v.dimensions as ScoreDimensionView[]) : undefined,
-    gaps: Array.isArray(v.gaps) ? (v.gaps as string[]) : undefined,
-    recommendationNote: typeof v.recommendationNote === "string" ? v.recommendationNote : undefined,
+    dimensions: Array.isArray(v.dimensions) ? (v.dimensions as ScoreDimensionView[]) : [],
+    gaps: Array.isArray(v.gaps) ? (v.gaps as string[]) : [],
+    recommendationNote: typeof v.recommendationNote === "string" ? v.recommendationNote : null,
   };
 }
 
@@ -78,8 +71,8 @@ const reScore = /(\d+\.?\d*)\/5/;
  * is always bounded — a power user with thousands of tracked roles no longer
  * loads the entire set into memory on every dashboard render.
  *
- * Insights (archetype / tldr / remote / comp / dimensions / gaps) are read
- * straight from the denormalized columns persisted at evaluate time.
+ * What the evaluation wrote about each job stays out: it is most of a row's
+ * size, and only an opened job shows it (`readApplicationDetails`).
  */
 export async function readApplications(
   userId: string,
@@ -87,7 +80,7 @@ export async function readApplications(
 ): Promise<ApplicationsPage> {
   const limit = Math.min(
     Math.max(1, Math.floor(opts.limit ?? APPLICATIONS_PAGE_SIZE)),
-    APPLICATIONS_MAX_PAGE_SIZE,
+    APPLICATIONS_PAGE_SIZE,
   );
 
   // Fetch one extra row to detect whether a further page exists without a
@@ -97,6 +90,7 @@ export async function readApplications(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    omit: { archetype: true, tldr: true, remote: true, comp: true, insights: true },
     // The row's Tailor button and download icon need only these two; drafts stay unread.
     include: { tailoredResume: { select: { status: true, pdfKey: true } } },
   });
@@ -178,7 +172,6 @@ export async function readApplications(
     const status = app.status ?? "";
     const reportCell = app.reportName ?? "";
     const numMatch = reportCell.match(reReportNum);
-    const stored = readInsights(app.insights);
     const posting = app.url ? postingByUrl.get(app.url) : undefined;
     // Postings closed before `closedAt` existed fall back to the last scan that saw them.
     const postingClosedAt =
@@ -225,19 +218,28 @@ export async function readApplications(
       postingPostedAt: openPosting?.postedAt?.toISOString() ?? null,
       postingFirstSeenAt: openPosting?.firstSeenAt.toISOString() ?? null,
       eligibility: toEligibilityView(app.eligibility, eligibility, app.location ?? null, sponsor),
-      // Insights persisted at evaluate time (or by the backfill script).
-      archetype: app.archetype ?? undefined,
-      tldr: app.tldr ?? undefined,
-      remote: app.remote ?? undefined,
-      comp: app.comp ?? undefined,
       recommendation: app.recommendation ?? null,
-      recommendationNote: stored.recommendationNote ?? null,
-      dimensions: stored.dimensions,
-      gaps: stored.gaps,
     });
   }
 
   return { applications: apps, nextCursor };
+}
+
+/**
+ * What the evaluation stored about one of the user's jobs; null when they have no such job. The
+ * fields are empty for a job that isn't scored yet.
+ */
+export async function readApplicationDetails(
+  userId: string,
+  id: string,
+): Promise<ApplicationDetails | null> {
+  const app = await db.application.findFirst({
+    where: { id, userId },
+    select: { archetype: true, tldr: true, remote: true, comp: true, insights: true },
+  });
+  if (!app) return null;
+  const { insights, ...rest } = app;
+  return { ...rest, ...readInsights(insights) };
 }
 
 /**

@@ -78,19 +78,26 @@ export interface Application {
    * checked yet, and no USCIS history to give.
    */
   eligibility: EligibilityView | null;
-  /** Lightweight enrichment pulled from the report header/summary. */
-  archetype?: string;
-  tldr?: string;
-  remote?: string;
-  comp?: string;
   /** Parsed verdict: APPLY_NOW | APPLY_WITH_TWEAKS | MONITOR | SKIP. */
   recommendation?: string | null;
+}
+
+/**
+ * What the evaluation found out about one job. Only an opened row shows it, and it is most of what
+ * is stored about a job, so it is read on its own (`GET /api/applications/[id]`).
+ */
+export interface ApplicationDetails {
+  /** From the report's header and summary. */
+  archetype: string | null;
+  tldr: string | null;
+  remote: string | null;
+  comp: string | null;
   /** One-line rationale following the verdict. */
-  recommendationNote?: string | null;
+  recommendationNote: string | null;
   /** Per-dimension 1–5 ratings behind the overall score. */
-  dimensions?: ScoreDimensionView[];
+  dimensions: ScoreDimensionView[];
   /** Hard-blocker gaps surfaced by the CV-match section. */
-  gaps?: string[];
+  gaps: string[];
 }
 
 /** The other names of a job's cities: "Munich" and "Muenchen" for a job listed in München. */
