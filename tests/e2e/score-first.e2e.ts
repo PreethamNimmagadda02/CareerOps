@@ -15,6 +15,7 @@ import { db } from "../../src/lib/db.js";
 import type { EvaluationInsights } from "../../src/lib/evaluation.js";
 import { claimNextJob, enqueueJob, finishJob, queueReports } from "../../src/lib/jobs.js";
 import { getApplications, saveReport, saveScore } from "../../src/lib/tracker.js";
+import { readApplications } from "../../web/lib/tracker.ts";
 import { isolatedDatabase, removeWorkerEnv } from "./setup/isolated-db.js";
 
 const users: string[] = [];
@@ -119,6 +120,27 @@ describe.skipIf(!isolatedDatabase("score-first.e2e.ts"))(
       await save(); // scored again: the first score's report is no longer about it
       expect(await saveReport(id, userId, "004-acme.md", evaluatedAt)).toBe(false);
       expect((await db.application.findUniqueOrThrow({ where: { id } })).reportName).toBe("");
+    });
+
+    it("lists only the jobs scored since a time, for one user", async () => {
+      const userId = await makeUser();
+      const other = await makeUser();
+      const now = Date.now();
+      const at = (secondsAgo: number) => new Date(now - secondsAgo * 1000);
+      const early = await makeApplication(userId);
+      const late = await makeApplication(userId);
+      await makeApplication(userId); // not scored
+      const theirs = await makeApplication(other);
+      for (const [id, secondsAgo] of [
+        [early, 60],
+        [late, 0],
+        [theirs, 0],
+      ] as const) {
+        await db.application.update({ where: { id }, data: { evaluatedAt: at(secondsAgo) } });
+      }
+      const { applications, asOf } = await readApplications(userId, { scoredSince: at(30) });
+      expect(applications.map((app) => app.num)).toEqual([late]);
+      expect(new Date(asOf).getTime()).toBeGreaterThanOrEqual(now - 5000);
     });
 
     it("keeps one worker slot free of background work", async () => {

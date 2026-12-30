@@ -16,21 +16,13 @@ import type { ReportView } from "@/lib/report-view";
 import type { Application, ReportPayload } from "@/lib/types";
 import type { DetailsState } from "@/lib/use-application-details";
 import { cn } from "@/lib/utils";
+import { waitWhileSeen } from "@/lib/wait-while-seen";
 
 /** How often the window asks whether the report is there. */
 const REPORT_POLL_MS = 2_000;
 
 /** Shown when an answer says nothing about what went wrong. */
 const UNKNOWN_ERROR = "We couldn't open this report. Check your connection and try again.";
-
-/** Ends after `ms`, or once the tab is seen again if it is hidden by then. */
-const waitWhileSeen = (ms: number) =>
-  new Promise<void>((resolve) => {
-    window.setTimeout(() => {
-      if (!document.hidden) resolve();
-      else document.addEventListener("visibilitychange", () => resolve(), { once: true });
-    }, ms);
-  });
 
 /** The report of one job. When it isn't written yet, opening it has it written. */
 export function ReportModal({

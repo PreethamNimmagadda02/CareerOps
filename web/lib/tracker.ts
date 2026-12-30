@@ -27,6 +27,8 @@ export interface ReadApplicationsOptions {
   limit?: number;
   /** Opaque cursor — the `id` of the last row from the previous page. */
   cursor?: string | null;
+  /** Only the jobs scored at this time or later. */
+  scoredSince?: Date;
   /**
    * Where the candidate can work and where they live, for judging each job's
    * stored eligibility facts where the job is. Defaults to a context that knows
@@ -39,7 +41,15 @@ export interface ApplicationsPage {
   applications: Application[];
   /** Pass back as `cursor` to fetch the next page; null when exhausted. */
   nextCursor: string | null;
+  /** Pass back as `scoredSince` to get what was scored after this read. */
+  asOf: string;
 }
+
+/**
+ * How far back `asOf` is from the read. Scores carry the worker's time, whose clock may be behind,
+ * and one can be saved a moment after its time was taken.
+ */
+const AS_OF_OVERLAP_MS = 5_000;
 
 type StoredInsights = Pick<ApplicationDetails, "dimensions" | "gaps" | "recommendationNote">;
 
@@ -82,11 +92,12 @@ export async function readApplications(
     Math.max(1, Math.floor(opts.limit ?? APPLICATIONS_PAGE_SIZE)),
     APPLICATIONS_PAGE_SIZE,
   );
+  const asOf = new Date(Date.now() - AS_OF_OVERLAP_MS).toISOString();
 
   // Fetch one extra row to detect whether a further page exists without a
   // second count query.
   const dbApps = await db.application.findMany({
-    where: { userId },
+    where: { userId, ...(opts.scoredSince && { evaluatedAt: { gte: opts.scoredSince } }) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
@@ -224,7 +235,7 @@ export async function readApplications(
     });
   }
 
-  return { applications: apps, nextCursor };
+  return { applications: apps, nextCursor, asOf };
 }
 
 /**

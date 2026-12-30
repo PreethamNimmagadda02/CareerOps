@@ -113,7 +113,11 @@ describe("POST /api/alerts/seen", () => {
 
 describe("GET /api/applications", () => {
   const ELIGIBILITY = { need: "needs", country: "India" };
-  const PAGE = { applications: [{ id: "a1" }], nextCursor: null };
+  const PAGE = {
+    applications: [{ id: "a1" }],
+    nextCursor: null,
+    asOf: "2026-12-31T00:00:00.000Z",
+  };
 
   function load(query = "") {
     return listApplications(new Request(`http://localhost/api/applications${query}`));
@@ -136,6 +140,28 @@ describe("GET /api/applications", () => {
       cursor: "c1",
       eligibility: ELIGIBILITY,
     });
+  });
+
+  it("gives only the jobs scored since a time, and doesn't take the question for a visit", async () => {
+    const res = await load("?scoredSince=2026-12-31T00%3A10%3A00.000Z");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(PAGE);
+    expect(readApplications).toHaveBeenCalledWith(USER, {
+      limit: undefined,
+      cursor: null,
+      scoredSince: new Date("2026-12-31T00:10:00.000Z"),
+      eligibility: ELIGIBILITY,
+    });
+    expect(touchLastActive).not.toHaveBeenCalled();
+  });
+
+  it.each(["yesterday", ""])("refuses %j as a time, and reads nothing", async (since) => {
+    const res = await load(`?scoredSince=${since}`);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "scoredSince must be a date and time." });
+    expect(readApplications).not.toHaveBeenCalled();
   });
 
   it("returns the same page when recording the activity fails, and logs it", async () => {

@@ -523,12 +523,10 @@ export function OnboardingFlow({
 
   // ── scan → score chain ──
   // Progression is driven by the pipeline's `running` state (see the two
-  // effects below), NOT by chained onDone callbacks. That's deliberate: the
-  // scan runs on the server, so a refresh (or leaving and coming back) must be
-  // able to resume the exact same run and keep advancing the chain — and after
-  // a reload the provider re-attaches to the live job but the original
-  // callbacks are gone. Deriving from `running` makes both the fresh and the
-  // resumed paths behave identically.
+  // effects below), not by callbacks. That's deliberate: the scan runs on the
+  // server, so a refresh (or leaving and coming back) must be able to resume
+  // the exact same run and keep advancing the chain. Deriving from `running`
+  // makes both the fresh and the resumed paths behave identically.
   function startScan() {
     setScanStage("scanning");
     run("scan:fallback");
@@ -581,7 +579,7 @@ export function OnboardingFlow({
   );
 
   // Advance the chain whenever a run attempt ends — including a run that was
-  // re-attached after a reload, whose original onDone no longer exists. A
+  // re-attached after a reload. A
   // finished scan starts scoring; finished scoring settles on "done"; a
   // refused, failed or canceled run goes back to the button. It never starts
   // scoring again on its own — see stepAfterRun for why that looped.

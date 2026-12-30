@@ -50,17 +50,30 @@ export async function GET(request: Request) {
     const limitParam = searchParams.get("limit");
     const cursor = searchParams.get("cursor");
     const limit = limitParam ? Number(limitParam) : undefined;
+    const sinceParam = searchParams.get("scoredSince");
+    const scoredSince = sinceParam === null ? undefined : new Date(sinceParam);
+    if (scoredSince && Number.isNaN(scoredSince.getTime())) {
+      return NextResponse.json(
+        { error: "scoredSince must be a date and time." },
+        { status: 400 },
+      );
+    }
+
+    const read = loadEligibilityContext(userId).then((eligibility) =>
+      readApplications(userId, {
+        limit: Number.isFinite(limit) ? limit : undefined,
+        cursor,
+        ...(scoredSince && { scoredSince }),
+        eligibility,
+      }),
+    );
+    // The list asks for new scores by itself: that is no visit.
+    if (scoredSince) return await compressedJson(request, await read);
 
     // Recording that the user is here runs beside the read, so it adds no wait,
     // and a failure to record it never fails the read.
-    const [{ applications, nextCursor }] = await Promise.all([
-      loadEligibilityContext(userId).then((eligibility) =>
-        readApplications(userId, {
-          limit: Number.isFinite(limit) ? limit : undefined,
-          cursor,
-          eligibility,
-        }),
-      ),
+    const [page] = await Promise.all([
+      read,
       touchLastActive(userId, new Date()).catch((err) => {
         console.error(
           `[alerts] could not record activity for user ${userId}:`,
@@ -69,7 +82,7 @@ export async function GET(request: Request) {
         return false;
       }),
     ]);
-    return await compressedJson(request, { applications, nextCursor });
+    return await compressedJson(request, page);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

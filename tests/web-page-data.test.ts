@@ -47,7 +47,11 @@ beforeEach(() => {
   });
   m.latestActiveJobForUser.mockResolvedValue(null);
   m.loadEligibilityContext.mockResolvedValue({ setups: ["remote"] });
-  m.readApplications.mockResolvedValue({ applications: [{ num: "a" }], nextCursor: null });
+  m.readApplications.mockResolvedValue({
+    applications: [{ num: "a" }],
+    nextCursor: null,
+    asOf: FOUND.toISOString(),
+  });
   m.readDashboardMetrics.mockResolvedValue({ metrics: { total: 1 }, tabCounts: { all: 1 } });
   m.getOnboardingState.mockResolvedValue({ complete: true });
   m.findUnique.mockResolvedValue({ id: "u1", name: "Ada", resumeUpdatedAt: FOUND });
@@ -79,6 +83,7 @@ describe("readDashboardData", () => {
     expect(await readDashboardData("u1")).toEqual({
       applications: JSON.stringify([{ num: "a" }]),
       nextCursor: null,
+      asOf: FOUND.toISOString(),
       metrics: { total: 1 },
       tabCounts: { all: 1 },
       onboarding: { complete: true },

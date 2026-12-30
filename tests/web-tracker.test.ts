@@ -607,6 +607,31 @@ describe("readApplications: the list and a job's details", () => {
     expect(page.nextCursor).toBe("job-499");
   });
 
+  it("gives only this user's jobs scored since a time, as rows of the same shape", async () => {
+    vi.mocked(db.application.findMany).mockResolvedValue([EVALUATED] as never);
+    const [row] = (await readApplications(USER)).applications;
+    const scoredSince = new Date("2026-12-31T00:10:00.000Z");
+    const page = await readApplications(USER, { scoredSince });
+    expect(page.applications).toEqual([row]);
+    const [all, narrowed] = vi.mocked(db.application.findMany).mock.calls.map(([args]) => args);
+    expect(all?.where).toEqual({ userId: USER });
+    expect(narrowed).toEqual({
+      ...all,
+      where: { userId: USER, evaluatedAt: { gte: scoredSince } },
+    });
+  });
+
+  it("says what to ask from next: a little before it began to read", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-31T00:10:05.000Z") });
+    vi.mocked(db.application.findMany).mockImplementation((async () => {
+      vi.setSystemTime(new Date("2026-12-31T00:10:09.000Z"));
+      return [];
+    }) as never);
+    const page = await readApplications(USER);
+    vi.useRealTimers();
+    expect(page.asOf).toBe("2026-12-31T00:10:00.000Z");
+  });
+
   it("reads one job's details, only for the user it belongs to", async () => {
     vi.mocked(db.application.findFirst).mockResolvedValue({
       archetype: "Platform engineer",
