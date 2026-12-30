@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { parseEligibility } from "../src/lib/eligibility.js";
-import { parseDimensions } from "../src/lib/evaluation.js";
-import { buildPrompt, parseScore } from "../src/lib/prompt.js";
+import { parseDimensions, parseEvaluation } from "../src/lib/evaluation.js";
+import { buildPrompt, buildReportPrompt, buildScorePrompt, parseScore } from "../src/lib/prompt.js";
+import { readScoreInputs, scoreJob, type Standing } from "../src/lib/scoring.js";
 
 const FORMAT_LINES = [
   'SPONSORSHIP: YES | NO | UNKNOWN — "<exact quote from the posting, or none>"',
@@ -235,6 +236,178 @@ describe("buildPrompt job location", () => {
     const long = line("𠮷".repeat(400));
     expect([...long]).toHaveLength(300);
     expect(long.endsWith("𠮷…")).toBe(true);
+  });
+});
+
+const JOB = {
+  cv: "CV TEXT",
+  profileYml: "PROFILE TEXT",
+  jdText: "JD TEXT",
+  company: "Acme",
+  role: "Engineer",
+  jobLocation: "Pune",
+  candidateCountry: "IN",
+  candidateCurrency: "INR",
+  candidateYears: 6.4,
+};
+const STANDING: Standing = {
+  years: 6.4,
+  pay: null,
+  country: "IN",
+  inListedPlace: true,
+  blockedBecause: null,
+};
+const headings = (prompt: string) =>
+  prompt.match(/^## (?:[A-F]\) .+|ELIGIBILITY|SCORE BREAKDOWN)$/gm);
+const from = (text: string, mark: string) => {
+  expect(text).toContain(mark);
+  return text.slice(text.indexOf(mark));
+};
+
+describe("buildScorePrompt", () => {
+  const prompt = buildScorePrompt(JOB);
+  const full = buildPrompt(JOB);
+
+  it("asks for the parts a score is read from, and no others", () => {
+    expect(headings(prompt)).toEqual([
+      "## A) ROLE SUMMARY",
+      "## B) CV MATCH",
+      "## D) COMPENSATION",
+      "## ELIGIBILITY",
+      "## SCORE BREAKDOWN",
+    ]);
+  });
+
+  it("gives the same candidate, job and rating rules as the full report", () => {
+    const before = (text: string) => text.slice(0, text.indexOf("## A)"));
+    expect(before(prompt)).toBe(before(full));
+    expect(before(prompt)).toContain("Location as listed: Pune\nJD TEXT");
+    const rules = "- Level Match, the scope";
+    expect(from(prompt, rules)).toBe(from(full, rules));
+    const eligibility = (text: string) => from(text, "## ELIGIBILITY").split("## SCORE")[0];
+    expect(eligibility(prompt)).toBe(eligibility(full));
+  });
+
+  it("asks for the pay line in the candidate's currency", () => {
+    expect(prompt).toContain("PAY: INR <lowest>-<highest> a year");
+    expect(buildScorePrompt({ ...JOB, candidateCurrency: null })).toContain(
+      "PAY: <ISO code> <lowest>-<highest> a year",
+    );
+  });
+
+  it("never reads its own template back as an answer", () => {
+    expect(parseDimensions(prompt)).toEqual([]);
+    expect(parseEligibility(prompt, "JD TEXT")).toBeNull();
+  });
+});
+
+describe("a short answer", () => {
+  const jd = "Five years of Go. We are unable to sponsor visas. Remote within India.";
+  const answer = [
+    "## A) ROLE SUMMARY",
+    "| Field | Value |",
+    "|---|---|",
+    "| Kind of work | Backend engineering |",
+    "| Remote | Remote within India |",
+    "| TL;DR | Builds payment APIs in Go. |",
+    "",
+    "## B) CV MATCH",
+    "Go: Strong",
+    "Rust: Gap",
+    "",
+    "**Gaps**:",
+    "- No Rust in the CV",
+    "",
+    "## D) COMPENSATION",
+    "PAY: INR 3000000-4000000 a year",
+    "",
+    "## ELIGIBILITY",
+    'SPONSORSHIP: NO — "We are unable to sponsor visas"',
+    "WORK_AUTHORIZATION: NONE — none",
+    'MIN_YEARS: 5 — "Five years of Go"',
+    "CLEARANCE: NO — none",
+    'REMOTE_SCOPE: India — "Remote within India"',
+    "LANGUAGES: NONE — none",
+    "",
+    "## SCORE BREAKDOWN",
+    "- Skills Match: 4/5 — You know Go.",
+    "- Level Match: 4.5/5 — The same scope.",
+    "- Role Fit: 5/5 — A target role.",
+    "- Location: 5/5 — You can do it from home.",
+    "WHY: Strong on APIs; no Rust.",
+  ].join("\n");
+  const scoreOf = (text: string) =>
+    scoreJob(readScoreInputs(text, { yearsAsked: null, posted: null }), STANDING).score;
+
+  it("is read by the parsers the report is read by", () => {
+    expect(parseEvaluation(answer)).toMatchObject({
+      archetype: "Backend engineering",
+      tldr: "Builds payment APIs in Go.",
+      remote: "Remote within India",
+      gaps: ["No Rust in the CV"],
+    });
+    expect(parseEligibility(answer, jd)).toEqual({
+      sponsorship: { value: "no", quote: "We are unable to sponsor visas" },
+      workAuthorization: { value: [], quote: null },
+      minYears: { value: 5, quote: "Five years of Go" },
+      clearance: { value: false, quote: null },
+      remoteScope: { value: ["India"], quote: "Remote within India" },
+      languages: { value: [], quote: null },
+    });
+    expect(readScoreInputs(answer, { yearsAsked: 5, posted: null })).toMatchObject({
+      skills: { score: 4 },
+      level: { score: 4.5 },
+      role: { score: 5 },
+      location: { score: 5 },
+      pay: { low: 3_000_000, high: 4_000_000, currency: "INR", posted: false },
+      why: "Strong on APIs; no Rust.",
+    });
+    expect(scoreOf(answer)).not.toBeNull();
+  });
+
+  it("gives no score when it was cut off before the ratings, or is empty", () => {
+    expect(scoreOf(answer.slice(0, answer.indexOf("## SCORE BREAKDOWN")))).toBeNull();
+    expect(scoreOf("")).toBeNull();
+  });
+});
+
+describe("buildReportPrompt", () => {
+  const inputs = {
+    skills: { score: 4, reason: "Go and Postgres" },
+    level: { score: 5 },
+    role: null,
+    location: { score: 3, reason: "The posting is unclear" },
+    yearsAsked: 5,
+    pay: { low: 3_000_000, high: 4_000_000, currency: "INR", posted: false },
+    why: "Strong on APIs; no Rust.",
+  };
+  const result = scoreJob(inputs, STANDING);
+  const prompt = buildReportPrompt(JOB, { inputs, result, facts: "sponsorship no (quoted)" });
+
+  it("asks for A to F only, and not for a rating", () => {
+    expect(headings(prompt)?.map((heading) => heading[3])).toEqual(["A", "B", "C", "D", "E", "F"]);
+    expect(prompt).toContain("Don't rate the job again");
+    expect(prompt).not.toMatch(/X\/5|PAY: /);
+  });
+
+  it("asks for the same six sections as before, less the pay line only a score is read from", () => {
+    const full = from(buildPrompt(JOB), "## A) ROLE").split("## ELIGIBILITY")[0]!;
+    const sections = full.replace(/^- Last, one line in exactly this form.*\nPAY: .*\n/m, "");
+    expect(sections).not.toBe(full);
+    expect(from(prompt, "## A) ROLE").trim()).toBe(sections.trim());
+  });
+
+  it("tells it what was found when the job was scored", () => {
+    for (const text of [
+      "Skills match: 4/5 — Go and Postgres",
+      "Location: 3/5 — The posting is unclear",
+      "Strong on APIs; no Rust.",
+      result.recommendation!.replaceAll("_", " "),
+      "INR 3000000-4000000 a year",
+      "sponsorship no (quoted)",
+    ]) {
+      expect(prompt).toContain(text);
+    }
   });
 });
 

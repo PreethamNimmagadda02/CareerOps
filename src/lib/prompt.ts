@@ -1,5 +1,6 @@
 import { COUNTRY_CODES, countryName } from "./geo/countries.js";
 import { isCurrencyCode } from "./geo/locale-data.js";
+import type { JobScore, Rating, ScoreInputs } from "./scoring.js";
 import { oneLine } from "./text.js";
 
 /**
@@ -28,11 +29,8 @@ function experienceBlock(years: number | null | undefined): string {
 /** The most of a job's stored location the prompt gets: a long list of offices still fits. */
 const MAX_LOCATION_CHARS = 300;
 
-/**
- * Build the structured A–F evaluation prompt for a single job. The answer rates the job; the score
- * and the verdict are worked out from it in `scoring.ts`.
- */
-export function buildPrompt(opts: {
+/** One job and the candidate it is held against. */
+export interface JobPrompt {
   cv: string;
   profileYml: string;
   jdText: string;
@@ -46,11 +44,13 @@ export function buildPrompt(opts: {
   candidateCurrency?: string | null;
   /** The candidate's years of work, counted in code. */
   candidateYears?: number | null;
-}): string {
-  const { cv, profileYml, jdText, company, role } = opts;
-  const localeBlock = candidateLocaleBlock(opts.candidateCountry, opts.candidateCurrency);
-  const currency = isCurrencyCode(opts.candidateCurrency) ? opts.candidateCurrency : null;
-  const location = oneLine(opts.jobLocation ?? "", MAX_LOCATION_CHARS);
+}
+
+/** The candidate and the job: what every prompt starts with. `extra` goes after the description. */
+function opening(job: JobPrompt, extra = ""): string {
+  const { cv, profileYml, jdText, company, role } = job;
+  const localeBlock = candidateLocaleBlock(job.candidateCountry, job.candidateCurrency);
+  const location = oneLine(job.jobLocation ?? "", MAX_LOCATION_CHARS);
   const locationLine = location ? `Location as listed: ${location}\n` : "";
   return `You are an expert career advisor evaluating a job opportunity for a candidate.
 
@@ -58,16 +58,27 @@ export function buildPrompt(opts: {
 ${cv}
 
 ## CANDIDATE PROFILE
-${profileYml}${localeBlock}${experienceBlock(opts.candidateYears)}
+${profileYml}${localeBlock}${experienceBlock(job.candidateYears)}
 
 ## JOB: ${company} — ${role}
-${locationLine}${jdText}
+${locationLine}${jdText}${extra}
 
 ---
 
 Produce a structured evaluation with EXACTLY these sections. Be specific — no fluff.
 
-## A) ROLE SUMMARY
+`;
+}
+
+/** The line the pay is read from, for the score. */
+function payLine(candidateCurrency: string | null | undefined): string {
+  const currency = isCurrencyCode(candidateCurrency) ? candidateCurrency : null;
+  return `one line in exactly this form, ${currency ? `in ${currency} (converted roughly if the job pays in another currency)` : "in the currency the job pays in"}, or "PAY: NONE" if you have no data:
+PAY: ${currency ?? "<ISO code>"} <lowest>-<highest> a year`;
+}
+
+/** Sections A to F of a report. `payEnd` ends the section about pay. */
+const reportSections = (payEnd = ""): string => `## A) ROLE SUMMARY
 | Field | Value |
 |---|---|
 | Kind of work | the job's own field in two to four words, such as "Brand design", "Backend engineering" or "Financial control" |
@@ -93,18 +104,17 @@ Map each key JD requirement to a specific line/project from the CV:
 - If the candidate's currency (see CANDIDATE COUNTRY AND CURRENCY) is different, add the range in the candidate's currency in brackets, marked "about".
 - Name the pay sources you used: ones people in the job's country rely on (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country). If you have no data, say so instead of guessing.
 - Does it meet the candidate's target based on their profile?
-- Last, one line in exactly this form, ${currency ? `in ${currency} (converted roughly if the job pays in another currency)` : "in the currency the job pays in"}, or "PAY: NONE" if you have no data:
-PAY: ${currency ?? "<ISO code>"} <lowest>-<highest> a year
-
+${payEnd}
 ## E) CV PERSONALIZATION (Top 5 changes)
 | # | Section | Current | Proposed change | Why |
 |---|---|---|---|---|
 
 ## F) INTERVIEW PREP (Top 5 STAR stories)
 | # | JD Requirement | STAR Story | Result | Reflection |
-|---|---|---|---|---|
+|---|---|---|---|---|`;
 
-## ELIGIBILITY
+/** The facts about who can be hired. They are checked against the description (`parseEligibility`). */
+const ELIGIBILITY = `## ELIGIBILITY
 Fill this in from the job description only, not the CV or profile. Write
 exactly these six lines, in this order. After each value write " — " and a
 quote copied word for word from the job description that shows it, in double
@@ -129,9 +139,10 @@ How to choose each value:
 - REMOTE_SCOPE: ANYWHERE if the role is remote with no country limit,
   NOT_REMOTE if it is onsite or hybrid or doesn't mention remote work,
   otherwise the countries remote work is limited to.
-- LANGUAGES: every language the posting requires, including English, or NONE.
+- LANGUAGES: every language the posting requires, including English, or NONE.`;
 
-## SCORE BREAKDOWN
+/** The ratings a score is worked out from. `skillsFrom` is where the answer lists the skills. */
+const ratings = (skillsFrom: string): string => `## SCORE BREAKDOWN
 Rate how well this job and this candidate fit, from 1 to 5; halves such as 3.5 are allowed. Use
 the whole range: most jobs are not a 4. Rate each line on its own evidence, so one problem lowers
 one line only. Write exactly these lines, each reason one short sentence that speaks to the
@@ -142,7 +153,7 @@ candidate as "you":
 - Location: X/5 — reason
 WHY: <one sentence: what speaks most for this job, and what speaks most against it>
 How to choose each rating:
-- Skills Match, from the table in section B: 5 when the CV shows every required skill in real
+- Skills Match, from ${skillsFrom}: 5 when the CV shows every required skill in real
   work; 4 when it shows the main ones and a lesser one is missing; 3 when about half are there;
   2 when only a few are, or only as a side note; 1 when it is other work. Close relatives (one SQL
   database for another, React for Vue) count as half. Preferred skills only settle a tie.
@@ -156,6 +167,76 @@ How to choose each rating:
   5 they can do it from there; 3 the posting leaves it unclear, or it means moving to a place
   they didn't name; 1 it can't be done from any of them.
 Don't write an overall score, a verdict or whether to apply: that is worked out from these ratings.`;
+
+/**
+ * The prompt for a job's score: only what the score, the verdict and the row are read from, in the
+ * headings and line forms of the full report, so the same code reads both. The answer rates the
+ * job; the score and the verdict are worked out from it in `scoring.ts`.
+ */
+export function buildScorePrompt(job: JobPrompt): string {
+  return `${opening(job)}## A) ROLE SUMMARY
+| Field | Value |
+|---|---|
+| Kind of work | the job's own field in two to four words, such as "Brand design", "Backend engineering" or "Financial control" |
+| Remote | remote, hybrid or on-site, in under ten words |
+| TL;DR | one sentence |
+
+## B) CV MATCH
+The posting's required skills, at most eight, on one line each and nothing else on the line:
+<skill>: Strong | Partial | Gap
+**Gaps**: at most three hard blockers, each in under ten words.
+
+## D) COMPENSATION
+Only ${payLine(job.candidateCurrency)}
+
+${ELIGIBILITY}
+
+${ratings("section B")}`;
+}
+
+/** What scoring a job found out: its ratings, the score worked out from them, and the facts. */
+export interface GivenScore {
+  inputs: ScoreInputs;
+  result: JobScore;
+  /** The posting's facts in one line (`describeEligibilityFacts`). */
+  facts: string;
+}
+
+/** What was found when the job was scored, for the report to go by. */
+function foundWhenScored({ inputs, result, facts }: GivenScore): string {
+  const line = (label: string, { score, reason }: Rating) =>
+    `- ${label}: ${Number(score.toFixed(2))}/5${reason ? ` — ${reason}` : ""}`;
+  const { pay } = inputs;
+  const lines = [
+    ...result.dimensions.map((dimension) => line(dimension.label, dimension)),
+    ...(inputs.location ? [line("Location", inputs.location)] : []),
+    `Verdict: ${result.recommendation?.replaceAll("_", " ") ?? "none"}${result.recommendationNote ? ` — ${result.recommendationNote}` : ""}`,
+    ...(inputs.why && inputs.why !== result.recommendationNote ? [`Why: ${inputs.why}`] : []),
+    ...(pay
+      ? [
+          `Pay ${pay.posted ? "in the posting" : "estimate"}: ${pay.currency} ${pay.low}-${pay.high} a year`,
+        ]
+      : []),
+    `Who can be hired: ${facts}`,
+  ];
+  return `\n\n## WHAT WAS FOUND WHEN THE JOB WAS SCORED\n${lines.join("\n")}\nThese are settled. Don't rate the job again, and don't contradict them.`;
+}
+
+/**
+ * The prompt for a scored job's report: sections A to F, written to go with the score it already
+ * has. The eligibility and score sections are added from what is stored (`report-run.ts`).
+ */
+export function buildReportPrompt(job: JobPrompt, given: GivenScore): string {
+  return `${opening(job, foundWhenScored(given))}${reportSections()}`;
+}
+
+/** The full report with its ratings, in one answer. */
+export function buildPrompt(job: JobPrompt): string {
+  return `${opening(job)}${reportSections(`- Last, ${payLine(job.candidateCurrency)}\n`)}
+
+${ELIGIBILITY}
+
+${ratings("the table in section B")}`;
 }
 
 /**
