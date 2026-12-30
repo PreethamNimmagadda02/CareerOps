@@ -2,7 +2,9 @@
 # CareerOps pipeline image.
 # Only Chromium is used (scanner, JD fetcher, PDF renderer) — installed via the
 # Playwright CLI instead of the official multi-browser Playwright base image,
-# which also bundles Firefox/WebKit we never launch. The CLI always installs
+# which also bundles Firefox/WebKit we never launch. Every launch is headless, so
+# only Chromium's headless shell is installed (--only-shell): the full browser is
+# over 600 MB more to pull each time a worker starts. The CLI always installs
 # whatever version matches the "playwright" package resolved from
 # package-lock.json, so there's no base-image tag to keep in sync by hand.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -47,7 +49,7 @@ FROM node:22-bookworm-slim AS dev
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts && npx playwright install --with-deps chromium
+RUN npm ci --ignore-scripts && npx playwright install --with-deps --only-shell chromium
 COPY tsconfig.json prisma.config.ts ./
 COPY prisma ./prisma
 RUN npx prisma generate
@@ -73,7 +75,7 @@ COPY package.json package-lock.json ./
 COPY prisma.config.ts ./
 COPY prisma ./prisma
 RUN npm ci --omit=dev --ignore-scripts \
-  && npx playwright install --with-deps chromium \
+  && npx playwright install --with-deps --only-shell chromium \
   && npm cache clean --force
 
 # Generate Prisma client (also run by postinstall, but explicit for clarity)
@@ -91,9 +93,10 @@ COPY --from=build /app/web/.next ./web/.next
 # Production-only web dependencies (build stage's node_modules also carries
 # devDependencies like typescript/eslint/tailwindcss, which the runtime never
 # needs — mirrors the root install above rather than copying that install).
+# Next's compilers (@next/swc-*, 130 MB for each C library) only matter to a build.
 COPY web/package.json web/package-lock.json ./web/
 RUN cd web && npm ci --omit=dev --ignore-scripts \
-  && rm -rf node_modules/@prisma/client node_modules/.prisma \
+  && rm -rf node_modules/@prisma/client node_modules/.prisma node_modules/@next/swc-* \
   && npm cache clean --force
 
 # Expose Next.js port

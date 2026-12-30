@@ -1,11 +1,20 @@
 import { chromium } from "playwright";
 import { mapLimit } from "./concurrency.js";
-import { checkJdReadable, isJdOk, visitJobPage } from "./jd.js";
+import { checkJdReadable, isJdOk, MAX_JD_CHARS, visitJobPage } from "./jd.js";
+import { askBoard, canAskBoard } from "./job-opening.js";
 import { log } from "./logger.js";
 import { fillPostingJD } from "./postings.js";
 import type { RelevantJob } from "../types.js";
 
 const PAGE_TIMEOUT_MS = 15_000;
+
+/**
+ * How boards are asked whether a job is open: this many at a time, each taking at least this long.
+ * So no second has more than 10 requests, even if all go to one board: SmartRecruiters' limit.
+ */
+const BOARD_ASKS_AT_ONCE = 5;
+const BOARD_ASK_MS = 600;
+
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
@@ -16,19 +25,22 @@ const CLOSED_PHRASES = [
   "job not found",
   "page not found",
   "this job posting is closed",
+  "the job you are looking for is no longer open",
+  "this job has expired",
 ];
 
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
- * Visits the URLs of the provided jobs to determine if the job is truly active.
- * Some ATS platforms (like Ashby) leave jobs in their API but render a "Page not found"
- * message on the frontend. This function uses Playwright to detect these cases.
+ * The jobs that are still open, in the order given. The shared scan can't tell: a closed job may
+ * stay in its board's list, or have closed since the list was read.
  *
- * The same visit reads the job's description and stores it with the posting, so scoring can put
- * the best fits first and doesn't have to open the page again.
+ * Each job's board is asked first (`askBoard`). The page of a job whose board can't say is then
+ * opened in a browser, `concurrency` at a time. The requests are done before the browser starts, so
+ * the two don't share the worker's one processor.
  *
- * @param jobs The list of relevant jobs to validate
- * @param concurrency Maximum number of concurrent browser tabs to use
- * @returns Array containing only the jobs whose URLs are valid and active
+ * A description that comes with the answer is stored with the posting, so scoring can put the best
+ * fits first and doesn't have to read it again.
  */
 export async function validateJobUrls(
   jobs: RelevantJob[],
@@ -39,54 +51,71 @@ export async function validateJobUrls(
   log.step(
     `\n🕵️  Checking that ${jobs.length} opening(s) are still open (concurrency=${concurrency})...`,
   );
-  const browser = await chromium.launch({ headless: true });
 
-  let validCount = 0;
+  const open = new Set<RelevantJob>();
   let descriptions = 0;
   let done = 0;
 
-  try {
-    const results = await mapLimit(jobs, concurrency, async (job) => {
-      const page = await visitJobPage(browser, job.url, {
-        timeoutMs: PAGE_TIMEOUT_MS,
-        wholePage: true,
-        userAgent: USER_AGENT,
-      });
-      const reason = closedReason(page);
-      if (reason === null) {
-        validCount += 1;
-        if (checkJdReadable(page.jd).ok) {
-          // A description that can't be stored is read again when the job is scored.
-          await fillPostingJD(job.url, page.jd).then(
-            () => (descriptions += 1),
-            () => {},
-          );
-        }
-      } else {
-        log.info(`   ❌ Closed: ${job.company} - ${job.title} (${reason})`);
+  /** Note what was found out about a job: why it is closed, or null and its text if there is one. */
+  const checked = async (job: RelevantJob, closed: string | null, jd: string | null) => {
+    if (closed === null) {
+      open.add(job);
+      if (jd !== null && checkJdReadable(jd).ok) {
+        // A description that can't be stored is read again when the job is scored.
+        await fillPostingJD(job.url, jd).then(
+          () => (descriptions += 1),
+          () => {},
+        );
       }
+    } else {
+      log.info(`   ❌ Closed: ${job.company} - ${job.title} (${closed})`);
+    }
+    done += 1;
+    log.info(`   📊 Progress: ${done}/${jobs.length} openings checked`);
+  };
 
-      done += 1;
-      log.info(`   📊 Progress: ${done}/${jobs.length} openings checked`);
-      return { job, open: reason === null };
-    });
+  const unanswered = new Set(jobs.filter((job) => !canAskBoard(job)));
+  const askable = jobs.filter((job) => !unanswered.has(job));
+  await mapLimit(askable, BOARD_ASKS_AT_ONCE, async (job) => {
+    const [answer] = await Promise.all([askBoard(job), sleep(BOARD_ASK_MS)]);
+    if (answer === null) {
+      unanswered.add(job);
+      return;
+    }
+    const closed = answer.open ? null : "its job board no longer has it";
+    await checked(job, closed, answer.description?.slice(0, MAX_JD_CHARS) ?? null);
+  });
 
-    log.step(
-      `✅ ${validCount} still open, ${jobs.length - validCount} closed and dropped; ` +
-        `${descriptions} description(s) read.`,
-    );
-    return results.filter((r) => r.open).map((r) => r.job);
-  } finally {
-    await browser.close();
+  if (unanswered.size > 0) {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      await mapLimit([...unanswered], concurrency, async (job) => {
+        const page = await visitJobPage(browser, job.url, {
+          timeoutMs: PAGE_TIMEOUT_MS,
+          wholePage: true,
+          userAgent: USER_AGENT,
+        });
+        await checked(job, closedReason(page), page.jd);
+      });
+    } finally {
+      await browser.close();
+    }
   }
+
+  log.step(
+    `✅ ${open.size} still open, ${jobs.length - open.size} closed and dropped; ` +
+      `${descriptions} description(s) read.`,
+  );
+  return jobs.filter((job) => open.has(job));
 }
 
 /** Why the page shows the job can't be opened any more, or null when it can. */
 function closedReason(page: Awaited<ReturnType<typeof visitJobPage>>): string | null {
   if (page.status === null && !isJdOk(page.jd)) return page.jd.replace(/^\(|\)$/g, "");
-  // A 403 is a bot check, which says nothing about the job.
-  if (page.status !== null && page.status >= 400 && page.status !== 403) {
-    return `HTTP ${page.status}`;
+  // A bot check (403), too many visits (429) or a broken server say nothing about the job.
+  const { status } = page;
+  if (status !== null && status >= 400 && status < 500 && status !== 403 && status !== 429) {
+    return `HTTP ${status}`;
   }
   const text = page.wholeText.toLowerCase();
   return CLOSED_PHRASES.some((phrase) => text.includes(phrase)) ? "the page says so" : null;

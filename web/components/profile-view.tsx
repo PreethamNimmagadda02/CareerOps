@@ -270,7 +270,7 @@ function ChipsField({ label, values, editing, onChange, placeholder, hint, sourc
             <span key={v} className="chip max-w-full">
               <span className="min-w-0 break-words">{v}</span>
               {editing && (
-                <button type="button" onClick={() => onChange(values.filter(x => x !== v))} className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive" aria-label={`Remove ${v}`}>
+                <button type="button" onClick={() => onChange(values.filter(x => x !== v))} className="-my-0.5 -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive" aria-label={`Remove ${v}`}>
                   <X className="h-3 w-3" />
                 </button>
               )}

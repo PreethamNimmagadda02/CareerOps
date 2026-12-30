@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
+import dynamic from "next/dynamic";
 
 import { ApplicationInsights } from "@/components/application-detail";
 import { ApplicationNotes } from "@/components/application-notes";
@@ -38,22 +39,64 @@ import { PipelineFunnel } from "@/components/pipeline-funnel";
 import { usePipelineStatus } from "@/components/pipeline-provider";
 import { useProgress } from "@/components/progress-provider";
 import { LaunchPad, PipelineActions } from "@/components/launch-pad";
-import { ReportModal } from "@/components/report-modal";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
-import { TailoredResumeModal } from "@/components/tailored-resume-modal";
 import { useToast } from "@/components/ui/toast";
+import { hasMoreMatches } from "@/lib/alerts-view";
+import { isEvaluated, readAllApplications, trackReads } from "@/lib/all-applications";
 import { searchFilter } from "@/lib/app-search";
 import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
 import { nextSteps, type NextStep } from "@/lib/next-steps";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
 import { retryAfterMs, rowPdfLabel, tailorButtonLabel } from "@/lib/tailored-resume";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
-import type { Application, Metrics, OnboardingState, TabCounts } from "@/lib/types";
+import type {
+  Application,
+  ApplicationDetails,
+  Metrics,
+  OnboardingState,
+  TabCounts,
+} from "@/lib/types";
 import type { PipelineCommand } from "@/lib/pipeline";
+import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
 import { cn } from "@/lib/utils";
 import { followUpState } from "../../src/lib/follow-up";
 import { TAILOR_ERRORS } from "../../src/lib/tailor";
+
+/** Stands in for a window whose code didn't arrive, and says so when it is asked for. */
+function MissingWindow(props: {
+  reportNumber?: string | null;
+  applicationId?: string | null;
+  onClose: (changed: boolean) => void;
+}) {
+  const { onClose } = props;
+  const toast = useToast();
+  const asked = Boolean(props.reportNumber ?? props.applicationId);
+  React.useEffect(() => {
+    if (!asked) return;
+    toast.error("Couldn't open that", "Reload the page and try again.");
+    onClose(false);
+  }, [asked, onClose, toast]);
+  return null;
+}
+
+// Both open on a click, so the page doesn't wait for their code: it comes once the page is up.
+const ReportModal = dynamic<{ reportNumber: string | null; title?: string; onClose: () => void }>(
+  () => import("@/components/report-modal").then((m) => m.ReportModal, () => MissingWindow),
+  { ssr: false },
+);
+const TailoredResumeModal = dynamic<{
+  applicationId: string | null;
+  title?: string;
+  onClose: (changed: boolean) => void;
+}>(
+  () =>
+    import("@/components/tailored-resume-modal").then(
+      (m) => m.TailoredResumeModal,
+      () => MissingWindow,
+    ),
+  { ssr: false },
+);
 
 type SortMode = "score" | "date" | "company" | "status";
 
@@ -75,6 +118,34 @@ function summaryLine(toApply: number | null, followUps: number): string {
   if (followUps > 0) parts.push(`${followUps} ${followUps === 1 ? "follow-up is" : "follow-ups are"} due`);
   if (parts.length === 0) return "Nothing is waiting on you. Your pipeline is up to date.";
   return `${parts.join(", and ")}.`;
+}
+
+/** How many jobs the table draws at first, and how many more each "Show more" adds. */
+const ROWS_AT_ONCE = 100;
+
+/** How long the pointer rests on a row before its details are read, ready for a click. */
+const PEEK_MS = 80;
+
+/** What a job without a score has to show: nothing was found out about it yet. */
+const NO_DETAILS: ApplicationDetails = {
+  archetype: null,
+  tldr: null,
+  remote: null,
+  comp: null,
+  recommendationNote: null,
+  dimensions: [],
+  gaps: [],
+};
+
+/** One page of the user's jobs. */
+async function readApplicationsPage(cursor: string | null) {
+  const res = await fetch(
+    cursor ? `/api/applications?cursor=${encodeURIComponent(cursor)}` : "/api/applications",
+    { cache: "no-store" },
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to load");
+  return data as { applications: Application[]; nextCursor: string | null };
 }
 
 /** How stale the loaded data must be before a window refocus refetches it. */
@@ -116,14 +187,14 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
   const { run, running, percent, progressLabel } = usePipelineStatus();
-  const { count: alertCount, refresh: refreshAlerts } = useAlerts();
+  const { count, counted, refresh: refreshAlerts } = useAlerts();
+  const alertCount = counted ? count : null;
   const { refresh: refreshProgress } = useProgress();
   const toast = useToast();
   const senderName = useSession().data?.user?.name ?? null;
 
   const [apps, setApps] = React.useState<Application[]>([]);
-  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = React.useState(false);
+  const { details, read: readDetails, forget: forgetDetails } = useApplicationDetails();
   const [metrics, setMetrics] = React.useState<Metrics | null>(null);
   const [tabCounts, setTabCounts] = React.useState<TabCounts | null>(null);
   const [onboarding, setOnboarding] = React.useState<OnboardingState | null>(null);
@@ -135,6 +206,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   const [hideStale, setHideStale] = React.useState(false);
   const [hideBlocked, setHideBlocked] = React.useState(false);
   const [search, setSearch] = React.useState("");
+  const [rowsShown, setRowsShown] = React.useState(ROWS_AT_ONCE);
   const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
   const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
@@ -149,6 +221,16 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   const [flashNum, setFlashNum] = React.useState<string | null>(null);
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
   const lastLoadedAtRef = React.useRef(0);
+  const [reads] = React.useState(trackReads);
+
+  /** Shows a change that was saved, also when a load that began before it is still running. */
+  const changeRow = React.useCallback(
+    (num: string, change: Partial<Application>) => {
+      reads.changed(num, change);
+      setApps((prev) => prev.map((a) => (a.num === num ? { ...a, ...change } : a)));
+    },
+    [reads],
+  );
 
   // Metrics + tab counts are aggregated server-side (SQL), so they stay correct
   // and cheap regardless of how many application rows are actually loaded below.
@@ -165,50 +247,39 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   }, []);
 
   const load = React.useCallback(async ({ background = false } = {}) => {
+    const isNewest = reads.start();
     // A background refresh keeps the current table on screen and leaves the
     // Refresh button alone — only a cold load is allowed to show placeholders.
     if (!background) setLoading(true);
     setError(null);
     try {
-      const [appsRes, onbRes] = await Promise.all([
-        // First page only — subsequent pages load on demand via "Load more".
-        fetch("/api/applications", { cache: "no-store" }),
-        fetch("/api/onboarding", { cache: "no-store" }),
+      const showOnboarding = async () => {
+        const res = await fetch("/api/onboarding", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (isNewest()) setOnboarding(data.onboarding as OnboardingState);
+      };
+      const [allApps] = await Promise.all([
+        readAllApplications(readApplicationsPage, (soFar) => {
+          if (!isNewest()) return false;
+          forgetDetails();
+          // The first page of a refresh must not shorten a list that is all here.
+          setApps((prev) => (soFar.length >= prev.length ? reads.withChanges(soFar) : prev));
+          return true;
+        }),
+        showOnboarding(),
         refreshMetrics(),
       ]);
-      const appsData = await appsRes.json();
-      if (!appsRes.ok) throw new Error(appsData.error || "Failed to load");
-      setApps(appsData.applications as Application[]);
-      setNextCursor((appsData.nextCursor as string | null) ?? null);
-      if (onbRes.ok) {
-        const onbData = await onbRes.json();
-        setOnboarding(onbData.onboarding as OnboardingState);
-      }
+      if (!isNewest()) return;
+      setApps(reads.withChanges(allApps));
       lastLoadedAtRef.current = Date.now();
     } catch (err) {
-      setError((err as Error).message);
+      if (isNewest()) setError((err as Error).message);
     } finally {
-      if (!background) setLoading(false);
+      // Also after a background load: the one it overtook may have shown the placeholders.
+      if (isNewest()) setLoading(false);
     }
-  }, [refreshMetrics]);
-
-  const loadMore = React.useCallback(async () => {
-    if (!nextCursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const res = await fetch(`/api/applications?cursor=${encodeURIComponent(nextCursor)}`, {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load more");
-      setApps((prev) => [...prev, ...(data.applications as Application[])]);
-      setNextCursor((data.nextCursor as string | null) ?? null);
-    } catch (err) {
-      toast.error("Couldn't load more", (err as Error).message);
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [nextCursor, loadingMore, toast]);
+  }, [reads, refreshMetrics, forgetDetails]);
 
   React.useEffect(() => {
     void load();
@@ -239,7 +310,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
   React.useEffect(() => {
     const prev = prevAlertCountRef.current;
     prevAlertCountRef.current = alertCount;
-    if (alertCount > prev && !running) void load({ background: true });
+    if (hasMoreMatches(prev, alertCount) && !running) void load({ background: true });
   }, [alertCount, running, load]);
 
   const launchRun = React.useCallback(
@@ -293,6 +364,40 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
     return { rows, hiddenStale: hidden, hiddenBlocked: blockedHidden };
   }, [apps, tab, sort, grouped, search, hideStale, hideBlocked]);
 
+  // A new way of looking at the list starts at its top again.
+  React.useEffect(() => {
+    setRowsShown(ROWS_AT_ONCE);
+  }, [tab, sort, grouped, search, hideStale, hideBlocked]);
+
+  // The opened row is always drawn, however far down "Next up" found it.
+  const drawn = Math.max(
+    rowsShown,
+    expandedNum === null ? 0 : filtered.findIndex((a) => a.num === expandedNum) + 1,
+  );
+
+  // Closing that row leaves it, and what is above it, where it is.
+  React.useEffect(() => {
+    setRowsShown((shown) => Math.max(shown, drawn));
+  }, [drawn]);
+
+  // An opened job shows its details: read them, and again once the list was refreshed.
+  const expandedApp = expandedNum === null ? undefined : apps.find((a) => a.num === expandedNum);
+  React.useEffect(() => {
+    if (expandedApp && isEvaluated(expandedApp)) void readDetails(expandedApp.num);
+  }, [expandedApp, readDetails]);
+
+  // Resting on a row reads its details early, so they are usually there when it opens.
+  const peekTimerRef = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => () => window.clearTimeout(peekTimerRef.current), []);
+  const peek = React.useCallback(
+    (app: Application | null) => {
+      window.clearTimeout(peekTimerRef.current);
+      if (!app || !isEvaluated(app)) return;
+      peekTimerRef.current = window.setTimeout(() => void readDetails(app.num), PEEK_MS);
+    },
+    [readDetails],
+  );
+
   const changeStatus = React.useCallback(
     async (app: Application, newStatus: string) => {
       setSavingNum(app.num);
@@ -309,13 +414,11 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to update");
         const appliedAt = (data.appliedAt as string | null | undefined) ?? null;
-        setApps((prev) =>
-          prev.map((a) =>
-            a.num === app.num
-              ? { ...a, status: newStatus, normStatus: normalizeStatus(newStatus), appliedAt }
-              : a,
-          ),
-        );
+        changeRow(app.num, {
+          status: newStatus,
+          normStatus: normalizeStatus(newStatus),
+          appliedAt,
+        });
         toast.success(
           "Status updated",
           `${app.company} → ${statusLabel(normalizeStatus(newStatus))}`,
@@ -334,7 +437,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         setSavingNum(null);
       }
     },
-    [toast, refreshMetrics, refreshAlerts, refreshProgress],
+    [changeRow, toast, refreshMetrics, refreshAlerts, refreshProgress],
   );
 
   // "I followed up" / "Not now" on a follow-up nudge. The server stamps the
@@ -354,13 +457,13 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         if (!res.ok) throw new Error(data.error || "Failed to save");
         const lastFollowUpAt = data.lastFollowUpAt as string | undefined;
         if (!lastFollowUpAt) throw new Error("Failed to save");
-        setApps((prev) => prev.map((a) => (a.num === app.num ? { ...a, lastFollowUpAt } : a)));
+        changeRow(app.num, { lastFollowUpAt });
         if (action === "done") void refreshProgress();
       } catch (err) {
         toast.error("Couldn't save that", (err as Error).message);
       }
     },
-    [toast, refreshProgress],
+    [changeRow, toast, refreshProgress],
   );
 
   // Records that a referral request was copied. The copy already happened, so
@@ -392,13 +495,13 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || "Failed to save");
-        setApps((prev) => prev.map((a) => (a.num === num ? { ...a, notes } : a)));
+        changeRow(num, { notes });
       } catch (err) {
         toast.error("Couldn't save notes", (err as Error).message);
         throw err;
       }
     },
-    [toast],
+    [changeRow, toast],
   );
 
   // A hand-added job starts unscored: reload, then score it right away unless
@@ -426,7 +529,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || "Failed to save");
-        setApps((prev) => prev.map((a) => (a.num === num ? { ...a, jdError: null } : a)));
+        changeRow(num, { jdError: null });
         if (running) {
           toast.success("Description saved", "It'll be scored on your next fit check.");
         } else {
@@ -438,7 +541,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         throw err;
       }
     },
-    [running, toast, launchRun],
+    [changeRow, running, toast, launchRun],
   );
 
   const openReportFor = React.useCallback(
@@ -466,7 +569,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           const tailorStatus = typeof data.status === "string" ? data.status : "drafting";
-          setApps((prev) => prev.map((a) => (a.num === app.num ? { ...a, tailorStatus } : a)));
+          changeRow(app.num, { tailorStatus });
         } else if (res.status === 409) {
           // Already being made (say, from another tab): the review shows how it's going, and
           // the reload gives the row its real status.
@@ -496,7 +599,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
         setTailoringNum(null);
       }
     },
-    [toast, load],
+    [changeRow, toast, load],
   );
 
   const closeTailor = React.useCallback(
@@ -521,7 +624,7 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
     setSort((s) => order[(order.indexOf(s) + 1) % order.length]);
   };
 
-  // "Next up" and the line under the greeting, from the jobs loaded so far.
+  // "Next up" and the line under the greeting, from all the jobs.
   const { steps, followUpsDue } = React.useMemo(() => {
     const now = new Date();
     return {
@@ -638,7 +741,12 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
             </Button>
           </div>
 
-          {metrics && <PipelineFunnel metrics={metrics} />}
+          {/* Their place is kept, so the table below doesn't move when the figures arrive. */}
+          {metrics ? (
+            <PipelineFunnel metrics={metrics} />
+          ) : (
+            loading && <Skeleton className="h-[6.5rem] sm:h-11" />
+          )}
 
           {/* Controls */}
           <div className="space-y-3 pt-1">
@@ -720,7 +828,10 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
               </thead>
               <tbody>
                 <Rows
-                  apps={filtered}
+                  apps={filtered.length > drawn ? filtered.slice(0, drawn) : filtered}
+                  details={details}
+                  onRetryDetails={readDetails}
+                  onPeek={peek}
                   grouped={grouped}
                   savingNum={savingNum}
                   expandedNum={expandedNum}
@@ -756,14 +867,11 @@ function DashboardInner({ firstName }: { firstName: string | null }) {
 
           {staleNote && <p className="text-xs text-muted-foreground">{staleNote}</p>}
 
-          {/* Pagination — the list is fetched a page at a time so a large
-              account never loads its whole history at once. Search/sort above
-              operate on the rows loaded so far. */}
-          {nextCursor && !search.trim() && (
+          {/* Every job is here; only the drawing of a long list is split up. */}
+          {filtered.length > drawn && (
             <div className="flex justify-center">
-              <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
-                {loadingMore && <Spinner className="h-4 w-4" decorative />}
-                Load more
+              <Button variant="outline" size="sm" onClick={() => setRowsShown(drawn + ROWS_AT_ONCE)}>
+                Show more ({filtered.length - drawn} left)
               </Button>
             </div>
           )}
@@ -889,6 +997,11 @@ function EmptyRoles({
 }
 
 interface RowHandlers {
+  /** What was found out about the jobs looked at so far. */
+  details: ReadonlyMap<string, DetailsState>;
+  onRetryDetails: (num: string) => void;
+  /** The pointer or the keyboard is on this job's row, or on none any more. */
+  onPeek: (app: Application | null) => void;
   savingNum: string | null;
   expandedNum: string | null;
   onToggleExpanded: (num: string) => void;
@@ -972,6 +1085,7 @@ const AppRow = React.memo(function AppRow({
   saving,
   expanded,
   flash,
+  onPeek,
   onToggleExpanded,
   onChangeStatus,
   onOpenReport,
@@ -980,6 +1094,7 @@ const AppRow = React.memo(function AppRow({
   saving: boolean;
   expanded: boolean;
   flash: boolean;
+  onPeek: RowHandlers["onPeek"];
   onToggleExpanded: RowHandlers["onToggleExpanded"];
   onChangeStatus: RowHandlers["onChangeStatus"];
   onOpenReport: RowHandlers["onOpenReport"];
@@ -996,6 +1111,8 @@ const AppRow = React.memo(function AppRow({
         flash && "bg-primary/10 duration-700",
       )}
       onClick={() => onToggleExpanded(app.num)}
+      onPointerEnter={() => onPeek(app)}
+      onPointerLeave={() => onPeek(null)}
     >
       <td className="py-2.5 pl-3 sm:pl-4">
         <button
@@ -1006,6 +1123,8 @@ const AppRow = React.memo(function AppRow({
             e.stopPropagation();
             onToggleExpanded(app.num);
           }}
+          onFocus={() => onPeek(app)}
+          onBlur={() => onPeek(null)}
           className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
         >
           <ChevronRight
@@ -1096,6 +1215,9 @@ const AppRow = React.memo(function AppRow({
 
 function Rows({
   apps,
+  details,
+  onRetryDetails,
+  onPeek,
   grouped,
   savingNum,
   expandedNum,
@@ -1146,6 +1268,7 @@ function Rows({
         saving={savingNum === app.num}
         expanded={expanded}
         flash={flashNum === app.num}
+        onPeek={onPeek}
         onToggleExpanded={onToggleExpanded}
         onChangeStatus={onChangeStatus}
         onOpenReport={onOpenReport}
@@ -1153,6 +1276,7 @@ function Rows({
     );
 
     if (expanded) {
+      const found = isEvaluated(app) ? (details.get(app.num) ?? "loading") : NO_DETAILS;
       rows.push(
         <tr key={`${app.num}-detail`} className="bg-accent/20">
           <td colSpan={COLUMNS} className="p-0">
@@ -1161,7 +1285,11 @@ function Rows({
                 <div className="px-4 pb-6 pt-2 sm:pl-[3.75rem] sm:pr-6">
                   {/* What needs an answer comes first: a follow-up due, a posting taken down. */}
                   <TrackerActions app={app} onChangeStatus={onChangeStatus} onFollowUp={onFollowUp} />
-                  <ApplicationInsights app={app} />
+                  <ApplicationInsights
+                    app={app}
+                    details={found}
+                    onRetry={() => onRetryDetails(app.num)}
+                  />
                   <OtherPlaces places={app.otherPlaces} />
                   <div className="mt-5 flex flex-wrap items-center gap-2">
                     {app.score !== null && (
@@ -1187,6 +1315,7 @@ function Rows({
                     <ReferralDraft
                       key={`referral-${app.num}`}
                       app={app}
+                      dimensions={typeof found === "object" ? found.dimensions : undefined}
                       senderName={senderName}
                       onCopied={onReferralCopied}
                     />

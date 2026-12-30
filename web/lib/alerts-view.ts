@@ -74,3 +74,11 @@ export function alertsFromPoll(status: number, body: unknown): AlertsResponse | 
   if (typeof count !== "number" || !Array.isArray(items)) return null;
   return { count, items };
 }
+
+/**
+ * Whether there are more new matches than at the last look, so the list has jobs to load. Counts
+ * are null until the server has answered: the first answer is no news, as the list was read then.
+ */
+export function hasMoreMatches(before: number | null, now: number | null): boolean {
+  return before !== null && now !== null && now > before;
+}

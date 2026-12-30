@@ -50,7 +50,13 @@ const TRADE_MARKS = /[™℠®©]/g;
 /** Scripts that put no spaces between words, so a word needs no boundary there. */
 const UNSPACED_SCRIPT = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u;
 
+const NOT_ASCII = /[\u0080-\uFFFF]/;
+
 function fold(text: string, lowerCase: boolean): string {
+  // Nearly every text is plain ASCII, where most of the steps below have nothing to change.
+  if (!NOT_ASCII.test(text)) {
+    return (lowerCase ? text.toLowerCase() : text).replaceAll("`", "'").replace(/\s+/g, " ").trim();
+  }
   const plain = text
     .replace(TRADE_MARKS, " ")
     .normalize("NFKD")

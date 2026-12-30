@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { buildReferralDraft, canCopyReferral, referralHints } from "@/lib/referral-draft";
 import { canAskForReferral } from "@/lib/tracker-rules";
-import type { Application } from "@/lib/types";
+import type { Application, ScoreDimensionView } from "@/lib/types";
 
 /**
  * A referral request the candidate edits and copies to send themselves; nothing
@@ -17,10 +17,13 @@ import type { Application } from "@/lib/types";
  */
 export function ReferralDraft({
   app,
+  dimensions,
   senderName,
   onCopied,
 }: {
   app: Application;
+  /** The job's score factors, for hints on what to mention; missing while they are read. */
+  dimensions: ScoreDimensionView[] | undefined;
   senderName: string | null;
   /** Called once the text is on the clipboard, so the copy can be recorded. */
   onCopied: (num: string) => void;
@@ -32,7 +35,7 @@ export function ReferralDraft({
 
   if (!canAskForReferral(app)) return null;
 
-  const hints = referralHints(app.dimensions);
+  const hints = referralHints(dimensions);
   const draft = text ?? "";
   const copyable = canCopyReferral(draft);
 

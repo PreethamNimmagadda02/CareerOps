@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { compressedJson } from "@/lib/json-response";
 import { readReportByNumber } from "@/lib/reports";
 import { requireUserId } from "@/lib/session";
 import { findAppIdByReportNumber } from "@/lib/tracker";
@@ -8,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ num: string }> },
 ) {
   const userId = await requireUserId();
@@ -29,7 +30,7 @@ export async function GET(
     if (!report) {
       return NextResponse.json({ error: `Report ${num} not found` }, { status: 404 });
     }
-    return NextResponse.json({ report });
+    return await compressedJson(request, { report });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

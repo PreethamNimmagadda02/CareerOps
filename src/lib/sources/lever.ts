@@ -16,6 +16,19 @@ import type { JobSource } from "./types.js";
 /** Keys of boards on Lever's EU host start with this: "eu:acme". */
 const EU_PREFIX = "eu:";
 
+const BOARD_API = /^https:\/\/api(\.eu)?\.lever\.co\/v0\/postings\/([^/?#]+)\?mode=json$/;
+const JOB_LINK = /^https:\/\/jobs(\.eu)?\.lever\.co\/([^/?#]+)\/[0-9a-f-]{36}$/i;
+
+/**
+ * Whether `jobUrl` is the page of a job on the Lever board `source`. That page answers 404 once the
+ * job is closed. (Lever's API doesn't tell: it can have a job whose page is gone.)
+ */
+export function isLeverJobPage(source: string, jobUrl: string): boolean {
+  const board = BOARD_API.exec(source);
+  const link = JOB_LINK.exec(jobUrl);
+  return board !== null && link !== null && link[1] === board[1] && link[2] === board[2];
+}
+
 /**
  * A posting's text. Lever sends it in parts, shown here in its page's order: the introduction, the
  * lists (what the job asks for is there), the pay, and the closing notes.

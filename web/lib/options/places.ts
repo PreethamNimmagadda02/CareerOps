@@ -65,6 +65,8 @@ const REGIONS: ReadonlyArray<[name: string, also?: string]> = [
   ["Oceania"],
 ];
 
+const REGION_KEYS = new Set(REGIONS.map(([name]) => searchKey(name)));
+
 /** States that share their name with a bigger city, so the plain name finds the city's jobs. */
 const NAMED_AFTER_CITY = new Set(["New York", "Washington"]);
 
@@ -91,7 +93,7 @@ function isTakenForAnother(name: string, country: string): boolean {
   return (
     key.length < 3 ||
     (named !== null && named !== country) ||
-    REGIONS.some(([region]) => searchKey(region) === key) ||
+    REGION_KEYS.has(key) ||
     (areaCountries.has(key) && !areaCountries.get(key)?.includes(country))
   );
 }
@@ -214,17 +216,21 @@ function cities(): Place[] {
   return [...listed, ...missing.filter((city) => city.label !== countryName(city.country ?? ""))];
 }
 
-let places: readonly Place[] | undefined;
+/**
+ * Where the built places are kept. Not in this module: Next gives web/instrumentation.ts, which
+ * builds them when the server starts, a copy of it that isn't the routes' copy.
+ */
+const kept = globalThis as { careerOpsPlaces?: readonly Place[] };
 
-/** Every place, biggest first; built on the first search. */
+/** Every place, biggest first; built once per server. */
 export function allPlaces(): readonly Place[] {
-  places ??= [
+  kept.careerOpsPlaces ??= [
     ...countries().sort((a, b) => a.value.localeCompare(b.value, "en")),
     ...regions(),
     ...states(),
     ...cities(),
   ].sort((a, b) => b.weight - a.weight);
-  return places;
+  return kept.careerOpsPlaces;
 }
 
 /** How well one name fits what was typed: 12 is the whole name, 0 not at all. */

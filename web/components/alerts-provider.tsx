@@ -14,6 +14,8 @@ import type { AlertItemView, AlertsResponse } from "@/lib/types";
 interface AlertsContextValue {
   /** Every new match, not just the ones in `items`. */
   count: number;
+  /** False until the server has said how many there are; `count` is 0 till then. */
+  counted: boolean;
   /** The newest new matches, for the "New for you" strip. */
   items: AlertItemView[];
   /** True while "Mark all as seen" is saving. */
@@ -26,7 +28,7 @@ interface AlertsContextValue {
 
 const AlertsContext = React.createContext<AlertsContextValue | null>(null);
 
-/** Module-level so the initial state and a cleared state share one value. */
+/** Module-level so the time before the first answer and a cleared state share one value. */
 const NO_ALERTS: AlertsResponse = { count: 0, items: [] };
 
 export function useAlerts(): AlertsContextValue {
@@ -46,7 +48,9 @@ export function useAlerts(): AlertsContextValue {
  */
 export function AlertsProvider({ children }: { children: React.ReactNode }) {
   const toast = useToast();
-  const [alerts, setAlerts] = React.useState<AlertsResponse>(NO_ALERTS);
+  const [answer, setAlerts] = React.useState<AlertsResponse | null>(null);
+  const alerts = answer ?? NO_ALERTS;
+  const counted = answer !== null;
   const [marking, setMarking] = React.useState(false);
   // Read out by the status region below. Clearing the strip removes the focused
   // button with it, so this is the only confirmation a screen reader gets.
@@ -121,8 +125,8 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const value = React.useMemo<AlertsContextValue>(
-    () => ({ count: alerts.count, items: alerts.items, marking, refresh, markAllSeen }),
-    [alerts, marking, refresh, markAllSeen],
+    () => ({ count: alerts.count, items: alerts.items, counted, marking, refresh, markAllSeen }),
+    [alerts, counted, marking, refresh, markAllSeen],
   );
 
   return (
