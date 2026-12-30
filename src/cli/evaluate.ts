@@ -27,6 +27,7 @@ import "dotenv/config";
 import { numberOr, SWITCH, TEXT } from "../lib/args.js";
 import { evaluatePending, resolveEvaluateProvider, SCORES_AT_ONCE } from "../lib/evaluate-run.js";
 import { closeDb } from "../lib/db.js";
+import { queueReports } from "../lib/jobs.js";
 import { log } from "../lib/logger.js";
 import { resolveOwnerUserId } from "../lib/owner.js";
 
@@ -81,6 +82,13 @@ async function main(): Promise<void> {
     model: modelArg,
   });
   if (result.status === "not_ready" || result.status === "row_not_found") process.exit(1);
+
+  // The scores are in, so the run is over for the user. Their best jobs get a report next.
+  if (!dryRun && onlyRow === null) {
+    await queueReports(userId).catch((err: unknown) =>
+      log.warn(`⚠️  Couldn't queue the reports: ${(err as Error).message}`),
+    );
+  }
 }
 
 main()

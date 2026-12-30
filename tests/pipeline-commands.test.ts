@@ -37,7 +37,7 @@ describe("who may run which command", () => {
   });
 
   it("keeps the user commands out of the background set", () => {
-    expect(BACKGROUND_COMMANDS).toEqual(["refresh"]);
+    expect(BACKGROUND_COMMANDS).toEqual(["refresh", "reports"]);
     for (const c of USER_COMMANDS) {
       expect(isUserCommand(c), c).toBe(true);
       expect(isBackgroundCommand(c), c).toBe(false);
@@ -60,6 +60,9 @@ describe("per-job commands", () => {
     expect(isUserCommand("tailor")).toBe(false);
     expect(isUserCommand("render-cv")).toBe(false);
     expect(isUserCommand("refresh")).toBe(false);
+    expect(isTargetedCommand("report")).toBe(true);
+    expect(isBackgroundCommand("reports")).toBe(true);
+    expect(isUserCommand("report") || isUserCommand("reports")).toBe(false);
   });
 
   it("passes the target only to per-job commands", () => {
@@ -85,7 +88,11 @@ describe("per-job commands", () => {
     expect(targetProblem({ command: "render-cv", target: "nope" })).toBe(
       "render-cv needs the id of the job it acts on.",
     );
+    expect(targetProblem({ command: "report", target: null })).toBe(
+      "report needs the id of the job it acts on.",
+    );
     expect(targetProblem({ command: "scan:fallback", target: null })).toBeNull();
+    expect(targetProblem({ command: "reports", target: null })).toBeNull();
   });
 
   it("registers tailor and render-cv with the worker", () => {

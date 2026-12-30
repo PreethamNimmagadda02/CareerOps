@@ -18,6 +18,8 @@
     "evaluate:all": "tsx src/cli/evaluate.ts --limit 99999",
     "evaluate:dry": "tsx src/cli/evaluate.ts --limit 5 --dry-run",
     "refresh": "tsx src/cli/refresh.ts",
+    "report": "tsx src/cli/report.ts",
+    "reports": "tsx src/cli/reports.ts",
     "tailor": "tsx src/cli/tailor.ts",
     "render-cv": "tsx src/cli/render-cv.ts",
     "portals": "tsx src/cli/portals.ts",

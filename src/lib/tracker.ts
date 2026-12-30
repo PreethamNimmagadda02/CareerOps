@@ -12,7 +12,7 @@ import type { CV } from "./cv-store.js";
 import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
-import { uploadReport } from "./minio.js";
+import { reportObjectUrl, uploadReport } from "./minio.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { personFrom, rescoreJobs } from "./rescore.js";
 
@@ -180,6 +180,23 @@ export async function saveScore(id: string, userId: string, scored: ScoredJob): 
       reportUrl: null,
       updatedAt: new Date(),
     },
+  });
+  return count > 0;
+}
+
+/**
+ * Link a stored report to its job, and drop the text that was kept to write it. False when the job
+ * was scored again since `evaluatedAt`, has a report by now, or is gone: this one isn't about it.
+ */
+export async function saveReport(
+  id: string,
+  userId: string,
+  reportName: string,
+  evaluatedAt: Date | null,
+): Promise<boolean> {
+  const { count } = await db.application.updateMany({
+    where: { id, userId, reportName: "", evaluatedAt },
+    data: { reportName, reportUrl: reportObjectUrl(userId, reportName), scoredText: null },
   });
   return count > 0;
 }

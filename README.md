@@ -36,19 +36,21 @@ cp .env.example .env
 
 All commands run via `npm run <script>` (powered by [`tsx`](https://github.com/privatenumber/tsx), no build step needed):
 
-| Command | Description |
-|---|---|
-| `npm run portals -- list\|add\|update\|delete\|import` | Manage scan targets in Postgres (the single source of truth). `import <file> [--dry-run]` adds the companies of a JSON list that aren't there yet and never changes an existing row. |
-| `npm run scan:portals` | Read every enabled job board once, for all users, and save the postings to Postgres. Boards without an API open in Chromium. Docker Compose runs it every six hours. |
-| `npm run scan` | Match the saved postings to one user's job preferences and add the shortlist to their applications. |
-| `npm run scan:fallback` | The same, but first opens each new match in a browser to drop closed jobs. |
-| `npm run evaluate` | Evaluate up to 5 pending `N/A` jobs via the LLM. |
-| `npm run evaluate:all` | Evaluate every pending job, the best fits first. |
-| `npm run evaluate:dry` | Fetch JDs only — skip the AI call and leave applications unchanged. Descriptions it fetches are kept for later runs. |
-| `npm run refresh` | Background refresh for one user: match the shared postings, then score the unscored jobs that fit best, up to 20 a day. The worker runs it after each shared scan. |
-| `npm run scan:portals -- --no-refresh` | Run the shared portal scan without queueing a background refresh for each active user. |
-| `npm run tailor -- --application <id>` | Tailor the résumé for one job: the AI picks and rewords lines from the CV, and every line is checked against the CV before it's saved as a draft to review. The worker runs it when the user presses "Tailor my résumé". |
-| `npm run render-cv -- --application <id>` | Make the PDF of an approved tailored résumé and store it for download from the job's row. The worker runs it when the user presses "Approve and make PDF". |
+| Command                                                | Description                                                                                                                                                                                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run portals -- list\|add\|update\|delete\|import` | Manage scan targets in Postgres (the single source of truth). `import <file> [--dry-run]` adds the companies of a JSON list that aren't there yet and never changes an existing row.                                     |
+| `npm run scan:portals`                                 | Read every enabled job board once, for all users, and save the postings to Postgres. Boards without an API open in Chromium. Docker Compose runs it every six hours.                                                     |
+| `npm run scan`                                         | Match the saved postings to one user's job preferences and add the shortlist to their applications.                                                                                                                      |
+| `npm run scan:fallback`                                | The same, but first opens each new match in a browser to drop closed jobs.                                                                                                                                               |
+| `npm run evaluate`                                     | Score up to 5 pending `N/A` jobs via the LLM, then queue the reports of the best ones for the worker.                                                                                                                    |
+| `npm run evaluate:all`                                 | Score every pending job, the best fits first, up to 40 at once.                                                                                                                                                          |
+| `npm run reports`                                      | Write the reports of the best scored jobs that have none yet, at most 50. The worker runs it after a scoring run.                                                                                                        |
+| `npm run report -- --application <id>`                 | Write the report of one scored job. The worker runs it when the user opens a report that isn't written yet.                                                                                                              |
+| `npm run evaluate:dry`                                 | Fetch JDs only — skip the AI call and leave applications unchanged. Descriptions it fetches are kept for later runs.                                                                                                     |
+| `npm run refresh`                                      | Background refresh for one user: match the shared postings, then score the unscored jobs that fit best, up to 20 a day. The worker runs it after each shared scan.                                                       |
+| `npm run scan:portals -- --no-refresh`                 | Run the shared portal scan without queueing a background refresh for each active user.                                                                                                                                   |
+| `npm run tailor -- --application <id>`                 | Tailor the résumé for one job: the AI picks and rewords lines from the CV, and every line is checked against the CV before it's saved as a draft to review. The worker runs it when the user presses "Tailor my résumé". |
+| `npm run render-cv -- --application <id>`              | Make the PDF of an approved tailored résumé and store it for download from the job's row. The worker runs it when the user presses "Approve and make PDF".                                                               |
 
 ### Typical flow
 
@@ -57,7 +59,8 @@ docker compose up -d      # start the databases, storage, web app, scanner and w
 npm run portals -- import scripts/portals.json # add the shared company list; existing rows are left alone
 npm run scan:portals      # read the job boards → postings in Postgres
 npm run scan:fallback     # match them to your job preferences → shortlist
-npm run evaluate:all      # score pending roles → reports to MinIO, rows to Postgres
+npm run evaluate:all      # score pending roles → rows in Postgres
+npm run reports           # write the best ones' reports → MinIO
 # then browse the pipeline at http://localhost:3000
 ```
 
@@ -65,10 +68,10 @@ npm run evaluate:all      # score pending roles → reports to MinIO, rows to Po
 
 `evaluate` takes a provider by name (`--provider`):
 
-| Provider | Base URL | Default model | Auth env var |
-|---|---|---|---|
-| `nvidia` (default) | `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `NVIDIA_API_KEY` |
-| `zen` | `https://opencode.ai/zen/v1` | `deepseek-v4-flash-free` | `OPENCODE_API_KEY` |
+| Provider           | Base URL                              | Default model                            | Auth env var       |
+| ------------------ | ------------------------------------- | ---------------------------------------- | ------------------ |
+| `nvidia` (default) | `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `NVIDIA_API_KEY`   |
+| `zen`              | `https://opencode.ai/zen/v1`          | `deepseek-v4-flash-free`                 | `OPENCODE_API_KEY` |
 
 Override at runtime:
 
@@ -136,14 +139,14 @@ Features:
 
 ### REST API
 
-| Method | Route | Description |
-|---|---|---|
-| `GET` | `/api/applications` | All applications, enriched from report headers. |
-| `PATCH` | `/api/applications` | Update a row's status (`{ num, reportNumber, newStatus }`). |
-| `GET` | `/api/metrics` | Aggregate pipeline metrics. |
-| `GET` | `/api/reports/:num` | Full report markdown + header for a report number. |
-| `POST` | `/api/pipeline/:command` | Queue a `scan:fallback` or `evaluate:all` run for the worker; answers 202 with a job id. |
-| `GET` | `/api/pipeline/jobs/:id` | A run's status and log. |
+| Method  | Route                    | Description                                                                              |
+| ------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+| `GET`   | `/api/applications`      | All applications, enriched from report headers.                                          |
+| `PATCH` | `/api/applications`      | Update a row's status (`{ num, reportNumber, newStatus }`).                              |
+| `GET`   | `/api/metrics`           | Aggregate pipeline metrics.                                                              |
+| `GET`   | `/api/reports/:num`      | Full report markdown + header for a report number.                                       |
+| `POST`  | `/api/pipeline/:command` | Queue a `scan:fallback` or `evaluate:all` run for the worker; answers 202 with a job id. |
+| `GET`   | `/api/pipeline/jobs/:id` | A run's status and log.                                                                  |
 
 The pipeline route only queues a job. The worker (`npm run worker`, or the `worker` service in Docker Compose)
 runs it, so start one beside the web app. The full route list is in

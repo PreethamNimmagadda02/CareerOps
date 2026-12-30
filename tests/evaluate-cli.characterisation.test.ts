@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   launch: vi.fn(),
   browserClose: vi.fn(),
   resolveOwnerUserId: vi.fn(),
+  queueReports: vi.fn(),
   getProfile: vi.fn(),
   getCV: vi.fn(),
   validateCandidateReadiness: vi.fn(),
@@ -35,6 +36,7 @@ const m = vi.hoisted(() => ({
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
 vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
+vi.mock("../src/lib/jobs.js", () => ({ queueReports: m.queueReports }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
 vi.mock("../src/lib/profile-validation.js", () => ({
@@ -157,6 +159,7 @@ beforeEach(() => {
   vi.stubEnv("CAREER_OPS_MODEL", undefined);
   vi.stubEnv("MINIO_BUCKET", "test-bucket"); // printed in the summary: never the shell's
   m.resolveOwnerUserId.mockResolvedValue("u1");
+  m.queueReports.mockResolvedValue(undefined);
   // A visa status and a country, so each job gets a real eligibility status.
   m.getProfile.mockResolvedValue({
     location: { visa_status: "H-1B, needs sponsorship", country: "United States" },
@@ -472,5 +475,39 @@ describe("branches the main fixture doesn't reach", () => {
         },
       }),
     );
+  });
+});
+
+describe("the reports of the best jobs", () => {
+  it("are queued once the scores are in", async () => {
+    await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+    expect(m.queueReports).toHaveBeenCalledTimes(1);
+    expect(m.queueReports).toHaveBeenCalledWith("u1");
+    expect(m.queueReports.mock.invocationCallOrder[0]).toBeGreaterThan(
+      Math.max(...m.saveScore.mock.invocationCallOrder),
+    );
+  });
+
+  it("are queued when nothing is left to score: an earlier run may have been stopped", async () => {
+    m.getApplications.mockResolvedValue([DONE]);
+    await runCli(load, ["--limit", "5"], m.closeDb);
+    expect(m.queueReports).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["--dry-run"], ["--job", "cached"]])("aren't queued with %s", async (...flags) => {
+    await runCli(load, ["--limit", "5", ...flags], m.closeDb);
+    expect(m.queueReports).not.toHaveBeenCalled();
+  });
+
+  it("aren't queued for a profile that isn't ready", async () => {
+    m.validateCandidateReadiness.mockReturnValue({ ok: false, missing: ["CV"] });
+    await runCli(load, ["--limit", "5"], m.closeDb);
+    expect(m.queueReports).not.toHaveBeenCalled();
+  });
+
+  it("don't fail the run when they can't be queued: the scores are saved", async () => {
+    m.queueReports.mockRejectedValue(new Error("connection reset"));
+    const run = await runCli(load, ["--limit", "5"], m.closeDb);
+    expect(run.exitCode).toBe(0);
   });
 });
