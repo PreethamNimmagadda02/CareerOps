@@ -17,15 +17,22 @@ There is no load balancer. API Gateway's HTTP API has no hourly charge and
 provides HTTPS; it caps requests at 30 seconds and 10 MB. Rate limits live in
 the web process's memory, so run a single web task.
 
-**Estimated monthly cost (minimal, Sydney):** ~$45/month
+**Estimated monthly cost (minimal, Sydney):** ~$42/month
 | Service | Size | ~Cost |
 |---|---|---|
-| RDS PostgreSQL | db.t3.micro, 20 GB | ~$23 |
+| RDS PostgreSQL | db.t4g.micro (ARM), 20 GB | ~$21 |
 | ECS Fargate (app) | 0.25 vCPU, 0.5 GB | ~$11 |
 | Public IPv4 address (app task) | 1 | ~$4 |
 | ECS Fargate Spot (worker, scans) | 1 vCPU, 2 GB, on demand | ~$3 |
 | API Gateway, S3, Secrets, ECR | on-demand | ~$2 |
 | CloudWatch Logs | 14-day retention | ~$1 |
+
+Two more savings were looked at on 2026-12-30 and left out:
+
+- **ARM tasks** (20% cheaper). At the app's 0.25 vCPU, ten test tasks of each kind took 125 ms for a
+  dashboard on ARM and 102 ms on x86. At 1 vCPU they are about equal.
+- **Scans on Spot** (about $2 a month). A scan saves its jobs at the end, so one that AWS stops
+  midway brings its new jobs six hours late.
 
 ---
 
