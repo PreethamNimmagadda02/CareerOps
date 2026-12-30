@@ -573,24 +573,34 @@ describe("which rows it scores first", () => {
     expect(m.launch).not.toHaveBeenCalled();
   });
 
-  it("reads the missing descriptions first, keeps them, and sorts by what they say", async () => {
+  it("reads the missing descriptions, keeps them, and puts those jobs in order too", async () => {
     m.getApplications.mockResolvedValue([row("new"), row("java"), row("best"), row("some")]);
     m.fetchJD.mockImplementation(async (_browser: unknown, url: string) =>
       url === urlOf("best") ? STORED.python : about("Java, Scala and Kafka", 10),
     );
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
-    expect(updatedIds()).toEqual(["best", "some", "java", "new"]);
+    const inOrder = (...nums: string[]) => updatedIds().filter((id) => nums.includes(id));
+    expect(inOrder("some", "java")).toEqual(["some", "java"]);
+    // Of the two late ones, too, the better fit is asked first.
+    expect(inOrder("best", "new")).toEqual(["best", "new"]);
     expect(m.setPostingJD.mock.calls.map(([url]) => url)).toEqual([urlOf("new"), urlOf("best")]);
     expect(m.launch).toHaveBeenCalledTimes(1);
     expect(m.browserClose).toHaveBeenCalledTimes(1);
-    expect(lines.filter((l) => l.includes("descriptions read"))).toEqual([
+  });
+
+  it("counts the descriptions only while there is nothing to score", async () => {
+    const counted = () => lines.filter((l) => l.includes("descriptions read"));
+    m.getApplications.mockResolvedValue([row("new"), row("java"), row("best")]);
+    m.fetchJD.mockResolvedValue(STORED.python);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    // The bar shows the jobs scored: a second count beside it would make it jump.
+    expect(counted()).toEqual([]);
+    m.getApplications.mockResolvedValue([row("new"), row("best")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(counted()).toEqual([
       "📊 Progress: 1/2 descriptions read",
       "📊 Progress: 2/2 descriptions read",
     ]);
-    // Scoring starts once every description is in.
-    expect(Math.min(...m.callLLM.mock.invocationCallOrder)).toBeGreaterThan(
-      Math.max(...m.fetchJD.mock.invocationCallOrder),
-    );
   });
 
   it("only reads the descriptions of the rows it will score", async () => {
@@ -602,10 +612,121 @@ describe("which rows it scores first", () => {
   });
 
   it("closes the browser when reading fails", async () => {
-    m.getApplications.mockResolvedValue([row("a"), row("b")]);
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("python")]);
     m.fetchJD.mockRejectedValue(new Error("browser crashed"));
-    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow("crashed");
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toMatchObject({
+      evaluated: 1,
+      errors: 2,
+      unreadable: 0,
+    });
     expect(m.browserClose).toHaveBeenCalledTimes(1);
+    expect(updatedIds()).toEqual(["python"]);
+    expect(lines).toContain("[#a] ❌ Couldn't read the job description: browser crashed");
+    // Nothing is wrong with the page, so the candidate isn't asked to paste its text.
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+  });
+});
+
+describe("scoring while descriptions are read", () => {
+  /** Pages that stay loading until the test lets them through. */
+  function slowPages(text = JD) {
+    let settle!: () => void;
+    const reading = new Promise<void>((resolve) => (settle = resolve));
+    m.fetchJD.mockImplementation(() => reading.then(() => text));
+    return { settle };
+  }
+  const stored = (...nums: string[]) =>
+    m.getPostingJDs.mockImplementation(
+      async (urls: string[]) =>
+        new Map(urls.filter((url) => nums.some((n) => url.endsWith(`/${n}`))).map((u) => [u, JD])),
+    );
+
+  it("scores stored descriptions while the missing ones are read", async () => {
+    stored("best");
+    m.getApplications.mockResolvedValue([row("new"), row("best")]);
+    const pages = slowPages();
+    const run = evaluatePending("u1", { limit: 5 });
+    await vi.waitFor(() => expect(updatedIds()).toEqual(["best"]));
+    expect(m.fetchJD).toHaveBeenCalledTimes(1);
+    pages.settle();
+    expect(await run).toMatchObject({ evaluated: 2 });
+    expect(updatedIds()).toEqual(["best", "new"]);
+  });
+
+  it("waits for the rest of an employer's jobs, which may all show one page", async () => {
+    stored("a", "other");
+    m.getApplications.mockResolvedValue([
+      row("a", { company: "Acme" }),
+      row("b", { company: "ACME " }),
+      row("mine", { company: "Acme", jdText: JD }),
+      row("other", { company: "Globex" }),
+    ]);
+    const pages = slowPages();
+    const run = evaluatePending("u1", { limit: 5 });
+    // What the candidate pasted is theirs to judge, so it waits for nobody.
+    await vi.waitFor(() => expect(updatedIds().sort()).toEqual(["mine", "other"]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(updatedIds()).toHaveLength(2);
+    pages.settle();
+    await run;
+    expect(updatedIds().sort()).toEqual(["a", "b", "mine", "other"]);
+  });
+
+  it("catches a careers page when one of its copies was stored", async () => {
+    const PAGE = `${JD} Read more about working at Acme.`;
+    m.getPostingJDs.mockImplementation(async () => new Map([["https://jobs.test/api", PAGE]]));
+    m.getApplications.mockResolvedValue([
+      row("api", { company: "Acme", role: "Backend Engineer" }),
+      row("web", { company: "Acme", role: "Frontend Engineer" }),
+      row("data", { company: "Acme", role: "Data Engineer" }),
+    ]);
+    m.fetchJD.mockResolvedValue(PAGE);
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({
+      evaluated: 0,
+      unreadable: 3,
+    });
+  });
+
+  it("starts no browser when every description is stored or comes from a board", async () => {
+    stored("a");
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("c")]);
+    m.getPostingSources.mockResolvedValue(
+      new Map(["b", "c"].map((n) => [`https://jobs.test/${n}`, "https://board.test/jobs"])),
+    );
+    m.fetchGreenhouseDescription.mockResolvedValue(JD);
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({ evaluated: 3 });
+    expect(m.launch).not.toHaveBeenCalled();
+  });
+
+  it("starts one browser for all the pages", async () => {
+    stored();
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("c")]);
+    m.fetchJD.mockResolvedValue(JD);
+    await evaluatePending("u1", { limit: 5 });
+    expect(m.fetchJD).toHaveBeenCalledTimes(3);
+    expect(m.launch).toHaveBeenCalledTimes(1);
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the scores when the browser can't start", async () => {
+    stored("best");
+    m.getApplications.mockResolvedValue([row("new"), row("best")]);
+    m.launch.mockRejectedValue(new Error("no usable sandbox"));
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({ evaluated: 1, errors: 1 });
+    expect(updatedIds()).toEqual(["best"]);
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+    expect(lines).toContain("[#new] ❌ Couldn't read the job description: no usable sandbox");
+  });
+
+  it("scores the others when one page can't be read", async () => {
+    stored();
+    m.getApplications.mockResolvedValue([row("a"), row("b")]);
+    m.fetchJD.mockResolvedValueOnce(JD).mockRejectedValueOnce(new Error("page crashed"));
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toMatchObject({
+      evaluated: 1,
+      errors: 1,
+    });
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
   });
 });
 

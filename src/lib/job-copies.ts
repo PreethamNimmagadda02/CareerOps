@@ -107,7 +107,7 @@ export function jobAndPlace(posting: CopyCandidate): JobAndPlace | null {
   const location = String(posting.location ?? "").trim();
   const split = splitTitle(title, location);
   const name = normaliseGroupPart(split.name);
-  const company = normaliseGroupPart(String(posting.company ?? ""));
+  const company = employerKey(posting.company);
   if (name === "" || company === "") return null;
 
   // The location names the place best; when it only says "Remote", the title's place does.
@@ -123,6 +123,11 @@ export function jobAndPlace(posting: CopyCandidate): JobAndPlace | null {
 
 // ─── Telling descriptions apart ──────────────────────────────────────────────
 
+/** The same for an employer however its name is written. */
+export function employerKey(company: string): string {
+  return normaliseGroupPart(String(company ?? ""));
+}
+
 /** This many different jobs of one employer never share a description word for word. */
 const JOBS_SHARING_A_PAGE = 3;
 
@@ -134,7 +139,7 @@ const JOBS_SHARING_A_PAGE = 3;
 export function sharedTexts(jobs: Iterable<CopyCandidate & { text: string }>): Set<string> {
   const jobsWith = new Map<string, { text: string; names: Set<string> }>();
   for (const { text, ...job } of jobs) {
-    const company = normaliseGroupPart(String(job.company ?? ""));
+    const company = employerKey(job.company);
     const name = splitTitle(String(job.title ?? "").trim(), String(job.location ?? "").trim()).name;
     const key = `${company}|${text}`;
     const found = jobsWith.get(key) ?? { text, names: new Set<string>() };

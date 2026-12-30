@@ -13,7 +13,7 @@
  * throws, as the CLI always has.
  */
 import type { AppStatus } from "@prisma/client";
-import { chromium } from "playwright";
+import type { Browser } from "playwright";
 
 import { askMany } from "./ask-many.js";
 import { loadCandidateContext } from "./candidate-loader.js";
@@ -31,7 +31,7 @@ import {
 } from "./eligibility.js";
 import { parseEvaluation } from "./evaluation.js";
 import { placeInfo } from "./geo/places.js";
-import { sharedTexts } from "./job-copies.js";
+import { employerKey, sharedTexts } from "./job-copies.js";
 import { bestFitFirst, candidateFrom, yearsAsked } from "./job-fit.js";
 import { getPostingJDs, getPostingSources, setPostingJD } from "./postings.js";
 import { removeMisfits, RULED_OUT_WHY } from "./preference-fit.js";
@@ -164,11 +164,11 @@ export async function evaluatePending(
     }
   }
   const allJobs = await getApplications(userId);
+  type Target = (typeof allJobs)[number];
 
   // A job is scored once. A real score is a number like "4.2/5": anything else ("N/A",
   // "N/A/5", "", etc.) means no evaluation ever produced one. Its report may still be to come.
-  const isComplete = (j: (typeof allJobs)[number]): boolean =>
-    /^\d+(\.\d+)?\/5$/.test(j.score.trim());
+  const isComplete = (j: Target): boolean => /^\d+(\.\d+)?\/5$/.test(j.score.trim());
   let targets = recheck ? allJobs : allJobs.filter((j) => !isComplete(j));
   const alreadyComplete = allJobs.length - targets.length;
   if (recheck) {
@@ -242,10 +242,10 @@ export async function evaluatePending(
   }
 
   // The best fits first, so a limited run spends its calls on them, and a long
-  // one shows them early. Sorted before the limit, and again below once the
-  // missing descriptions of the chosen rows are read.
+  // one shows them early. Sorted before the limit; the jobs whose description is
+  // missing are sorted again below, once it is read.
   const candidate = cvRec ? candidateFrom(cvRec, new Date()) : null;
-  const sortByFit = (jobs: typeof targets): typeof targets => {
+  const sortByFit = (jobs: Target[]): Target[] => {
     if (!candidate || jobs.length < 2) return jobs;
     return bestFitFirst(jobs, candidate, (job) => {
       const text = descriptions.get(job.num);
@@ -259,46 +259,66 @@ export async function evaluatePending(
     return { status: "nothing_to_do" };
   }
 
+  // Jobs that can be scored now, and those that wait for a description: their own, or another job's
+  // of the same employer. Only once those are read can a careers page shown for all of them be told
+  // from a description. What the candidate pasted is theirs to judge, so it waits for nobody.
   const missing = targets.filter((job) => job.url && !descriptions.has(job.num));
-  if (missing.length > 0) {
-    if (targets.length > 1) {
-      log.info(`📄 Reading ${missing.length} missing job description(s) first:`);
-    }
-    // Where each posting was found: a board that gives the text is asked before the page is opened.
-    const sources = await getPostingSources(missing.map((job) => job.url as string));
-    const browser = await chromium.launch({ headless: true });
-    let read = 0;
-    try {
-      await mapLimit(missing, Math.min(concurrency, PAGES_AT_ONCE), async (job) => {
-        const tag = `[#${job.num}]`;
-        const url = job.url as string;
-        log.info(`${tag} 📄 Fetching JD...`);
-        const text = await readJobDescription(browser, { url, source: sources.get(url) });
-        const readable = checkJdReadable(text).ok;
-        log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
-        // Kept either way: what couldn't be read is reported when its turn comes.
-        descriptions.set(job.num, text);
-        if (readable) await setPostingJD(url, text).catch(() => {});
-        read += 1;
-        if (targets.length > 1) {
-          log.info(`📊 Progress: ${read}/${missing.length} descriptions read`);
-        }
-      });
-    } finally {
-      await browser.close();
-    }
-    targets = sortByFit(targets);
-  }
-  // A limited run may read only one of the jobs that share a page, so the cached ones count too.
-  const notDescriptions = new Set([...cachedPages, ...companyPages()]);
+  const employersWaiting = new Set(missing.map((job) => employerKey(job.company)));
+  const isWaiting = (job: Target): boolean =>
+    !job.jdText && Boolean(job.url) && employersWaiting.has(employerKey(job.company));
+  const ready = targets.filter((job) => !isWaiting(job));
+  const waiting = targets.filter(isWaiting);
 
   log.info(
     targets.length > 1
       ? `📋 ${targets.length} job(s) queued, the best fits for your skills and experience first:\n`
       : `📋 ${targets.length} job(s) queued:\n`,
   );
-  for (const j of targets) log.info(`   #${j.num}  ${j.company} — ${j.role}`);
+  for (const j of [...ready, ...waiting]) log.info(`   #${j.num}  ${j.company} — ${j.role}`);
   log.info("");
+
+  // Where each posting was found: a board that gives the text is asked before the page is opened.
+  const sources =
+    missing.length > 0
+      ? await getPostingSources(missing.map((job) => job.url as string))
+      : new Map<string, string>();
+  // One browser for every page, started by the first that has to be opened.
+  let browser: Promise<Browser> | undefined;
+  const openBrowser = (): Promise<Browser> =>
+    (browser ??= import("playwright").then(({ chromium }) => chromium.launch({ headless: true })));
+  /** Why a description couldn't even be asked for, by job. The page itself may be fine. */
+  const failedReads = new Map<string, string>();
+
+  /** Reads the missing descriptions. Never rejects: what fails counts against its own job. */
+  const readMissing = async (): Promise<void> => {
+    if (missing.length === 0) return;
+    // The dashboard's bar follows the last count it sees. While jobs are scored it follows those.
+    const counted = targets.length > 1 && ready.length === 0;
+    if (targets.length > 1) {
+      log.info(
+        `📄 Reading ${missing.length} missing job description(s)${ready.length === 0 ? " first" : ""}:`,
+      );
+    }
+    let read = 0;
+    await mapLimit(missing, Math.min(concurrency, PAGES_AT_ONCE), async (job) => {
+      const tag = `[#${job.num}]`;
+      const url = job.url as string;
+      log.info(`${tag} 📄 Fetching JD...`);
+      try {
+        const text = await readJobDescription(openBrowser, { url, source: sources.get(url) });
+        const readable = checkJdReadable(text).ok;
+        log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
+        // Kept either way: what couldn't be read is reported when its turn comes.
+        descriptions.set(job.num, text);
+        if (readable) await setPostingJD(url, text).catch(() => {});
+      } catch (err) {
+        failedReads.set(job.num, (err as Error).message);
+      }
+      read += 1;
+      if (counted) log.info(`📊 Progress: ${read}/${missing.length} descriptions read`);
+    });
+    await browser?.then((opened) => opened.close()).catch(() => {});
+  };
 
   // One queue for the whole run, so a busy AI service slows every job down together.
   const ask = askMany({
@@ -316,7 +336,7 @@ export async function evaluatePending(
   const results = { evaluated: 0, skipped: 0, unreadable: 0, errors: 0 };
   let completed = 0;
 
-  await mapLimit(targets, concurrency, async (job) => {
+  const score = async (job: Target, notDescriptions: ReadonlySet<string>): Promise<void> => {
     try {
       const tag = `[#${job.num}]`;
       log.rule();
@@ -330,6 +350,13 @@ export async function evaluatePending(
         return;
       }
       log.info(`${tag} 🔗 ${url}`);
+
+      const failedRead = failedReads.get(job.num);
+      if (failedRead !== undefined) {
+        log.info(`${tag} ❌ Couldn't read the job description: ${failedRead}`);
+        results.errors += 1;
+        return;
+      }
 
       const jdText = descriptions.get(job.num) ?? "";
       if (job.jdText) {
@@ -411,8 +438,8 @@ export async function evaluatePending(
       }
 
       const { facts, inputs, result } = scoreOf(answer);
-      const score = result.score as string;
-      log.info(`${tag} 📊 Score: ${score}/5`);
+      const overall = result.score as string;
+      log.info(`${tag} 📊 Score: ${overall}/5`);
       if (result.recommendation) {
         log.info(`${tag} 🎯 Verdict: ${result.recommendation.replace(/_/g, " ")}`);
       }
@@ -424,7 +451,7 @@ export async function evaluatePending(
       // mid-flight — it counts as an error and the batch goes on.
       try {
         const saved = await saveScore(job.num, userId, {
-          score,
+          score: overall,
           insights: scoredInsights(parseEvaluation(answer), inputs, result, candidateCountry),
           eligibility: {
             facts,
@@ -447,7 +474,15 @@ export async function evaluatePending(
       completed += 1;
       log.info(`📊 Progress: ${completed}/${targets.length} roles evaluated`);
     }
-  });
+  };
+  const scoreAll = async (jobs: Target[]): Promise<void> => {
+    // A limited run may read only one of the jobs that share a page, so the cached ones count too.
+    const notDescriptions = new Set([...cachedPages, ...companyPages()]);
+    await mapLimit(jobs, concurrency, (job) => score(job, notDescriptions));
+  };
+
+  // The stored descriptions are scored while the rest are read, so the first scores come at once.
+  await Promise.all([scoreAll(ready), readMissing().then(() => scoreAll(sortByFit(waiting)))]);
 
   log.rule("═");
   log.info(
