@@ -195,7 +195,11 @@ export function ApplicationInsights({
   }
 
   return (
-    <div className="grid gap-x-10 gap-y-5 md:grid-cols-[1.2fr_1fr]">
+    <div
+      data-insights
+      tabIndex={-1}
+      className="grid gap-x-10 gap-y-5 outline-none md:grid-cols-[1.2fr_1fr]"
+    >
       <div className="min-w-0 space-y-4">
         {/* Verdict + rationale */}
         {app.recommendation && (
@@ -223,7 +227,11 @@ export function ApplicationInsights({
             Couldn&apos;t load the breakdown.{" "}
             <button
               type="button"
-              onClick={onRetry}
+              onClick={(e) => {
+                // The button goes away while the details are read: keep the keyboard's place.
+                e.currentTarget.closest<HTMLElement>("[data-insights]")?.focus();
+                onRetry();
+              }}
               className="font-medium text-foreground underline underline-offset-4"
             >
               Try again

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { readAllApplications } from "../web/lib/all-applications.ts";
+import { isEvaluated, readAllApplications, trackReads } from "../web/lib/all-applications.ts";
 import type { Application } from "../web/lib/types.ts";
 
 const job = (num: string) => ({ num }) as Application;
@@ -48,5 +48,49 @@ describe("readAllApplications", () => {
       }),
     ).rejects.toThrow("offline");
     expect(seen).toEqual([["a", "b"]]);
+  });
+});
+
+describe("isEvaluated", () => {
+  const row = (known: Partial<Application>) =>
+    ({ score: null, recommendation: null, reportNumber: null, ...known }) as Application;
+
+  it("knows an evaluated job by its score, its verdict, or its report alone", () => {
+    expect(isEvaluated(row({}))).toBe(false);
+    expect(isEvaluated(row({ score: 3.2 }))).toBe(true);
+    expect(isEvaluated(row({ recommendation: "APPLY_NOW" }))).toBe(true);
+    // The score couldn't be read from the evaluation; the report and the breakdown are there.
+    expect(isEvaluated(row({ reportNumber: "012" }))).toBe(true);
+  });
+});
+
+describe("trackReads", () => {
+  const list = () => [job("a"), job("b")];
+
+  it("keeps what the user changed since the read began", () => {
+    const reads = trackReads();
+    reads.start();
+    reads.changed("a", { notes: "Call Sam" });
+    reads.changed("a", { status: "Applied" });
+    expect(reads.withChanges(list())).toEqual([
+      { num: "a", notes: "Call Sam", status: "Applied" },
+      { num: "b" },
+    ]);
+  });
+
+  it("takes the list's word for changes made before the read began", () => {
+    const reads = trackReads();
+    reads.start();
+    reads.changed("a", { status: "Applied" });
+    reads.start();
+    expect(reads.withChanges(list())).toEqual(list());
+  });
+
+  it("tells a read that a newer one has started", () => {
+    const reads = trackReads();
+    const first = reads.start();
+    expect(first()).toBe(true);
+    const second = reads.start();
+    expect([first(), second()]).toEqual([false, true]);
   });
 });

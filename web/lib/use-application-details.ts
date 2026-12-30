@@ -14,11 +14,15 @@ export type DetailsState = ApplicationDetails | "loading" | "failed";
  */
 export function useApplicationDetails() {
   const [details, setDetails] = React.useState<ReadonlyMap<string, DetailsState>>(new Map());
+  /** The jobs asked for since the last `forget`, which starts a new set. */
   const asked = React.useRef(new Set<string>());
 
   const read = React.useCallback(async (num: string) => {
-    if (asked.current.has(num)) return;
-    asked.current.add(num);
+    const asks = asked.current;
+    if (asks.has(num)) return;
+    asks.add(num);
+    /** Whether the job was asked for anew since, so that this answer comes too late. */
+    const replaced = () => asked.current !== asks && asked.current.has(num);
     /** Takes the place of anything but details that were read before. */
     const mark = (state: "loading" | "failed") =>
       setDetails((prev) => {
@@ -30,14 +34,16 @@ export function useApplicationDetails() {
       const res = await fetch(`/api/applications/${num}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { details: ApplicationDetails };
-      setDetails((prev) => new Map(prev).set(num, data.details));
+      if (!replaced()) setDetails((prev) => new Map(prev).set(num, data.details));
     } catch {
-      asked.current.delete(num);
-      mark("failed");
+      asks.delete(num);
+      if (!replaced()) mark("failed");
     }
   }, []);
 
-  const forget = React.useCallback(() => asked.current.clear(), []);
+  const forget = React.useCallback(() => {
+    asked.current = new Set();
+  }, []);
 
   return { details, read, forget };
 }
