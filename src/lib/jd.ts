@@ -75,6 +75,8 @@ const nothingRead = (jd: string): JobPage => ({ status: null, wholeText: "", jd 
  * browser's (DNS rebinding). So the page is also thrown away if any redirect
  * hop or any response actually came from a private address, before any of its
  * text can reach a report.
+ *
+ * Rejects only when the browser itself is gone.
  */
 export async function visitJobPage(
   browser: Browser,
@@ -173,6 +175,8 @@ export async function visitJobPage(
     const allPublic = !(await Promise.all(origins)).includes(false);
     return { status, wholeText, jd: allPublic ? text || EMPTY_SENTINEL : BLOCKED_SENTINEL };
   } catch (err) {
+    // A browser that is gone says nothing about the page, which may be fine.
+    if (!browser.isConnected()) throw err;
     return nothingRead(`${FAILED_PREFIX}${(err as Error).message})`);
   } finally {
     await page.close().catch(() => {});
