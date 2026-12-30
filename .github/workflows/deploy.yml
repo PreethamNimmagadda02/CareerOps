@@ -125,11 +125,14 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
+      # Names the family, which means its newest revision. A service left on a revision that
+      # `terraform apply` has retired can't be updated.
       - name: Update app service
         run: |
           aws ecs update-service \
             --cluster $APP_NAME \
             --service $APP_NAME-app \
+            --task-definition $APP_NAME-app \
             --force-new-deployment \
             --query "service.serviceName" \
             --output text
@@ -139,6 +142,7 @@ jobs:
           aws ecs update-service \
             --cluster $APP_NAME \
             --service $APP_NAME-worker \
+            --task-definition $APP_NAME-worker \
             --force-new-deployment \
             --query "service.serviceName" \
             --output text
