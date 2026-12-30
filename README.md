@@ -5,7 +5,7 @@
 CareerOps automates the repetitive parts of a focused job search:
 
 1. **Scan** — discover relevant roles across the companies stored in Postgres (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio and Workday job boards, with a Playwright browser fallback for the rest).
-2. **Evaluate** — fetch each job description and run a structured A–F evaluation through an OpenAI-compatible LLM, storing a scored report per role in MinIO.
+2. **Evaluate** — score every job against your CV with a short answer from an OpenAI-compatible LLM, the best fits first. Then write a full A–F report for the jobs worth applying to; any other job's report is written when you first open it. Reports are stored in MinIO.
 3. **PDF** — render a personalized, ATS-parseable CV from an HTML template.
 4. **Track** — applications live in Postgres; manage the pipeline in the web dashboard (Next.js).
 
@@ -88,12 +88,16 @@ src/
   cli/              Executable entrypoints (thin orchestration)
     scan-portals.ts Shared scan: job boards → postings
     scan.ts         Match postings to one user
-    evaluate.ts     LLM evaluation agent
+    evaluate.ts     Scores pending jobs with the LLM
+    report.ts       Writes one scored job's report
+    reports.ts      Writes the best scored jobs' reports
     portals.ts      Manage scan targets in Postgres
   lib/              Pure, unit-tested building blocks
     args.ts         Argv parsing, on top of Node's parseArgs
+    ask-many.ts     One queue for many LLM calls; slows down when the service is busy
     concurrency.ts  mapLimit
     db.ts           Prisma/Postgres client
+    evaluate-run.ts A scoring run
     jd.ts           Job-description extraction
     jobs.ts         Run queue in Postgres
     llm.ts          Provider resolution + chat completion
@@ -103,16 +107,17 @@ src/
     paths.ts        Centralized project paths
     pdf.ts          Chromium PDF rendering
     portals-db.ts   Loads and imports scan targets
-    prompt.ts       Evaluation prompt + score parsing
+    prompt.ts       The score and report prompts, score parsing
+    report-run.ts   Writing reports
     scanner.ts      Reads a company's job board, or its careers page in a browser
     sources/        One reader per job board: Greenhouse, Lever, Ashby,
                     SmartRecruiters, Workable, Recruitee, Personio, Workday
     text.ts         String helpers (slugify, dedup keys, ...)
-    tracker.ts      Postgres reads/writes + MinIO report writing
+    tracker.ts      Postgres reads/writes: scores, reports, statuses
   types.ts          Shared domain types
 tests/              Vitest unit tests
 web/                Next.js web dashboard (App Router + Tailwind + shadcn-style UI)
-  app/api/          REST route handlers (applications, metrics, reports, pipeline)
+  app/api/          REST route handlers (applications and their reports, metrics, pipeline)
   app/              Pages + layout
   components/       Dashboard, table, metrics, report viewer, pipeline runner, UI primitives
   lib/              Server utilities: tracker parse/update, reports, metrics, status
@@ -132,21 +137,22 @@ npm run dev          # http://localhost:3000
 Features:
 
 - **Metrics** — totals, average/top score, PDF coverage, counts by status.
-- **Applications table** — status tabs, sortable (score/date/company/status), grouped view.
+- **Applications table** — status tabs, sortable (score/date/company/status), grouped view. During a scoring run, scores show as they are saved; rows don't move while you are using the list.
 - **Status editing** — change an application's status inline (writes back to Postgres).
-- **Report viewer** — rendered markdown of the full A–F evaluation, with a link to the job posting.
+- **Report viewer** — rendered markdown of the full A–F evaluation, with a link to the job posting. A report that isn't written yet is written when you open it.
 - **Pipeline runner** — queue `scan` / `evaluate` from the UI and follow their logs.
 
 ### REST API
 
-| Method  | Route                    | Description                                                                              |
-| ------- | ------------------------ | ---------------------------------------------------------------------------------------- |
-| `GET`   | `/api/applications`      | All applications, enriched from report headers.                                          |
-| `PATCH` | `/api/applications`      | Update a row's status (`{ num, reportNumber, newStatus }`).                              |
-| `GET`   | `/api/metrics`           | Aggregate pipeline metrics.                                                              |
-| `GET`   | `/api/reports/:num`      | Full report markdown + header for a report number.                                       |
-| `POST`  | `/api/pipeline/:command` | Queue a `scan:fallback` or `evaluate:all` run for the worker; answers 202 with a job id. |
-| `GET`   | `/api/pipeline/jobs/:id` | A run's status and log.                                                                  |
+| Method  | Route                          | Description                                                                              |
+| ------- | ------------------------------ | ---------------------------------------------------------------------------------------- |
+| `GET`   | `/api/applications`            | The applications; `scoredSince` gives only those scored since then.                      |
+| `PATCH` | `/api/applications`            | Update a row's status (`{ num, reportNumber, newStatus }`).                              |
+| `GET`   | `/api/metrics`                 | Aggregate pipeline metrics.                                                              |
+| `GET`   | `/api/applications/:id/report` | One job's report: the text, that it is being written, or that there is none yet.         |
+| `POST`  | `/api/applications/:id/report` | Queue the writing of that report.                                                        |
+| `POST`  | `/api/pipeline/:command`       | Queue a `scan:fallback` or `evaluate:all` run for the worker; answers 202 with a job id. |
+| `GET`   | `/api/pipeline/jobs/:id`       | A run's status and log.                                                                  |
 
 The pipeline route only queues a job. The worker (`npm run worker`, or the `worker` service in Docker Compose)
 runs it, so start one beside the web app. The full route list is in
