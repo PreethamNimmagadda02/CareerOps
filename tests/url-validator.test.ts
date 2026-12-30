@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The scan opens each new link once: to see that the job is still open, and to keep its
-// description so scoring can put the best fits first. No browser, network or database here.
+// The scan checks each new link once: to see that the job is still open, and to keep its
+// description so scoring can put the best fits first. The job's board is asked, and its page is
+// opened when the board can't say. No browser, network or database here.
 const m = vi.hoisted(() => ({
+  askBoard: vi.fn(),
+  canAskBoard: vi.fn(),
   launch: vi.fn(),
   close: vi.fn(),
   visitJobPage: vi.fn(),
@@ -12,6 +15,10 @@ vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
 vi.mock("../src/lib/jd.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/jd.js")>()),
   visitJobPage: m.visitJobPage,
+}));
+vi.mock("../src/lib/job-opening.js", () => ({
+  askBoard: m.askBoard,
+  canAskBoard: m.canAskBoard,
 }));
 vi.mock("../src/lib/postings.js", () => ({ fillPostingJD: m.fillPostingJD }));
 
@@ -27,19 +34,39 @@ const url = (id: string) => `https://jobs.test/${id}`;
 
 let lines: string[];
 
+/** `validateJobUrls`, with the time its requests are spaced by passing at once. */
+async function check(jobs: object[], concurrency?: number): Promise<RelevantJob[]> {
+  const work = validateJobUrls(jobs as RelevantJob[], concurrency);
+  work.catch(() => {}); // the caller sees it: the time has to pass first
+  await vi.runAllTimersAsync();
+  return work;
+}
+
 /** Which of the pages, by id, are kept when a scan checks them. */
-async function kept(pages: Record<string, object>): Promise<string[]> {
+async function kept(
+  pages: Record<string, object>,
+  answers: Record<string, object> = {},
+): Promise<string[]> {
+  const answerTo = new Map(Object.entries(answers).map(([id, answer]) => [url(id), answer]));
+  m.askBoard.mockImplementation(async (job: { url: string }) => answerTo.get(job.url) ?? null);
   const byUrl = new Map(Object.entries(pages).map(([id, page]) => [url(id), page]));
   m.visitJobPage.mockImplementation(async (_browser: unknown, link: string) => byUrl.get(link));
-  const jobs = Object.keys(pages).map((id) => ({ company: "Acme", title: id, url: url(id) }));
-  const valid = await validateJobUrls(jobs as unknown as RelevantJob[], 2);
+  const jobs = Object.keys({ ...answers, ...pages }).map((id) => ({
+    company: "Acme",
+    title: id,
+    url: url(id),
+  }));
+  const valid = await check(jobs, 2);
   return valid.map((job) => job.title);
 }
 const stored = () => m.fillPostingJD.mock.calls.map(([link]) => link);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.useFakeTimers();
   m.launch.mockResolvedValue({ close: m.close });
+  m.askBoard.mockResolvedValue(null);
+  m.canAskBoard.mockReturnValue(true);
   m.fillPostingJD.mockResolvedValue(undefined);
   lines = [];
   vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
@@ -47,7 +74,10 @@ beforeEach(() => {
     return true;
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe("validateJobUrls", () => {
   it("keeps an open job and stores the description from the same visit", async () => {
@@ -65,6 +95,14 @@ describe("validateJobUrls", () => {
     };
     expect(await kept(pages)).toEqual(["a"]);
     expect(stored()).toEqual([url("a")]);
+  });
+
+  // Greenhouse shows the board's other jobs under such a line; SmartRecruiters keeps the job's text.
+  it.each([
+    "The job you are looking for is no longer open.",
+    "This job has expired\nSorry, this job has expired",
+  ])("drops a job whose page says: %s", async (notice) => {
+    expect(await kept({ a: { ...open, wholeText: `${notice}\n${JD}` } })).toEqual([]);
   });
 
   it("keeps a job behind a bot check or a sign-in, without storing that page as its description", async () => {
@@ -101,8 +139,71 @@ describe("validateJobUrls", () => {
     expect(await validateJobUrls([])).toEqual([]);
     expect(m.launch).not.toHaveBeenCalled();
     m.visitJobPage.mockRejectedValue(new Error("browser crashed"));
-    const job = { company: "Acme", title: "a", url: url("a") } as unknown as RelevantJob;
-    await expect(validateJobUrls([job])).rejects.toThrow("crashed");
+    const job = { company: "Acme", title: "a", url: url("a") };
+    await expect(check([job])).rejects.toThrow("crashed");
     expect(m.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the board's word for a job, without opening a browser", async () => {
+    const answers = {
+      a: { open: true, description: JD },
+      gone: { open: false, description: null },
+      b: { open: true, description: null },
+    };
+    expect(await kept({}, answers)).toEqual(["a", "b"]);
+    expect(stored()).toEqual([url("a")]);
+    expect(m.launch).not.toHaveBeenCalled();
+    expect(lines.filter((line) => line.includes("Closed"))).toEqual([
+      "   ❌ Closed: Acme - gone (its job board no longer has it)",
+    ]);
+  });
+
+  it("opens only the pages of jobs whose board can't say, keeping the jobs' order", async () => {
+    const answers = { a: { open: true, description: JD }, z: { open: true, description: null } };
+    const pages = { m: open, n: { ...open, status: 404 } };
+    expect((await kept(pages, answers)).sort()).toEqual(["a", "m", "z"]);
+    expect(m.visitJobPage.mock.calls.map(([, link]) => link)).toEqual([url("m"), url("n")]);
+    expect(m.askBoard).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the order the jobs came in, whichever way each was checked", async () => {
+    m.askBoard.mockImplementation(async (job: { url: string }) =>
+      job.url === url("b") ? { open: true, description: null } : null,
+    );
+    m.visitJobPage.mockResolvedValue(open);
+    const jobs = ["a", "b", "c"].map((id) => ({ company: "Acme", title: id, url: url(id) }));
+    const valid = await check(jobs, 2);
+    expect(valid.map((job) => job.title)).toEqual(["a", "b", "c"]);
+  });
+
+  it("counts both ways of checking in one progress", async () => {
+    await kept({ m: open }, { a: { open: true, description: JD } });
+    expect(lines.filter((line) => line.includes("Progress"))).toEqual([
+      "   📊 Progress: 1/2 openings checked",
+      "   📊 Progress: 2/2 openings checked",
+    ]);
+  });
+
+  it("stores no board text that doesn't read as a description", async () => {
+    expect(await kept({}, { a: { open: true, description: "Engineer" } })).toEqual(["a"]);
+    expect(stored()).toEqual([]);
+  });
+
+  it("asks boards slowly enough: no more than 10 jobs in any second", async () => {
+    const asked: number[] = [];
+    m.askBoard.mockImplementation(async () => {
+      asked.push(Date.now());
+      return { open: true, description: null };
+    });
+    const jobs = Array.from({ length: 30 }, (_, i) => ({ title: `${i}`, url: url(`${i}`) }));
+    await check(jobs);
+    const busiest = asked.map((from) => asked.filter((t) => t >= from && t < from + 1000).length);
+    expect(Math.max(...busiest)).toBeLessThanOrEqual(10);
+  });
+
+  it("goes straight to the page of a job whose board can't be asked", async () => {
+    m.canAskBoard.mockReturnValue(false);
+    expect(await kept({ a: open })).toEqual(["a"]);
+    expect(m.askBoard).not.toHaveBeenCalled();
   });
 });

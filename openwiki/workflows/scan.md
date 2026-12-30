@@ -151,6 +151,14 @@ Places are matched across spellings and languages: "München" and "Munich" are t
 
 Whether you can take a job (visa sponsorship, work rights, languages) is checked later, when the job is scored.
 
+### Still Open
+
+A board's list can keep a job that is closed, so a user's scan checks each job it is about to add (`src/lib/url-validator.ts`):
+- **Greenhouse, SmartRecruiters, Lever and Ashby** are asked about that one job, which takes under a second (`src/lib/job-opening.ts`). For Lever and Ashby it is the job's page that is asked, because their lists are the ones that go stale.
+- **Everything else**, and any job whose board was busy or refused, is opened in a browser.
+
+A closed job is left out. An open one gets its description stored if it had none.
+
 ## Deduplication
 
 ### One card per job
@@ -322,6 +330,7 @@ npm run evaluate -- --limit 5
 - `src/lib/scanner.ts` — Picks the board's API or the browser for each company
 - `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
 - `src/lib/matching.ts` — Title, location, and engineering filters
+- `src/lib/job-opening.ts` — Asks a job's board whether the job is still open
 - `src/lib/job-url.ts` — Tells whether two links are one job: only click tracking (`utm_…`, `gh_src`) is ignored, because many employers tell their jobs apart by the query (`?gh_jid=…`)
 - `src/lib/portals-db.ts` — Load Portal from Postgres
 

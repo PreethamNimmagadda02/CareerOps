@@ -10,6 +10,17 @@ import {
 } from "./shared.js";
 import type { JobSource } from "./types.js";
 
+const BOARD_API = /^https:\/\/api\.ashbyhq\.com\/posting-api\/job-board\/[^/?#]+$/;
+const JOB_LINK = /^https:\/\/jobs\.ashbyhq\.com\/[^/?#]+\/[0-9a-f-]{36}$/i;
+
+/**
+ * Whether `jobUrl` is the page of a job on the Ashby board `source`. That page answers 404 once the
+ * job is closed. (Ashby's API doesn't tell: its list can keep a closed job.)
+ */
+export function isAshbyJobPage(source: string, jobUrl: string): boolean {
+  return BOARD_API.test(source) && JOB_LINK.test(jobUrl);
+}
+
 export const ashby: JobSource = {
   id: "ashby",
   slugFrom: (url) => slugMatch(url, /jobs\.ashbyhq\.com\/([^/?#"\s]+)/i),

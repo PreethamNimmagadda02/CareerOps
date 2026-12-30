@@ -162,16 +162,18 @@ export function smartRecruitersJobApiUrl(source: string, jobUrl: string): string
 }
 
 /**
- * One job's description from SmartRecruiters: title, place, then text. It is one small request,
- * where the job's page has to be opened in a browser.
+ * One job from SmartRecruiters: whether it is still open, and its description (title, place, then
+ * text; null when it has no text). It is one small request, where the job's page has to be opened
+ * in a browser.
  *
- * Null when `source` isn't a SmartRecruiters board, `jobUrl` isn't a job on it, or it has no text.
- * Throws what `fetchJson` throws: a job that was taken down answers 404.
+ * Null when `source` isn't a SmartRecruiters board or `jobUrl` isn't a job on it. Throws what
+ * `fetchJson` throws. A job that was taken down either answers 404 or is still there with
+ * `active` false.
  */
-export async function fetchSmartRecruitersDescription(
+export async function fetchSmartRecruitersJob(
   source: string,
   jobUrl: string,
-): Promise<string | null> {
+): Promise<{ active: boolean; description: string | null } | null> {
   const apiUrl = smartRecruitersJobApiUrl(source, jobUrl);
   if (apiUrl === null) return null;
   const job = rec(await fetchJson(apiUrl));
@@ -181,5 +183,16 @@ export async function fetchSmartRecruitersDescription(
     const body = htmlToText(plainText(section.text)).trim();
     return body ? [[plainText(section.title), body].filter(Boolean).join("\n")] : [];
   }).join("\n\n");
-  return describedJob(job.name, rec(job.location).fullLocation, text) ?? null;
+  return {
+    active: job.active !== false,
+    description: describedJob(job.name, rec(job.location).fullLocation, text) ?? null,
+  };
+}
+
+/** The description alone (`fetchSmartRecruitersJob`), of a job that was taken down too. */
+export async function fetchSmartRecruitersDescription(
+  source: string,
+  jobUrl: string,
+): Promise<string | null> {
+  return (await fetchSmartRecruitersJob(source, jobUrl))?.description ?? null;
 }
