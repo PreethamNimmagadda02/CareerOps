@@ -504,6 +504,12 @@
     filter: blur(0);
   }
 }
+/* For less motion, below: Tailwind only writes out the keyframes of its own classes. */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes logo-arrow {
   from {
     opacity: 0;
@@ -526,11 +532,9 @@
   .animate-ticker-in,
   .animate-blip-in,
   .animate-pop,
-  .animate-sheet-in,
   .animate-rise-out {
     animation: fade-in 200ms ease-out backwards !important;
   }
-  .animate-sheet-out,
   .animate-toast-out,
   .animate-scale-out {
     animation: fade-out 160ms ease-out forwards !important;
@@ -568,6 +572,77 @@ tr[data-lead] {
   position: relative;
   z-index: 1;
   background-color: hsl(var(--card));
+}
+
+/* A window over the page. It comes and goes by transition, so that it turns round from where it is,
+   and rests without a transform or filter. */
+.window-scrim {
+  transition: opacity 200ms ease-out;
+}
+.window-scrim[data-leaving] {
+  opacity: 0;
+}
+.window {
+  transition:
+    opacity 500ms var(--spring),
+    transform 500ms var(--spring),
+    filter 500ms var(--spring);
+}
+.window[data-leaving] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  filter: blur(4px);
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+}
+@starting-style {
+  .window-scrim {
+    opacity: 0;
+  }
+  .window {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+    filter: blur(6px);
+  }
+}
+/* On a phone it is a sheet: it rises from the bottom edge and goes back there. The shadow is more
+   of the sheet under that edge, for when a finger pulls it up. */
+@media (max-width: 639.98px) {
+  .window {
+    box-shadow: 0 50vh 0 0 hsl(var(--card));
+    transition: transform 400ms var(--spring);
+  }
+  .window[data-leaving] {
+    opacity: 1;
+    transform: translateY(100%);
+    filter: none;
+    transition-duration: 200ms;
+  }
+  @starting-style {
+    .window {
+      opacity: 1;
+      transform: translateY(100%);
+      filter: none;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .window,
+  .window-scrim {
+    transition: opacity 180ms ease-out !important;
+  }
+  .window[data-leaving] {
+    opacity: 0;
+    transform: none;
+    filter: none;
+  }
+  @starting-style {
+    .window {
+      opacity: 0;
+      transform: none;
+      filter: none;
+    }
+  }
 }
 
 /* Markdown report rendering */

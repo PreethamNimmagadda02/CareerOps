@@ -33,14 +33,17 @@ export function AddJobDialog({
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (!open) return;
+  // What was typed stays when the window closes, so that a swipe loses nothing. Once the job is
+  // added the next one starts empty.
+  const empty = () => {
     setUrl("");
     setCompany("");
     setRole("");
     setLocation("");
     setJdText("");
-    setError(null);
+  };
+  React.useEffect(() => {
+    if (open) setError(null);
   }, [open]);
 
   async function submit(e: React.FormEvent) {
@@ -57,6 +60,7 @@ export function AddJobDialog({
       if (!res.ok) throw new Error(data.error || "Couldn't add this job");
       onAdded();
       onClose();
+      empty();
     } catch (err) {
       setError((err as Error).message);
     } finally {

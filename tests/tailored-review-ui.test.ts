@@ -22,6 +22,7 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 // view helpers are the real ones; the button is a plain element and the class helper a join,
 // since their styling packages are only installed under web/. lucide-react is too.
 vi.mock("@/lib/tailored-resume", () => import("../web/lib/tailored-resume.ts"));
+vi.mock("@/lib/use-sheet-drag", () => import("../web/lib/use-sheet-drag.ts"));
 vi.mock("@/lib/use-leaving", () => import("../web/lib/use-leaving.ts"));
 vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
@@ -132,6 +133,14 @@ describe("Modal", () => {
       new RegExp(`<div id="${labelledBy}" dir="auto" class="truncate [^"]*">`),
     );
     expect(markup).toMatch(new RegExp(`id="${labelledBy}"[^>]*>Acme — Backend Engineer</div>`));
+  });
+
+  it("can take the focus itself, and has a handle that says nothing to a screen reader", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Modal, { open: true, onClose: () => {}, title: "Acme", children: "body" }),
+    );
+    expect(markup).toMatch(/<div tabindex="-1" class="window /);
+    expect(markup).toMatch(/data-sheet-head="" [^>]*><span aria-hidden="true"/);
   });
 
   it("renders nothing while closed", () => {

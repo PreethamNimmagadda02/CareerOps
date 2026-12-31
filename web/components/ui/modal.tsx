@@ -4,6 +4,7 @@ import * as React from "react";
 import { X } from "lucide-react";
 
 import { useLast, useLeaving } from "@/lib/use-leaving";
+import { useSheetDrag } from "@/lib/use-sheet-drag";
 import { cn } from "@/lib/utils";
 
 interface ModalProps {
@@ -46,22 +47,44 @@ export function wrapFocus<T>(
   return null;
 }
 
-/** How long a dialog takes to leave: the length of `animate-sheet-out`. */
-const LEAVE_MS = 180;
+/** How long a dialog takes to leave: the transitions of `.window` in globals.css. */
+const LEAVE_MS = 200;
 
 /**
  * Lightweight accessible modal dialog (no external dependency).
  *
- * It dims the page behind it and arrives as one piece, coming into focus as it grows. When it
- * closes it goes back the way it came: it stays in the page for that moment, showing what it
- * last showed (the caller has often cleared that by then), and takes no clicks or keys.
+ * It dims the page behind it and arrives as one piece, coming into focus as it grows. On a phone
+ * it is a sheet that rises from the bottom, and a finger can pull it down again. When it closes it
+ * goes back the way it came: it stays in the page for that moment, showing what it last showed
+ * (the caller has often cleared that by then), and takes no clicks or keys.
+ *
+ * It takes the keyboard's focus when nothing inside it does, and gives it back to what opened it.
  */
 export function Modal(props: ModalProps) {
   const { open, onClose } = props;
   const titleId = React.useId();
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const scrimRef = React.useRef<HTMLDivElement>(null);
 
-  const phase = useLeaving(open, LEAVE_MS);
+  // Read while rendering: a field with `autoFocus` has the focus before any effect runs.
+  const openerRef = React.useRef<Element | null>(null);
+  const wasOpen = React.useRef(false);
+  if (open && !wasOpen.current && typeof document !== "undefined") {
+    openerRef.current = document.activeElement;
+  }
+  React.useLayoutEffect(() => {
+    wasOpen.current = open;
+    if (!open) return;
+    const panel = panelRef.current;
+    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    return () => {
+      const opener = openerRef.current;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  const thrown = useSheetDrag({ panel: panelRef, scrim: scrimRef, open, onClose });
+  const phase = useLeaving(open, thrown.current ?? LEAVE_MS);
   const leaving = phase === "leaving";
   const { title, subtitle, children, className } = useLast(props, open);
 
@@ -76,7 +99,9 @@ export function Modal(props: ModalProps) {
         (el) => el.getClientRects().length > 0,
       );
       const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const next = wrapFocus(items, active, panel.contains(active), e.shiftKey);
+      // The panel itself has the focus at first: it counts as neither end.
+      const inside = active !== panel && panel.contains(active);
+      const next = wrapFocus(items, active, inside, e.shiftKey);
       if (next) {
         e.preventDefault();
         next.focus();
@@ -100,7 +125,7 @@ export function Modal(props: ModalProps) {
       // !m-0: a dialog rendered inside a `space-y-*` parent would take that rule's top margin
       // and sit below the top of the window, leaving a strip of the page uncovered.
       className={cn(
-        "fixed inset-0 z-50 !m-0 flex items-center justify-center p-4",
+        "fixed inset-0 z-50 !m-0 flex items-end justify-center sm:items-center sm:p-4",
         leaving && "pointer-events-none",
       )}
       // While it leaves it is no longer a dialog: nothing can be done in it.
@@ -111,21 +136,29 @@ export function Modal(props: ModalProps) {
     >
       {/* The page steps back: dimmed, not blurred, so the dialog is the one thing in focus. */}
       <div
-        className={cn(
-          "absolute inset-0 bg-black/30 dark:bg-black/50",
-          leaving ? "animate-fade-out" : "animate-fade-in",
-        )}
+        ref={scrimRef}
+        data-leaving={leaving ? "" : undefined}
+        className="window-scrim absolute inset-0 bg-black/30 dark:bg-black/50"
         onClick={leaving ? undefined : onClose}
       />
       <div
         ref={panelRef}
+        tabIndex={-1}
+        data-leaving={leaving ? "" : undefined}
         className={cn(
-          "relative z-10 flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-pop",
-          leaving ? "animate-sheet-out" : "animate-sheet-in",
+          "window relative z-10 flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-card outline-none max-sm:!max-w-none sm:max-h-[88dvh] sm:rounded-2xl sm:border sm:shadow-pop",
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border/70 px-5 py-4">
+        {/* On a phone this is what a finger takes the window by, wherever its content is. */}
+        <div
+          data-sheet-head=""
+          className="relative flex items-start justify-between gap-4 border-b border-border/70 px-5 pb-4 pt-5 max-sm:touch-none sm:pt-4"
+        >
+          <span
+            aria-hidden="true"
+            className="absolute left-1/2 top-2 h-[5px] w-9 -translate-x-1/2 rounded-full bg-foreground/20 sm:hidden"
+          />
           <div className="min-w-0">
             {title && (
               <div
@@ -149,7 +182,7 @@ export function Modal(props: ModalProps) {
             <X className="h-4 w-4" strokeWidth={2.5} />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-5 py-4 max-sm:pb-8">{children}</div>
       </div>
     </div>
   );

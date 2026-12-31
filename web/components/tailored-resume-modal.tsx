@@ -84,23 +84,15 @@ export function TailoredResumeModal({
   /** The open review's say on closing: false keeps it open. Null while none is open. */
   const closeGuard = React.useRef<(() => boolean) | null>(null);
 
-  // The Close button, Escape and the backdrop all come here.
+  // The Close button, Escape, the backdrop and a swipe all come here.
   const close = React.useCallback(() => {
     if (closeGuard.current && !closeGuard.current()) return;
     const { changed, pending } = session.current;
     onClose(changed || pending > 0);
   }, [onClose]);
 
-  // Modal neither moves focus in nor hands it back. Move it to the review when it opens, and
-  // back to the button that opened it (the row's Tailor button) when it closes.
   React.useEffect(() => {
-    if (!applicationId) return;
-    session.current = { changed: false, pending: 0 };
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    bodyRef.current?.focus();
-    return () => {
-      if (opener?.isConnected) opener.focus();
-    };
+    if (applicationId) session.current = { changed: false, pending: 0 };
   }, [applicationId]);
 
   return (
