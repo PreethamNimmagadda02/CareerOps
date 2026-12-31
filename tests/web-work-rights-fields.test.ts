@@ -22,6 +22,7 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 vi.mock("@/lib/ime", () => import("../web/lib/ime.ts"));
 vi.mock("@/lib/work-rights-options", () => import("../web/lib/work-rights-options.ts"));
 vi.mock("@/lib/matching-defaults", () => import("../web/lib/matching-defaults.ts"));
+vi.mock("@/lib/home-location", () => import("../web/lib/home-location.ts"));
 vi.mock("@/lib/matching-hints", () => import("../web/lib/matching-hints.ts"));
 vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts"));
 vi.mock("@/lib/salary", () => import("../web/lib/salary.ts"));

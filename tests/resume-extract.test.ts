@@ -305,6 +305,15 @@ describe("normalizeProfile — consistency & coercion", () => {
     expect(JSON.stringify(copied)).not.toContain("<");
   });
 
+  it("reads one home country from the address and the country beside it", () => {
+    const country = (location: string, said: string) =>
+      normalizeProfile({ candidate: { location }, location: { country: said } }).location.country;
+    expect(country("Berlin, Germany", "India")).toBe("Germany");
+    expect(country("Birmingham", "United States")).toBe("United States");
+    expect(country("Pune", "")).toBe("India");
+    expect(country("", "")).toBe("");
+  });
+
   it("keeps text that only has angle brackets in it", () => {
     const p = normalizeProfile({ narrative: { headline: "C++ <templates> engineer" } });
     expect(p.narrative.headline).toBe("C++ <templates> engineer");

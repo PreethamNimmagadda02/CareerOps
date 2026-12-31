@@ -214,6 +214,21 @@ describe("removing a place", () => {
     ]);
   });
 
+  it("leaves the answers that had no place when the form opened", () => {
+    // Europe added to a German citizen's search in Austin, then taken back.
+    expect(removePlaces(EU_YES, ["austin", "europe"], ["europe"], [...eeaCodes()]).answers).toEqual(
+      EU_YES,
+    );
+    const said = answers({ yes: ["CA", "DE", "IE"], no: ["US"] });
+    expect(removePlaces(said, ["berlin", "austin"], ["berlin"], ["DE", "US"]).answers).toEqual(
+      said,
+    );
+    // Ireland was ticked in Europe since.
+    expect(removePlaces(said, ["europe"], ["europe"], ["DE", "CA", "US"]).answers).toEqual(
+      answers({ yes: ["CA", "DE"], no: ["US"] }),
+    );
+  });
+
   it("only goes itself when no table knows its country", () => {
     const said = answers({ yes: ["IN"] });
     expect(removePlaces(said, ["atlantis", "pune"], ["atlantis"])).toEqual({

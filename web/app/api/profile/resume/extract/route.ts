@@ -5,10 +5,10 @@ import { NextResponse } from "next/server";
 import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
-import { withHome } from "../../../../../../src/lib/home-country";
 import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation";
 import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../src/lib/work-rights";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
+import { movedByResume } from "@/lib/home-location";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, structureResume, UnreadableResumeError } from "@/lib/resume-extract";
@@ -83,13 +83,13 @@ export async function POST(req: Request) {
         { status: 422 },
       );
     }
-    const { profile: merged, cv: mergedCv } = mergeResume(
-      { profile: currentProfile, cv: currentCv },
+    // The résumé's address may be in another country than the one saved before.
+    const before = movedByResume(currentProfile, extracted.profile, mode);
+    const { profile: mergedProfile, cv: mergedCv } = mergeResume(
+      { profile: before, cv: currentCv },
       extracted,
       mode,
     );
-    // The résumé's address may be in another country than the one saved before.
-    const mergedProfile = withHome(merged);
     // A résumé never narrows what the profile already grants, and never grants more than it says.
     // When it supplies countries and none are saved yet, read the profile about to be saved (what
     // they saved wins, and the résumé fills the blanks, its own list of countries aside):
@@ -101,8 +101,8 @@ export async function POST(req: Request) {
     // A list they saved is never touched, nor are their answers country by country, even with no
     // country they can work in: `mergeResume` fills an empty list, so both are put back.
     const fromResume = cleanCountryCodes(extracted.profile?.location?.work_countries);
-    const alreadySaved = cleanCountryCodes(currentProfile?.location?.work_countries);
-    const answers = currentProfile?.location;
+    const alreadySaved = cleanCountryCodes(before?.location?.work_countries);
+    const answers = before?.location;
     let profileToSave = mergedProfile;
     if (Array.isArray(answers?.sponsor_countries)) {
       const { work_countries = [], sponsor_countries } = answers;

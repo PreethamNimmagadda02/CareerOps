@@ -252,15 +252,19 @@ describe("the questions about where they'll work, saved", () => {
       places: { value: ["bonn"], text: "" },
       // A German citizen's 31 countries.
       answers: { yes: expect.arrayContaining(["DE", "FR", "CH"]), no: [] },
+      // Bonn is in Germany; the other 30 are only answers.
+      unplaced: expect.arrayContaining(["FR", "CH"]),
       regionText: {},
       // Berlin isn't among the places, so only these words say it.
       note: "Can travel; Open to relocating to Berlin · Citizen",
       changed: false,
     });
+    expect(openWhere(STORED).unplaced).not.toContain("DE");
     expect(openWhere(null)).toEqual({
       setups: ["remote", "hybrid", "on_site"],
       places: { value: [], text: "" },
       answers: { yes: [], no: [] },
+      unplaced: [],
       regionText: {},
       note: "",
       changed: false,

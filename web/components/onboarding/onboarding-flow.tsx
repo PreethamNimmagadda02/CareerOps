@@ -29,6 +29,7 @@ import { SalaryFields } from "@/components/salary-fields";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { WhereYouWorkFields } from "@/components/where-you-work-fields";
 import { WorkLanguagesField } from "@/components/work-rights-fields";
+import { homeNote, locationToSave, shownLocation } from "@/lib/home-location";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import { deriveMatchingDefaults } from "@/lib/matching-defaults";
 import { TITLES_HINT } from "@/lib/matching-hints";
@@ -43,6 +44,7 @@ import {
   type WorkProblem,
 } from "@/lib/work-save";
 import { localTimeZone } from "../../../src/lib/dates";
+import { countryOfAddress } from "../../../src/lib/home-country";
 import { FACTOR_WEIGHTS } from "../../../src/lib/scoring";
 import { profileCountry, profileCurrency } from "../../../src/lib/user-locale";
 import type { OnboardingState } from "@/lib/types";
@@ -1051,7 +1053,7 @@ function ExtractedFields({
   // that collided with one of the candidate's own target titles. Showing the
   // raw inference would promise an exclusion that isn't in effect.
   const avoid: string[] = arr(p?.matching?.exclude_titles);
-  const city: string = p?.location?.city || p?.candidate?.location || "";
+  const address = shownLocation(p);
   const email: string = p?.candidate?.email ?? "";
   const phone: string = p?.candidate?.phone ?? "";
   const links: string[] = [
@@ -1117,7 +1119,7 @@ function ExtractedFields({
   }
   if (languages.length) add("Languages", <Chips items={languages.slice(0, 5)} />);
   const summary: string = p?.narrative?.exit_story || c?.summary || "";
-  if (nonEmpty(city)) add("Location", city);
+  if (nonEmpty(address)) add("Location", address);
   if (links.length) add("Links", <Chips items={links} />);
   if (nonEmpty(email)) add("Email", <span className="break-all">{email}</span>);
   if (nonEmpty(phone)) add("Phone", phone);
@@ -1130,7 +1132,7 @@ function ExtractedFields({
   const [dName, setDName] = React.useState("");
   const [dHeadline, setDHeadline] = React.useState("");
   const [dTitles, setDTitles] = React.useState("");
-  const [dCity, setDCity] = React.useState("");
+  const [dLocation, setDLocation] = React.useState("");
   const [dSummary, setDSummary] = React.useState("");
 
   const beginEdit = () => {
@@ -1138,7 +1140,7 @@ function ExtractedFields({
     setDName(name);
     setDHeadline(headline);
     setDTitles(titles.join(", "));
-    setDCity(city);
+    setDLocation(address);
     setDSummary(summary);
     setEditing(true);
   };
@@ -1152,11 +1154,12 @@ function ExtractedFields({
         .map((s) => s.trim())
         .filter(Boolean);
 
+      const moved = locationToSave(p, dLocation);
       const nextProfile: Record<string, any> = {
-        candidate: { ...(p.candidate ?? {}), full_name: dName.trim() },
+        ...moved,
+        candidate: { ...moved.candidate, full_name: dName.trim() },
         narrative: { ...(p.narrative ?? {}), headline: dHeadline.trim(), exit_story: dSummary.trim() },
         target_roles: { ...(p.target_roles ?? {}), primary },
-        location: { ...(p.location ?? {}), city: dCity.trim() },
       };
       // Keep the scan's matching prefs aligned with the edited titles/location.
       // From the whole profile: the patch above omits fields this form doesn't
@@ -1199,8 +1202,8 @@ function ExtractedFields({
         <EditRow label="Target titles (comma-separated)" hint={TITLES_HINT}>
           <input className={inputCls} value={dTitles} onChange={(e) => setDTitles(e.target.value)} placeholder="Backend Engineer, Platform Engineer" />
         </EditRow>
-        <EditRow label="Location">
-          <input className={inputCls} value={dCity} onChange={(e) => setDCity(e.target.value)} placeholder="City / region" />
+        <EditRow label="Location" hint={homeNote(dLocation === address ? p?.location?.country : countryOfAddress(dLocation))}>
+          <input className={inputCls} value={dLocation} onChange={(e) => setDLocation(e.target.value)} placeholder="City, country" />
         </EditRow>
         <EditRow label="Professional summary">
           <textarea

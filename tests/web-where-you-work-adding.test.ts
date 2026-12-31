@@ -105,6 +105,24 @@ describe("adding from a box", () => {
     expect(draft.places.text).toBe("94107");
   });
 
+  it("and taking it back leaves the answers there were before", () => {
+    // Canada was answered without a place; the box adds one, and × takes it back.
+    const said = { yes: ["CA", "DE"], no: [] };
+    draft = openWhere({
+      location: { country: "", work_countries: said.yes, sponsor_countries: said.no },
+      matching: { preferred_locations: ["berlin"] },
+    });
+    add("Where do you want to work?", "Toronto");
+    press("Remove Toronto");
+    expect(draft.answers).toEqual(said);
+    // An answer they removed themselves isn't one to keep.
+    press("Remove Canada");
+    add("Where do you want to work?", "Toronto");
+    draft = { ...draft, answers: { yes: ["CA", "DE"], no: [] } };
+    press("Remove Toronto");
+    expect(draft.answers).toEqual({ yes: ["DE"], no: [] });
+  });
+
   it("gives a new country its row, and takes the answer along with its last place", () => {
     add("Where do you want to work?", "Tokyo");
     expect(rows()).toContainEqual(

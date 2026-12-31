@@ -12,6 +12,7 @@
 import path from "node:path";
 
 import { callLLM, resolveProvider } from "../../src/lib/llm";
+import { resumeHome } from "../../src/lib/home-country";
 import type { MatchingPrefs } from "../../src/lib/profile-store";
 import { countriesFromStatus, inferWorkRights } from "../../src/lib/work-rights";
 import { languageCode, languageItems, languageKey, languageName } from "../../src/lib/geo/languages";
@@ -435,7 +436,7 @@ export function normalizeProfile(raw: unknown): ExtractedProfile {
       location_flexibility: cleanStr(comp.location_flexibility),
     },
     location: {
-      country: cleanStr(loc.country),
+      country: resumeHome(cleanStr(c.location), cleanStr(loc.country)),
       city: cleanStr(loc.city),
       timezone: cleanStr(loc.timezone),
       visa_status: cleanStr(loc.visa_status),

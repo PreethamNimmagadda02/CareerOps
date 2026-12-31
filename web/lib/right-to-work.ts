@@ -226,19 +226,21 @@ export function removeAnswers(answers: Answers, codes: readonly string[]): Answe
 
 /**
  * The places without `gone`, and the answers without those of the countries only `gone` was in. A
- * yes stays while a picked region still shows it.
+ * yes stays while a picked region still shows it, and so does every answer in `unplaced`: taking a
+ * place back mustn't take one that was there before it.
  */
 export function removePlaces(
   answers: Answers,
   places: readonly string[],
   gone: readonly string[],
+  unplaced: readonly string[] = [],
 ): { places: string[]; answers: Answers } {
   const codes = (picked: ReturnType<typeof pickedPlaces>) => picked.countries.map((c) => c.code);
   const members = (picked: ReturnType<typeof pickedPlaces>) =>
     picked.regions.flatMap((region) => region.members);
   const left = without(places, gone);
   const [went, stays] = [pickedPlaces(gone), pickedPlaces(left)];
-  const freed = without([...codes(went), ...members(went)], codes(stays));
+  const freed = without([...codes(went), ...members(went)], [...codes(stays), ...unplaced]);
   return {
     places: left,
     answers: {
@@ -246,6 +248,13 @@ export function removePlaces(
       no: without(answers.no, freed),
     },
   };
+}
+
+/** The countries with an answer and no picked place, not even a region they are in. */
+export function unplacedAnswers(answers: Answers, places: readonly string[]): string[] {
+  const { countries, regions } = pickedPlaces(places);
+  const placed = [...countries.map(({ code }) => code), ...regions.flatMap((r) => r.members)];
+  return without([...answers.yes, ...answers.no], placed);
 }
 
 /** What a row says while the form isn't edited; null for one that asks nothing. */

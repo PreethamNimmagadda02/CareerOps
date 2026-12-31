@@ -35,7 +35,9 @@ export function pickedPlaces(preferred: readonly string[] | undefined): {
   const countries = new Map<string, string[]>();
   const regions = new Map<string, PickedRegion>();
   for (const entry of preferred ?? []) {
-    const named = [...new Set(placeInfo(entry).namedCountries.map(ownCountry))];
+    // Places are stored in small letters, and "us" is a word to every other reader.
+    const place = entry.trim().toLowerCase() === "us" ? "US" : entry;
+    const named = [...new Set(placeInfo(place).namedCountries.map(ownCountry))];
     for (const code of named) {
       const places = countries.get(code) ?? [];
       if (countryFromName(entry) !== code) places.push(entry);

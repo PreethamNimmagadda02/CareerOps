@@ -92,7 +92,7 @@ describe("the questions about where they'll work", () => {
     expect(html).toMatch(/<button[^>]*>All EU\/EEA countries and Switzerland<\/button>/);
     expect(text(html)).toContain("Countries you don't tick count as No.");
     // With nothing answered they count as nothing yet.
-    const blank = text(fields({ answers: { yes: [], no: [], added: [] } }));
+    const blank = text(fields({ answers: { yes: [], no: [] } }));
     expect(blank).not.toContain("Countries you don't tick");
     expect(blank).toContain("Once you answer for a country, the ones you don't tick count as No.");
   });

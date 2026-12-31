@@ -145,7 +145,7 @@ The scan keeps a job when its location fits your profile's **Job preferences** s
 - **Preferred locations** — a city keeps jobs there, a country keeps jobs anywhere in it. With both, the country only keeps jobs whose location names it.
 - **How you want to work** — remote, hybrid and on-site, each chosen on its own. Remote jobs are kept wherever they are, unless the posting limits them to countries outside your preferred locations and the countries you can work in. A job that doesn't state its setup counts as hybrid or on-site, never as remote.
 
-The countries you can work in are the ones you answered Yes for under **Can you work there without a visa sponsor?** in the same section. Only a profile that names no country there still uses the eligible locations saved with older versions.
+The countries you can work in are the ones you answered Yes for under **Where do you want to work?** ("Without a sponsor?") in the same section. Only a profile that names no country there still uses the eligible locations saved with older versions.
 
 Places are matched across spellings and languages: "München" and "Munich" are the same city.
 

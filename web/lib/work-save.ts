@@ -11,7 +11,14 @@ import { setupsOf, WORK_SETUPS, type WorkSetup } from "../../src/lib/work-setups
 import { NOTE_MAX, openNote } from "./location-note";
 import { deriveMatchingDefaults, uniqueLower, withoutCovered } from "./matching-defaults";
 import { placeError, SETUPS_ERROR } from "./matching-save";
-import { answerRows, type Answers, answersToSave, openAnswers, tickTyped } from "./right-to-work";
+import {
+  answerRows,
+  type Answers,
+  answersToSave,
+  openAnswers,
+  tickTyped,
+  unplacedAnswers,
+} from "./right-to-work";
 import { compensationToSave, type SalaryBox, type SalaryDraft } from "./salary";
 import { addLanguage, type FieldEdit, type WorkLanguage } from "./work-rights-options";
 
@@ -30,6 +37,8 @@ export interface WhereDraft {
   setups: WorkSetup[];
   places: { value: string[]; text: string };
   answers: Answers;
+  /** The countries answered for without a place when the form opened (`removePlaces`). */
+  unplaced: string[];
   /** Typed in a region's box but not ticked, by the region's name. */
   regionText: Record<string, string>;
   note: string;
@@ -39,10 +48,13 @@ export interface WhereDraft {
 
 /** The questions as they open for editing. */
 export function openWhere(profile: StoredWork | null): WhereDraft {
+  const places = profile?.matching?.preferred_locations ?? [];
+  const answers = openAnswers(profile);
   return {
     setups: setupsOf(profile?.matching),
-    places: { value: profile?.matching?.preferred_locations ?? [], text: "" },
-    answers: openAnswers(profile),
+    places: { value: places, text: "" },
+    answers,
+    unplaced: unplacedAnswers(answers, places),
     regionText: {},
     note: openNote(profile ?? {}),
     changed: false,

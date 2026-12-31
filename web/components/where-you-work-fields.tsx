@@ -73,7 +73,7 @@ export function WhereYouWorkFields({
     type(box, { ...next, changed: true });
 
   const groupRef = React.useRef<HTMLDivElement>(null);
-  const { places, answers, note } = value;
+  const { places, answers, unplaced, note } = value;
   const rows = answerRows(answers, places.value);
   /** A button that removes something goes with it, so the focus moves to the question. */
   const removed = (box: WorkProblem["box"], next: Partial<WhereDraft>) => {
@@ -81,11 +81,14 @@ export function WhereYouWorkFields({
     groupRef.current?.focus();
   };
   const removePlace = (gone: string[]) => {
-    const left = removePlaces(answers, places.value, gone);
+    const left = removePlaces(answers, places.value, gone, unplaced);
     removed("locations", { places: { ...places, value: left.places }, answers: left.answers });
   };
   const removeAnswer = (codes: string[]) =>
-    removed("countries", { answers: removeAnswers(answers, codes) });
+    removed("countries", {
+      answers: removeAnswers(answers, codes),
+      unplaced: unplaced.filter((code) => !codes.includes(code)),
+    });
 
   if (!editing) {
     return (

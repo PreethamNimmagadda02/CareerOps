@@ -46,9 +46,10 @@ import { shownBefore, wasShown } from "@/lib/shown-before";
 import { withTyped } from "@/lib/typed-chips";
 import { cn } from "@/lib/utils";
 import { prefillLanguages, type WorkLanguage } from "@/lib/work-rights-options";
+import { homeNote, locationToSave, shownLocation } from "@/lib/home-location";
 import { openWhere, type WhereDraft, type WorkProblem } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
-import { countryOfAddress, movedTo } from "../../src/lib/home-country";
+import { countryOfAddress } from "../../src/lib/home-country";
 import type { Profile } from "../../src/lib/profile-store";
 import { profileCountry, profileCurrency } from "../../src/lib/user-locale";
 import { setupsOf, type WorkSetup } from "../../src/lib/work-setups";
@@ -117,9 +118,6 @@ interface ChecklistItem {
   label: string;
   done: boolean;
 }
-
-/** The Location to show: an older profile may have only the country. */
-const shownLocation = (p: ProfileData | null | undefined): string => p?.candidate?.location || p?.location?.country || "";
 
 function buildChecklist(p: ProfileData, c: CvData, resumeKey: string | null): ChecklistItem[] {
   return [
@@ -837,9 +835,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   const near = (list: string): OptionSource => ({ list, near: home });
   // The one place the home country comes from. Only an edited Location is read here: see above.
   const homeCountry = isEditing("personal") && draftLocation !== shownLocation(p) ? countryOfAddress(draftLocation) : p.location?.country;
-  const homeNote = homeCountry
-    ? isEditing("personal") ? `Your home country: ${homeCountry}.` : null
-    : isEditing("personal") || shownLocation(p) ? "Add your country, so we can hide jobs that rule you out." : null;
+  const locationNote = isEditing("personal") || (!homeCountry && shownLocation(p)) ? homeNote(homeCountry) : null;
 
   // What a scan still waits for: as typed while editing, as saved otherwise.
   const rolesMissing = isEditing("preferences") ? draftTitles.length === 0 : !hasRoleIndicator(p.matching);
@@ -913,7 +909,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
           <Section id="section-account" title="Personal info"
             editing={isEditing("account") || isEditing("personal")} saving={isSaving("account") || isSaving("personal")} error={sectionError("account") || sectionError("personal")}
             onEdit={() => { startAccount(); startPersonal(); }}
-            onSave={() => { save("account", { name: draftFullName }, true); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail }, ...(draftLocation === shownLocation(p) ? {} : { location: movedTo(p.location, draftLocation) }) } }); }}
+            onSave={() => { save("account", { name: draftFullName }, true); const moved = locationToSave(p, draftLocation); save("personal", { profile: { ...moved, candidate: { ...moved.candidate, full_name: draftFullName, phone: draftPhone, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail } } }); }}
             onCancel={() => { cancelEdit("account"); cancelEdit("personal"); }}>
             <div className="space-y-6">
               <div className="flex items-center gap-4">
@@ -928,7 +924,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
               <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                 <Field label="Full name" value={isEditing("personal") ? draftFullName : (p.candidate?.full_name ?? "")} editing={isEditing("personal")} onChange={setDraftFullName} placeholder="Your full name" />
                 <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="Phone, with country code" type="tel" />
-                <Field label="Location" value={isEditing("personal") ? draftLocation : shownLocation(p)} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" options={{ source: near("homes") }} note={homeNote} />
+                <Field label="Location" value={isEditing("personal") ? draftLocation : shownLocation(p)} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" options={{ source: near("homes") }} note={locationNote} />
                 <Field label="LinkedIn" value={isEditing("personal") ? draftLinkedin : (p.candidate?.linkedin ?? "")} editing={isEditing("personal")} onChange={setDraftLinkedin} placeholder="https://linkedin.com/in/..." type="url" />
                 <Field label="Website, portfolio or GitHub" value={isEditing("personal") ? draftPortfolio : (p.candidate?.portfolio_url ?? "")} editing={isEditing("personal")} onChange={setDraftPortfolio} placeholder="https://..." type="url" />
                 {/* Distinct from the read-only account email above: this is the

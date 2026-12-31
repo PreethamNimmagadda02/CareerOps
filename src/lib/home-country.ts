@@ -1,7 +1,8 @@
 /**
  * The country the user lives in, read from the Location in their personal details. The form used to
  * ask for it a second time, and the two could disagree. Everything that needs it reads
- * `location.country`, so a profile gets it there when it is read (`withHome`).
+ * `location.country`: a changed Location moves it (`movedTo`), and a profile without one gets it when
+ * it is read (`withHome`).
  *
  * Pure: the profile page uses it too.
  */
@@ -31,20 +32,29 @@ export function countryOfAddress(address: unknown): string | null {
 }
 
 /**
- * A profile whose `location.country` is the one its Location names. A saved country that holds it
- * already stays as written, and so does any when the Location names none, or more than one.
+ * A profile with a missing `location.country` read from its Location, or else from its city. One
+ * they gave is never replaced here: a bare "Birmingham" may be in either of two countries. It
+ * changes when the Location does (`movedTo`).
  */
 export function withHome<T extends object>(profile: T): T {
   const { candidate, location } = profile as { candidate?: unknown; location?: unknown };
   if (!isRecord(candidate) || (location !== undefined && !isRecord(location))) return profile;
-  const code = countryCodeOf(text(candidate.location));
-  if (code === null) return profile;
-  const homes = homeCountries(text(location?.country));
   // The second also knows a bare code ("IN"), which the first takes for Indiana.
-  if (homes.includes(code) || profileCountry({ location }) === code) return profile;
-  // A city saved beside another country is in that one.
-  const moved = homes.length > 0 ? { city: "" } : {};
-  return { ...profile, location: { ...location, ...moved, country: countryName(code) } };
+  if (homeCountries(text(location?.country)).length > 0 || profileCountry({ location })) {
+    return profile;
+  }
+  const country = countryOfAddress(text(candidate.location).trim() || text(location?.city));
+  return country === null ? profile : { ...profile, location: { ...location, country } };
+}
+
+/**
+ * The home country a résumé gives, from its address and the country read beside it. The second
+ * settles a bare city ("Birmingham"), but not an address that names another ("Berlin, Germany").
+ */
+export function resumeHome(address: string, country: string): string {
+  const code = profileCountry({ location: { country } });
+  const beside = code === null ? country : countryName(code);
+  return countryOfAddress(`${address}, ${beside}`) ?? countryOfAddress(address) ?? beside;
 }
 
 /** The location to save with a Location the user changed: its country, or none when it names none. */
