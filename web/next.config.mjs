@@ -3,6 +3,16 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Routes whose answers are worth compressing: the job list is a ninth of the size. Next does it only
+ * when it knows the type before the route answers, and it takes away a route's own Content-Encoding.
+ */
+const LONG_ANSWERS = [
+  "/api/applications",
+  "/api/applications/:id/report",
+  "/api/pipeline/jobs/:id",
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -21,6 +31,10 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "same-origin" },
         ],
       },
+      ...LONG_ANSWERS.map((source) => ({
+        source,
+        headers: [{ key: "Content-Type", value: "application/json" }],
+      })),
     ];
   },
   // The repo root (parent of web/) is where route handlers read data/ and reports/.

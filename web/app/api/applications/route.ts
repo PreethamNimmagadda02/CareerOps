@@ -13,7 +13,6 @@ import {
   updateApplicationStatus,
 } from "@/lib/tracker";
 import { loadEligibilityContext } from "@/lib/eligibility-view";
-import { compressedJson } from "@/lib/json-response";
 import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
 import { readBody, unreadableBody } from "@/lib/request-body";
 import { serverError } from "@/lib/server-error";
@@ -80,7 +79,7 @@ export async function GET(request: Request) {
       }),
     );
     // The list asks for new scores by itself: that is no visit.
-    if (scoredSince) return await compressedJson(request, await read);
+    if (scoredSince) return NextResponse.json(await read);
     if (!cursor) after(() => wakeWorker(userId));
 
     // Recording that the user is here runs beside the read, so it adds no wait,
@@ -95,7 +94,7 @@ export async function GET(request: Request) {
         return false;
       }),
     ]);
-    return await compressedJson(request, page);
+    return NextResponse.json(page);
   } catch (err) {
     return serverError("[applications] GET", err);
   }

@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { countActiveJobs, enqueueJob } from "../../../../../../src/lib/jobs";
 import { isUuid } from "../../../../../../src/lib/pipeline-commands";
 import { getOwnedApplication } from "../../../../../../src/lib/tailored-resume-store";
-import { compressedJson } from "@/lib/json-response";
 import { readReportView, UnreadableReportError, type ReportView } from "@/lib/report-view";
 import { requireUserId } from "@/lib/session";
 
@@ -43,14 +42,14 @@ async function withReport(
 }
 
 /** GET: the job's report, or how far it is. */
-export async function GET(request: Request, { params }: Context) {
-  return withReport("GET", params, ({ view }) => compressedJson(request, view));
+export async function GET(_request: Request, { params }: Context) {
+  return withReport("GET", params, async ({ view }) => NextResponse.json(view));
 }
 
 /** POST: have the report written, unless it exists, is being written, or can't be. */
-export async function POST(request: Request, { params }: Context) {
+export async function POST(_request: Request, { params }: Context) {
   return withReport("POST", params, async ({ userId, id, view }) => {
-    if (view.state !== "none" && view.state !== "failed") return compressedJson(request, view);
+    if (view.state !== "none" && view.state !== "failed") return NextResponse.json(view);
 
     if ((await getOwnedApplication(userId, id))?.scoreNumeric == null) {
       return errorResponse("This job isn't scored yet, so it has no report.", 422);

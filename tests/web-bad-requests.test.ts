@@ -12,7 +12,6 @@ vi.mock("../src/lib/cv-store.js", () => ({ patchCV: vi.fn() }));
 vi.mock("@/lib/account-data", () => ({ readAccountData: vi.fn() }));
 vi.mock("@/lib/eligibility-rejudge", () => ({ rejudgeAfterProfileSave: vi.fn() }));
 vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
-vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
 vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
 vi.mock("@/lib/metrics-db", () => ({ readDashboardMetrics: vi.fn() }));
 vi.mock("@/lib/misfit-removal", () => ({
