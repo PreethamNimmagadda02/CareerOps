@@ -118,8 +118,11 @@ const ADVICE_SECTIONS = `## D) COMPENSATION
 | # | JD Requirement | STAR Story | Result | Reflection |
 |---|---|---|---|---|`;
 
-/** The facts about who can be hired. They are checked against the description (`parseEligibility`). */
-const ELIGIBILITY = `## ELIGIBILITY
+/**
+ * The facts about who can be hired. They are checked against the description (`parseEligibility`).
+ * The job-facts prompt (job-facts.ts) asks for them in these same words.
+ */
+export const ELIGIBILITY = `## ELIGIBILITY
 Fill this in from the job description only, not the CV or profile. Write
 exactly these six lines, in this order. After each value write " — " and a
 quote copied word for word from the job description that shows it, in double
