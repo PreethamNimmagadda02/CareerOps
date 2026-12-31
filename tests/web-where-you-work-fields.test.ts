@@ -75,7 +75,9 @@ describe("the questions about where they'll work", () => {
     expect(radios(row(html, "India"))).toEqual([true, false]);
     expect(radios(row(html, "Germany"))).toEqual([false, true]);
     expect(radios(row(html, "France"))).toEqual([false, false]);
-    expect(text(row(html, "Germany"))).toMatch(/Germany .*Berlin .*Without a sponsor\? .*Yes .*No/);
+    expect(text(row(html, "Germany"))).toMatch(
+      /Germany .*Berlin .*Without a visa sponsor\? .*Yes .*No/,
+    );
     expect(row(html, "Germany")).toContain(
       'aria-label="Germany: can you work there without a visa sponsor?"',
     );
@@ -131,7 +133,7 @@ describe("the questions about where they'll work", () => {
     const html = fields({}, { editing: false });
     expect(html).not.toMatch(/<input|<textarea|<button/);
     expect(text(html)).toContain(
-      "India Bengaluru No sponsor needed Germany Berlin Needs a sponsor France Paris Not answered Europe No sponsor needed in Ireland",
+      "India Bengaluru No visa sponsor needed Germany Berlin Needs a visa sponsor France Paris Not answered Europe No visa sponsor needed in Ireland",
     );
     expect(text(html)).toContain("Can travel");
     const none = fields({ ...openWhere(null) }, { editing: false });

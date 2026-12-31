@@ -342,7 +342,7 @@ function CountryRow({
         className="flex shrink-0 items-center gap-1.5"
       >
         <span aria-hidden="true" className="mr-auto pr-1.5 text-xs text-muted-foreground">
-          Without a sponsor?
+          Without a visa sponsor?
         </span>
         {ANSWERS.map(({ answer, label }) => {
           const on = row.answer === answer;

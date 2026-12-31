@@ -36,8 +36,8 @@ changes `2026-12-30-location-and-right-to-work-design.md`.
     Add cities, regions or countries, and say if you can work there without a visa sponsor.
     [ Search cities, regions and countries…  ] [Add]
 
-    India     [Bengaluru ×] [Hyderabad ×]    Without a sponsor?  [Yes] [No]
-    Germany   [Anywhere ×]                   Without a sponsor?  [Yes] [No]
+    India     [Bengaluru ×] [Hyderabad ×]    Without a visa sponsor?  [Yes] [No]
+    Germany   [Anywhere ×]                   Without a visa sponsor?  [Yes] [No]
     Europe ×  Tick the countries where you can: [Ireland ×] [+ Add]
 
 - One row per country, in the order picked. A country picked itself shows as "Anywhere".
@@ -47,7 +47,7 @@ changes `2026-12-30-location-and-right-to-work-design.md`.
   All EU/EEA countries and Switzerland on Yes still share one such row.
 - Removing the last place of a country removes its row and its answer. A Yes stays when a picked region
   still holds the country, and so does an answer that had no place when the form opened.
-- Not editing: each country with its places and "No sponsor needed", "Needs a sponsor" or "Not answered".
+- Not editing: each country with its places and "No visa sponsor needed", "Needs a visa sponsor" or "Not answered".
 - Sign-up and the profile page use the same part.
 
 ## Where the home country comes from
