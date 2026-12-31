@@ -3,6 +3,7 @@
 import * as React from "react";
 import { X } from "lucide-react";
 
+import { useOnScreen } from "@/lib/on-screen";
 import { useLast, useLeaving } from "@/lib/use-leaving";
 import { useSheetDrag } from "@/lib/use-sheet-drag";
 import { cn } from "@/lib/utils";
@@ -85,6 +86,13 @@ export function Modal(props: ModalProps) {
   }, [open, giveBack]);
   // Taken off the page while it is open.
   React.useLayoutEffect(() => () => void (wasOpen.current && giveBack()), [giveBack]);
+
+  // A window belongs to its page. Once another page is the one on screen (`kept-pages.tsx`), it
+  // closes: left open, it would hold that page's scrolling and its keys.
+  const onScreen = useOnScreen();
+  React.useEffect(() => {
+    if (open && !onScreen) onClose();
+  }, [open, onScreen, onClose]);
 
   const thrown = useSheetDrag({ panel: panelRef, scrim: scrimRef, open, onClose });
   const phase = useLeaving(open, thrown.current ?? LEAVE_MS);

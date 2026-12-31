@@ -16,7 +16,6 @@ import {
   User as UserIcon,
   X,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AiNote } from "@/components/ai-note";
@@ -41,6 +40,9 @@ import { skillGroupOf } from "@/lib/options/skill-headings";
 import { hasDetails, type ResumeMode } from "@/lib/resume-merge";
 import type { OptionSource } from "@/lib/options/use-options";
 import { openRoles, preferencesSave, removedJobsNote } from "@/lib/preferences-save";
+import { useProfileSaves } from "@/components/kept-pages";
+import { PageLink } from "@/components/page-link";
+import { useOnScreen } from "@/lib/on-screen";
 import { SECTION_NAV, sectionForHash } from "@/lib/profile-sections";
 import { salaryDraft, salaryText, type SalaryDraft } from "@/lib/salary";
 import { shownBefore, wasShown } from "@/lib/shown-before";
@@ -624,13 +626,18 @@ export interface AccountData {
   cv: CvData | null;
 }
 
-export function ProfileView({ initial }: { initial: AccountData }) {
+export function ProfileView({
+  initial,
+}: {
+  /** What came with the page; null when it couldn't be read, and the browser asks for it. */
+  initial: AccountData | null;
+}) {
   const toast = useToast();
   const router = useRouter();
   const zone = useTimeZone();
-  const [user, setUser] = React.useState<UserData | null>(initial.user);
-  const [profile, setProfile] = React.useState<ProfileData | null>(initial.profile);
-  const [cv, setCv] = React.useState<CvData | null>(initial.cv);
+  const [user, setUser] = React.useState<UserData | null>(initial?.user ?? null);
+  const [profile, setProfile] = React.useState<ProfileData | null>(initial?.profile ?? null);
+  const [cv, setCv] = React.useState<CvData | null>(initial?.cv ?? null);
   const [activeSection, setActiveSection] = React.useState<string>(SECTION_NAV[0].id);
 
   const [editing, setEditing] = React.useState<Partial<Record<SectionKey, boolean>>>({});
@@ -679,8 +686,8 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   const [draftProjects, setDraftProjects] = React.useState<Array<Editing<Project>>>([]);
 
   // Back shows the page as it first came. It can't be edited until what was saved since is here,
-  // or a save would put the old details back.
-  const [old, setOld] = React.useState<"loading" | "failed" | null>(() => (wasShown(initial) ? "loading" : null));
+  // or a save would put the old details back. Nor can a page that came without its details.
+  const [old, setOld] = React.useState<"loading" | "failed" | null>(() => (!initial || wasShown(initial) ? "loading" : null));
   const readAgain = React.useCallback(async () => {
     setOld("loading");
     try {
@@ -694,8 +701,44 @@ export function ProfileView({ initial }: { initial: AccountData }) {
     } catch { setOld("failed"); }
   }, []);
   React.useEffect(() => {
-    if (shownBefore(initial)) void readAgain();
+    if (!initial || shownBefore(initial)) void readAgain();
   }, [initial, readAgain]);
+
+  // Once the user is set up, this page stays in the browser while the pipeline is open
+  // (`kept-pages.tsx`), and is on screen again in the moment its link is clicked. It then asks
+  // for what was saved elsewhere since, and holds nothing up for it. The answer is dropped once
+  // anything is being edited or was saved here: that is newer, or started from what is shown.
+  const onScreen = useOnScreen();
+  const [, profileSaved] = useProfileSaves();
+  const writes = React.useRef(0);
+  /** Something of the profile was saved: the pipeline reads its jobs again. */
+  const wrote = () => {
+    writes.current += 1;
+    profileSaved();
+  };
+  const settled = old === null && !Object.values(editing).some(Boolean) && !Object.values(saving).some(Boolean);
+  const settledRef = React.useRef(settled);
+  React.useEffect(() => {
+    settledRef.current = settled;
+  }, [settled]);
+  const wasOnScreen = React.useRef(onScreen);
+  React.useEffect(() => {
+    const back = onScreen && !wasOnScreen.current;
+    wasOnScreen.current = onScreen;
+    if (!back || !settledRef.current) return;
+    const asked = writes.current;
+    void (async () => {
+      try {
+        const res = await fetch("/api/profile", { cache: "no-store" });
+        if (!res.ok) return;
+        const now = (await res.json()) as AccountData;
+        if (asked !== writes.current || !settledRef.current) return;
+        setUser(now.user);
+        setProfile(now.profile);
+        setCv(now.cv);
+      } catch { /* what is shown stays */ }
+    })();
+  }, [onScreen]);
 
   // Deep-link support (e.g. `/profile#section-data` from the privacy page) —
   // open directly on the linked section instead of always defaulting to the
@@ -734,6 +777,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
       setProfile(data.profile ?? null);
       setCv(data.cv ?? null);
       setEditing(e => ({ ...e, [section]: false }));
+      wrote();
       // The server makes the header, which shows the name too.
       if ("name" in body) router.refresh();
       // New job preferences delete the scanned jobs that no longer fit, so the save says how many.
@@ -856,13 +900,12 @@ export function ProfileView({ initial }: { initial: AccountData }) {
     )}
     <div ref={pageRef} inert={old !== null} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
       <div className="enter">
-        <Link
+        <PageLink
           href="/"
-          prefetch={false}
           className="-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.97]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to your pipeline
-        </Link>
+        </PageLink>
         <h1 className="h-page mt-3">Your profile</h1>
         <p className="mt-1.5 text-[0.9375rem] text-muted-foreground">
           {user?.name ? `Hi ${user.name.split(" ")[0]} — keep this current so we can match and score roles for you.` : "Keep this current so we can match and score roles for you."}
@@ -940,10 +983,14 @@ export function ProfileView({ initial }: { initial: AccountData }) {
 
           <ResumeSection
             resumeKey={user?.resumeKey ?? null} resumeUpdatedAt={user?.resumeUpdatedAt ?? null}
-            onUploaded={(key, updatedAt) => setUser(u => u ? { ...u, resumeKey: key || null, resumeUpdatedAt: updatedAt || null } : u)}
+            onUploaded={(key, updatedAt) => {
+              setUser(u => u ? { ...u, resumeKey: key || null, resumeUpdatedAt: updatedAt || null } : u);
+              wrote();
+            }}
             hasDetails={hasDetails(profile, cv)}
             onExtracted={(newProfile, newCv, mode) => {
               setProfile(newProfile); setCv(newCv);
+              wrote();
               // An open form still holds the details from before: saving it would put them back.
               if (mode === "replace") setEditing({});
             }}

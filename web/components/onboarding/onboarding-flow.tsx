@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -300,7 +299,6 @@ export function OnboardingFlow({
   /** A scan/evaluate job still running on the server at page load, if any. */
   activeCommand?: PipelineCommand | null;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const { run, stop, running, lastOutcome, log, percent, progressLabel } = usePipeline();
 
@@ -333,14 +331,17 @@ export function OnboardingFlow({
   // `/` gate unlocks permanently, then navigate. If the POST fails we still
   // navigate — the gate re-checks server-side and will bounce back here only if
   // the marker truly didn't stick, so the user is never stranded.
+  //
+  // By a load of the page, not through the router: the signed-in layout holds the command center
+  // and the profile for those who are set up (`kept-pages.tsx`), and only a load makes it anew.
   const finishOnboarding = React.useCallback(async () => {
     try {
       await fetch("/api/onboarding", { method: "POST" });
     } catch {
       /* non-fatal — the `/` gate re-checks and redirects here if needed */
     }
-    router.push("/");
-  }, [router]);
+    window.location.assign("/");
+  }, []);
 
   // Refreshes can overlap, so an answer never replaces that of a later request.
   const refreshes = React.useRef({ asked: 0, shown: 0 });

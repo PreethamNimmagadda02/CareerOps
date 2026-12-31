@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { ArrowRight, Check, Lock, MapPin, Pencil, Radar, RotateCw, Sparkles } from "lucide-react";
 
+import { PageLink } from "@/components/page-link";
 import { RunProgress } from "@/components/run-progress";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -246,9 +246,8 @@ function StepAction({
   // everything else is an in-place action.
   if (step.key === "profile") {
     return (
-      <Link
+      <PageLink
         href="/profile"
-        prefetch={false}
         className={cn(
           buttonVariants({ variant: primary ? "default" : step.done ? "ghost" : "outline", size: "sm" }),
         )}
@@ -256,7 +255,7 @@ function StepAction({
         {step.done ? icon : null}
         {step.ctaLabel}
         {primary && <ArrowRight className="h-3.5 w-3.5" />}
-      </Link>
+      </PageLink>
     );
   }
 
@@ -351,9 +350,9 @@ export function LaunchPad({
             ones. Widen the net and we&apos;ll keep looking.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Link href="/profile" prefetch={false} className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
+            <PageLink href="/profile" className={cn(buttonVariants({ variant: "default", size: "sm" }))}>
               <MapPin className="h-3.5 w-3.5" /> Widen locations
-            </Link>
+            </PageLink>
             <Button variant="outline" size="sm" onClick={() => onRun("scan:fallback")} disabled={busyAny}>
               {runningStep(running) === "scan" ? (
                 <Spinner className="h-3.5 w-3.5" decorative />

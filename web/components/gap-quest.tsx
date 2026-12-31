@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ArrowUpRight, Check } from "lucide-react";
 
+import { PageLink } from "@/components/page-link";
 import { cn } from "@/lib/utils";
 
 /**
@@ -87,12 +88,12 @@ export function GapQuest({
           {allFixed && projected >= strongThreshold && (
             <span className="font-medium text-primary">likely Apply now</span>
           )}
-          <a
+          <PageLink
             href="/profile"
             className="ml-auto inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
           >
             Update my CV <ArrowUpRight className="h-3 w-3" />
-          </a>
+          </PageLink>
         </div>
       )}
       {allFixed && (

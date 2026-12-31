@@ -137,13 +137,23 @@ Next.js app with App Router, server components, and shadcn/ui components.
 A page comes with what it shows: the server reads it while making the page, so the browser doesn't
 ask for it afterwards, a round trip later. The API routes are for everything after that.
 
+The pipeline and the profile both come with the first page of someone who is set up, and both stay
+in the browser: the signed-in layout holds them, and the one that isn't on screen is kept laid out,
+out of sight. A click on a link to either shows it in the same moment, as it was left; the router
+asks the server for the address in the background. Back on screen, each asks for what changed
+elsewhere without holding anything up.
+
 | File | Purpose |
 |------|---------|
 | `web/lib/page-data.ts` | The dashboard's jobs, counts and setup steps, and what the header shows |
 | `web/lib/account-data.ts` | The profile page's data, and `/api/profile`'s answer |
 | `web/lib/signed-in-user.ts` | Who is signed in, read once per page |
 | `web/lib/shown-before.ts` | Tells when Back shows an old page, which then asks for its data again |
-| `web/components/page-link.tsx` | A link that fetches its page once it is pointed at |
+| `web/components/page-link.tsx` | A link to one of the app's pages: a kept page shows at once, any other is fetched once it is pointed at |
+| `web/components/kept-pages.tsx` | Holds the pipeline and the profile in the browser, and draws the one on screen |
+| `web/lib/kept-pages.ts` | Which page a click shows before the router has followed |
+| `web/lib/on-screen.ts` | Tells a part whether its kept page is the one on screen |
+| `web/components/page-guard.tsx` | A kept page that fails to draw says so in its own place |
 | `web/lib/warm-up.ts` | A new server opens its own pages first, so the first visitor doesn't wait |
 
 #### API Routes (`web/app/api/`)

@@ -63,6 +63,8 @@ import type { DashboardData } from "@/lib/page-data";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { isSetUp } from "@/lib/setup";
 import { shownBefore } from "@/lib/shown-before";
+import { useProfileSaves } from "@/components/kept-pages";
+import { useOnScreen } from "@/lib/on-screen";
 import {
   followScores,
   holdOrder,
@@ -416,15 +418,38 @@ export function Dashboard({
   // seconds and briefly disabled the toolbar each time. Refresh in the
   // background, no more than once per REFRESH_STALE_MS, and never while a run
   // is live — its end already reloads.
-  React.useEffect(() => {
-    const onFocus = () => {
-      if (running) return;
-      if (Date.now() - lastLoadedAtRef.current < REFRESH_STALE_MS) return;
-      void load({ background: true });
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+  //
+  // The page stays in the browser while the profile is open (`kept-pages.tsx`), and is on screen
+  // again in the moment its link is clicked. Coming back is held to the same rule; a page that
+  // isn't on screen waits until it is.
+  const onScreen = useOnScreen();
+  const refreshIfOld = React.useCallback(() => {
+    if (running) return;
+    if (Date.now() - lastLoadedAtRef.current < REFRESH_STALE_MS) return;
+    void load({ background: true });
   }, [load, running]);
+  React.useEffect(() => {
+    if (!onScreen) return;
+    window.addEventListener("focus", refreshIfOld);
+    return () => window.removeEventListener("focus", refreshIfOld);
+  }, [onScreen, refreshIfOld]);
+  const wasOnScreen = React.useRef(onScreen);
+  React.useEffect(() => {
+    const back = onScreen && !wasOnScreen.current;
+    wasOnScreen.current = onScreen;
+    // Not the first showing of a page drawn ahead: `started`, above, has asked or needn't.
+    if (back && started.current) refreshIfOld();
+  }, [onScreen, refreshIfOld]);
+
+  // New job preferences take jobs off the list, and a résumé changes the next step: after a save
+  // on the profile the jobs are read again, here already when its link is clicked.
+  const [profileSaves] = useProfileSaves();
+  const savesSeen = React.useRef(profileSaves);
+  React.useEffect(() => {
+    if (savesSeen.current === profileSaves) return;
+    savesSeen.current = profileSaves;
+    if (!running) void load({ background: true });
+  }, [profileSaves, running, load]);
 
   // Background refreshes score jobs without the user pressing anything. When a
   // poll finds more new matches than before, reload the table so those jobs show
