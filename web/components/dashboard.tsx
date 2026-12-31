@@ -355,6 +355,8 @@ export function Dashboard({
     }
   }, []);
 
+  /** The run that is over while its result is still being read. Its button stays busy till then. */
+  const [settling, setSettling] = React.useState<PipelineCommand | null>(null);
   const load = React.useCallback(async ({ background = false } = {}) => {
     const isNewest = reads.start();
     // A background refresh keeps the current table on screen and leaves the
@@ -366,7 +368,9 @@ export function Dashboard({
         const res = await fetch("/api/onboarding", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
-        if (isNewest()) setOnboarding(data.onboarding as OnboardingState);
+        if (!isNewest()) return;
+        setOnboarding(data.onboarding as OnboardingState);
+        setSettling(null);
       };
       const show = (read: Application[]) => {
         const { apps: shown } = screenRef.current;
@@ -440,13 +444,15 @@ export function Dashboard({
   }, [alertCount, running, load]);
 
   // The end of a run, also of one that was going when the page opened. Reading everything again
-  // takes off the jobs whose description ruled the user out, too.
+  // takes off the jobs whose description ruled the user out, too. Before the page is drawn, so that
+  // no button shows the count from before the run.
   const wasRunning = React.useRef(running);
-  React.useEffect(() => {
-    const ended = wasRunning.current !== null && running === null;
+  React.useLayoutEffect(() => {
+    const ended = running === null ? wasRunning.current : null;
     wasRunning.current = running;
-    if (!ended || lastOutcome === "refused") return;
-    void load();
+    if (ended === null || lastOutcome === "refused") return;
+    setSettling(ended);
+    void load().finally(() => setSettling(null));
     void refreshAlerts();
   }, [running, lastOutcome, load, refreshAlerts]);
 
@@ -872,7 +878,7 @@ export function Dashboard({
           {setupDone && (
             <PipelineActions
               pending={onboarding.evaluate.pending}
-              running={running}
+              running={running ?? settling}
               percent={percent}
               progressLabel={progressLabel}
               onRun={run}
@@ -894,7 +900,7 @@ export function Dashboard({
         onboarding={onboarding}
         loading={loading && onboarding === null}
         seenScore={seenScore}
-        running={running}
+        running={running ?? settling}
         percent={percent}
         progressLabel={progressLabel}
         onRun={run}

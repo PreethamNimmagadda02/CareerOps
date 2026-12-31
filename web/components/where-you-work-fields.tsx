@@ -142,6 +142,7 @@ export function WhereYouWorkFields({
                   {row.kind === "country" ? (
                     <CountryRow
                       row={row}
+                      besideRemovable={rows.some(isRemovable)}
                       onAnswer={(answer) =>
                         edit("countries", { answers: setAnswer(answers, row.code, answer) })
                       }
@@ -313,17 +314,22 @@ const ANSWERS: ReadonlyArray<{ answer: Answer; label: string }> = [
   { answer: "no", label: "No" },
 ];
 
+/** A country with an answer and no place: nothing else would remove it, so its row has a ×. */
+const isRemovable = (row: AnswerRow) => row.kind === "country" && row.places.length === 0;
+
 /** One country, its places and its yes or no: real radio buttons, neither chosen while blank. */
 function CountryRow({
   row,
+  besideRemovable,
   onAnswer,
   onRemovePlace,
   onRemoveAnswer,
 }: {
   row: Extract<AnswerRow, { kind: "country" }>;
+  /** Some country in the list has a ×: a row without one keeps its place, so every Yes lines up. */
+  besideRemovable: boolean;
   onAnswer: (answer: Answer) => void;
   onRemovePlace: (place: string) => void;
-  /** For an answer without a place, which nothing else would remove. */
   onRemoveAnswer: () => void;
 }) {
   const id = React.useId();
@@ -367,7 +373,11 @@ function CountryRow({
             </label>
           );
         })}
-        {row.places.length === 0 && <RemoveButton label={row.label} onClick={onRemoveAnswer} />}
+        {isRemovable(row) ? (
+          <RemoveButton label={row.label} onClick={onRemoveAnswer} />
+        ) : (
+          besideRemovable && <span aria-hidden="true" className="w-8 shrink-0" />
+        )}
       </fieldset>
     </div>
   );

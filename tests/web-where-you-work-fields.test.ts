@@ -87,6 +87,17 @@ describe("the questions about where they'll work", () => {
     expect(new Set(names).size).toBe(3);
   });
 
+  it("line up between a country with a remove button and one without", () => {
+    const keptPlace = '<span aria-hidden="true" class="w-8 shrink-0"></span>';
+    const location = { country: "India", work_countries: ["IN", "US"] };
+    const mixed = fields(openWhere({ ...STORED, location }));
+    expect(row(mixed, "United States")).toContain('aria-label="Remove United States"');
+    expect(row(mixed, "United States")).not.toContain(keptPlace);
+    expect(row(mixed, "India")).toContain(keptPlace);
+
+    expect(fields()).not.toContain(keptPlace);
+  });
+
   it("list a region's ticked countries and its shortcut, and say what the rest count as", () => {
     const html = fields();
     expect(html).toMatch(/<label[^>]*>Europe<\/label>/);

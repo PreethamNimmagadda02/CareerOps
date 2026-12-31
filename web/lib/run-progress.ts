@@ -58,6 +58,14 @@ export function runProgress(
   };
 }
 
+/** What a scan that is over brought. It has no line for matches that all turned out to be closed. */
+function scanResult({ added, shortlist }: ScanTelemetry): string {
+  const found = added ?? (shortlist === null ? null : 0);
+  if (found === null) return "Your roles are up to date.";
+  if (found === 0) return "No new roles this time.";
+  return `Found ${count(found)} new ${found === 1 ? "role" : "roles"}.`;
+}
+
 /**
  * What the pop-up says when a run ends without failing. Scoring can end with roles left over (the
  * AI service refused them, say): `complete` is false then, and it says how many and what to do.
@@ -66,13 +74,10 @@ export function finishedMessage(
   command: PipelineCommand,
   tel: ScanTelemetry,
 ): { complete: boolean; title: string; text: string } {
-  const left = isScan(command) ? 0 : (tel.errors ?? 0);
+  if (isScan(command)) return { complete: true, title: "Scan complete", text: scanResult(tel) };
+  const left = tel.errors ?? 0;
   if (left === 0) {
-    return {
-      complete: true,
-      title: isScan(command) ? "Scan complete" : "Evaluation complete",
-      text: "Your roles are up to date.",
-    };
+    return { complete: true, title: "Evaluation complete", text: "Your roles are up to date." };
   }
   return {
     complete: false,
