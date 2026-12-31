@@ -72,16 +72,19 @@ export function Modal(props: ModalProps) {
   if (open && !wasOpen.current && typeof document !== "undefined") {
     openerRef.current = document.activeElement;
   }
+  const giveBack = React.useCallback(() => {
+    const opener = openerRef.current;
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+  }, []);
+  // Not when the effect is cleaned up: React would give the focus to the closing window again.
   React.useLayoutEffect(() => {
-    wasOpen.current = open;
-    if (!open) return;
     const panel = panelRef.current;
-    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
-    return () => {
-      const opener = openerRef.current;
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, [open]);
+    if (!open && wasOpen.current) giveBack();
+    if (open && panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open, giveBack]);
+  // Taken off the page while it is open.
+  React.useLayoutEffect(() => () => void (wasOpen.current && giveBack()), [giveBack]);
 
   const thrown = useSheetDrag({ panel: panelRef, scrim: scrimRef, open, onClose });
   const phase = useLeaving(open, thrown.current ?? LEAVE_MS);

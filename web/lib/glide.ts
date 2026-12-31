@@ -67,11 +67,12 @@ export function playGlides(
   leads: readonly string[],
 ): void {
   if (typeof root.animate !== "function") return;
+  // Asked of all at once: one by one takes longer than everything else here.
+  for (const run of root.getAnimations({ subtree: true })) if (run.id === NAME) run.cancel();
   const byKey = new Map<string, HTMLElement>();
   for (const part of parts(root)) {
     byKey.set(part.dataset.glide ?? "", part);
-    delete part.dataset.lead;
-    for (const running of part.getAnimations()) if (running.id === NAME) running.cancel();
+    if (part.dataset.lead !== undefined) delete part.dataset.lead;
   }
   const calm = isCalm();
   const easing = springCurve();

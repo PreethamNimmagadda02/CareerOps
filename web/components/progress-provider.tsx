@@ -9,6 +9,7 @@ import {
   cleanWeeklyGoal,
   DEFAULT_WEEKLY_GOAL,
   levelName,
+  mostSeen,
   progressGain,
   type ProgressView,
 } from "@/lib/progress";
@@ -84,7 +85,7 @@ export function ProgressProvider({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = ((await res.json()) as { progress: ProgressView }).progress;
       const before = lastRef.current;
-      lastRef.current = next;
+      lastRef.current = before ? mostSeen(before, next) : next;
       loadedAtRef.current = Date.now();
       setProgress(next);
       setUnavailable(false);

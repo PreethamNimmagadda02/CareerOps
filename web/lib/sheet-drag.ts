@@ -31,12 +31,19 @@ export interface Sample {
   at: number;
 }
 
-/** The finger's speed over its last tenth of a second. */
-export function velocity(samples: readonly Sample[]): number {
+/** A finger that moved less long ago than this was still moving when it was lifted. */
+const RESTED_MS = 50;
+
+/**
+ * How fast the finger went in the last tenth of a second before it was lifted at `liftedAt`, in px
+ * per ms. Screens tell of a lifted finger a frame or two after its last move: that is no rest.
+ */
+export function velocity(samples: readonly Sample[], liftedAt: number): number {
   const last = samples.at(-1);
   if (!last) return 0;
-  const first = samples.find(({ at }) => last.at - at <= 100) ?? last;
-  return last.at > first.at ? (last.y - first.y) / (last.at - first.at) : 0;
+  const end = liftedAt - last.at > RESTED_MS ? liftedAt : last.at;
+  const first = samples.find(({ at }) => end - at <= 100);
+  return first && end > first.at ? (last.y - first.y) / (end - first.at) : 0;
 }
 
 /** Where something let go at `y` with speed `v` would come to rest, as scrolling does on iOS. */

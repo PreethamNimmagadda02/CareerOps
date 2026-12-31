@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
+import { shiftOf } from "./motion";
 import {
   focusAfterMove,
   statusChanges,
@@ -39,9 +40,8 @@ const drawnRows = (): string[] =>
 /** Whether a job's row can be seen whole, wherever a glide draws it at the moment. */
 function onScreen(num: string): boolean {
   const row = document.getElementById(`app-${num}`);
-  const table = row?.closest("table");
-  if (!row || !table) return false;
-  const top = table.getBoundingClientRect().top + row.offsetTop;
+  if (!row) return false;
+  const top = row.getBoundingClientRect().top - shiftOf(row);
   // The header covers the first 64 px.
   return top >= 64 && top + row.offsetHeight <= window.innerHeight;
 }

@@ -713,7 +713,7 @@ tr[data-lead] {
     @apply border-b border-border/60 py-3;
   }
   .markdown-body [data-stack] tr:first-child {
-    @apply border-t;
+    @apply pt-0;
   }
   .markdown-body [data-stack] td {
     @apply mt-1.5 border-0 p-0;

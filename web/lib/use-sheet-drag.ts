@@ -3,7 +3,7 @@
 import * as React from "react";
 import { flushSync } from "react-dom";
 
-import { isCalm } from "./motion";
+import { isCalm, shiftOf } from "./motion";
 import {
   pullOrScroll,
   release,
@@ -83,13 +83,9 @@ export function useSheetDrag({
     const stop = () => {
       for (const part of [panel, scrim]) for (const run of part.getAnimations()) run.cancel();
     };
-    const whereNow = () => {
-      const { transform } = getComputedStyle(panel);
-      return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
-    };
     /** Leaves the rest of the way to the page's own styles, from where the window is. */
     const handOver = () => {
-      const now = whereNow();
+      const now = shiftOf(panel);
       stop();
       place(now);
       void panel.offsetHeight;
@@ -109,13 +105,14 @@ export function useSheetDrag({
       run.onfinish = done;
     };
 
-    const letGo = (mayClose: boolean) => {
+    /** `liftedAt` is null when the finger was lost: that never closes the window. */
+    const letGo = (liftedAt: number | null) => {
       const wasPulling = finger === "pulling";
       finger = "none";
       if (!wasPulling) return;
       const height = panel.offsetHeight;
-      const v = mayClose ? velocity(samples) : 0;
-      if (mayClose && release({ y, v, height }) === "close") {
+      const v = liftedAt === null ? 0 : velocity(samples, liftedAt);
+      if (liftedAt !== null && release({ y, v, height }) === "close") {
         // It aims past the edge, so that it doesn't slow down on the way out.
         const path = springPath({ from: y, to: 1.25 * height, velocity: v, until: height });
         const calm = isCalm();
@@ -140,7 +137,7 @@ export function useSheetDrag({
     };
 
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length > 1) return letGo(false);
+      if (e.touches.length > 1) return letGo(null);
       if (!window.matchMedia(PHONE).matches) return;
       const [touch] = e.touches;
       if (!touch) return;
@@ -152,7 +149,7 @@ export function useSheetDrag({
       };
       samples = [{ y: touch.clientY, at: e.timeStamp }];
       finger = "waiting";
-      const now = whereNow();
+      const now = shiftOf(panel);
       if (Math.abs(now) < 1) return;
       // Caught on its way: it stays under the finger from here.
       stop();
@@ -185,11 +182,8 @@ export function useSheetDrag({
       const at = grabbedAt + touch.clientY - start.y;
       place(at < 0 ? -stretch(-at, panel.offsetHeight) : at);
     };
-    const onEnd = (e: TouchEvent) => {
-      samples = [...samples, { y: samples.at(-1)?.y ?? 0, at: e.timeStamp }];
-      letGo(true);
-    };
-    const onLost = () => letGo(false);
+    const onEnd = (e: TouchEvent) => letGo(e.timeStamp);
+    const onLost = () => letGo(null);
 
     panel.addEventListener("touchstart", onStart, { passive: true });
     panel.addEventListener("touchmove", onMove, { passive: false });

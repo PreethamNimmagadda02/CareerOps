@@ -49,17 +49,27 @@ describe("velocity", () => {
       { y: 430, at: 320 },
       { y: 450, at: 340 },
     ];
-    expect(velocity(samples)).toBeCloseTo(1);
+    expect(velocity(samples, 340)).toBeCloseTo(1);
+  });
+
+  it("isn't less because the screen told of the lifted finger a moment later", () => {
+    const flick = [0, 32, 64, 96].map((at) => ({ y: 0.7 * at, at }));
+    expect(velocity(flick, 128)).toBeCloseTo(0.7);
+    // It was still for longer than that: it had stopped.
+    expect(velocity(flick, 250)).toBe(0);
   });
 
   it("is nothing when the finger rested before it let go, or only touched", () => {
-    expect(velocity([{ y: 10, at: 0 }])).toBe(0);
-    expect(velocity([])).toBe(0);
+    expect(velocity([{ y: 10, at: 0 }], 0)).toBe(0);
+    expect(velocity([], 0)).toBe(0);
     expect(
-      velocity([
-        { y: 0, at: 0 },
-        { y: 300, at: 0 },
-      ]),
+      velocity(
+        [
+          { y: 0, at: 0 },
+          { y: 300, at: 0 },
+        ],
+        0,
+      ),
     ).toBe(0);
   });
 });

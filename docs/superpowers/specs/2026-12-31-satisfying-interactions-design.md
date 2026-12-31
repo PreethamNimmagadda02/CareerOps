@@ -1,6 +1,6 @@
 # Satisfying interactions
 
-Date: 2026-12-31. Status: approved on 2026-12-31, being built.
+Date: 2026-12-31. Status: approved and built on 2026-12-31.
 
 ## Why
 
@@ -139,6 +139,7 @@ is narrower than 640 px. Wider pages keep today's centred card.
 | A scan that found roles says "Your roles are up to date."               | "Found 12 new roles". With none: "No new roles this time."                                                                                               |
 | "Score 1 role" comes back for half a second when scoring ends           | The button waits for the new count                                                                                                                       |
 | Yes and No don't line up between a country with a × and one without     | They line up                                                                                                                                             |
+| With new matches waiting, the page is wider than a phone under 354 px   | The app's name makes room for the bell on those phones                                                                                                   |
 
 ## Motion values
 
@@ -181,3 +182,12 @@ or counting. A window still follows their finger, because they move it themselve
 - How the parts are split into files, and the names.
 - Whether several notices stack or replace each other on a phone.
 - How the row that leaves a filtered list goes, as long as the others close the gap smoothly.
+
+## As built
+
+- **Frames.** With 500 jobs and the processor slowed four times, no frame is over 50 ms while rows
+  glide or a window follows the finger. The change itself takes one long frame, when the list is drawn
+  anew: 68 to 98 ms, against 65 to 79 ms before this work.
+- **Script on the dashboard:** 5.9 kB more, compressed.
+- **Not tried yet:** a real phone. The swipe was tested with touch events in Chrome. Safari's engine
+  was checked for everything but the swipe.

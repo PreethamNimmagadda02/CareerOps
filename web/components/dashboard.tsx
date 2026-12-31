@@ -69,7 +69,7 @@ import {
   newScores,
 } from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
-import { keepPlace } from "@/lib/keep-place";
+import { holdScroll, keepPlace } from "@/lib/keep-place";
 import { useHydrating } from "@/lib/use-hydrating";
 import { FOLD_MS } from "@/lib/use-leaving";
 import { useGlide } from "@/lib/use-glide";
@@ -553,12 +553,7 @@ export function Dashboard({
   // Rows that change places must not take the page with them, as the browser would have it.
   React.useLayoutEffect(() => {
     const list = document.getElementById("jobs");
-    if (!list) return;
-    list.style.overflowAnchor = "none";
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => (list.style.overflowAnchor = ""));
-    });
-    return () => cancelAnimationFrame(frame);
+    if (list) holdScroll(list)();
   }, [filtered]);
 
   const showInOrder = () => {

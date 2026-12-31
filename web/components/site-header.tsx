@@ -43,7 +43,8 @@ export function SiteHeader({ user }: { user: MenuUser | null }) {
             className="rounded-md transition-opacity duration-150 hover:opacity-80"
             aria-label={`${BRAND.name} home`}
           >
-            <Wordmark size="sm" />
+            {/* A narrow phone hasn't room for the name and the bell. */}
+            <Wordmark size="sm" nameClassName={badge ? "max-[374.98px]:hidden" : undefined} />
           </PageLink>
 
           {/* Below sm the wordmark is the way home and the avatar the way to the profile. */}
