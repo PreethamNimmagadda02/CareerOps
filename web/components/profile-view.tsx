@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 import { prefillLanguages, type WorkLanguage } from "@/lib/work-rights-options";
 import { openWhere, type WhereDraft, type WorkProblem } from "@/lib/work-save";
 import { formatDay, localTimeZone } from "../../src/lib/dates";
+import { countryOfAddress, movedTo } from "../../src/lib/home-country";
 import type { Profile } from "../../src/lib/profile-store";
 import { profileCountry, profileCurrency } from "../../src/lib/user-locale";
 import { setupsOf, type WorkSetup } from "../../src/lib/work-setups";
@@ -117,13 +118,16 @@ interface ChecklistItem {
   done: boolean;
 }
 
+/** The Location to show: an older profile may have only the country. */
+const shownLocation = (p: ProfileData | null | undefined): string => p?.candidate?.location || p?.location?.country || "";
+
 function buildChecklist(p: ProfileData, c: CvData, resumeKey: string | null): ChecklistItem[] {
   return [
     { id: "section-basics", label: "Upload your résumé", done: Boolean(resumeKey) },
     {
       id: "section-basics",
       label: "Personal info",
-      done: isFilled(p.candidate?.full_name) && isFilled(p.candidate?.location),
+      done: isFilled(p.candidate?.full_name) && isFilled(shownLocation(p)),
     },
     {
       id: "section-career",
@@ -183,9 +187,11 @@ const arriveCls = "enter";
 /** The place of an arriving part among its siblings. */
 const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
 
-function Field({ label, value, editing, onChange, placeholder, multiline = false, type = "text", helpText, options }: {
+function Field({ label, value, editing, onChange, placeholder, multiline = false, type = "text", helpText, note, options }: {
   label: string; value: string; editing: boolean;
   onChange: (v: string) => void; placeholder?: string; multiline?: boolean; type?: string; helpText?: string;
+  /** A line under the box, or under the text while not editing. */
+  note?: string | null;
   /** Gives the box a dropdown: what it lists, and how (see `Combobox`). */
   options?: { source: OptionSource; browse?: boolean; only?: string };
 }) {
@@ -207,7 +213,7 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
             </p>
           </>
         ) : options ? (
-          <Combobox {...options} id={id} value={value} onChange={onChange} placeholder={placeholder ?? label} className={inputCls} />
+          <Combobox {...options} id={id} value={value} onChange={onChange} placeholder={placeholder ?? label} aria-describedby={note ? `${id}-note` : undefined} className={inputCls} />
         ) : (
           <input id={id} type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder ?? label} className={inputCls} autoComplete="off" />
         )
@@ -223,6 +229,7 @@ function Field({ label, value, editing, onChange, placeholder, multiline = false
             : <span className="text-muted-foreground">Not set — click Edit to add</span>}
         </p>
       )}
+      {note && <p id={`${id}-note`} className="text-xs leading-relaxed text-muted-foreground">{note}</p>}
     </div>
   );
 }
@@ -766,7 +773,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   function startPersonal() {
     const c = profile?.candidate ?? {};
     setDraftFullName(c.full_name ?? ""); setDraftPhone(c.phone ?? "");
-    setDraftLocation(c.location ?? ""); setDraftLinkedin(c.linkedin ?? "");
+    setDraftLocation(shownLocation(profile)); setDraftLinkedin(c.linkedin ?? "");
     setDraftPortfolio(c.portfolio_url ?? "");
     setDraftContactEmail(c.email ?? "");
     startEdit("personal");
@@ -828,6 +835,11 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   // The dropdowns' lists: places and schools in the user's country come first, and so do its permits.
   const home = (isEditing("preferences") ? draftWhere.country : p.location?.country) || p.candidate?.location;
   const near = (list: string): OptionSource => ({ list, near: home });
+  // The one place the home country comes from. Only an edited Location is read here: see above.
+  const homeCountry = isEditing("personal") && draftLocation !== shownLocation(p) ? countryOfAddress(draftLocation) : p.location?.country;
+  const homeNote = homeCountry
+    ? isEditing("personal") ? `Your home country: ${homeCountry}.` : null
+    : isEditing("personal") || shownLocation(p) ? "Add your country, so we can hide jobs that rule you out." : null;
 
   // What a scan still waits for: as typed while editing, as saved otherwise.
   const rolesMissing = isEditing("preferences") ? draftTitles.length === 0 : !hasRoleIndicator(p.matching);
@@ -901,7 +913,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
           <Section id="section-account" title="Personal info"
             editing={isEditing("account") || isEditing("personal")} saving={isSaving("account") || isSaving("personal")} error={sectionError("account") || sectionError("personal")}
             onEdit={() => { startAccount(); startPersonal(); }}
-            onSave={() => { save("account", { name: draftFullName }, true); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail } } }); }}
+            onSave={() => { save("account", { name: draftFullName }, true); save("personal", { profile: { candidate: { ...(p.candidate ?? {}), full_name: draftFullName, phone: draftPhone, location: draftLocation, linkedin: draftLinkedin, portfolio_url: draftPortfolio, email: draftContactEmail }, ...(draftLocation === shownLocation(p) ? {} : { location: movedTo(p.location, draftLocation) }) } }); }}
             onCancel={() => { cancelEdit("account"); cancelEdit("personal"); }}>
             <div className="space-y-6">
               <div className="flex items-center gap-4">
@@ -916,7 +928,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
               <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                 <Field label="Full name" value={isEditing("personal") ? draftFullName : (p.candidate?.full_name ?? "")} editing={isEditing("personal")} onChange={setDraftFullName} placeholder="Your full name" />
                 <Field label="Phone" value={isEditing("personal") ? draftPhone : (p.candidate?.phone ?? "")} editing={isEditing("personal")} onChange={setDraftPhone} placeholder="Phone, with country code" type="tel" />
-                <Field label="Location" value={isEditing("personal") ? draftLocation : (p.candidate?.location ?? "")} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" options={{ source: near("homes") }} />
+                <Field label="Location" value={isEditing("personal") ? draftLocation : shownLocation(p)} editing={isEditing("personal")} onChange={setDraftLocation} placeholder="City, country" options={{ source: near("homes") }} note={homeNote} />
                 <Field label="LinkedIn" value={isEditing("personal") ? draftLinkedin : (p.candidate?.linkedin ?? "")} editing={isEditing("personal")} onChange={setDraftLinkedin} placeholder="https://linkedin.com/in/..." type="url" />
                 <Field label="Website, portfolio or GitHub" value={isEditing("personal") ? draftPortfolio : (p.candidate?.portfolio_url ?? "")} editing={isEditing("personal")} onChange={setDraftPortfolio} placeholder="https://..." type="url" />
                 {/* Distinct from the read-only account email above: this is the

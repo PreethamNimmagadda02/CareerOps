@@ -55,9 +55,10 @@ changes `2026-12-30-location-and-right-to-work-design.md`.
 
 - When a profile is read, the Location decides if it names exactly one country and the saved country
   doesn't include it. Otherwise the saved country stands.
-- An older profile with a country and no Location gets the country as its Location, so it is seen.
+- An older profile with a country and no Location shows the country as its Location, so it is seen.
 - Saving a changed Location also saves the country it names, or none.
-- Under Location: when it names no country, one line asks for it and says what for.
+- Under Location, while editing: the home country read from it, or one line that asks for it and says
+  what for.
 - With no home country known, nothing is hidden over the right to work, as today.
 - The home country isn't asked about unless it is picked or has a saved answer. Unanswered it still
   counts as blank, never as a no.

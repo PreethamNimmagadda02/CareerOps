@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { db } from "../../../../../../src/lib/db";
 import { getProfile, patchProfile } from "../../../../../../src/lib/profile-store";
 import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
+import { withHome } from "../../../../../../src/lib/home-country";
 import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation";
 import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../src/lib/work-rights";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
@@ -82,11 +83,13 @@ export async function POST(req: Request) {
         { status: 422 },
       );
     }
-    const { profile: mergedProfile, cv: mergedCv } = mergeResume(
+    const { profile: merged, cv: mergedCv } = mergeResume(
       { profile: currentProfile, cv: currentCv },
       extracted,
       mode,
     );
+    // The résumé's address may be in another country than the one saved before.
+    const mergedProfile = withHome(merged);
     // A résumé never narrows what the profile already grants, and never grants more than it says.
     // When it supplies countries and none are saved yet, read the profile about to be saved (what
     // they saved wins, and the résumé fills the blanks, its own list of countries aside):
