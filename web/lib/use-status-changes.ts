@@ -23,6 +23,8 @@ async function patch<T>(body: object): Promise<T> {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    // The list already shows it: closing the page mustn't lose it.
+    keepalive: true,
   }).catch(() => {
     throw new Error("Check your connection and try again.");
   });
@@ -54,46 +56,77 @@ const statusButton = (num: string) =>
       ?.querySelectorAll<HTMLElement>('button[aria-haspopup="listbox"]') ?? []),
   ].find((button) => button.getClientRects().length > 0);
 
-/**
- * Changing the status of a job on the list: it shows at once, the job glides to its new place, and
- * a notice offers to take it back.
- */
-export function useStatusChanges({
-  rows,
-  glide,
-  changeRow,
-  onSaved,
-}: {
+interface List {
   /** The jobs on the list now. */
   rows: () => Application[];
   glide: (...leads: string[]) => void;
   changeRow: (num: string, change: Partial<Application>) => void;
   onSaved: () => void;
-}) {
+}
+
+/**
+ * The list on the page, or the last one there was. A notice stays when the person goes to another
+ * page and comes back: its Undo is then for the list that is there now.
+ */
+let list: (List & { moves: (num: string) => void; keepsFocus: (num: string) => void }) | null = null;
+
+const changes = statusChanges({
+  save: (num, newStatus) => patch<SavedChange>({ num, newStatus }),
+  undo: (num, undoChange) => patch<UndoneChange>({ num, undoChange }),
+  show: (num, now) => {
+    const row = list?.rows().find((app) => app.num === num);
+    if (row && row.status !== now.status) {
+      list?.glide(num, `${num}-detail`);
+      list?.moves(num);
+    }
+    list?.changeRow(num, withStatus(now));
+  },
+});
+
+async function act(
+  toast: ReturnType<typeof useToast>,
+  app: Application,
+  ask: () => Promise<Outcome>,
+  failure: string,
+) {
+  list?.keepsFocus(app.num);
+  const outcome = await ask();
+  if (outcome.state === "overtaken") return;
+  if (outcome.state === "failed") {
+    toast.dismiss(`status-${app.num}`);
+    toast.error(failure, outcome.message);
+  }
+  if (outcome.state === "elsewhere") {
+    toast.dismiss(`status-${app.num}`);
+    toast.info(
+      "This job was changed somewhere else",
+      `${app.company} is now ${label(outcome.status)}.`,
+    );
+  }
+  // After a failure too: the change before this one may have been saved.
+  list?.onSaved();
+}
+
+/**
+ * Changing the status of a job on the list: it shows at once, the job glides to its new place, and
+ * a notice offers to take it back.
+ */
+export function useStatusChanges({ rows, glide, changeRow, onSaved }: List) {
   const toast = useToast();
   /** The job whose place just changed; the list takes it from here. */
   const [moved, setMoved] = React.useState<string | null>(null);
   const focusRef = React.useRef<{ num: string; before: string[] } | null>(null);
 
-  const latest = React.useRef({ rows, glide, changeRow, onSaved });
   React.useLayoutEffect(() => {
-    latest.current = { rows, glide, changeRow, onSaved };
+    list = {
+      rows,
+      glide,
+      changeRow,
+      onSaved,
+      moves: setMoved,
+      keepsFocus: (num) => (focusRef.current = { num, before: drawnRows() }),
+    };
   });
-
-  const [changes] = React.useState(() =>
-    statusChanges({
-      save: (num, newStatus) => patch<SavedChange>({ num, newStatus }),
-      undo: (num, undoChange) => patch<UndoneChange>({ num, undoChange }),
-      show: (num, now) => {
-        const row = latest.current.rows().find((app) => app.num === num);
-        if (row && row.status !== now.status) {
-          latest.current.glide(num, `${num}-detail`);
-          setMoved(num);
-        }
-        latest.current.changeRow(num, withStatus(now));
-      },
-    }),
-  );
 
   // The menu or the button that was used goes away or moves, and would take the focus along.
   React.useLayoutEffect(() => {
@@ -110,29 +143,6 @@ export function useStatusChanges({
     if (next) statusButton(next)?.focus({ preventScroll: true });
   });
 
-  const act = React.useCallback(
-    async (app: Application, ask: () => Promise<Outcome>, failure: string) => {
-      focusRef.current = { num: app.num, before: drawnRows() };
-      const outcome = await ask();
-      switch (outcome.state) {
-        case "overtaken":
-          return;
-        case "failed":
-          toast.dismiss(`status-${app.num}`);
-          toast.error(failure, outcome.message);
-          return;
-        case "elsewhere":
-          toast.dismiss(`status-${app.num}`);
-          toast.info(
-            "This job was changed somewhere else",
-            `${app.company} is now ${label(outcome.status)}.`,
-          );
-      }
-      latest.current.onSaved();
-    },
-    [toast],
-  );
-
   const changeStatus = React.useCallback(
     (app: Application, to: string) => {
       toast.toast({
@@ -142,12 +152,12 @@ export function useStatusChanges({
         description: `${app.company} · ${app.role}`,
         action: {
           label: "Undo",
-          run: () => void act(app, () => changes.undo(app.num), "Couldn't undo that"),
+          run: () => void act(toast, app, () => changes.undo(app.num), "Couldn't undo that"),
         },
       });
-      void act(app, () => changes.change(app, to), "Couldn't change the status");
+      void act(toast, app, () => changes.change(app, to), "Couldn't change the status");
     },
-    [act, changes, toast],
+    [toast],
   );
 
   return {

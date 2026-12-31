@@ -40,7 +40,7 @@ export function glides(
   return moves;
 }
 
-const GLIDE_MS = 400;
+export const GLIDE_MS = 400;
 const FADE_MS = 200;
 /** The name of our animations, so that no other is stopped with them. */
 const NAME = "glide";

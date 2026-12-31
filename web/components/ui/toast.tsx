@@ -112,6 +112,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       if (e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       if (isTyping(e.target)) return;
       e.preventDefault();
+      // Held down, it would take back one change after another.
+      if (e.repeat) return;
       remove(offered.id);
       offered.action?.run();
     };

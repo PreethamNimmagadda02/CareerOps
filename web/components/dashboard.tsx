@@ -69,6 +69,7 @@ import {
   newScores,
 } from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
+import { GLIDE_MS } from "@/lib/glide";
 import { holdScroll, keepPlace } from "@/lib/keep-place";
 import { useHydrating } from "@/lib/use-hydrating";
 import { FOLD_MS } from "@/lib/use-leaving";
@@ -271,6 +272,8 @@ export function Dashboard({
   const [expandedNum, setExpandedNum] = React.useState<string | null>(null);
   /** The job whose details are folding shut. */
   const [foldingNum, setFoldingNum] = React.useState<string | null>(null);
+  /** The job on its way to a place below the rows that are drawn. */
+  const [leavingNum, setLeavingNum] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
   /** The row "Next up" just opened: scrolled to once, and tinted for a moment. */
   const [focusNum, setFocusNum] = React.useState<string | null>(null);
@@ -378,7 +381,10 @@ export function Dashboard({
         const known = new Set(shown.map((app) => app.num));
         const scored = newScores(shown, read).filter((num) => known.has(num));
         holdRows(scored);
-        if (scored.length > 0) land(scored);
+        if (scored.length > 0) {
+          land(scored);
+          glide();
+        }
         setApps(overlay(reads.withChanges(read)));
       };
       const [{ jobs, asOf }] = await Promise.all([
@@ -402,7 +408,7 @@ export function Dashboard({
       // Also after a background load: the one it overtook may have shown the placeholders.
       if (isNewest()) setLoading(false);
     }
-  }, [reads, overlay, refreshMetrics, forgetDetails, holdRows, land]);
+  }, [reads, overlay, refreshMetrics, forgetDetails, holdRows, land, glide]);
 
   // Nothing to ask for when every job came with the page, unless Back brought an old page. A click
   // on the logo sends the page again: this one stays, and only notes the new data for Back.
@@ -472,8 +478,10 @@ export function Dashboard({
         const scored = overlay(reads.withChanges(jobs.filter((app) => fresh.has(app.num))));
         forgetDetails([...fresh]);
         holdRows([...fresh]);
-        if (fresh.size > 0) land([...fresh]);
-        glide();
+        if (fresh.size > 0) {
+          land([...fresh]);
+          glide();
+        }
         setApps((prev) => mergeScored(prev, scored));
       },
       numbers: refreshMetrics,
@@ -572,14 +580,23 @@ export function Dashboard({
     React.startTransition(() => setRowsShown(ROWS_AT_ONCE));
   }, [tab, sort, grouped, search, hideStale, hideBlocked]);
 
-  // A job that moves below the rows that are drawn doesn't take its details there, nor have all
-  // the rows above them drawn for it.
+  // A job that moves below the rows that are drawn is drawn after them till it is out of sight. Its
+  // details fold on the way: open, they would have all the rows above them drawn.
   if (moved !== null) {
     settleMoved();
-    if (moved === expandedNum && filtered.findIndex((a) => a.num === moved) >= rowsShown) {
-      setExpandedNum(null);
+    if (filtered.findIndex((a) => a.num === moved) >= rowsShown) {
+      setLeavingNum(moved);
+      if (moved === expandedNum) {
+        setExpandedNum(null);
+        setFoldingNum(moved);
+      }
     }
   }
+  React.useEffect(() => {
+    if (leavingNum === null) return;
+    const timer = window.setTimeout(() => setLeavingNum(null), GLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leavingNum]);
 
   // The opened row is always drawn, however far down "Next up" found it.
   const drawn = Math.max(
@@ -798,7 +815,7 @@ export function Dashboard({
     if (row && openRow && openRow.compareDocumentPosition(row) & follows) {
       // Details that fold above the row would take it from under the pointer.
       keepPlaceRef.current = keepPlace(row);
-    } else {
+    } else if (open !== null) {
       setFoldingNum(open);
     }
     setExpandedNum(open === num ? null : num);
@@ -1048,7 +1065,7 @@ export function Dashboard({
                 </thead>
                 <tbody ref={rowsRef}>
                   <Rows
-                    apps={filtered.length > drawn ? filtered.slice(0, drawn) : filtered}
+                    apps={filtered.filter((app, i) => i < drawn || app.num === leavingNum)}
                     details={details}
                     onRetryDetails={readDetails}
                     onPeek={peek}

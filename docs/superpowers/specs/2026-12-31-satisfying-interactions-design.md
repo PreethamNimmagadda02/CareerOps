@@ -188,6 +188,6 @@ or counting. A window still follows their finger, because they move it themselve
 - **Frames.** With 500 jobs and the processor slowed four times, no frame is over 50 ms while rows
   glide or a window follows the finger. The change itself takes one long frame, when the list is drawn
   anew: 68 to 98 ms, against 65 to 79 ms before this work.
-- **Script on the dashboard:** 5.9 kB more, compressed.
+- **Script on the dashboard:** 6,122 bytes more, compressed.
 - **Not tried yet:** a real phone. The swipe was tested with touch events in Chrome. Safari's engine
   was checked for everything but the swipe.

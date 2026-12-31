@@ -59,6 +59,7 @@ export function useSheetDrag({
     thrown.current = null;
 
     let finger: "none" | "waiting" | "pulling" = "none";
+    let touched: EventTarget | null = null;
     let start = { x: 0, y: 0, onHead: false, scrolled: false };
     /** Where the window is, and what of it the finger has to make up for. */
     let y = 0;
@@ -137,6 +138,7 @@ export function useSheetDrag({
     };
 
     const onStart = (e: TouchEvent) => {
+      listenTo(e.target);
       if (e.touches.length > 1) return letGo(null);
       if (!window.matchMedia(PHONE).matches) return;
       const [touch] = e.touches;
@@ -185,12 +187,28 @@ export function useSheetDrag({
     const onEnd = (e: TouchEvent) => letGo(e.timeStamp);
     const onLost = () => letGo(null);
 
+    /** What the finger touched can leave the page under it. Then only that still hears of it. */
+    const onTouched = (e: TouchEvent) => {
+      if (panel.contains(e.currentTarget as Node)) return;
+      if (e.type === "touchmove") onMove(e);
+      else if (e.type === "touchend") onEnd(e);
+      else onLost();
+    };
+    const listenTo = (next: EventTarget | null) => {
+      for (const type of ["touchmove", "touchend", "touchcancel"]) {
+        touched?.removeEventListener(type, onTouched as EventListener);
+        next?.addEventListener(type, onTouched as EventListener, { passive: false });
+      }
+      touched = next;
+    };
+
     panel.addEventListener("touchstart", onStart, { passive: true });
     panel.addEventListener("touchmove", onMove, { passive: false });
     panel.addEventListener("touchend", onEnd);
     panel.addEventListener("touchcancel", onLost);
     window.addEventListener("resize", onLost);
     return () => {
+      listenTo(null);
       panel.removeEventListener("touchstart", onStart);
       panel.removeEventListener("touchmove", onMove);
       panel.removeEventListener("touchend", onEnd);
