@@ -6,8 +6,8 @@ This section documents the core workflows that power CareerOps: scanning, evalua
 
 | Workflow | Command | Entry Point | Data Source | Output |
 |----------|---------|-------------|-------------|--------|
-| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Portal, profile) | Postgres (Application, status=N/A) |
-| **Evaluate** | `npm run evaluate` | `src/cli/evaluate.ts` | Postgres (Application, N/A) | MinIO (report), Postgres (score) |
+| **Scan** | `npm run scan` | `src/cli/scan.ts` | Postgres (Posting, profile) | Postgres (Application, score=N/A) |
+| **Evaluate** | `npm run evaluate` | `src/cli/evaluate.ts` | Postgres (Application, N/A) | Postgres (score); reports queued |
 | **PDF** | `npm run render-cv -- --application <id>` | `src/cli/render-cv.ts` | An approved tailored résumé | MinIO (PDF) |
 | **Track** | The web dashboard | `web/lib/tracker.ts` | Postgres (Application) | Dashboard |
 
@@ -21,18 +21,19 @@ Each workflow is documented in detail in the pages linked below.
 
 **Command:**
 ```bash
-npm run scan          # API-based companies only
-npm run scan:fallback # API + Playwright browser fallback
+npm run scan:portals  # Read the job boards, for all users
+npm run scan          # Match the saved postings to one user
+npm run scan:fallback # The same, dropping closed jobs
 ```
 
 **Data Flow:**
-1. Load scan targets from Postgres (`Portal` table)
-2. For each enabled company, fetch jobs one of two ways:
+1. The shared scan (`scan:portals`) loads scan targets from Postgres (`Portal` table)
+2. For each enabled company, it fetches jobs one of two ways:
    - **Job-board API** (fast, structured) — Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
    - **Playwright** (fallback for non-API boards)
-3. Filter by the profile's job titles (wanted and avoided), engineering relevance, location
-4. Deduplicate by URL against existing Postgres rows
-5. Insert new jobs into Postgres (`Application` table, status=N/A)
+3. It saves them as postings (`Posting` table)
+4. A user's scan filters the postings by the profile's job titles (wanted and avoided), engineering relevance, location
+5. New jobs, deduplicated by URL, go into Postgres (`Application` table, score=N/A)
 
 **Key Files:**
 - `src/cli/scan.ts` — Main CLI orchestrator
@@ -66,9 +67,9 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
    b. Load CV + profile from Postgres
    c. Build evaluation prompt (src/lib/prompt.ts)
    d. Call LLM (OpenAI-compatible: NVIDIA or Zen)
-   e. Parse score (A–F evaluation + weighted 1–5)
-   f. Upload report to MinIO (full markdown)
-   g. Update Postgres row with score, reportUrl, status→Evaluated
+   e. Parse the ratings and work out the score (1–5)
+   f. Update Postgres row with the score
+3. Reports of the best jobs are queued and uploaded to MinIO
 
 **Evaluation Structure (A–F):**
 - **A** — Role summary & your fit
@@ -78,18 +79,19 @@ npm run evaluate -- --dry-run # Fetch JDs only, skip LLM and write
 - **E** — CV personalization plan
 - **F** — Interview prep (STAR stories)
 
-**Final Score:** Weighted average of 10 dimensions (each 1–5)
+**Final Score:** Weighted average of skills match, experience level, role fit and pay (1–5)
 
 **Key Files:**
 - `src/cli/evaluate.ts` — Main CLI orchestrator
 - `src/lib/llm.ts` — LLM provider integration (NVIDIA, Zen)
 - `src/lib/prompt.ts` — Evaluation prompt construction
 - `src/lib/jd.ts` — Job description extraction
-- `src/lib/minio.ts` — Report upload
+- `src/lib/scoring.ts` — Score from the ratings
+- `src/lib/report-run.ts`, `src/lib/minio.ts` — Report writing and upload
 - `src/lib/candidate-loader.ts` — CV/profile loading
 
 **LLM Providers:**
-- `nvidia` (default) — NVIDIA NIM, `nvidia/nemotron-3-super-120b-a12b`
+- `nvidia` (default) — NVIDIA NIM, `nvidia/nemotron-3.5-super-vl-120b-a12b`
 - `zen` — OpenCode, `deepseek-v4-flash-free`
 
 **See:** [Full Evaluate Workflow Guide](./evaluate.md)
@@ -120,8 +122,6 @@ npm run render-cv -- --application <id>
 - Modify `templates/cv-template.html` to change layout/styling
 - Change the CV and profile on the dashboard's Profile page
 
-**See:** [Full PDF Workflow Guide](./pdf.md) (coming soon)
-
 ---
 
 ## Workflow 4: Track (Application Management)
@@ -130,20 +130,18 @@ npm run render-cv -- --application <id>
 
 **Data Flow:**
 1. Query Postgres `Application` table for the current user
-2. Enrich with report metadata (score, archetype, remote, comp, tldr)
+2. Add each job's listing status, trust and sponsor history
 3. Display on the dashboard
 4. Allow status updates (write back to Postgres with updatedAt)
 
 **Status Flow:**
 ```
-N/A → Evaluated → Applied → Responded → Interview → Offer (or Rejected/Discarded)
+Evaluated → Applied → Responded → Interview → Offer (or Rejected/Discarded)
 ```
 
 **Key Files:**
 - `src/lib/tracker.ts` — Database read/write logic
-- `web/lib/tracker.ts` — Web API integration (same functions)
-
-**See:** [Full Track Workflow Guide](./track.md) (coming soon)
+- `web/lib/tracker.ts` — The dashboard's reads and writes
 
 ---
 
@@ -193,7 +191,6 @@ PATCH /api/applications  # Update status
 ### Evaluate Fails
 
 - Check LLM API credentials (`NVIDIA_API_KEY` or `OPENCODE_API_KEY`)
-- Check MinIO connectivity: `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`
 - Check Playwright installation (for JD extraction)
 - Check that the user has a CV and profile on the dashboard's Profile page
 
@@ -214,7 +211,7 @@ PATCH /api/applications  # Update status
 
 ### Scan
 
-- **Increase concurrency** for faster scanning: `--concurrency 20` (default 12)
+- **Increase concurrency** for faster shared scanning: `npm run scan:portals -- --concurrency 20` (default 12)
 - **Limit browser instances** if Playwright crashes: `--browser-concurrency 4` (default 8)
 - **Disable fallback** if not needed: `npm run scan` (vs `npm run scan:fallback`)
 
@@ -236,6 +233,5 @@ PATCH /api/applications  # Update status
 
 - [Scan Workflow](./scan.md) — Full scan discovery guide
 - [Evaluate Workflow](./evaluate.md) — Full LLM evaluation guide
-- [Track Workflow](./track.md) — Full tracking guide
 - [Architecture Overview](../architecture/overview.md) — How workflows fit together
 - [Web Dashboard API](../web-dashboard/api.md) — REST API for web triggers

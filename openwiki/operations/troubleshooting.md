@@ -13,14 +13,14 @@ error: connect ECONNREFUSED 127.0.0.1:5432
 
 **Diagnosis:**
 ```bash
-docker compose ps postgres
+docker compose ps db
 psql postgresql://careerops:careerops123@localhost:5432/careerops -c "SELECT 1"
 ```
 
 **Fix:**
 ```bash
-docker compose up -d postgres
-docker compose logs postgres  # Check for errors
+docker compose up -d db
+docker compose logs db  # Check for errors
 ```
 
 ### MinIO Won't Connect
@@ -45,18 +45,6 @@ open http://localhost:9001  # UI check
 ```
 
 **Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
-
-### Scan Fails with "No portals"
-
-```
-❌ No portals in Postgres
-```
-
-**Fix:**
-```bash
-npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
-npm run scan
-```
 
 ### Scan Returns 0 Results
 
@@ -104,10 +92,9 @@ npx playwright install chromium
 
 **Check:**
 ```bash
-# Run with verbose logging
-npm run scan -- --verbose
+npm run scan
 
-# Look for "skipped by title" count
+# Look for the "non-eng" count in the "skipped:" summary
 ```
 
 **Fix:** Add broader job titles, or take words out of "Avoid these roles", on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
@@ -118,7 +105,7 @@ npm run scan -- --verbose
 
 **Error:**
 ```
-No N/A applications found for user
+✅ No pending N/A jobs to evaluate. All done!
 ```
 
 **Fix:**
@@ -149,7 +136,7 @@ NVIDIA_API_KEY=nvapi-xxxxx
 source .env
 
 # Test
-npm run evaluate -- --dry-run --limit 1
+npm run evaluate -- --limit 1
 ```
 
 ### LLM Rate Limited
@@ -175,7 +162,7 @@ npm run evaluate
 
 **Error:**
 ```
-Failed to fetch JD from https://...
+⚠️  Couldn't read the job description
 ```
 
 **Diagnosis:**
@@ -192,9 +179,6 @@ npm run evaluate:dry -- --limit 1
 # Update Playwright
 npx playwright install chromium
 
-# Try different browser mode (headless vs headed)
-# Edit src/lib/jd.ts: headless: false (temporary for debugging)
-
 # If the site blocks, paste the description on the dashboard, or mark the job Discarded there
 ```
 
@@ -208,22 +192,7 @@ MinIO error: Connection refused
 **Fix:**
 ```bash
 docker compose up -d minio
-npm run evaluate -- --limit 1  # Retry
-```
-
-### Score Parsing Fails
-
-**Symptom:** Job evaluated but score shows "N/A".
-
-**Cause:** LLM output format doesn't match parser regex.
-
-**Fix:**
-```bash
-# Open the report on the dashboard to check its actual format
-
-# Update parseScore() regex in src/lib/prompt.ts if format changed
-# Test with:
-npm run test tests/prompt.test.ts
+npm run report -- --application <id>  # Retry
 ```
 
 ## Web Dashboard Issues
@@ -283,17 +252,13 @@ npm run scan
 # Check browser console for network errors
 # DevTools → Console tab
 
-# Check MinIO has the file
-docker compose exec minio mc ls local/careerops/001-*
+# Check MinIO has the file: http://localhost:9001, under careerops/Reports/<userId>/
 ```
 
 **Fix:**
 ```bash
 # Restart MinIO
 docker compose restart minio
-
-# Re-evaluate job to re-upload report
-npm run evaluate -- --job <uuid>
 ```
 
 ### AUTH_SECRET Mismatch Error
@@ -374,41 +339,28 @@ npm install
 **Fix:**
 ```bash
 # Increase concurrency
-npm run scan -- --concurrency 20 --browser-concurrency 8
+npm run scan:portals -- --fallback --concurrency 20 --browser-concurrency 8
 
 # Or reduce if crashing
-npm run scan -- --concurrency 5 --browser-concurrency 2
+npm run scan:portals -- --fallback --concurrency 5 --browser-concurrency 2
 ```
 
 ### Evaluate is Slow
 
-**Cause:** Sequential LLM calls or JD extraction.
+**Cause:** JD extraction, or a busy LLM service.
 
 **Fix:**
 ```bash
-# Increase concurrency
-npm run evaluate -- --concurrency 16
-
-# Or batch process in parallel (shell)
-for i in {1..5}; do
-  npm run evaluate -- --limit 10 &
-done
-wait
+# Fetch descriptions ahead of the scoring run
+npm run evaluate:dry -- --limit 50
 ```
 
 ## Debugging
 
-### Enable Verbose Logging
-
-```bash
-npm run scan -- --verbose
-npm run evaluate -- --verbose
-```
-
 ### View Docker Logs
 
 ```bash
-docker compose logs postgres    # Postgres
+docker compose logs db          # Postgres
 docker compose logs minio       # MinIO
 docker compose logs -f          # Follow all
 ```
@@ -427,11 +379,8 @@ env | grep MINIO
 # Test Postgres
 npm run portals -- list
 
-# Test MinIO
-npm run evaluate:dry -- --limit 1
-
-# Test LLM
-npm run evaluate -- --dry-run --limit 1
+# Test LLM (scores one job)
+npm run evaluate -- --limit 1
 ```
 
 ## Contact & Support

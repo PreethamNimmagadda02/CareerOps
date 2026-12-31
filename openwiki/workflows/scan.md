@@ -1,53 +1,51 @@
 # Scan Workflow: Job Discovery
 
-The scan workflow discovers relevant jobs across configured company portals and adds them to the Postgres applications table for later evaluation.
+The scan workflow discovers relevant jobs across configured company portals and adds them to the Postgres applications table for later evaluation. A shared scan (`npm run scan:portals`) reads the job boards once for all users; `npm run scan` then matches the saved postings to one user.
 
 ## High-Level Flow
 
 ```
-Postgres (Portal, profile)
-    ↓
-Load scan targets & job preferences
+Shared scan: Postgres (Portal)
     ↓
 For each enabled company:
   - Try structured API (Greenhouse, Lever, Ashby, SmartRecruiters,
     Workable, Recruitee, Personio, Workday)
   - Fall back to Playwright browser if --fallback
     ↓
-  Filter by title, engineering relevance, location
+Postgres Posting
+    ↓
+User's scan: filter by title, engineering relevance, location
     ↓
   Check for duplicates (by URL)
     ↓
-Postgres Application table (insert new rows with status=N/A)
-    ↓
-Summary report (total found, duplicates, filtered out)
+Postgres Application table (insert new rows with score=N/A)
 ```
 
 ## Running a Scan
 
-### Basic Scan (Structured APIs Only)
+### Basic Scan
 
 ```bash
 npm run scan
 ```
 
-This scans all enabled companies that have a structured API endpoint (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, or Workday). It's fast and reliable.
+Matches the saved postings to your job preferences.
 
-### Scan with Browser Fallback
+### Scan with Open-Job Check
 
 ```bash
 npm run scan:fallback
 ```
 
-Same as above, but also uses Playwright to scrape companies without structured APIs. Slower, but catches more roles.
+The same, but first checks each new match is still open (see [Still Open](#still-open)).
 
 ### Scan Options
 
 ```bash
 npm run scan -- \
-  --compact              # Compact logging (fewer details)
-  --fallback             # Use browser fallback
-  --browser-concurrency 8 # Max parallel browser instances (default 8)
+  --compact              # Print the shortlist
+  --fallback             # Check new matches are still open
+  --browser-concurrency 8 # Max parallel browser instances (default 3; scan:fallback uses 8)
 ```
 
 ## Configuration: Scan Targets & Job Titles
@@ -62,13 +60,7 @@ npm run portals -- list
 
 Example output:
 ```
-┌─────────┬──────────────────┬──────────────────────────────┬─────────┐
-│ name    │ api              │ careersUrl                   │ enabled │
-├─────────┼──────────────────┼──────────────────────────────┼─────────┤
-│ Acme    │                  │ https://jobs.ashbyhq.com/... │ true    │
-│ Initech │ https://boards.. │ https://initech.com/careers  │ true    │
-│ TPS Inc │                  │ https://jobs.lever.co/...    │ true    │
-└─────────┴──────────────────┴──────────────────────────────┴─────────┘
+✓ [<id>] Acme  [ashby]  https://jobs.ashbyhq.com/acme
 ```
 
 ### Add a Portal
@@ -130,14 +122,6 @@ Avoid these roles:   sales, solutions
 ✗ "Solutions Architect" — contains "solutions"
 ✗ "Data Scientist" — not a title you want
 ```
-
-### Engineering Relevance (Optional)
-
-Additional filters can be enabled in your profile:
-- **Exclude certain roles** (e.g., "no QA", "no DevOps")
-- **Exclude certain technologies** (e.g., "no legacy .NET")
-
-These are configurable but not in the current version. Title matching is the primary filter.
 
 ### Location Matching
 
@@ -207,10 +191,10 @@ npm run portals -- add --name "Anthropic" --api "https://boards-api.greenhouse.i
 
 ### Browser Fallback (Playwright)
 
-For companies without a structured API, use Playwright to scrape the careers page:
+For companies without a structured API, the shared scan uses Playwright to read the careers page:
 
 ```bash
-npm run scan:fallback
+npm run scan:portals
 ```
 
 The browser reads the `careersUrl` and extracts all visible job listings. It's slower but works with any website.
@@ -229,12 +213,12 @@ npm run scan:portals -- --concurrency 24  # More parallel calls
 
 ### Browser Scanning (Fallback)
 
-- Default: 8 parallel Playwright instances
+- `scan:portals` uses 8 parallel Playwright instances
 - Each browser session is memory-intensive
 - **Bottleneck:** CPU and memory
 
 ```bash
-npm run scan:fallback -- --browser-concurrency 4  # Fewer browsers
+npm run scan:portals -- --browser-concurrency 4  # Fewer browsers
 ```
 
 You can combine both limits:
@@ -242,21 +226,6 @@ You can combine both limits:
 ```bash
 npm run scan:portals -- --concurrency 12 --browser-concurrency 6
 ```
-
-## Scan Result Summary
-
-After a scan completes, you'll see a summary like:
-
-```
-✓ Scan complete: 147 total jobs
-  ├─ 89 engineering-relevant
-  ├─ 34 new (added to shortlist)
-  ├─ 12 duplicates (already in Postgres)
-  ├─ 21 filtered by title
-  └─ Scan time: 2m 15s
-```
-
-The shortlist (new jobs) are now in Postgres with status **N/A** and ready for evaluation.
 
 ## Troubleshooting
 
@@ -268,19 +237,6 @@ The shortlist (new jobs) are now in Postgres with status **N/A** and ready for e
 ```
 
 **Fix:** Add at least one job title, and a preferred location or remote work, on the dashboard's Profile page, under **Job preferences**. Then run `npm run scan` again.
-
-### Scan fails with "No portals in Postgres"
-
-**Error:**
-```
-❌ No portals in Postgres. Add some first: npm run portals -- add --name X --url U
-```
-
-**Fix:**
-```bash
-npm run portals -- add --name "Acme" --url "https://jobs.ashbyhq.com/acme"
-npm run scan
-```
 
 ### Browser crashes during fallback scan
 
@@ -315,7 +271,8 @@ npm run portals -- add --name "Initech" --url "https://boards.greenhouse.io/init
 # 2. Set the job titles you want (once)
 #    Dashboard → Profile → Job preferences
 
-# 3. Scan for new jobs (daily or weekly)
+# 3. Read the boards, then match (daily or weekly)
+npm run scan:portals
 npm run scan:fallback
 
 # 4. View the shortlist on the dashboard
@@ -326,7 +283,8 @@ npm run evaluate -- --limit 5
 
 ## Key Files
 
-- `src/cli/scan.ts` — Main scan orchestrator
+- `src/cli/scan-portals.ts`, `src/lib/global-scan.ts` — Shared scan
+- `src/cli/scan.ts`, `src/lib/user-match.ts` — One user's scan
 - `src/lib/scanner.ts` — Picks the board's API or the browser for each company
 - `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
 - `src/lib/matching.ts` — Title, location, and engineering filters
@@ -338,4 +296,4 @@ npm run evaluate -- --limit 5
 
 - [Workflows Overview](./overview.md)
 - [Architecture Overview](../architecture/overview.md)
-- [Operations: Database Maintenance](../operations/maintenance.md)
+- [Operations Overview](../operations/overview.md)

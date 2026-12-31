@@ -6,11 +6,11 @@ This document describes the **Profile View** page (`web/components/profile-view.
 
 ## Overview
 
-- **Entry point**: `/profile/page.tsx` renders `ProfileView`.
+- **Entry point**: `web/app/(app)/profile/page.tsx` shows `ProfileView`.
 - **Purpose**: Let the user manage personal data, career information, job preferences, and CV details.
 - **Key UI features**:
   - Profile‑completeness banner with a progress bar.
-  - Sticky quick‑section navigation bar.
+  - Sticky section tabs.
   - Inline edit mode per section with **Save** / **Cancel** actions.
   - Automatic résumé upload → extraction → populate fields.
   - Deterministic matching defaults via `buildMatchingPrefs` (see `web/lib/matching-defaults.ts`).
@@ -20,30 +20,27 @@ This document describes the **Profile View** page (`web/components/profile-view.
 
 ## Sections & Fields
 
-| Section ID | Title | Core Fields (display / edit) | Notable UI Elements |
+| Section ID | Tab | Core Fields (display / edit) | Notable UI Elements |
 |------------|-------|-----------------------------|----------------------|
-| `section-account` | Account | Display name (editable), email (read‑only) | Avatar display, **Edit** button |
-| `section-resume` | Résumé / CV file | Upload/replace/delete PDF/Word, auto‑fill button | Drag‑and‑drop area, status notices, download link |
-| `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | The home country read from the location is named under it while editing |
-| `section-career` | Career Profile | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
+| `section-basics` | Basics | Email (read‑only); full name, phone, location, LinkedIn, website/portfolio/GitHub, contact email; résumé file (PDF/Word) | Avatar, drag‑and‑drop area, **Auto‑fill**, download link. The home country read from the location is named under it while editing |
+| `section-career` | Career | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
 | `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Where you'll work**: remote, hybrid and on‑site (each on its own), and one question for the places wanted: a row for each country, with its places and a yes or no on working there without a visa sponsor; a free‑text note (used for scoring only). **Languages, pay and time zone**: languages, target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Where you'll work while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
-| `section-experience` | Work Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
-| `section-education` | Education | Institution, degree, field, location, period |
+| `section-experience` | Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
 | `section-skills` | Skills | Category + list of items (repeatable) |
-| `section-certLang` | Certifications & Languages | Certification name/issuer/date, language + proficiency |
+| `section-education` | Education | Institution, degree, field, location, period; certification name, issuer, year |
+| `section-projects` | Projects | Projects from the CV (repeatable) |
 | `section-data` | Your data | “Download my data” and “Delete my account” (type DELETE to confirm) | Link to `/privacy` |
 
 ### Profile Completeness Banner
 
 - Computed from `buildChecklist(profile, cv, resumeKey)`.
 - Shows **completed / total** items and a percentage bar.
-- Clicking a missing item scrolls to that section.
+- Clicking a missing item opens its tab.
 
-### Quick Section Navigation
+### Section Tabs
 
-- Sticky bar (`<nav>`) lists all section anchors (`SECTION_NAV`).
-- Highlights the section currently in the viewport via an `IntersectionObserver`.
-- Clicking a button scrolls smoothly to the target.
+- A sticky bar (`web/components/profile-nav.tsx`) lists the tabs (`SECTION_NAV`).
+- One section is shown at a time.
 
 ### Auto‑Fill from Résumé
 

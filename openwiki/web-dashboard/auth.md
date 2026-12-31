@@ -6,7 +6,7 @@ The web dashboard uses NextAuth v5 (also called Auth.js) for OAuth authenticatio
 
 **Purpose:** Secure user authentication via OAuth, using JWT for sessions.
 
-**Providers:** Google, GitHub, or custom OpenID providers.
+**Providers:** Google and GitHub.
 
 **Session Storage:** JWT cookies (no database session table). Postgres `User` and `Account` tables used for account linking.
 
@@ -45,57 +45,7 @@ You'll be redirected to Google's consent screen, then back to the dashboard.
 
 ## Configuration
 
-### Setup New OAuth Provider
-
-Edit `web/auth.config.ts`:
-
-```typescript
-import Google from "next-auth/providers/google";
-import GitHub from "next-auth/providers/github";
-import MyProvider from "next-auth/providers/custom";
-
-export const authOptions: NextAuthConfig = {
-  providers: [
-    Google({
-      clientId: process.env.AUTH_GOOGLE_ID,
-      clientSecret: process.env.AUTH_GOOGLE_SECRET,
-      allowDangerousEmailAccountLinking: true,
-    }),
-    GitHub({
-      clientId: process.env.AUTH_GITHUB_ID,
-      clientSecret: process.env.AUTH_GITHUB_SECRET,
-      allowDangerousEmailAccountLinking: true,
-    }),
-    MyProvider({
-      // Custom provider config
-    }),
-  ],
-  // ... other options
-};
-```
-
-### Modify Session Callback
-
-Customize what data is stored in the session:
-
-```typescript
-callbacks: {
-  async session({ session, user }) {
-    // Add custom data to session
-    session.user.id = user.id;
-    session.user.isAdmin = user.isAdmin;  // if User model has this
-    return session;
-  },
-
-  async jwt({ token, user }) {
-    // Add custom data to JWT token
-    if (user) {
-      token.uid = user.id;
-    }
-    return token;
-  },
-},
-```
+Providers are set up in `web/auth.config.ts`; each is offered when both its ID and secret are set.
 
 ## Environment Variables
 
@@ -160,26 +110,6 @@ AUTH_GITHUB_SECRET=<from GitHub Settings>
 
 ## Session Management
 
-### Get Current Session in Page
-
-```typescript
-import { getSession } from "@/lib/session";
-
-export default async function DashboardPage() {
-  const session = await getSession();
-  
-  if (!session) {
-    return <div>Not authenticated</div>;
-  }
-
-  return (
-    <div>
-      <p>Welcome, {session.user.email}</p>
-    </div>
-  );
-}
-```
-
 ### Get Current Session in API Route
 
 ```typescript
@@ -202,22 +132,7 @@ export async function GET(request: Request) {
 
 ### Check Session in Middleware
 
-```typescript
-// web/middleware.ts
-import { auth } from "@/auth";
-
-export const middleware = auth((req) => {
-  // This runs only if user is authenticated
-  if (!req.auth) {
-    const url = new URL("/login", req.url);
-    return NextResponse.redirect(url);
-  }
-});
-
-export const config = {
-  matcher: ["/", "/dashboard", "/profile"],
-};
-```
+`web/middleware.ts` sends signed-out visitors to `/login` and answers `/api/*` with 401. `/privacy` and `/api/auth/*` are open.
 
 ## User Management
 
@@ -282,23 +197,6 @@ open http://localhost:3000
 # 4. After login, should see dashboard
 ```
 
-### Test with Fake User (Dev Only)
-
-For testing without OAuth, create a fake session in dev:
-
-```typescript
-// In a test route
-import { auth } from "@/auth";
-
-export async function GET() {
-  // Get real session
-  const session = await auth();
-  
-  // session will be null if not authenticated
-  // Redirect to /api/auth/signin if needed
-}
-```
-
 ## Troubleshooting
 
 ### "Invalid OAuth Credentials"
@@ -332,7 +230,7 @@ export async function GET() {
 **Fix:**
 ```bash
 # Clear cookies and re-login
-# Browser DevTools → Application → Cookies → Delete nextauth.*
+# Browser DevTools → Application → Cookies → Delete authjs.*
 # Then refresh and log in again
 ```
 
@@ -345,13 +243,13 @@ export async function GET() {
 **Fix:**
 ```bash
 # Check Postgres
-docker compose ps postgres
+docker compose ps db
 
 # Check DATABASE_URL
 echo $DATABASE_URL
 
 # Restart if needed
-docker compose restart postgres
+docker compose restart db
 ```
 
 ## Security Considerations

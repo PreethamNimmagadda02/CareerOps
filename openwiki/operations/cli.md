@@ -5,26 +5,26 @@ Complete reference for all CareerOps CLI commands.
 ## Core Pipeline Commands
 
 ### npm run scan
-Discover jobs across configured company portals (API-based only).
+Match the saved postings to one user's job preferences.
 
 ```bash
 npm run scan \
   --compact              # Compact logging (fewer details)
 ```
 
-**Output:** New jobs added to Postgres (status=N/A)
+**Output:** New jobs added to Postgres (score=N/A)
 
 **See:** [Scan Workflow](../workflows/scan.md)
 
 ### npm run scan:fallback
-Discover jobs with Playwright browser fallback for non-API portals.
+The same, but first opens new matches to drop closed jobs.
 
 ```bash
 npm run scan:fallback -- \
   --browser-concurrency 8 # Max parallel browser instances (default 8)
 ```
 
-**Output:** New jobs added to Postgres (status=N/A)
+**Output:** New jobs added to Postgres (score=N/A)
 
 **See:** [Scan Workflow](../workflows/scan.md)
 
@@ -36,12 +36,13 @@ npm run evaluate \
   --limit 5              # Max jobs to evaluate (default 5)
   --job <uuid>           # Evaluate specific job
   --provider nvidia      # LLM provider (default: nvidia)
-  --model deepseek-v3    # Model name
+  --model <name>         # Model name
   --dry-run              # Fetch JDs only, skip LLM
-  --concurrency 8        # Parallel LLM calls (default 8)
+  --concurrency 8        # Parallel LLM calls (default 40)
+  --recheck              # Also re-score scored jobs
 ```
 
-**Output:** Evaluated jobs in Postgres, reports in MinIO
+**Output:** Scores in Postgres; reports of the best jobs are queued
 
 **See:** [Evaluate Workflow](../workflows/evaluate.md)
 
@@ -64,7 +65,7 @@ npm run evaluate:dry \
   --limit 5              # Max jobs to fetch
 ```
 
-**Output:** Dry-run report (no Postgres updates)
+**Output:** No scores saved; fetched descriptions are kept
 
 **See:** [Evaluate Workflow](../workflows/evaluate.md)
 
@@ -224,6 +225,7 @@ cd web
 npm run dev
 
 # 7. Run first scan (in another terminal, from the repository root)
+npm run scan:portals
 npm run scan
 ```
 
@@ -250,10 +252,6 @@ npm run db:check
 
 # Dry-run an evaluation
 npm run evaluate:dry -- --limit 1
-
-# View logs
-npm run scan -- --verbose
-npm run evaluate -- --verbose
 ```
 
 ## See Also

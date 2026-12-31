@@ -22,7 +22,7 @@ global-scan.ts → scanner.ts + sources/ (Greenhouse, Lever, Ashby, SmartRecruit
     ↓
 Postgres Posting (saved by URL; closed after two missed scans)
     ↓
-Cache job descriptions (up to 300 a run), rate listing trust
+Cache job descriptions, rate listing trust
     ↓
 Postgres Job (one `refresh` per active user)
 ```
@@ -44,11 +44,13 @@ Postgres Application (no score yet)
     ↓
 Job description: pasted text, else Posting cache, else fetchJD in a browser
     ↓
-buildPrompt (prompt.ts + CV/profile from Postgres) → callLLM (NVIDIA or Zen)
+buildScorePrompt (prompt.ts + CV/profile from Postgres) → callLLM (NVIDIA or Zen)
     ↓
-parseEvaluation (score, verdict, sections) + parseEligibility
+scoreJob (scoring.ts: score, verdict) + parseEvaluation + parseEligibility
     ↓
-S3 or MinIO (report markdown) + Postgres Application (score, insights, eligibility)
+Postgres Application (score, insights, eligibility)
+    ↓
+report-run.ts: the report → S3 or MinIO, its name → Application.reportName
 ```
 
 ### 4. Track
@@ -56,7 +58,7 @@ S3 or MinIO (report markdown) + Postgres Application (score, insights, eligibili
 ```
 Postgres Application (all statuses)
     ↓
-tracker.ts (read, update, create)
+tracker.ts, web/lib/tracker.ts (read, update, create)
     ↓
 Web dashboard
     ↓
@@ -75,7 +77,8 @@ Entry points that orchestrate library functions. Each is a thin wrapper around p
 |------|---------|--------|---------|
 | `scan-portals.ts` | Shared scan of every board | Postgres (Portal) + job boards | Postgres (Posting, Job) |
 | `scan.ts` | Match postings to one user | Postgres (Posting) + profile | Postgres (Application) |
-| `evaluate.ts` | Score jobs | Postgres (Application) + CV/profile | Report in S3/MinIO + Postgres updates |
+| `evaluate.ts` | Score jobs | Postgres (Application) + CV/profile | Postgres updates, queued reports |
+| `report.ts`, `reports.ts` | Write reports of scored jobs | Postgres (Application) + CV/profile | Report in S3/MinIO |
 | `refresh.ts` | Match, then score, in the background | As `scan` and `evaluate` | As `scan` and `evaluate` |
 | `tailor.ts` | Draft a tailored résumé | Application, CV, report | Postgres (TailoredResume) |
 | `render-cv.ts` | Make an approved résumé's PDF | TailoredResume, CV | PDF in S3/MinIO |
@@ -96,10 +99,10 @@ Pure, testable building blocks. Each module has a single responsibility.
 | `matching.ts` | Job filtering | `engineeringMatch()`, `locationMatch()`, `isHighSignal()` |
 | `jd.ts` | Job description extraction | `fetchJD()`, `checkJdReadable()` |
 | `llm.ts` | LLM provider integration | `resolveProvider()`, `callLLM()` |
-| `prompt.ts` | Evaluation prompt building | `buildPrompt()`, `parseScore()` |
+| `prompt.ts` | Evaluation prompt building | `buildScorePrompt()`, `buildReportPrompt()`, `parseScore()` |
 | `evaluate-run.ts` | Score one user's jobs | `evaluatePending()` |
 | `tailor-run.ts` | Tailor and print a résumé | `runTailor()`, `runRenderCv()` |
-| `tracker.ts` | Persistence layer | `getApplications()`, `updateTracker()`, `writeReport()` |
+| `tracker.ts` | Persistence layer | `getApplications()`, `saveScore()`, `writeReport()` |
 
 #### Infrastructure
 
@@ -164,7 +167,8 @@ elsewhere without holding anything up.
 | `/api/applications/:id/tailored-resume` | GET, POST, PUT | Read, start, edit and approve a tailored résumé |
 | `/api/applications/:id/tailored-resume/pdf` | GET | Download its PDF |
 | `/api/metrics`, `/api/progress` | GET | Totals, and the user's progress |
-| `/api/reports/:num` | GET | One report |
+| `/api/applications/:id` | GET | What the evaluation found about one job |
+| `/api/applications/:id/report` | GET, POST | Read one report, or queue its writing |
 | `/api/pipeline/:command` | POST | Queue a run; answers 202 with a job id |
 | `/api/pipeline/jobs/:id` | GET | A run's status and log |
 | `/api/pipeline/jobs/:id/cancel` | POST | Cancel a run |
@@ -175,7 +179,6 @@ elsewhere without holding anything up.
 | `/api/onboarding` | GET, POST | First-time setup |
 | `/api/account/export`, `/api/account/delete` | GET, POST | Export or delete the account |
 | `/api/options` | GET | Suggestions while typing |
-| `/api/healthz` | GET | Health check |
 
 #### Components
 
@@ -250,9 +253,9 @@ See [Storage & Data Models](../storage/overview.md) for full schema documentatio
    a. Get the JD: pasted text, else the Posting cache, else the page (Playwright)
    b. Build evaluation prompt (src/lib/prompt.ts)
    c. Call LLM (OpenAI-compatible)
-   d. Parse the sections, the weighted score (1–5) and eligibility
-   e. Upload report to S3 or MinIO (markdown)
-   f. Update Postgres row (score, insights, reportName, reportUrl)
+   d. Parse the ratings and eligibility, and work out the score (1–5)
+   e. Update Postgres row (score, insights, eligibility)
+6. Queue the reports of the best ones
 ```
 
 ---
@@ -271,7 +274,7 @@ Applications, postings, scan targets and the run queue all live in Postgres. Thi
 Evaluation reports, uploaded résumés and tailored PDFs are stored in S3 (MinIO locally), not Postgres. This allows:
 - Unbounded report size (full A–F evaluation + interview prep)
 - Cost-effective storage (S3 is cheaper than Postgres for large text blobs)
-- Postgres just stores the reference (reportName, reportUrl)
+- Postgres just stores the reference (reportName)
 
 ### 3. **Postgres for Candidate Context**
 
@@ -285,7 +288,7 @@ Each user's profile and CV is one JSON record in Postgres (`UserProfile`, `UserC
 
 Core logic lives in pure `src/lib/` modules, not in CLI or web-specific code. This allows:
 - Code reuse (CLI and web both call the same `tracker.ts`)
-- Testability (libraries have 100% test coverage target)
+- Testability
 - Easy CLI-to-agent migration (agents can call libraries directly)
 
 ### 5. **Prisma for Type Safety**
@@ -351,9 +354,9 @@ A push to `main` builds the image, runs migrations and restarts the services (`.
 
 | Layer | Tool | Coverage |
 |-------|------|----------|
-| Libraries | Vitest | ~80% (unit tests in `/tests/*.test.ts`) |
+| Libraries | Vitest | Unit tests in `/tests/*.test.ts` |
 | E2E | Vitest + fixtures | Integration with real Postgres and MinIO |
-| Web | Manual (no automated frontend tests yet) | Ad-hoc in dev |
+| Web | Vitest | `/tests/web-*.test.ts` |
 
 Run tests with `npm run test`, `npm run test:watch`, or `npm run test:e2e`.
 
@@ -369,14 +372,14 @@ Run tests with `npm run test`, `npm run test:watch`, or `npm run test:e2e`.
 
 ### Evaluate Pipeline
 
-- **Concurrency**: Default 8 parallel LLM calls
+- **Concurrency**: Default 40 parallel LLM calls
 - **Bottleneck**: LLM API rate limits (typically 10–50 req/min)
 - **Optimization**: The shared scan caches JDs, so most jobs need no page load
 
 ### Web Dashboard
 
 - **Query optimization**: Applications indexed by userId
-- **Enrichment**: Lazy-load report summaries (only fetch if user views)
+- **Enrichment**: A job's evaluation details and report are fetched only when opened
 - **Caching**: Session tokens cached in browser (NextAuth handles TTL)
 
 ---

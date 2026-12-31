@@ -24,14 +24,14 @@ CareerOps/
 │   └── lib/            Pure, unit-tested building blocks
 │
 ├── web/                Next.js web dashboard (App Router, Tailwind, shadcn UI)
-│   ├── app/api/        REST routes: /api/applications, /api/metrics, /api/pipeline, /api/profile, etc.
+│   ├── app/api/        REST routes: /api/applications, /api/metrics, /api/pipeline/:command, /api/profile, etc.
 │   ├── components/     Reusable React components: dashboard, report viewer, pipeline runner
 │   └── lib/            Server utilities: tracker integration, reporting, auth
 │
 ├── prisma/             Database schema (User, Application, Portal, etc.)
 ├── tests/              Vitest unit and e2e tests
 ├── scripts/            Utility scripts: portal check, option lists
-├── docker-compose.yml  Local development services: Postgres, MinIO
+├── docker-compose.yml  Local services: Postgres, MinIO, web app, scanner, worker
 └── .github/            CI and deploy workflows
 ```
 
@@ -50,7 +50,7 @@ cp .env.example .env
 # Fill in: OPENCODE_API_KEY or NVIDIA_API_KEY, auth provider secrets (optional for CLI-only usage)
 
 # Start local services
-docker compose up -d  # Postgres, MinIO
+docker compose up -d  # Postgres, MinIO, web app, scanner, worker
 
 # Run migrations
 npm run db:migrate:deploy
@@ -73,10 +73,13 @@ Then set the job titles and locations you want (required for scanning) on the da
 ### 3. Run the Pipeline
 
 ```bash
-# Scan for new roles (reads companies from Postgres)
+# Read the job boards of the companies in Postgres
+npm run scan:portals
+
+# Match the saved postings to your job preferences
 npm run scan
 
-# Evaluate pending N/A roles (uses LLM)
+# Score pending N/A roles (uses LLM)
 npm run evaluate
 ```
 
@@ -98,7 +101,7 @@ npm run dev  # http://localhost:3000
 
 An application moves through these states (defined in `prisma/schema.prisma`):
 
-- **Evaluated** — Job description scored by LLM, report stored in MinIO
+- **Evaluated** — The status a new job starts with; its score is `N/A` until an evaluate run
 - **Applied** — You've submitted an application
 - **Responded** — Company has acknowledged (screen, take-home, etc.)
 - **Interview** — Active interview process
@@ -137,14 +140,12 @@ Understanding how the system fits together:
 Step-by-step guides for core operations:
 - [Scan workflow](./workflows/scan.md) — Job board discovery and deduplication
 - [Evaluate workflow](./workflows/evaluate.md) — LLM-powered job assessment
-- [Track workflow](./workflows/track.md) — Application status management
 
 ### [Web Dashboard](./web-dashboard/overview.md)
 
 Next.js app for browsing and managing applications:
 - [Authentication](./web-dashboard/auth.md) — NextAuth v5 OAuth integration
 - [REST API](./web-dashboard/api.md) — Endpoints for applications, metrics, reports, pipeline
-- [Components](./web-dashboard/components.md) — Dashboard, report viewer, pipeline runner
 
 ### [Storage & Data Models](./storage/overview.md)
 
@@ -157,7 +158,6 @@ How data is organized and persisted:
 
 Scripts, debugging, and keeping the system healthy:
 - [CLI reference](./operations/cli.md) — Command catalog
-- [Database maintenance](./operations/maintenance.md) — Backfills, migrations, validation
 - [Troubleshooting](./operations/troubleshooting.md) — Common issues and fixes
 
 ### [Testing](./testing/overview.md)
@@ -287,4 +287,4 @@ See the main [README.md](/README.md) for licensing and contribution guidelines. 
 
 ## License
 
-MIT (see [LICENSE](../LICENSE))
+MIT

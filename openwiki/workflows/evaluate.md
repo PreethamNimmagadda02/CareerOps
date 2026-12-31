@@ -1,11 +1,11 @@
 # Evaluate Workflow: LLM-Powered Job Scoring
 
-The evaluate workflow fetches job descriptions, scores them against your CV using an LLM, and stores detailed evaluation reports in MinIO.
+The evaluate workflow fetches job descriptions, and scores them against your CV using an LLM. Detailed reports are written afterwards and stored in MinIO.
 
 ## High-Level Flow
 
 ```
-Postgres Application (status=N/A)
+Postgres Application (score=N/A)
     ↓
 Sort the pending jobs, the best fit first, and take up to N
     ↓
@@ -14,18 +14,19 @@ Read the descriptions that aren't stored yet (Playwright), and sort again
 For each job:
   1. Take its description: pasted by the user, stored, or just read
   2. Load CV + profile from Postgres
-  3. Build evaluation prompt (A–F structure)
-  4. Call LLM (NVIDIA, Zen, or custom)
-  5. Parse score (weighted average 1–5)
-  6. Upload report to MinIO (markdown)
-  7. Update Postgres (score, reportUrl, status→Evaluated)
+  3. Build the score prompt
+  4. Call LLM (NVIDIA or Zen)
+  5. Work out the score from its ratings (1–5)
+  6. Update Postgres (score, insights, eligibility)
     ↓
-Summary (evaluated count, average score, errors)
+Summary (evaluated, skipped, unreadable, errors)
+    ↓
+Reports of the best jobs are queued, written and uploaded to MinIO
 ```
 
 ## Which Jobs Are Scored First
 
-A run scores the jobs that fit the CV best first, so a limited run (`--limit`, or the daily background refresh) spends its AI calls on them. The fit is worked out without AI, in `src/lib/job-fit.ts`, half from each of:
+A run scores the jobs that fit the CV best first, so a limited run (`--limit`, or the background refresh) spends its AI calls on them. The fit is worked out without AI, in `src/lib/job-fit.ts`, half from each of:
 
 - **Skills** — the share of the skills a description names that the CV has. The skills come from the list the profile page suggests (`src/lib/common-skills.ts`); one that few of the pending jobs name counts for more. General ones, such as "Teamwork" or "Agile", don't count.
 - **Years of experience** — the years a description asks for against the years the CV's jobs cover, internships left out.
@@ -58,7 +59,7 @@ Evaluates every pending job, the best fits first. Use for batch processing.
 npm run evaluate:dry
 ```
 
-Fetches job descriptions but skips LLM calls and database writes. Useful for testing job description extraction without spending API credits.
+Fetches job descriptions (which are kept) but skips LLM calls and changes no job. Useful for testing job description extraction without spending API credits.
 
 ### Evaluation Options
 
@@ -66,10 +67,11 @@ Fetches job descriptions but skips LLM calls and database writes. Useful for tes
 npm run evaluate -- \
   --limit 10                 # Max jobs to evaluate (default 5)
   --job <uuid>               # Evaluate specific job by UUID
-  --provider nvidia          # LLM provider: nvidia (default), zen, or custom
-  --model deepseek-v4        # Model name
+  --provider nvidia          # LLM provider: nvidia (default) or zen
+  --model <name>             # Model name
   --dry-run                  # Fetch JDs only, skip LLM
-  --concurrency 8            # Parallel LLM calls (default 8)
+  --concurrency 8            # Parallel LLM calls (default 40)
+  --recheck                  # Also re-score scored jobs
 ```
 
 ## LLM Providers
@@ -82,7 +84,7 @@ CareerOps supports OpenAI-compatible LLM providers. Configuration is flexible:
 
 - **Provider:** `nvidia`
 - **Base URL:** `https://integrate.api.nvidia.com/v1`
-- **Default Model:** `nvidia/nemotron-3-super-120b-a12b` (free, high quality)
+- **Default Model:** `nvidia/nemotron-3.5-super-vl-120b-a12b`
 - **Auth:** `NVIDIA_API_KEY` environment variable
 - **Cost:** Free (quota-based)
 
@@ -92,7 +94,7 @@ Setup:
 # 2. Set in .env:
 NVIDIA_API_KEY=nvapi-xxxxx
 CAREER_OPS_PROVIDER=nvidia
-CAREER_OPS_MODEL=nvidia/nemotron-3-super-120b-a12b
+CAREER_OPS_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 ```
 
 #### Zen (OpenCode)
@@ -114,7 +116,7 @@ npm run evaluate -- --provider zen --model deepseek-v4-flash-free
 
 ## Evaluation Structure (A–F)
 
-Each job is evaluated across six dimensions:
+A report has six sections:
 
 ### **A) Role Summary**
 
@@ -198,33 +200,23 @@ Ready-to-use STAR (Situation-Task-Action-Result) stories for common interview qu
 
 ## Score Breakdown
 
-Each job is rated on **10 dimensions**, each 1–5:
+The LLM rates skills match, level, role fit and location, each 1–5. `src/lib/scoring.ts` works out the score:
 
-1. **Technical Fit** — How well your skills match the role
-2. **Level Match** — Seniority alignment
-3. **Location/Remote** — Commute, work environment
-4. **Growth Potential** — Learning opportunities
-5. **Domain Fit** — Alignment with your career goals
+- Skills match: **45%**
+- Experience level: **25%**
+- Role fit: **20%**
+- Pay: **10%**
 
-**Weighting:**
-- Technical Fit: **35%**
-- Level Match: **20%**
-- Location/Remote: **15%**
-- Growth Potential: **15%**
-- Domain Fit: **15%**
-
-**OVERALL_SCORE = (Tech×0.35) + (Level×0.20) + (Location×0.15) + (Growth×0.15) + (Domain×0.15)**
+A part that isn't known is left out. The place, and anything that would stop you being hired, can cap the score.
 
 Range: **1.0–5.0**
 
 ### Score Interpretation
 
-- **4.5–5.0** — Excellent fit, apply immediately
-- **4.0–4.4** — Very good fit, apply with light tweaks
-- **3.5–3.9** — Good fit, consider applying if time permits
-- **3.0–3.4** — Decent fit, monitor for improvements
-- **2.5–2.9** — Marginal fit, skip unless desperate
-- **<2.5** — Poor fit, skip
+- **4.2 and up** — Apply now
+- **3.6–4.1** — Apply with tweaks
+- **3.0–3.5** — Monitor
+- **Below 3.0** — Skip
 
 ## Report Storage
 
@@ -242,8 +234,7 @@ Examples:
 ```
 
 **Reference in Postgres:**
-- `Application.reportName` — MinIO object name (e.g., `001-anthropic-2024-01-15.md`)
-- `Application.reportUrl` — Public URL (e.g., `http://localhost:9000/careerops/001-...md`)
+- `Application.reportName` — the report's file name (e.g., `001-anthropic-2024-01-15.md`), stored under `Reports/<userId>/`
 
 ## Candidate Context
 
@@ -284,38 +275,14 @@ matching:
 
 Skills and education are part of the CV, not the profile.
 
-## Performance & Cost
-
-### Time Per Job
-
-- **Fetch JD:** ~5–10 seconds
-- **LLM call:** ~30–60 seconds (depends on provider)
-- **Upload report + update DB:** ~5 seconds
-- **Total:** ~50–80 seconds per job
-
-**Batch evaluation (10 jobs):** ~8–13 minutes
-
-### Cost Per Job
-
-| Provider | Model | Cost |
-|----------|-------|------|
-| NVIDIA | `nvidia/nemotron-3-super-120b-a12b` | Free (quota) |
-| Zen | `deepseek-v4-flash-free` | ~$0.01 |
-| Custom | Varies | Varies |
-
-**Estimate:** ~$0.10–$1.00 per evaluation depending on provider.
-
 ## Optimization Tips
 
 ### Speed Up Evaluations
 
-- **Increase concurrency:** `--concurrency 16` (more parallel LLM calls)
-- **Use faster provider:** `--provider zen` (cheaper & faster than NVIDIA)
 - **Batch process:** `npm run evaluate -- --limit 50` (run once, do 50)
 
 ### Reduce Costs
 
-- **Use cheaper model:** `--model deepseek-v3-free` (on Zen)
 - **Dry-run first:** `npm run evaluate:dry` (no LLM cost, JD extraction only)
 - **Selective evaluation:** Only evaluate top candidates (high title match score)
 
@@ -348,7 +315,7 @@ npm run evaluate
 
 **Error:**
 ```
-No N/A applications found for user.
+✅ No pending N/A jobs to evaluate. All done!
 ```
 
 **Fix:**
@@ -360,7 +327,7 @@ No N/A applications found for user.
 
 **Error:**
 ```
-Failed to fetch JD from https://...
+⚠️  Couldn't read the job description
 ```
 
 **Diagnosis:**
@@ -428,7 +395,10 @@ npm run evaluate -- --limit 10
 
 - `src/cli/evaluate.ts` — Main evaluation orchestrator
 - `src/lib/llm.ts` — LLM provider integration
-- `src/lib/prompt.ts` — Evaluation prompt and score parsing
+- `src/lib/evaluate-run.ts` — A scoring run
+- `src/lib/prompt.ts` — Score and report prompts
+- `src/lib/scoring.ts` — Score from the ratings
+- `src/lib/report-run.ts` — Report writing
 - `src/lib/jd.ts` — Job description extraction
 - `src/lib/minio.ts` — Report storage
 - `src/lib/candidate-loader.ts` — CV/profile loading

@@ -136,18 +136,18 @@ npm run dev          # http://localhost:3000
 
 Features:
 
-- **Metrics** — totals, average/top score, PDF coverage, counts by status.
+- **Metrics** — roles found, strong matches and counts by status.
 - **Applications table** — status tabs, sortable (score/date/company/status), grouped view. During a scoring run, scores show as they are saved; rows don't move while you are using the list.
 - **Status editing** — change an application's status inline (writes back to Postgres).
 - **Report viewer** — rendered markdown of the full A–F evaluation, with a link to the job posting. A report that isn't written yet is written when you open it.
-- **Pipeline runner** — queue `scan` / `evaluate` from the UI and follow their logs.
+- **Pipeline runner** — queue `scan` / `evaluate` from the UI and follow their progress.
 
 ### REST API
 
 | Method  | Route                          | Description                                                                              |
 | ------- | ------------------------------ | ---------------------------------------------------------------------------------------- |
 | `GET`   | `/api/applications`            | The applications; `scoredSince` gives only those scored since then.                      |
-| `PATCH` | `/api/applications`            | Update a row's status (`{ num, reportNumber, newStatus }`).                              |
+| `PATCH` | `/api/applications`            | Update a row's status (`{ num, newStatus }`).                                            |
 | `GET`   | `/api/metrics`                 | Aggregate pipeline metrics.                                                              |
 | `GET`   | `/api/applications/:id/report` | One job's report: the text, that it is being written, or that there is none yet.         |
 | `POST`  | `/api/applications/:id/report` | Queue the writing of that report.                                                        |
@@ -171,8 +171,8 @@ npm run build         # compile to dist/
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs format-check, lint,
-typecheck, tests with coverage, and the build for both the Node pipeline and the
-Next.js web dashboard on every push/PR.
+typecheck, tests with coverage, and the build for the Node pipeline, and lint,
+typecheck and the build for the Next.js web dashboard.
 
 ## Docker
 

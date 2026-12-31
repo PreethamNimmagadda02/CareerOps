@@ -30,7 +30,6 @@ Multi-user authentication and metadata.
 **Relations:**
 - `accounts` — OAuth Account records
 - `applications` — Application rows owned by this user
-- `filterKeywords` — Title-filter keywords for this user
 
 **Indexes:**
 - `email` — UNIQUE
@@ -46,9 +45,7 @@ Job applications, the core data entity.
 - `role` (String) — Job title
 - `score` (String) — Score string (e.g., "4.5/5")
 - `status` (AppStatus enum) — Current status
-- `pdf` (String) — PDF indicator ("✅" or empty)
-- `reportName` (String) — MinIO object key
-- `reportUrl` (String, optional) — Public report URL
+- `reportName` (String) — The report's file name; empty until the report is written
 - `url` (String, optional) — Job posting URL
 - `createdAt`, `updatedAt` — Timestamps
 
@@ -57,7 +54,7 @@ Job applications, the core data entity.
 
 **Indexes:**
 - `(userId, url)` — UNIQUE (prevents duplicate applications per user)
-- `(userId, createdAt DESC)` — For efficient listing and sorting
+- `userId` — For listing per user
 
 **Constraints:**
 - Foreign key: `userId` → `User.id` (CASCADE delete)
@@ -77,23 +74,6 @@ Scan targets (company career pages), shared globally.
 - `name` — UNIQUE
 
 **No relations** — Portals are read-only references.
-
-### FilterKeyword
-Title-filter keywords, scoped per user.
-
-**Fields:**
-- `id` (UUID, PK)
-- `userId` (String, FK) — Owner user
-- `kind` (String) — "positive" or "negative"
-- `value` (String) — Keyword value
-- `createdAt`, `updatedAt` (optional)
-
-**Relations:**
-- `user` — Owning User
-
-**Indexes:**
-- `(userId, kind, value)` — UNIQUE (prevent duplicate keywords per user)
-- `userId` — For efficient listing per user
 
 ### UserProfile and UserCv
 
@@ -159,9 +139,7 @@ const app = await db.application.create({
     score: "4.5/5",
     status: "Evaluated",
     date: "2024-01-15",
-    pdf: "✅",
     reportName: "001-acme-2024-01-15.md",
-    reportUrl: "http://...",
     url: "https://jobs.acme.com/...",
   },
 });
@@ -215,17 +193,6 @@ const portals = await db.portal.findMany({
 });
 ```
 
-### List Keywords for User
-
-```typescript
-const positiveKeywords = await db.filterKeyword.findMany({
-  where: {
-    userId: "user-123",
-    kind: "positive",
-  },
-});
-```
-
 ## Migrations
 
 ### Create a Migration
@@ -242,7 +209,6 @@ npx prisma migrate dev --name add_resume_key_to_user
 This:
 1. Applies changes to your local database
 2. Creates a migration file in `prisma/migrations/`
-3. Updates `prisma/schema.prisma`
 
 ### Apply Migrations to Production
 
@@ -256,8 +222,6 @@ npx prisma migrate deploy
 
 ```bash
 npx prisma migrate reset
-# or
-npm run db:reset
 ```
 
 ## Troubleshooting
@@ -320,4 +284,3 @@ npm install  # Full reinstall if still broken
 ## Related Documentation
 
 - [Storage Overview](./overview.md) — Data storage architecture
-- [Migrations](../operations/maintenance.md) — Database maintenance

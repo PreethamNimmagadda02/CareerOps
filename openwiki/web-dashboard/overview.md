@@ -1,6 +1,6 @@
 # Web Dashboard: Next.js Application
 
-The CareerOps web dashboard is a Next.js 14+ application (App Router) that provides a browser interface for managing job applications, viewing evaluations, and triggering pipeline workflows.
+The CareerOps web dashboard is a Next.js 15 application (App Router) that provides a browser interface for managing job applications, viewing evaluations, and triggering pipeline workflows.
 
 ## Quick Start
 
@@ -13,12 +13,11 @@ npm run dev
 
 ## Key Features
 
-- **Authentication** — OAuth via NextAuth v5 (Google, GitHub, or custom)
+- **Authentication** — OAuth via NextAuth v5 (Google, GitHub)
 - **Applications Table** — View, sort, and filter all your applications
-- **Metrics Dashboard** — Total applications, average score, PDF coverage, status counts
+- **Metrics Dashboard** — Roles found, strong matches, status counts
 - **Report Viewer** — Full-screen markdown evaluation reports with formatting
-- **Pipeline Runner** — Trigger scan and evaluate workflows from the browser with live logs
-- **Keywords Manager** — Add/edit/delete title-filter keywords
+- **Pipeline Runner** — Trigger scan and evaluate workflows from the browser and follow their progress
 - **Profile Manager** — Upload resume, edit profile, manage skills
 - **Status Editing** — Change application status inline (writes to Postgres)
 - **Real-time Sync** — Dashboard stays in sync with CLI and database
@@ -29,17 +28,9 @@ npm run dev
 web/
 ├── app/
 │   ├── api/               REST API routes (Next.js Route Handlers)
-│   │   ├── applications/  GET, PATCH
-│   │   ├── metrics/       GET
-│   │   ├── reports/       GET
-│   │   ├── pipeline/      POST (scan, evaluate)
-│   │   ├── profile/       GET, POST
-│   │   ├── keywords/      GET, POST, DELETE
-│   │   └── auth/          NextAuth OAuth handler
-│   │
+│   ├── (app)/             Signed-in pages: pipeline, profile, onboarding
 │   ├── login/page.tsx     Login page (OAuth providers)
-│   ├── profile/page.tsx   Profile management page
-│   ├── page.tsx           Main dashboard (applications table)
+│   ├── privacy/page.tsx   Privacy notice
 │   ├── layout.tsx         Root layout
 │   └── globals.css        Global styles (Tailwind)
 │
@@ -47,7 +38,6 @@ web/
 │   ├── dashboard.tsx      Main applications table + metrics
 │   ├── report-modal.tsx   Full-screen report viewer
 │   ├── pipeline-provider.tsx  Real-time pipeline execution
-│   ├── keywords-manager.tsx   Keywords UI
 │   ├── profile-view.tsx       Profile editor + resume upload
 │   ├── pipeline-funnel.tsx    The pipeline as a funnel (found → offers)
 │   ├── status-badge.tsx       Status display component
@@ -55,9 +45,9 @@ web/
 │   └── ui/                    Primitives (modal, button, table, etc.)
 │
 ├── lib/
-│   ├── tracker.ts         Read/write applications + reports (calls src/lib/tracker.ts)
-│   ├── reports.ts         Parse and render report markdown
-│   ├── metrics.ts         Aggregate metrics
+│   ├── tracker.ts         Read/write applications
+│   ├── report-view.ts     Where a job's report stands, and its text
+│   ├── metrics-db.ts      Aggregate metrics
 │   ├── status.ts          Status normalization
 │   ├── session.ts         Get current session user
 │   └── types.ts           TypeScript interfaces
@@ -88,31 +78,7 @@ The dashboard uses **NextAuth v5** for OAuth authentication:
 
 ### Configuration
 
-Edit `/web/auth.config.ts` to add OAuth providers:
-
-```typescript
-// Google
-{
-  id: "google",
-  name: "Google",
-  type: "oidc",
-  issuer: "https://accounts.google.com",
-  clientId: process.env.AUTH_GOOGLE_ID,
-  clientSecret: process.env.AUTH_GOOGLE_SECRET,
-  // ...
-}
-
-// GitHub
-{
-  id: "github",
-  name: "GitHub",
-  type: "oidc",
-  issuer: "https://github.com",
-  clientId: process.env.AUTH_GITHUB_ID,
-  clientSecret: process.env.AUTH_GITHUB_SECRET,
-  // ...
-}
-```
+Providers are set up in `web/auth.config.ts`; each is offered when both its ID and secret are set.
 
 ### Environment Variables
 
@@ -136,248 +102,30 @@ AUTH_GITHUB_SECRET=<from GitHub Settings>
 
 ## REST API
 
-The dashboard exposes REST endpoints for all operations. Most endpoints require authentication (validated via NextAuth session).
-
-### Applications
-
-#### GET `/api/applications`
-
-**Purpose:** Fetch all applications for the signed-in user.
-
-**Response:**
-```json
-{
-  "applications": [
-    {
-      "num": "<uuid>",
-      "date": "2024-01-15",
-      "company": "Anthropic",
-      "role": "Senior Platform Engineer",
-      "score": 4.5,
-      "scoreRaw": "4.5/5",
-      "status": "Evaluated",
-      "normStatus": "Evaluated",
-      "hasPdf": true,
-      "reportNumber": "001",
-      "reportPath": "001-anthropic-2024-01-15.md",
-      "reportUrl": "http://localhost:9000/careerops/...",
-      "jobUrl": "https://jobs.anthropic.com/...",
-      "archetype": "AI Platform",
-      "tldr": "Build AI infrastructure",
-      "remote": "Hybrid, 2 days in the office",
-      "comp": "EUR 85,000–105,000 a year"
-    },
-    // ... more applications
-  ]
-}
-```
-
-#### PATCH `/api/applications`
-
-**Purpose:** Update an application's status.
-
-**Request Body:**
-```json
-{
-  "num": "<application-uuid>",
-  "newStatus": "Applied"  // or: "Interview", "Offer", "Rejected", etc.
-}
-```
-
-**Response:**
-```json
-{ "ok": true }
-```
-
-### Metrics
-
-#### GET `/api/metrics`
-
-**Purpose:** Get aggregate statistics for the dashboard.
-
-**Response:**
-```json
-{
-  "totalApplications": 42,
-  "statusCounts": {
-    "Evaluated": 25,
-    "Applied": 12,
-    "Interview": 3,
-    "Offer": 1,
-    "Rejected": 1
-  },
-  "averageScore": 3.8,
-  "topScore": 4.8,
-  "pdfCount": 15,
-  "remoteCount": 38
-}
-```
-
-### Reports
-
-#### GET `/api/reports/:reportName`
-
-**Purpose:** Fetch a single evaluation report.
-
-**Request:** `GET /api/reports/001-anthropic-2024-01-15.md`
-
-**Response:**
-```
-200 OK
-Content-Type: application/json
-
-{
-  "content": "# 001 — Anthropic — Senior Platform Engineer\n...",
-  "header": {
-    "number": "001",
-    "company": "Anthropic",
-    "role": "Senior Platform Engineer",
-    "url": "https://...",
-    "archetype": "AI Platform",
-    "score": 4.5
-  }
-}
-```
-
-### Pipeline
-
-#### POST `/api/pipeline/:command`
-
-**Purpose:** Trigger and stream pipeline commands (scan, evaluate, etc.).
-
-**Request:**
-```
-POST /api/pipeline/scan:fallback
-```
-
-**Streaming Response:**
-```
-200 OK
-Content-Type: text/event-stream
-
-data: {"type": "log", "level": "info", "message": "Scanning Anthropic..."}
-data: {"type": "log", "level": "info", "message": "Found 5 new roles"}
-data: {"type": "complete", "status": "success"}
-```
-
-**Supported commands:**
-- `scan:fallback` — Run `npm run scan:fallback`
-- `evaluate:all` — Run `npm run evaluate:all`
-
-### Profile
-
-#### GET `/api/profile`
-
-**Purpose:** Fetch the signed-in user's profile.
-
-**Response:**
-```json
-{
-  "user": {
-    "id": "<uuid>",
-    "email": "user@example.com",
-    "name": "John Doe",
-    "resumeKey": "resumes/user-123.pdf",
-    "resumeUpdatedAt": "2024-01-15T10:00:00Z"
-  }
-}
-```
-
-#### POST `/api/profile/resume`
-
-**Purpose:** Upload or update user's resume.
-
-**Request:**
-```
-POST /api/profile/resume
-Content-Type: multipart/form-data
-
-file: <pdf-file>
-```
-
-**Response:**
-```json
-{
-  "ok": true,
-  "key": "resumes/user-123.pdf"
-}
-```
-
-### Keywords
-
-#### GET `/api/keywords`
-
-**Purpose:** List title-filter keywords.
-
-**Response:**
-```json
-{
-  "keywords": [
-    { "kind": "positive", "value": "software engineer" },
-    { "kind": "positive", "value": "backend engineer" },
-    { "kind": "negative", "value": "sales engineer" }
-  ]
-}
-```
-
-#### POST `/api/keywords`
-
-**Purpose:** Add a keyword.
-
-**Request:**
-```json
-{
-  "kind": "positive",
-  "value": "platform engineer"
-}
-```
-
-#### DELETE `/api/keywords/:id`
-
-**Purpose:** Delete a keyword.
-
-**Response:**
-```json
-{ "ok": true }
-```
-
-### See Also
-
-- [API Reference](./api.md) — Full endpoint documentation
+See the [API Reference](./api.md) for the endpoints.
 
 ## Components
 
 ### Dashboard (`dashboard.tsx`)
 
 Main view with:
-- **Metrics cards** (total, average score, PDF coverage, status breakdown)
+- **Pipeline funnel** (roles found, strong matches, status counts)
 - **Applications table** (sortable, filterable by status)
 - **Status tabs** (Evaluated, Applied, Interview, etc.)
-- **Grouped view toggle** (group by status or company)
+- **Grouped view toggle** (group by status)
 
 ### Report Modal (`report-modal.tsx`)
 
 Full-screen report viewer:
 - **Rendered markdown** (headings, tables, bold, code blocks)
-- **Header info** (company, role, score, remote, comp estimate)
+- **Header info** (company and role)
 - **Job URL link** (open the original posting)
-- **Copy report** functionality
 
 ### Pipeline Provider (`pipeline-provider.tsx`)
 
 Real-time pipeline execution:
-- **Command selection** (scan, evaluate, etc.)
-- **Live logs** (streamed from server)
-- **Progress indicator** (spinning, complete, error)
-- **Copy logs** button
-
-### Keywords Manager (`keywords-manager.tsx`)
-
-Manage title-filter keywords:
-- **List keywords** (positive + negative)
-- **Add new** keyword
-- **Delete** keyword
-- **Real-time sync** with Postgres
+- **Starts runs** (scan, evaluate)
+- **Progress** (polls the run every 1.5 seconds; the raw log isn't shown)
 
 ### Profile View (`profile-view.tsx`) – [Documentation](./profile-view.md)
 
@@ -391,7 +139,7 @@ CareerOps uses **Tailwind CSS** + **shadcn/ui** primitives for consistent, moder
 
 Key configuration:
 - **Color scheme:** Neutral grays + brand accent (blue)
-- **Dark mode:** Supported via `next-themes` (toggle in user menu)
+- **Dark mode:** Supported via `next-themes` (toggle in the header)
 - **Responsive:** Mobile-first design (sm, md, lg breakpoints)
 - **Components:** Button, Modal, Table, Select, Input, etc.
 
@@ -419,7 +167,7 @@ npm run start
 Included in root `docker-compose.yml`:
 
 ```bash
-docker compose up web
+docker compose up app
 # http://localhost:3000
 ```
 
@@ -454,7 +202,7 @@ AUTH_GOOGLE_SECRET=...
 
 **Fix:**
 1. Run a scan: `npm run scan`
-2. Verify user ID matches: Check browser console for session user ID
+2. For a CLI scan, check that `CAREER_OPS_USER_EMAIL` is the email you signed in with
 
 ### Report viewer shows blank
 
@@ -468,5 +216,4 @@ AUTH_GOOGLE_SECRET=...
 
 - [Authentication](./auth.md) — OAuth setup and session management
 - [API Reference](./api.md) — Full endpoint documentation
-- [Components](./components.md) — Component library overview
 - [Architecture Overview](../architecture/overview.md) — How web fits in the system

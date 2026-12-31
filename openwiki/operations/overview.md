@@ -19,6 +19,7 @@ docker compose up -d
 This starts:
 - **Postgres** — `localhost:5432` (careerops/careerops123)
 - **MinIO** — `localhost:9000` (admin/careerops123), UI: `localhost:9001`
+- the web app, the worker and the scan scheduler
 
 ### Initialize Database
 
@@ -32,9 +33,6 @@ npm run db:migrate:deploy
 ```bash
 # Test Postgres connectivity
 npm run portals -- list
-
-# Test MinIO connectivity
-npm run evaluate:dry -- --limit 1
 ```
 
 ## Database Maintenance
@@ -45,17 +43,6 @@ Validate that all portals are correctly configured:
 
 ```bash
 npm run db:check
-```
-
-Output:
-```
-Portal health check:
-✓ Anthropic — https://jobs.anthropic.com/ (Ashby)
-✓ Google — API configured (Greenhouse)
-✗ UnknownCorp — No API or careers URL
-⚠ DisabledCorp — Disabled (skipped during scan)
-
-7 portals checked: 5 OK, 1 misconfigured, 1 disabled
 ```
 
 **When to use:**
@@ -79,10 +66,10 @@ error: connect ECONNREFUSED 127.0.0.1:5432
 **Fix:**
 ```bash
 # Check if Postgres is running
-docker compose ps postgres
+docker compose ps db
 
 # If not, start it
-docker compose up -d postgres
+docker compose up -d db
 
 # Verify connectivity
 psql postgresql://careerops:careerops123@localhost:5432/careerops -c "SELECT version();"
@@ -150,14 +137,14 @@ npm run scan:fallback
 
 **Error:**
 ```
-❌ Failed to evaluate job: JD extraction timeout
+⚠️  Couldn't read the job description
 ```
 
 **Fix:**
 1. Check job URL is valid: `curl "https://..."`
 2. Test JD extraction: `npm run evaluate:dry -- --job <uuid>`
 3. Try different timeout: Edit `src/lib/jd.ts` `PAGE_TIMEOUT_MS`
-4. If site blocks Playwright, manually fetch and edit the Application row
+4. If site blocks Playwright, paste the description on the dashboard
 
 ### LLM Rate Limited
 
@@ -191,13 +178,7 @@ psql postgresql://careerops:careerops123@localhost:5432/careerops -c \
 
 ```bash
 psql postgresql://careerops:careerops123@localhost:5432/careerops -c \
-  "SELECT company, COUNT(*), AVG(CAST(split_part(score, '/', 1) AS FLOAT)) as avg_score FROM \"Application\" WHERE score IS NOT NULL GROUP BY company ORDER BY avg_score DESC;"
-```
-
-### Disk Usage (MinIO)
-
-```bash
-du -sh ./minio_data/
+  "SELECT company, COUNT(*), AVG(\"scoreNumeric\") as avg_score FROM \"Application\" WHERE \"scoreNumeric\" IS NOT NULL GROUP BY company ORDER BY avg_score DESC;"
 ```
 
 ### Database Size (Postgres)
@@ -242,20 +223,17 @@ mc mirror ./backup-minio-20240115/ minio/careerops/
 
 ```bash
 # Increase API concurrency
-npm run scan -- --concurrency 20
+npm run scan:portals -- --concurrency 20
 
 # Reduce browser instances if crashing
-npm run scan:fallback -- --browser-concurrency 4
+npm run scan:portals -- --fallback --browser-concurrency 4
 ```
 
 ### Speed Up Evaluate
 
 ```bash
-# Parallel LLM calls
-npm run evaluate -- --concurrency 16 --limit 50
-
-# Or batch process in parallel
-for i in {1..5}; do npm run evaluate -- --limit 10 & done
+# A larger batch; 40 calls run at once by default
+npm run evaluate -- --limit 50
 ```
 
 ### Database Query Optimization
@@ -267,7 +245,7 @@ psql -h localhost -U careerops careerops -c \
   "ALTER DATABASE careerops SET log_min_duration_statement = 1000;"
 
 # View logs
-docker compose logs postgres | grep "duration:"
+docker compose logs db | grep "duration:"
 ```
 
 ## Key Files
@@ -280,5 +258,4 @@ docker compose logs postgres | grep "duration:"
 
 - [Troubleshooting](./troubleshooting.md) — Common problems and fixes
 - [CLI Reference](./cli.md) — Full command catalog
-- [Database Maintenance](./maintenance.md) — Advanced database operations
 - [Architecture Overview](../architecture/overview.md) — How components fit together

@@ -133,11 +133,7 @@ docker push $ECR_URL:latest
 Run the Prisma migration task (one-shot):
 
 ```bash
-# Get values from terraform output
-CLUSTER=$(cd deploy/terraform && terraform output -raw ecs_cluster_name)
-SUBNET=$(cd deploy/terraform && terraform output -json | jq -r '.migrate_task_definition.value' | head -1)
-
-# Easier: read from AWS directly
+# Read the subnet and security group from AWS
 SUBNETS=$(aws ec2 describe-subnets \
   --filters "Name=tag:Name,Values=careerops-public-a" \
   --query "Subnets[0].SubnetId" --output text)
@@ -205,8 +201,6 @@ Go to **GitHub → Settings → Secrets and variables → Actions** and add:
 |---|---|
 | `AWS_ACCESS_KEY_ID` | Your AWS access key |
 | `AWS_SECRET_ACCESS_KEY` | Your AWS secret key |
-| `ECS_SUBNET_ID` | Output of: `aws ec2 describe-subnets --region ap-southeast-2 --filters "Name=tag:Name,Values=careerops-public-a" --query "Subnets[0].SubnetId" --output text` |
-| `ECS_WORKER_SG_ID` | Output of: `aws ec2 describe-security-groups --region ap-southeast-2 --filters "Name=group-name,Values=careerops-worker-sg" --query "SecurityGroups[0].GroupId" --output text` |
 
 ### 2. Push to main
 
@@ -426,8 +420,7 @@ AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
 The scheduled scan does more than fill the shared `Posting` table now. When it
 finishes, it queues a background `refresh` job for each onboarded user who has
 automatic matching on and opened the dashboard in the last 14 days, then
-starts the worker to run them. Together, a user's refreshes score at most 20
-jobs in any 24 hours. `scan-portals --no-refresh` skips the queueing.
+starts the worker to run them. Each refresh scores at most 50 jobs. `scan-portals --no-refresh` skips the queueing.
 
 To start the worker, the scanner's ECS task needs `ECS_CLUSTER_NAME` and
 `WORKER_SERVICE_NAME`, as the app and worker tasks already have.

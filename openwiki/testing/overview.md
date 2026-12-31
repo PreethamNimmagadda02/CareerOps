@@ -35,25 +35,25 @@ Unit tests use **Vitest** and test individual library modules in isolation.
 ```
 tests/
 ├── candidate-loader.test.ts     Load CV + profile from storage
-├── keywords.test.ts             Title-filter keyword matching
 ├── matching.test.ts             Job filtering (title, location, engineering)
 ├── minio.test.ts                MinIO S3 storage operations
-├── prefix.test.ts               Pre-flight validation checks
 ├── prompt.test.ts               Evaluation prompt building + score parsing
-├── resume-extract.test.ts       Resume extraction from Markdown
+├── resume-extract.test.ts       Résumé extraction
 ├── scanner.test.ts              Job board scanning (API + browser)
-├── storage.test.ts              Generic storage operations
+├── storage.test.ts              Résumé storage
 ├── text.test.ts                 String utilities (slugify, dedup, etc.)
 ├── tracker.test.ts              Application tracking (Postgres)
+├── web-*.test.ts                Web dashboard
 └── e2e/                         End-to-end tests with real services
     ├── profile-cv-store.e2e.ts  Profile and CV storage
-    ├── keywords-preflight.e2e.ts Keyword loading from Postgres
+    ├── preflight.e2e.ts         Pre-flight checks
     ├── minio-storage.e2e.ts     MinIO upload/download
     ├── postgres-tracker.e2e.ts  Application persistence
     └── setup/
         ├── clients.ts           Database clients
         ├── fixtures.ts          Test data
-        ├── global-setup.ts      Environment + Docker
+        ├── global-setup.ts      Service checks
+        ├── isolated-db.ts       Guard for tests that queue jobs
         └── load-env.ts          Load .env for tests
 ```
 
@@ -61,7 +61,7 @@ tests/
 
 ```typescript
 // tests/prompt.test.ts
-import { parseScore } from "@/lib/prompt";
+import { parseScore } from "../src/lib/prompt.js";
 import { describe, it, expect } from "vitest";
 
 describe("parseScore", () => {
@@ -83,51 +83,7 @@ describe("parseScore", () => {
 
 ### Mocking Databases
 
-Unit tests use mocks for Postgres and MinIO to avoid requiring running services:
-
-```typescript
-// tests/tracker.test.ts
-import { vi } from "vitest";
-import { db } from "@/lib/db";
-
-// Mock Prisma client
-vi.mock("@/lib/db", () => ({
-  db: {
-    application: {
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-    },
-  },
-}));
-
-describe("readApplications", () => {
-  it("fetches applications for a user", async () => {
-    vi.mocked(db.application.findMany).mockResolvedValue([
-      {
-        id: "test-uuid",
-        userId: "user-123",
-        company: "Acme",
-        role: "Engineer",
-        score: "4.5/5",
-        status: "Evaluated",
-        date: "2024-01-15",
-        pdf: "",
-        reportName: "001-acme-2024-01-15.md",
-        reportUrl: "http://...",
-        url: "https://jobs.acme.com/...",
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    ]);
-
-    const apps = await readApplications("user-123");
-    expect(apps).toHaveLength(1);
-    expect(apps[0].company).toBe("Acme");
-  });
-});
-```
+Unit tests use mocks for Postgres and MinIO to avoid requiring running services. See `tests/tracker.test.ts`.
 
 ## E2E Tests
 
@@ -136,53 +92,8 @@ E2E tests run against real (containerized) databases to test integration.
 ### E2E Setup
 
 E2E tests use **Vitest** with `globalSetup` that:
-1. Checks for running Docker services (Postgres, MinIO)
-2. Initializes databases with test fixtures
-3. Loads `.env` for test credentials
-
-### Example E2E Test
-
-```typescript
-// tests/e2e/postgres-tracker.e2e.ts
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { db } from "@/lib/db";
-
-describe("E2E: Postgres Tracker", () => {
-  beforeAll(async () => {
-    // Ensure database is initialized
-    await db.$executeRawUnsafe("SELECT 1");
-  });
-
-  afterEach(async () => {
-    // Clean up test data
-    await db.application.deleteMany({
-      where: { userId: "test-user" },
-    });
-  });
-
-  it("creates and fetches an application", async () => {
-    const app = await db.application.create({
-      data: {
-        userId: "test-user",
-        company: "TestCorp",
-        role: "Engineer",
-        score: "4.5/5",
-        status: "Evaluated",
-        date: "2024-01-15",
-        pdf: "",
-        reportName: "001-test-2024-01-15.md",
-        url: "https://test.example.com/jobs/123",
-      },
-    });
-
-    const fetched = await db.application.findUnique({
-      where: { id: app.id },
-    });
-
-    expect(fetched).toEqual(app);
-  });
-});
-```
+1. Checks that Postgres and MinIO are reachable
+2. Loads `.env` for test credentials
 
 ### Running E2E Tests
 
@@ -202,45 +113,7 @@ npm run test:e2e -- --reporter=verbose
 
 ## Test Fixtures
 
-Reusable test data defined in `tests/e2e/setup/fixtures.ts`:
-
-```typescript
-export const TEST_USER = {
-  id: "test-user-123",
-  email: "test@example.com",
-  name: "Test User",
-};
-
-export const TEST_APPLICATION = {
-  userId: TEST_USER.id,
-  company: "TestCorp",
-  role: "Senior Engineer",
-  score: "4.5/5",
-  status: "Evaluated",
-  date: "2024-01-15",
-  pdf: "✅",
-  reportName: "001-testcorp-2024-01-15.md",
-  url: "https://test.example.com/jobs/123",
-};
-
-export const TEST_PORTAL = {
-  name: "TestPortal",
-  careersUrl: "https://test.example.com/careers",
-  enabled: true,
-};
-```
-
-Use in tests:
-```typescript
-import { TEST_APPLICATION, TEST_USER } from "./setup/fixtures";
-
-it("creates application", async () => {
-  const app = await db.application.create({
-    data: TEST_APPLICATION,
-  });
-  expect(app.company).toBe("TestCorp");
-});
-```
+Test data helpers are in `tests/e2e/setup/fixtures.ts`: `e2eUserId()`, `makeCV()` and `makeProfile()`.
 
 ## Coverage
 
@@ -254,8 +127,6 @@ npm run test:coverage
 
 **Target:**
 - Core libraries (`src/lib/`) — 80%+ coverage
-- CLI orchestrators (`src/cli/`) — 40%+ coverage (mostly integration)
-- Web API (`web/app/api/`) — 30%+ coverage (manual testing)
 
 ### Running Coverage
 
@@ -314,7 +185,7 @@ open coverage/index.html
 
 2. **Use fixtures for common data**
    ```typescript
-   import { TEST_APPLICATION } from "./setup/fixtures";
+   import { makeCV, makeProfile } from "./setup/fixtures";
    ```
 
 3. **Test realistic workflows**
@@ -328,11 +199,11 @@ open coverage/index.html
 
 ## Continuous Integration
 
-Tests run on every push via GitHub Actions (`.github/workflows/ci.yml`):
+Tests run on pushes and pull requests to `main` via GitHub Actions (`.github/workflows/ci.yml`):
 
 ```yaml
-- name: Run tests
-  run: npm run check  # typecheck + lint + test
+- name: Test (with coverage)
+  run: npm run test:coverage
 ```
 
 To run locally:
@@ -352,14 +223,6 @@ npm run test -- --reporter=verbose
 
 ```bash
 npm run test -- tests/prompt.test.ts --reporter=verbose
-```
-
-### Interactive Debugging
-
-Use Vitest UI:
-```bash
-npm run test -- --ui
-# Open browser to test dashboard
 ```
 
 ### Print Variables in Tests

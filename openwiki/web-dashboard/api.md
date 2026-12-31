@@ -36,27 +36,23 @@ GET /api/applications
       "company": "Anthropic",
       "role": "Senior Platform Engineer",
       "score": 4.5,
-      "scoreRaw": "4.5/5",
       "status": "Evaluated",
       "normStatus": "Evaluated",
-      "hasPdf": true,
+      "tailoredPdf": true,
       "reportNumber": "001",
-      "reportPath": "001-anthropic-2024-01-15.md",
-      "reportUrl": "http://localhost:9000/careerops/001-anthropic-2024-01-15.md",
       "jobUrl": "https://jobs.anthropic.com/...",
-      "archetype": "AI Platform",
-      "tldr": "Build AI infrastructure for model training",
-      "remote": "Hybrid, 2 days in the office",
-      "comp": "EUR 85,000–105,000 a year",
       "location": "Berlin, Germany",
       "appliedAt": null
     }
-  ]
+  ],
+  "nextCursor": null,
+  "asOf": "2024-01-15T10:00:00.000Z"
 }
 ```
 
 **Query Parameters:**
-- None currently
+- `limit`, `cursor` — paging (at most 500 rows; `cursor` is the last `nextCursor`)
+- `scoredSince` — only jobs scored since then
 
 **Filters:** (implemented in component)
 - Status tab (Evaluated, Applied, Interview, etc.)
@@ -85,14 +81,14 @@ Evaluated, Applied, Responded, Interview, Offer, Rejected, Discarded, SKIP
 
 **Response:** `200 OK`
 ```json
-{ "ok": true }
+{ "ok": true, "status": "Applied", "appliedAt": "2024-01-15T10:00:00.000Z", "changeId": "<uuid>" }
 ```
 
 **Error Responses:**
 ```json
 { "error": "Application not found" }  // 404
-{ "error": "Invalid status" }  // 400
-{ "error": "newStatus is required" }  // 400
+{ "error": "Invalid status. Allowed: ..." }  // 400
+{ "error": "num is required" }  // 400
 ```
 
 ### Metrics
@@ -109,58 +105,49 @@ GET /api/metrics
 **Response:** `200 OK`
 ```json
 {
-  "totalApplications": 42,
-  "statusCounts": {
-    "Evaluated": 25,
-    "Applied": 12,
-    "Interview": 3,
-    "Offer": 1,
-    "Rejected": 1,
-    "Discarded": 0
+  "metrics": {
+    "total": 42,
+    "byStatus": { "evaluated": 25, "applied": 12, "interview": 3, "offer": 1, "rejected": 1 },
+    "topMatches": 9
   },
-  "averageScore": 3.8,
-  "topScore": 4.8,
-  "pdfCount": 15,
-  "remoteCount": 38
+  "tabCounts": { "all": 42, "apply": 4, "evaluated": 20, "applied": 12, "interview": 3, "skip": 0 }
 }
 ```
 
 ### Reports
 
-#### GET /api/reports/:reportName
+#### GET /api/applications/:id/report
 
-Fetch a single evaluation report.
-
-**Request:**
-```
-GET /api/reports/001-anthropic-2024-01-15.md
-```
+One job's report, or how far it is. `POST` on the same path queues its writing.
 
 **Response:** `200 OK`
 ```json
 {
-  "content": "# 001 — Anthropic — Senior Platform Engineer\n\n## ARCHETYPE\n...",
-  "header": {
+  "state": "ready",
+  "report": {
     "number": "001",
+    "path": "Reports/<userId>/001-anthropic-2024-01-15.md",
+    "markdown": "# Evaluation: Anthropic — Senior Platform Engineer\n...",
     "company": "Anthropic",
     "role": "Senior Platform Engineer",
     "url": "https://jobs.anthropic.com/...",
-    "archetype": "AI Platform",
-    "score": "4.5/5"
+    "date": "2024-01-15"
   }
 }
 ```
 
+Until then `state` is `writing`, `failed`, `none` or `no_text`.
+
 **Error Response:** `404 Not Found`
 ```json
-{ "error": "Report not found" }
+{ "error": "Job not found" }
 ```
 
 ### Pipeline
 
 #### POST /api/pipeline/:command
 
-Run a pipeline command (scan, evaluate, etc.) with streaming output.
+Queue a run for the worker.
 
 **Commands:**
 - `scan:fallback` — Run `npm run scan:fallback`
@@ -169,44 +156,21 @@ Run a pipeline command (scan, evaluate, etc.) with streaming output.
 **Request:**
 ```
 POST /api/pipeline/scan:fallback
-Content-Type: application/json
-
-{
-  "concurrency": 12,
-  "fallback": true
-}
 ```
 
-**Response:** `200 OK` (streaming text/event-stream)
-```
-data: {"type": "log", "level": "info", "message": "Starting scan..."}
-data: {"type": "log", "level": "info", "message": "Scanning Anthropic..."}
-data: {"type": "log", "level": "info", "message": "Found 5 new roles"}
-data: {"type": "complete", "status": "success"}
-```
-
-**Log Event Format:**
+**Response:** `202 Accepted`
 ```json
-{
-  "type": "log",
-  "level": "info|warn|error|debug",
-  "message": "Human-readable message"
-}
+{ "jobId": "<uuid>", "status": "Queued" }
 ```
 
-**Completion Event:**
+Follow the run with `GET /api/pipeline/jobs/:id` (status and log).
+
+**Error Responses:**
 ```json
-{
-  "type": "complete",
-  "status": "success|error",
-  "message": "Optional error message"
-}
+{ "error": "Invalid pipeline command: xyz" }  // 400
 ```
 
-**Error Response:** `400 Bad Request`
-```json
-{ "error": "Invalid command: xyz" }
-```
+A missing profile or preference answers 422, and a repeat within 10 seconds 429.
 
 ### Profile
 
@@ -227,11 +191,12 @@ GET /api/profile
     "email": "user@example.com",
     "name": "John Doe",
     "image": null,
-    "resumeKey": "resumes/user-123.pdf",
+    "resumeKey": "Resumes/user-123/resume.pdf",
     "resumeUpdatedAt": "2024-01-15T10:00:00Z",
-    "createdAt": "2024-01-01T00:00:00Z",
-    "updatedAt": "2024-01-15T10:00:00Z"
-  }
+    "alertsEnabled": true
+  },
+  "profile": { },
+  "cv": { }
 }
 ```
 
@@ -250,17 +215,16 @@ file: <pdf-file>
 **Response:** `200 OK`
 ```json
 {
-  "ok": true,
-  "key": "resumes/user-123.pdf",
-  "url": "http://localhost:9000/careerops/resumes/user-123.pdf"
+  "resumeKey": "Resumes/user-123/resume.pdf",
+  "resumeUpdatedAt": "2024-01-15T10:00:00.000Z"
 }
 ```
 
 **Error Responses:**
 ```json
-{ "error": "No file provided" }  // 400
-{ "error": "File must be a PDF" }  // 400
-{ "error": "File too large (max 10MB)" }  // 413
+{ "error": "A file field is required" }  // 400
+{ "error": "Only PDF and Word documents are supported" }  // 400
+{ "error": "File must be under 8 MB" }  // 400
 ```
 
 #### GET /api/options
@@ -310,121 +274,19 @@ Content-Type: application/json
 
 `409` means a run is still stopping and nothing was deleted. `500` means it stopped part-way: send it again to finish.
 
-### Keywords
+### Onboarding
 
-#### GET /api/keywords
+#### GET /api/onboarding
 
-List title-filter keywords for the user.
+Where the signed-in user is in first-time setup.
 
-**Request:**
-```
-GET /api/keywords
-```
+#### POST /api/onboarding
 
-**Response:** `200 OK`
-```json
-{
-  "keywords": [
-    {
-      "id": "kw-123",
-      "kind": "positive",
-      "value": "software engineer"
-    },
-    {
-      "id": "kw-124",
-      "kind": "positive",
-      "value": "backend engineer"
-    },
-    {
-      "id": "kw-125",
-      "kind": "negative",
-      "value": "sales engineer"
-    }
-  ]
-}
-```
-
-#### POST /api/keywords
-
-Add a new keyword.
-
-**Request:**
-```
-POST /api/keywords
-Content-Type: application/json
-
-{
-  "kind": "positive",
-  "value": "platform engineer"
-}
-```
-
-**Response:** `200 OK`
-```json
-{
-  "keyword": {
-    "id": "kw-126",
-    "kind": "positive",
-    "value": "platform engineer"
-  }
-}
-```
-
-**Error Responses:**
-```json
-{ "error": "Keyword already exists" }  // 400
-{ "error": "Invalid kind (must be positive or negative)" }  // 400
-```
-
-#### DELETE /api/keywords/:id
-
-Delete a keyword.
-
-**Request:**
-```
-DELETE /api/keywords/kw-125
-```
-
-**Response:** `200 OK`
-```json
-{ "ok": true }
-```
-
-**Error Response:** `404 Not Found`
-```json
-{ "error": "Keyword not found" }
-```
-
-### Onboarding (Optional)
-
-#### POST /api/onboarding/:action
-
-Onboarding actions for first-time setup (e.g., launch pad intro).
-
-**Actions:**
-- `start` — Begin onboarding
-- `complete` — Mark onboarding complete
-
-**Request:**
-```
-POST /api/onboarding/start
-```
-
-**Response:** `200 OK`
-```json
-{ "ok": true }
-```
+Mark setup complete. `200 OK` with `{ "onboarded": true }`, or `422` when the steps aren't done.
 
 ## Response Format
 
 All responses are JSON. Success responses use HTTP 2xx status codes. Error responses use HTTP 4xx or 5xx.
-
-### Success Response
-```json
-{
-  "data": { /* response payload */ }
-}
-```
 
 ### Error Response
 ```json
@@ -435,19 +297,7 @@ All responses are JSON. Success responses use HTTP 2xx status codes. Error respo
 
 ## Rate Limiting
 
-Currently no rate limiting. Recommend adding per-user rate limits in production:
-
-```typescript
-// Example: 100 requests per minute per user
-const rateLimit = new Map<string, number>();
-
-function checkRateLimit(userId: string) {
-  const count = rateLimit.get(userId) ?? 0;
-  if (count > 100) throw new Error("Rate limit exceeded");
-  rateLimit.set(userId, count + 1);
-  setTimeout(() => rateLimit.delete(userId), 60000);
-}
-```
+Starting a pipeline run, tailoring a résumé and downloading your data are limited to one per 10 seconds per user.
 
 ## CORS
 
