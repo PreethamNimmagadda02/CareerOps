@@ -38,7 +38,7 @@ export interface DashboardMetrics {
 // — rows scored before insights were stored
 // only have the legacy string set. The COALESCE below mirrors that
 // exact fallback so tab badge counts (SQL) can't diverge from the actual
-// filtered rows the dashboard renders (client `inTab`, dashboard.tsx). It is
+// filtered rows the dashboard renders (client `inTab`, tabs.ts). It is
 // inlined into each query rather than shared via a `Prisma.sql` fragment: a
 // nested fragment is bound as a parameter (not composed) under this client, so
 // interpolating one raises `22P02`. The `\\d` escapes must be doubled to
@@ -59,12 +59,12 @@ export async function readDashboardMetrics(userId: string): Promise<DashboardMet
         _count: { _all: true },
       }),
       db.application.count({ where: { userId, pdf: { contains: "✅" } } }),
-      // "Apply now" tab: not skipped, and either an explicit APPLY_NOW verdict
-      // or (no verdict yet) a strong effective score ≥ 4 — the SQL form of
-      // dashboard `inTab`, legacy-score fallback included.
+      // "Apply now" tab: nothing done about it yet, and either an explicit
+      // APPLY_NOW verdict or (no verdict yet) a strong effective score ≥ 4 —
+      // the SQL form of `inTab`, legacy-score fallback included.
       db.$queryRaw<Array<{ count: bigint }>>`
         SELECT count(*) AS count FROM "Application"
-        WHERE "userId" = ${userId} AND status <> 'SKIP'::"AppStatus"
+        WHERE "userId" = ${userId} AND status = 'Evaluated'::"AppStatus"
           AND (
             recommendation = 'APPLY_NOW'
             OR (recommendation IS NULL

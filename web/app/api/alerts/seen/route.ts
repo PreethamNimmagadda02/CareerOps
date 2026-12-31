@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { markAlertsSeen } from "../../../../../src/lib/alerts";
+import { serverError } from "@/lib/server-error";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -15,6 +16,6 @@ export async function POST() {
     await markAlertsSeen(userId, new Date());
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[alerts/seen] POST", err);
   }
 }

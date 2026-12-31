@@ -408,8 +408,8 @@ function Review({
       )}
       {view.status === "draft" && (
         <p className="text-sm text-foreground">
-          Check each line. The right side goes in your PDF; the left side is the line from your CV
-          it came from.
+          Check each line. What&apos;s under &ldquo;Tailored&rdquo; goes in your PDF. What&apos;s
+          under &ldquo;Your CV&rdquo; is the line it came from.
         </p>
       )}
       {view.status === "rendering" && (

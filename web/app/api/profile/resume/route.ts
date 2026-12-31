@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { db } from "../../../../../src/lib/db";
+import { serverError } from "@/lib/server-error";
 import { requireUserId, userStillExists } from "@/lib/session";
 import {
   deleteResume,
@@ -25,8 +26,9 @@ export async function POST(request: Request) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const formData = await request.formData();
-    const file = formData.get("file");
+    // Anything but a form is a request without a file.
+    const formData = await request.formData().catch(() => null);
+    const file = formData?.get("file");
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "A file field is required" }, { status: 400 });
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ resumeKey, resumeUpdatedAt });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[resume] POST", err);
   }
 }
 
@@ -95,7 +97,7 @@ export async function GET() {
       },
     });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[resume] GET", err);
   }
 }
 
@@ -121,6 +123,6 @@ export async function DELETE() {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[resume] DELETE", err);
   }
 }

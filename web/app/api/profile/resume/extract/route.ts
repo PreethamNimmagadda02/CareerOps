@@ -9,6 +9,7 @@ import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation"
 import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../src/lib/work-rights";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { movedByResume } from "@/lib/home-location";
+import { serverError } from "@/lib/server-error";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, structureResume, UnreadableResumeError } from "@/lib/resume-extract";
@@ -151,6 +152,10 @@ export async function POST(req: Request) {
     if (err instanceof UnreadableResumeError) {
       return NextResponse.json({ error: err.message }, { status: 422 });
     }
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError(
+      "[resume/extract] POST",
+      err,
+      "We couldn't read this résumé just now. Try again in a minute, or fill in your profile by hand.",
+    );
   }
 }

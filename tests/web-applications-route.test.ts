@@ -6,6 +6,8 @@ vi.mock("../src/lib/alerts.js", () => ({
 }));
 // The route imports these through the web app's "@/" alias, which vitest doesn't
 // resolve: the plain modules are the real ones, the rest are stand-ins.
+vi.mock("@/lib/request-body", () => import("../web/lib/request-body.ts"));
+vi.mock("@/lib/server-error", () => import("../web/lib/server-error.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
 vi.mock("@/lib/tracker", () => ({
   addManualApplication: vi.fn(),

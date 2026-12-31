@@ -16,6 +16,8 @@ vi.mock("@/lib/account-data", () => import("../web/lib/account-data.ts"));
 vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudge.ts"));
 vi.mock("@/lib/home-location", () => import("../web/lib/home-location.ts"));
 vi.mock("@/lib/misfit-removal", () => import("../web/lib/misfit-removal.ts"));
+vi.mock("@/lib/request-body", () => import("../web/lib/request-body.ts"));
+vi.mock("@/lib/server-error", () => import("../web/lib/server-error.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
 vi.mock("@/lib/resume-extract", async () => ({
@@ -44,6 +46,7 @@ import { normalizeExtraction, UnreadableResumeError } from "../web/lib/resume-ex
 import { onboardingWorkSave, openWhere, profileWorkSave } from "../web/lib/work-save.ts";
 import { GET, PATCH } from "../web/app/api/profile/route.ts";
 import { POST as postExtract } from "../web/app/api/profile/resume/extract/route.ts";
+import { ACTION_FAILED } from "../web/lib/your-data.ts";
 
 const USER = "user-1";
 const NEEDS_SPONSORSHIP = {
@@ -225,6 +228,7 @@ describe("PATCH /api/profile and the jobs that no longer fit", () => {
   });
 
   it("deletes nothing when the saved profile can't be read back", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getProfile).mockRejectedValue(new Error("down"));
     const res = await save({ profile: { matching: MATCHING } });
     expect((await res.json()).removedJobs).toBe(0);
@@ -421,13 +425,14 @@ describe("PATCH /api/profile alertsEnabled", () => {
     expect(rejudgeJobs).not.toHaveBeenCalled();
   });
 
-  it("fails the save, and says why, when the switch can't be saved", async () => {
+  it("fails the save, in plain words, when the switch can't be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(setAlertsEnabled).mockRejectedValue(new Error("db down"));
 
     const res = await save({ alertsEnabled: false });
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "db down" });
+    expect(await res.json()).toEqual({ error: ACTION_FAILED });
     // The switch is still on, so a refresh that is running may carry on.
     expect(cancelBackgroundJobs).not.toHaveBeenCalled();
   });
@@ -496,6 +501,18 @@ describe("POST /api/profile/resume/extract", () => {
     expect(res.status).toBe(422);
     expect(await res.json()).toEqual({ error: "Save it again." });
     expect(structureResume).not.toHaveBeenCalled();
+    expect(patchProfile).not.toHaveBeenCalled();
+  });
+
+  it("says what to do when the AI gives no answer, and saves nothing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(structureResume).mockRejectedValue(new Error("429 quota exceeded for key nv-1"));
+    const res = await extractResume();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error:
+        "We couldn't read this résumé just now. Try again in a minute, or fill in your profile by hand.",
+    });
     expect(patchProfile).not.toHaveBeenCalled();
   });
 

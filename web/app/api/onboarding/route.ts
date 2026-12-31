@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { canFinish } from "@/lib/onboarding-chain";
+import { serverError } from "@/lib/server-error";
 import { requireUserId } from "@/lib/session";
 import {
   getOnboardingState,
@@ -22,7 +23,7 @@ export async function GET() {
     ]);
     return NextResponse.json({ onboarding, onboarded });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[onboarding] GET", err);
   }
 }
 
@@ -47,6 +48,6 @@ export async function POST() {
     await markOnboardingComplete(userId);
     return NextResponse.json({ onboarded: true });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[onboarding] POST", err);
   }
 }

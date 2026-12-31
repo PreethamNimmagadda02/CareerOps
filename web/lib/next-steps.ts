@@ -6,6 +6,7 @@
 import { followUpState } from "../../src/lib/follow-up";
 import { isBlocked } from "./eligibility-sort";
 import { POINTS } from "./progress";
+import { isStrong } from "./tabs";
 import { showsClosedNotice } from "./tracker-rules";
 import { byScoreThenTrust } from "./trust-view";
 import type { Application } from "./types";
@@ -40,11 +41,6 @@ function isOpen(app: Application): boolean {
     !showsClosedNotice(app) &&
     app.trustLevel !== "low"
   );
-}
-
-/** The dashboard's "Apply now" rule: the verdict when there is one, a strong score otherwise. */
-function isStrong(app: Application): boolean {
-  return app.recommendation ? app.recommendation === "APPLY_NOW" : (app.score ?? 0) >= 4;
 }
 
 function daysSince(iso: string | null, now: Date): number | null {

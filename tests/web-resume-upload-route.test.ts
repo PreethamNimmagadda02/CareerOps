@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // stand-ins. The route's own checks (file field, type, size) are the real ones.
 vi.mock("../src/lib/db.js", () => ({ db: { user: { findUnique: vi.fn(), update: vi.fn() } } }));
 // The route imports these through the web app's "@/" alias, which vitest doesn't resolve.
+vi.mock("@/lib/server-error", () => import("../web/lib/server-error.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({
   RESUME_MAX_BYTES: 8 * 1024 * 1024,

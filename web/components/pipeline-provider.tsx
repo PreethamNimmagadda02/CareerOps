@@ -4,9 +4,10 @@ import * as React from "react";
 
 import { useToast } from "@/components/ui/toast";
 import type { RunOutcome } from "@/lib/onboarding-chain";
-import { finishedMessage, runProgress } from "@/lib/run-progress";
+import { failedMessage, finishedMessage, runProgress } from "@/lib/run-progress";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import type { PipelineCommand } from "@/lib/pipeline";
+import { NETWORK_ERROR, SIGNED_OUT } from "@/lib/your-data";
 
 interface PipelineContextValue {
   /** The command currently running, or null when idle. */
@@ -173,7 +174,8 @@ export function PipelineProvider({
         } else if (final?.status === "Canceled") {
           toast.info(`${label} canceled`, "The run was stopped.");
         } else if (final) {
-          toast.error(`${label} failed`, final.error ?? "Please try again.");
+          const failed = failedMessage(command);
+          toast.error(failed.title, failed.text);
         }
       })();
     },
@@ -203,9 +205,9 @@ export function PipelineProvider({
         let res: Response;
         try {
           res = await fetch(`/api/pipeline/${command}`, { method: "POST" });
-        } catch (err) {
+        } catch {
           refused();
-          toast.error(`${label} failed`, (err as Error).message);
+          toast.error(`${label} failed`, NETWORK_ERROR);
           return;
         }
         const data = (await res.json().catch(() => ({}))) as { jobId?: string; error?: string };
@@ -218,6 +220,11 @@ export function PipelineProvider({
         if (res.status === 429) {
           refused();
           toast.info("Slow down", data.error);
+          return;
+        }
+        if (res.status === 401) {
+          refused();
+          toast.error(`${label} failed`, SIGNED_OUT);
           return;
         }
         if (!res.ok || !data.jobId) {

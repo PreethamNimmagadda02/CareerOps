@@ -19,6 +19,7 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 });
 
 // The components import through the web app's "@/" alias, which vitest doesn't resolve.
+vi.mock("@/lib/ask-json", () => import("../web/lib/ask-json.ts"));
 vi.mock("@/lib/ime", () => import("../web/lib/ime.ts"));
 vi.mock("@/lib/work-rights-options", () => import("../web/lib/work-rights-options.ts"));
 vi.mock("@/lib/matching-defaults", () => import("../web/lib/matching-defaults.ts"));

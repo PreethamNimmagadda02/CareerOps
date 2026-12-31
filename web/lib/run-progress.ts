@@ -85,3 +85,11 @@ export function finishedMessage(
     text: `We scored ${count(tel.evaluated ?? 0)}. The rest didn't go through, so score them again in a few minutes.`,
   };
 }
+
+/** What the pop-up says when a run failed. The run's own error is for the log: it is technical. */
+export function failedMessage(command: PipelineCommand): { title: string; text: string } {
+  return {
+    title: isScan(command) ? "The scan stopped early" : "Scoring stopped early",
+    text: "Something went wrong on our side. Try again.",
+  };
+}

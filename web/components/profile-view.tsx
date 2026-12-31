@@ -32,6 +32,7 @@ import { useToast } from "@/components/ui/toast";
 import { WhereYouWorkFields } from "@/components/where-you-work-fields";
 import { WorkLanguagesField } from "@/components/work-rights-fields";
 import { YourData } from "@/components/your-data";
+import { askJson } from "@/lib/ask-json";
 import { TITLES_HINT } from "@/lib/matching-hints";
 import { isComposing } from "@/lib/ime";
 import { languageList, yearList } from "@/lib/options/built-in";
@@ -459,14 +460,16 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onE
     setError(null);
     setNotice("Reading your résumé…");
     try {
-      const res = await fetch("/api/profile/resume/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Extraction failed");
-      onExtracted((data.profile ?? null) as ProfileData | null, (data.cv ?? null) as CvData | null, mode);
+      const data = await askJson<{ profile?: ProfileData; cv?: CvData; changed?: boolean }>(
+        "/api/profile/resume/extract",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        },
+        "We couldn't read this résumé just now. Try again in a minute.",
+      );
+      onExtracted(data.profile ?? null, data.cv ?? null, mode);
       setNotice(
         !data.changed
           ? "Nothing changed: your profile already has what this résumé says, or had no empty boxes for it."
@@ -486,10 +489,10 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onE
     setError(null); setNotice(null); setChoosing(false); setUploading(true);
     try {
       const form = new FormData(); form.append("file", file);
-      const res = await fetch("/api/profile/resume", { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed");
-      onUploaded(data.resumeKey as string, data.resumeUpdatedAt as string);
+      const data = await askJson<{ resumeKey: string; resumeUpdatedAt: string }>(
+        "/api/profile/resume", { method: "POST", body: form }, "The upload didn't go through. Try again.",
+      );
+      onUploaded(data.resumeKey, data.resumeUpdatedAt);
       readResume(hasDetails);
     } catch (err) { setError((err as Error).message); }
     finally { setUploading(false); }
@@ -499,9 +502,7 @@ function ResumeSection({ resumeKey, resumeUpdatedAt, hasDetails, onUploaded, onE
     if (!confirm("Remove your uploaded resume?")) return;
     setDeleting(true); setError(null); setNotice(null); setChoosing(false);
     try {
-      const res = await fetch("/api/profile/resume", { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Delete failed");
+      await askJson("/api/profile/resume", { method: "DELETE" }, "The file is still here. Try again.");
       onUploaded("", "");
     } catch (err) { setError((err as Error).message); }
     finally { setDeleting(false); }
@@ -720,16 +721,18 @@ export function ProfileView({ initial }: { initial: AccountData }) {
     setSaving(s => ({ ...s, [section]: true }));
     setErrors(e => ({ ...e, [section]: null }));
     try {
-      const res = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Save failed");
-      setUser(data.user as UserData);
-      setProfile((data.profile as ProfileData | null) ?? null);
-      setCv((data.cv as CvData | null) ?? null);
+      const data = await askJson<AccountData & { removedJobs?: number }>(
+        "/api/profile",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        "Your changes are still here. Try again in a moment.",
+      );
+      setUser(data.user);
+      setProfile(data.profile ?? null);
+      setCv(data.cv ?? null);
       setEditing(e => ({ ...e, [section]: false }));
       // The server makes the header, which shows the name too.
       if ("name" in body) router.refresh();
@@ -916,9 +919,9 @@ export function ProfileView({ initial }: { initial: AccountData }) {
                 {user?.image
                   ? <img src={user.image} alt={user.name ? `${user.name}'s avatar` : "Profile avatar"} className="h-12 w-12 shrink-0 rounded-full" />
                   : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted"><UserIcon className="h-5 w-5 text-muted-foreground" /></span>}
-                <dl className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1">
                   <Field label="Email" value={user?.email ?? "—"} editing={false} onChange={() => { }} />
-                </dl>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
