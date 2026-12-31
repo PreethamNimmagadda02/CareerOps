@@ -385,16 +385,52 @@
     animation: logo-arrow 640ms var(--spring) backwards;
     animation-delay: 220ms;
   }
-  /* Opens a panel's height without measuring it: the child must have min-height 0.
-     "backwards" here too: a finished animation that still holds an opacity keeps the panel a
-     layer of its own, and a dialog opened from inside it would be painted under what follows. */
-  .expand {
+  /* Opens and closes a panel's height without measuring it. By transition, so that closing one
+     that is still opening turns round where it is, and nothing is held once it has arrived.
+     `.expand` opens and closes; `.fold` only closes, and until then clips nothing (a card's
+     shadow). `--leave-mt` takes up a gap that the panel's parent leaves above it. */
+  .expand,
+  .fold {
     display: grid;
-    animation: expand 260ms var(--ease-out) backwards;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 260ms var(--ease-out),
+      margin-top 260ms var(--ease-out),
+      opacity 260ms var(--ease-out);
   }
-  .expand > * {
+  .expand > *,
+  .fold > * {
+    min-width: 0;
     min-height: 0;
+  }
+  .expand > *,
+  .fold[data-leaving] > * {
     overflow: hidden;
+  }
+  .expand[data-leaving],
+  .fold[data-leaving] {
+    opacity: 0;
+    pointer-events: none;
+    transition-duration: 200ms;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .expand[data-leaving],
+    .fold[data-leaving] {
+      grid-template-rows: 0fr;
+      margin-top: var(--leave-mt, 0px) !important;
+    }
+  }
+}
+@starting-style {
+  .expand {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .expand {
+      grid-template-rows: 0fr;
+    }
   }
 }
 
@@ -468,20 +504,16 @@
     filter: blur(0);
   }
 }
+/* For less motion, below: Tailwind only writes out the keyframes of its own classes. */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes logo-arrow {
   from {
     opacity: 0;
     transform: translateY(4px);
-  }
-}
-@keyframes expand {
-  from {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-  to {
-    grid-template-rows: 1fr;
-    opacity: 1;
   }
 }
 
@@ -494,18 +526,17 @@
   }
   .enter,
   .logo-arrow,
-  .expand,
   .animate-fade-in-up,
   .animate-scale-in,
   .animate-toast-in,
   .animate-ticker-in,
   .animate-blip-in,
   .animate-pop,
-  .animate-sheet-in,
   .animate-rise-out {
     animation: fade-in 200ms ease-out backwards !important;
   }
-  .animate-sheet-out {
+  .animate-toast-out,
+  .animate-scale-out {
     animation: fade-out 160ms ease-out forwards !important;
   }
   .animate-pulse-dot,
@@ -528,9 +559,99 @@
   *::after {
     transition-duration: 0.01ms !important;
   }
+  /* These fade where they are, and give up their room when they are gone. */
+  .expand,
+  .fold {
+    transition: opacity 200ms ease-out !important;
+  }
+}
+
+/* The row that a change is about passes over the others on its way. After the utilities, whose tint
+   for an opened row would let the rows below show through. */
+tr[data-lead] {
+  position: relative;
+  z-index: 1;
+  background-color: hsl(var(--card));
+}
+
+/* A window over the page. It comes and goes by transition, so that it turns round from where it is,
+   and rests without a transform or filter. */
+.window-scrim {
+  transition: opacity 200ms ease-out;
+}
+.window-scrim[data-leaving] {
+  opacity: 0;
+}
+.window {
+  transition:
+    opacity 500ms var(--spring),
+    transform 500ms var(--spring),
+    filter 500ms var(--spring);
+}
+.window[data-leaving] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  filter: blur(4px);
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+}
+@starting-style {
+  .window-scrim {
+    opacity: 0;
+  }
+  .window {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+    filter: blur(6px);
+  }
+}
+/* On a phone it is a sheet: it rises from the bottom edge and goes back there. The shadow is more
+   of the sheet under that edge, for when a finger pulls it up. */
+@media (max-width: 639.98px) {
+  .window {
+    box-shadow: 0 50vh 0 0 hsl(var(--card));
+    transition: transform 400ms var(--spring);
+  }
+  .window[data-leaving] {
+    opacity: 1;
+    transform: translateY(100%);
+    filter: none;
+    transition-duration: 200ms;
+  }
+  @starting-style {
+    .window {
+      opacity: 1;
+      transform: translateY(100%);
+      filter: none;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .window,
+  .window-scrim {
+    transition: opacity 180ms ease-out !important;
+  }
+  .window[data-leaving] {
+    opacity: 0;
+    transform: none;
+    filter: none;
+  }
+  @starting-style {
+    .window {
+      opacity: 0;
+      transform: none;
+      filter: none;
+    }
+  }
 }
 
 /* Markdown report rendering */
+.markdown-body {
+  overflow-wrap: break-word;
+}
+.markdown-body pre {
+  @apply my-3 overflow-x-auto;
+}
 .markdown-body h1 {
   @apply mb-3 mt-6 font-display text-2xl font-bold leading-8 tracking-[-0.016em] text-foreground;
 }
@@ -572,4 +693,41 @@
 }
 .markdown-body blockquote {
   @apply my-3 rounded-lg bg-muted px-4 py-2 text-muted-foreground;
+}
+/* In a table of two columns a long link breaks before it widens the table, and short words don't. */
+.markdown-body table:not([data-stack]) :is(th, td) {
+  min-width: 5.5rem;
+  overflow-wrap: anywhere;
+}
+/* Three columns and more don't fit a phone: each row is a block there, its first cell the heading,
+   the others under it with their column's name (stack-tables.ts). */
+@media (max-width: 639.98px) {
+  .markdown-body [data-stack],
+  .markdown-body [data-stack] :is(tbody, tr, td) {
+    display: block;
+  }
+  .markdown-body [data-stack] thead {
+    @apply sr-only;
+  }
+  .markdown-body [data-stack] tr {
+    @apply border-b border-border/60 py-3;
+  }
+  .markdown-body [data-stack] tr:first-child {
+    @apply pt-0;
+  }
+  .markdown-body [data-stack] td {
+    @apply mt-1.5 border-0 p-0;
+  }
+  .markdown-body [data-stack] td:empty {
+    display: none;
+  }
+  .markdown-body [data-stack] td[data-heading] {
+    @apply mr-1.5 mt-0 inline font-semibold;
+  }
+  .markdown-body [data-stack] td[data-label]::before {
+    @apply block text-xs text-muted-foreground;
+    content: attr(data-label);
+    /* Screen readers have the column's name from the table itself. */
+    content: attr(data-label) / "";
+  }
 }

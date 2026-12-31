@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { buildReferralDraft, canCopyReferral, referralHints } from "@/lib/referral-draft";
 import { canAskForReferral } from "@/lib/tracker-rules";
+import { FOLD_MS, useLeaving } from "@/lib/use-leaving";
 import type { Application, ScoreDimensionView } from "@/lib/types";
 
 /**
@@ -32,6 +33,14 @@ export function ReferralDraft({
   // null until first opened, so the draft picks up the signed-in name by then.
   const [text, setText] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
+  const phase = useLeaving(open, FOLD_MS);
+  const openerRef = React.useRef<HTMLButtonElement>(null);
+  const closed = React.useRef(false);
+  // Closing it gives the focus back to the button that opened it.
+  React.useEffect(() => {
+    if (!open && closed.current) openerRef.current?.focus({ preventScroll: true });
+    closed.current = false;
+  }, [open]);
 
   if (!canAskForReferral(app)) return null;
 
@@ -59,16 +68,23 @@ export function ReferralDraft({
     onCopied(app.num);
   }
 
-  if (!open) {
-    return (
-      <Button size="sm" variant="outline" onClick={show}>
-        <Handshake className="h-3.5 w-3.5" /> Ask for a referral
-      </Button>
-    );
-  }
+  const opener = !open && (
+    <Button ref={openerRef} size="sm" variant="outline" onClick={show}>
+      <Handshake className="h-3.5 w-3.5" /> Ask for a referral
+    </Button>
+  );
+  if (phase === "gone") return opener;
 
   return (
-    <div className="expand order-last mt-3 basis-full">
+    <>
+    {opener}
+    <div
+      className="expand order-last mt-3 basis-full"
+      data-leaving={open ? undefined : ""}
+      inert={!open}
+      // The row's own gap above the panel goes with it.
+      style={{ "--leave-mt": "-0.5rem" } as React.CSSProperties}
+    >
       <div>
         <p className="h-section">Ask for a referral</p>
         {hints.length > 0 && (
@@ -93,7 +109,14 @@ export function ReferralDraft({
           <Button size="sm" onClick={() => void copy()} disabled={!copyable}>
             <Copy className="h-3.5 w-3.5" /> Copy
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              closed.current = true;
+              setOpen(false);
+            }}
+          >
             Close
           </Button>
           {!copyable && (
@@ -104,5 +127,6 @@ export function ReferralDraft({
         </div>
       </div>
     </div>
+    </>
   );
 }

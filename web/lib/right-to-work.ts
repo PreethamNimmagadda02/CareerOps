@@ -260,10 +260,10 @@ export function unplacedAnswers(answers: Answers, places: readonly string[]): st
 /** What a row says while the form isn't edited; null for one that asks nothing. */
 export function rowAnswer(row: AnswerRow): string | null {
   if (row.kind === "places") return null;
-  if (row.kind === "eea") return "No sponsor needed";
+  if (row.kind === "eea") return "No visa sponsor needed";
   if (row.kind === "country") {
     if (row.answer === null) return "Not answered";
-    return row.answer === "yes" ? "No sponsor needed" : "Needs a sponsor";
+    return row.answer === "yes" ? "No visa sponsor needed" : "Needs a visa sponsor";
   }
   const { shortcut, ticked, name } = row;
   if (ticked.length === 0) return "Not answered";
@@ -273,7 +273,7 @@ export function rowAnswer(row: AnswerRow): string | null {
       ? `all ${EEA_SHORTCUT_LABEL.replace(/^All /, "")}`
       : `all of ${placeLabel(name)}`;
   const names = without(ticked, whole?.codes ?? []).map(countryName);
-  return `No sponsor needed in ${andList([...(whole ? [all] : []), ...names.sort()])}`;
+  return `No visa sponsor needed in ${andList([...(whole ? [all] : []), ...names.sort()])}`;
 }
 
 /**

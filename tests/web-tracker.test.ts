@@ -9,7 +9,7 @@ vi.mock("../src/lib/db.js", () => ({
       create: vi.fn(),
       updateMany: vi.fn(),
     },
-    applicationEvent: { create: vi.fn() },
+    applicationEvent: { create: vi.fn(), findMany: vi.fn(), delete: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -39,6 +39,7 @@ import {
   recordReferralDraft,
   saveJobDescription,
   updateApplicationNotes,
+  undoStatusChange,
   updateApplicationStatus,
 } from "../web/lib/tracker.ts";
 
@@ -222,8 +223,12 @@ describe("status changes", () => {
   const D1 = new Date("2026-12-01T10:00:00.000Z");
   const D2 = new Date("2026-12-05T10:00:00.000Z");
 
+  const EVENT = "7d1f0a52-5b8e-4d0b-9a44-1c2d3e4f5a6b";
+  const OLDER_EVENT = "1a1f0a52-5b8e-4d0b-9a44-1c2d3e4f5a6b";
+
   beforeEach(() => {
     vi.mocked(db.application.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(db.applicationEvent.create).mockResolvedValue({ id: EVENT } as never);
   });
 
   /** What `findFirst` finds for the row being moved. */
@@ -253,7 +258,7 @@ describe("status changes", () => {
       newStatus: "Applied",
     });
 
-    expect(result).toEqual({ appliedAt: expect.any(Date) });
+    expect(result).toEqual({ status: "Applied", appliedAt: expect.any(Date), changeId: EVENT });
     // The write is limited to this user's row, in the status that was read, and
     // only lands if nobody stamped the applied date in the meantime.
     expect(theUpdate().where).toEqual({
@@ -276,7 +281,10 @@ describe("status changes", () => {
       toStatus: "Applied",
       scoreNumeric: 4.3,
       recommendation: "APPLY_NOW",
+      // The date the job got, so that taking the change back knows whose date it is.
+      at: updateData().appliedAt,
     });
+    expect(result?.appliedAt).toEqual(updateData().appliedAt);
   });
 
   it("keeps the first applied date when the job moves on to Interview", async () => {
@@ -288,7 +296,7 @@ describe("status changes", () => {
       newStatus: "Interview",
     });
 
-    expect(result).toEqual({ appliedAt: D1 });
+    expect(result).toEqual({ status: "Interview", appliedAt: D1, changeId: EVENT });
     expect(updateData()).not.toHaveProperty("appliedAt");
     expect(updateData()).toMatchObject({ status: "Interview" });
     // Not a first apply, so the write doesn't wait on the applied date.
@@ -309,7 +317,7 @@ describe("status changes", () => {
       newStatus: "Interview",
     });
 
-    expect(result).toEqual({ appliedAt: null });
+    expect(result).toEqual({ status: "Interview", appliedAt: null, changeId: EVENT });
     expect(updateData()).not.toHaveProperty("appliedAt");
     expect(updateData()).toMatchObject({ status: "Interview" });
     expect(theUpdate().where).toEqual({ id: ROW_ID, userId: USER, status: "Applied" });
@@ -328,7 +336,7 @@ describe("status changes", () => {
       newStatus: "Evaluated",
     });
 
-    expect(result).toEqual({ appliedAt: D1 });
+    expect(result).toEqual({ status: "Evaluated", appliedAt: D1, changeId: EVENT });
     expect(updateData()).not.toHaveProperty("appliedAt");
     expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toMatchObject({
       fromStatus: "Applied",
@@ -345,7 +353,7 @@ describe("status changes", () => {
       newStatus: "Rejected",
     });
 
-    expect(result).toEqual({ appliedAt: null });
+    expect(result).toEqual({ status: "Rejected", appliedAt: null, changeId: EVENT });
     expect(updateData()).not.toHaveProperty("appliedAt");
     expect(db.applicationEvent.create).toHaveBeenCalledTimes(1);
   });
@@ -359,7 +367,7 @@ describe("status changes", () => {
       newStatus: "Applied",
     });
 
-    expect(result).toEqual({ appliedAt: D1 });
+    expect(result).toEqual({ status: "Applied", appliedAt: D1, changeId: null });
     expect(db.application.updateMany).not.toHaveBeenCalled();
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
   });
@@ -410,7 +418,7 @@ describe("status changes", () => {
         scoreNumeric: 4.3,
         recommendation: "APPLY_NOW",
       } as never)
-      .mockResolvedValueOnce({ appliedAt: D2 } as never);
+      .mockResolvedValueOnce({ status: "Interview", appliedAt: D2 } as never);
     vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
 
     const result = await updateApplicationStatus({
@@ -420,9 +428,101 @@ describe("status changes", () => {
     });
 
     expect(db.applicationEvent.create).not.toHaveBeenCalled();
-    expect(result).toEqual({ appliedAt: D2 });
+    // Says what the job is now: the caller asked for another status.
+    expect(result).toEqual({ status: "Interview", appliedAt: D2, changeId: null });
     expect(vi.mocked(db.application.findFirst).mock.calls[1]?.[0]).toMatchObject({
       where: { id: ROW_ID, userId: USER },
+    });
+  });
+
+  describe("taking a change back", () => {
+    const undo = (over: Partial<Parameters<typeof undoStatusChange>[0]> = {}) =>
+      undoStatusChange({ userId: USER, num: ROW_ID, changeId: EVENT, ...over });
+
+    /** The job's newest status events, newest first. */
+    function eventsAre(
+      ...events: { id?: string; fromStatus: string | null; toStatus: string; at: Date }[]
+    ) {
+      vi.mocked(db.applicationEvent.findMany).mockResolvedValue(
+        events.map((event, i) => ({ id: i === 0 ? EVENT : OLDER_EVENT, ...event })) as never,
+      );
+    }
+
+    /** Nothing was written, and the answer says what the job is now. */
+    async function leavesItAlone(now: { status: string; appliedAt: Date | null }) {
+      expect(await undo()).toEqual({ undone: false, ...now });
+      expect(db.application.updateMany).not.toHaveBeenCalled();
+      expect(db.applicationEvent.delete).not.toHaveBeenCalled();
+    }
+
+    it("puts a mistaken Applied back, with the date it left and its line in the history", async () => {
+      rowIs({ status: "Applied", appliedAt: D2 });
+      eventsAre(
+        { fromStatus: "Evaluated", toStatus: "Applied", at: D2 },
+        { fromStatus: "SKIP", toStatus: "Evaluated", at: D1 },
+      );
+
+      expect(await undo()).toEqual({ undone: true, status: "Evaluated", appliedAt: null });
+      expect(theUpdate()).toEqual({
+        where: { id: ROW_ID, userId: USER, status: "Applied" },
+        data: { status: "Evaluated", statusChangedAt: D1, appliedAt: null },
+      });
+      expect(db.applicationEvent.delete).toHaveBeenCalledWith({ where: { id: EVENT } });
+      expect(vi.mocked(db.applicationEvent.findMany).mock.calls[0]?.[0]).toMatchObject({
+        where: { applicationId: ROW_ID, userId: USER, kind: "status" },
+        orderBy: { at: "desc" },
+      });
+    });
+
+    it("keeps an applied date that an older change gave", async () => {
+      rowIs({ status: "Applied", appliedAt: D1 });
+      eventsAre({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
+
+      expect(await undo()).toEqual({ undone: true, status: "Evaluated", appliedAt: D1 });
+      expect(updateData()).toEqual({ status: "Evaluated", statusChangedAt: null });
+    });
+
+    it("leaves the job alone when it was changed again since", async () => {
+      rowIs({ status: "Interview", appliedAt: D1 });
+      eventsAre(
+        { id: OLDER_EVENT, fromStatus: "Applied", toStatus: "Interview", at: D2 },
+        { id: EVENT, fromStatus: "Evaluated", toStatus: "Applied", at: D1 },
+      );
+      await leavesItAlone({ status: "Interview", appliedAt: D1 });
+    });
+
+    it("leaves the job alone when its status isn't the one the change gave", async () => {
+      rowIs({ status: "Discarded", appliedAt: D1 });
+      eventsAre({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
+      await leavesItAlone({ status: "Discarded", appliedAt: D1 });
+    });
+
+    it("leaves the job alone when the change doesn't say what came before, or is gone", async () => {
+      rowIs({ status: "Applied", appliedAt: D1 });
+      eventsAre({ fromStatus: null, toStatus: "Applied", at: D2 });
+      await leavesItAlone({ status: "Applied", appliedAt: D1 });
+      eventsAre();
+      await leavesItAlone({ status: "Applied", appliedAt: D1 });
+    });
+
+    it("keeps the history when another request changes the job at that moment", async () => {
+      rowIs({ status: "Applied", appliedAt: D2 });
+      eventsAre({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
+      vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
+
+      expect(await undo()).toMatchObject({ undone: false });
+      expect(db.applicationEvent.delete).not.toHaveBeenCalled();
+    });
+
+    it("finds only the signed-in user's jobs", async () => {
+      vi.mocked(db.application.findFirst).mockResolvedValue(null);
+      expect(await undo({ userId: "someone-else" })).toBeNull();
+      expect(db.application.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: ROW_ID, userId: "someone-else" } }),
+      );
+      vi.mocked(db.application.findFirst).mockClear();
+      expect(await undo({ num: "not-a-uuid" })).toBeNull();
+      expect(db.application.findFirst).not.toHaveBeenCalled();
     });
   });
 

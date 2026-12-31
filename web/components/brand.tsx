@@ -85,12 +85,14 @@ export function Logo({
 export function Wordmark({
   className,
   markClassName,
+  nameClassName,
   size = "md",
   subtitle,
   animated,
 }: {
   className?: string;
   markClassName?: string;
+  nameClassName?: string;
   size?: "sm" | "md" | "lg";
   subtitle?: string;
   animated?: boolean;
@@ -100,7 +102,7 @@ export function Wordmark({
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
       <Logo title={null} animated={animated} className={cn(mark, markClassName)} />
-      <div className="leading-tight">
+      <div className={cn("leading-tight", nameClassName)}>
         <span className={cn("font-display font-semibold tracking-[-0.022em]", text)}>
           {BRAND.name}
         </span>

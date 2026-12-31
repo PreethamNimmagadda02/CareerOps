@@ -205,11 +205,9 @@ export interface AlertsResponse {
 export interface ReportPayload {
   number: string;
   path: string;
-  absolutePath: string;
   company: string;
   role: string;
   markdown: string;
   url: string | null;
-  provider: string | null;
   date: string | null;
 }

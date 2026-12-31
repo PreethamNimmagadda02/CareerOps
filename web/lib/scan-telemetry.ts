@@ -8,6 +8,8 @@
  * url-validator.ts):
  *   📚 Matching against {n} active postings ...
  *   📊 {total} postings → {relevant} relevant, {shortlist} high-signal (...)
+ *   ➕ Added {n} new shortlisted job(s) ...
+ *   No new jobs to add ...
  *   📊 Score: {n}/5
  *   📊 {evaluated} evaluated  {skipped} skipped  {unreadable} unreadable  {errors} errors
  *   📊 Progress: {done}/{total} {unit} — e.g. "postings scanned", "openings
@@ -24,6 +26,8 @@ export interface ScanTelemetry {
   relevant: number | null;
   /** High-signal shortlist size. */
   shortlist: number | null;
+  /** Roles the scan added to the user's list, once it has said so. */
+  added: number | null;
   /** How many roles have been scored so far (counted `Score: n/5` lines). */
   scored: number;
   /** Highest score seen so far, or null before any score lands. */
@@ -56,6 +60,7 @@ export function parseScanTelemetry(log: string): ScanTelemetry {
     total: null,
     relevant: null,
     shortlist: null,
+    added: null,
     scored: 0,
     topScore: null,
     evaluated: null,
@@ -75,6 +80,10 @@ export function parseScanTelemetry(log: string): ScanTelemetry {
     t.relevant = Number(funnel[2]);
     t.shortlist = Number(funnel[3]);
   }
+
+  const added = log.match(/Added\s+(\d+)\s+new shortlisted job/);
+  if (added) t.added = Number(added[1]);
+  else if (log.includes("No new jobs to add")) t.added = 0;
 
   const scores = [...log.matchAll(/Score:\s*([\d.]+)\s*\/\s*5/g)];
   t.scored = scores.length;

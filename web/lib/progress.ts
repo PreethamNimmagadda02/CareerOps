@@ -380,6 +380,19 @@ export interface ProgressGain {
   milestones: MilestoneView[];
 }
 
+/**
+ * `now` with the level and the milestones that were there before: one that comes back, when a
+ * change that took it away is undone, is no news. Points are counted as they are.
+ */
+export function mostSeen(before: ProgressView, now: ProgressView): ProgressView {
+  const had = new Set(before.milestones.filter((m) => m.earned).map((m) => m.id));
+  return {
+    ...now,
+    level: Math.max(before.level, now.level),
+    milestones: now.milestones.map((m) => (had.has(m.id) ? { ...m, earned: true } : m)),
+  };
+}
+
 export function progressGain(before: ProgressView, after: ProgressView): ProgressGain {
   const had = new Set(before.milestones.filter((m) => m.earned).map((m) => m.id));
   return {

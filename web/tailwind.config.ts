@@ -120,10 +120,6 @@ const config: Config = {
           from: { opacity: "0" },
           to: { opacity: "1" },
         },
-        "fade-out": {
-          from: { opacity: "1" },
-          to: { opacity: "0" },
-        },
         "fade-in-up": {
           from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
@@ -138,18 +134,17 @@ const config: Config = {
           from: { opacity: "0", transform: "scale(0.96)", filter: "blur(4px)" },
           to: { opacity: "1", transform: "scale(1)", filter: "blur(0)" },
         },
+        // A menu going back into its button.
+        "scale-out": {
+          from: { opacity: "1", transform: "scale(1)" },
+          to: { opacity: "0", transform: "scale(0.96)" },
+        },
         "toast-in": {
           from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(4px)" },
           to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
         },
-        // A dialog, and the way it leaves: back along the path it came by.
-        "sheet-in": {
-          from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(6px)" },
-          to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
-        },
-        "sheet-out": {
-          from: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
-          to: { opacity: "0", transform: "translateY(8px) scale(0.98)", filter: "blur(4px)" },
+        "toast-out": {
+          to: { opacity: "0", transform: "translateY(12px) scale(0.97)" },
         },
         shimmer: {
           from: { backgroundPosition: "200% 0" },
@@ -216,12 +211,11 @@ const config: Config = {
       // animation that still held a transform would trap any dialog rendered inside it.
       animation: {
         "fade-in": "fade-in 0.2s ease-out backwards",
-        "fade-out": "fade-out 0.18s ease-out forwards",
         "fade-in-up": "fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "scale-in": "scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "scale-out": "scale-out 0.12s ease-out forwards",
         "toast-in": "toast-in 0.5s var(--spring) backwards",
-        "sheet-in": "sheet-in 0.5s var(--spring) backwards",
-        "sheet-out": "sheet-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
+        "toast-out": "toast-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
         shimmer: "shimmer 2s linear infinite",
         indeterminate: "indeterminate 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite",
         "pulse-dot": "pulse-dot 1.6s ease-in-out infinite",

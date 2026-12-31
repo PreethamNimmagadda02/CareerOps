@@ -76,6 +76,7 @@ vi.mock("@/components/ui/confetti", () => ({ Confetti: () => null }));
 vi.mock("@/components/ui/spinner", () => ({ Spinner: () => null }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({}) }));
 vi.mock("@/components/launch-pad", () => ({ RunProgress: () => null }));
+vi.mock("@/components/ui/count-up", () => ({ useCountUp: (value: number) => value }));
 vi.mock("@/components/pipeline-provider", () => ({ usePipeline: () => ({}) }));
 
 import { locationMatch } from "../src/lib/matching.js";

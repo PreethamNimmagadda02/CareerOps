@@ -357,22 +357,24 @@ describe("a row's answer in words", () => {
 
   it("says whether a sponsor is needed, or that it isn't answered", () => {
     expect(said({ yes: ["IN"], no: ["DE"] }, "pune", "berlin", "paris")).toEqual([
-      "No sponsor needed",
-      "Needs a sponsor",
+      "No visa sponsor needed",
+      "Needs a visa sponsor",
       "Not answered",
     ]);
     expect(said({ yes: ["IE", "FR"] }, "europe")).toEqual([
-      "No sponsor needed in France and Ireland",
+      "No visa sponsor needed in France and Ireland",
     ]);
     expect(said({}, "europe", "atlantis")).toEqual(["Not answered", null]);
   });
 
   it("names the whole EU/EEA, or the whole of a region, as one", () => {
-    expect(said(EU_YES)).toEqual(["No sponsor needed"]);
+    expect(said(EU_YES)).toEqual(["No visa sponsor needed"]);
     expect(said(EU_YES, "europe")).toEqual([
-      "No sponsor needed in all EU/EEA countries and Switzerland",
+      "No visa sponsor needed in all EU/EEA countries and Switzerland",
     ]);
-    expect(said({ yes: ["AT", "CH", "DE"] }, "dach")).toEqual(["No sponsor needed in all of DACH"]);
+    expect(said({ yes: ["AT", "CH", "DE"] }, "dach")).toEqual([
+      "No visa sponsor needed in all of DACH",
+    ]);
   });
 });
 

@@ -19,7 +19,6 @@ export class UnreadableReportError extends Error {
 }
 
 const reUrl = /^\*\*URL:\*\*\s*(https?:\/\/\S+)/m;
-const reProvider = /^\*\*Provider:\*\*\s*(.+)$/m;
 const reDate = /^\*\*Date:\*\*\s*(.+)$/m;
 const reTitle = /^#\s*Evaluation:\s*(.+?)\s+[—-]\s+(.+)$/m;
 
@@ -29,7 +28,6 @@ function parseReportSummary(text: string) {
   const title = head.match(reTitle);
   return {
     url: head.match(reUrl)?.[1] ?? null,
-    provider: head.match(reProvider)?.[1]?.trim() ?? null,
     date: head.match(reDate)?.[1]?.trim() ?? null,
     company: title?.[1]?.trim() ?? "",
     role: title?.[2]?.trim() ?? "",
@@ -50,11 +48,9 @@ async function readReport(userId: string, reportName: string): Promise<ReportPay
     }
   }
   if (!markdown) throw new UnreadableReportError();
-  const path = reportObjectKey(userId, name);
   return {
     number,
-    path,
-    absolutePath: `MinIO/${path}`,
+    path: reportObjectKey(userId, name),
     markdown,
     ...parseReportSummary(markdown),
   };

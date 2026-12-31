@@ -7,7 +7,11 @@ vi.mock("../src/lib/alerts.js", () => ({
 // The route imports these through the web app's "@/" alias, which vitest doesn't
 // resolve: the plain modules are the real ones, the rest are stand-ins.
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
-vi.mock("@/lib/tracker", () => ({ addManualApplication: vi.fn() }));
+vi.mock("@/lib/tracker", () => ({
+  addManualApplication: vi.fn(),
+  undoStatusChange: vi.fn(),
+  updateApplicationStatus: vi.fn(),
+}));
 vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
 vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
 vi.mock("@/lib/wake-worker", () => ({ wakeWorker: vi.fn() }));
@@ -15,8 +19,8 @@ vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
 vi.mock("@/lib/status", () => import("../web/lib/status.ts"));
 
 import { requireUserId } from "@/lib/session";
-import { addManualApplication } from "@/lib/tracker";
-import { POST } from "../web/app/api/applications/route.ts";
+import { addManualApplication, undoStatusChange, updateApplicationStatus } from "@/lib/tracker";
+import { PATCH, POST } from "../web/app/api/applications/route.ts";
 
 const USER = "user-1";
 
@@ -66,5 +70,59 @@ describe("POST /api/applications", () => {
     for (const [i, call] of calls.entries()) {
       expect(call[0].timeZone, `call ${i}`).toBeUndefined();
     }
+  });
+});
+
+describe("PATCH /api/applications, a status", () => {
+  const NUM = "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
+  const CHANGE = "7d1f0a52-5b8e-4d0b-9a44-1c2d3e4f5a6b";
+  const AT = new Date("2026-12-31T08:00:00.000Z");
+
+  const patch = async (body: unknown) => {
+    const res = await PATCH(
+      new Request("http://localhost/api/applications", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    );
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("answers with what the job is now, and the name of the change it wrote", async () => {
+    vi.mocked(updateApplicationStatus).mockResolvedValue({
+      status: "Applied",
+      appliedAt: AT,
+      changeId: CHANGE,
+    });
+    expect(await patch({ num: NUM, newStatus: "Applied" })).toEqual({
+      status: 200,
+      body: { ok: true, status: "Applied", appliedAt: AT.toISOString(), changeId: CHANGE },
+    });
+  });
+
+  it("takes a change back, and says whether it could", async () => {
+    vi.mocked(undoStatusChange).mockResolvedValue({
+      undone: true,
+      status: "Evaluated",
+      appliedAt: null,
+    });
+    expect(await patch({ num: NUM, undoChange: CHANGE })).toEqual({
+      status: 200,
+      body: { ok: true, undone: true, status: "Evaluated", appliedAt: null },
+    });
+    expect(undoStatusChange).toHaveBeenCalledWith({ userId: USER, num: NUM, changeId: CHANGE });
+  });
+
+  it("refuses to take back what isn't a change, and says when the job is gone", async () => {
+    for (const undoChange of ["", "latest", 7, {}]) {
+      expect((await patch({ num: NUM, undoChange })).status, String(undoChange)).toBe(400);
+    }
+    expect((await patch({ undoChange: CHANGE })).status).toBe(400);
+    // One or the other: which came first would be anyone's guess.
+    expect((await patch({ num: NUM, undoChange: CHANGE, newStatus: "Applied" })).status).toBe(400);
+    expect(undoStatusChange).not.toHaveBeenCalled();
+
+    vi.mocked(undoStatusChange).mockResolvedValue(null);
+    expect((await patch({ num: NUM, undoChange: CHANGE })).status).toBe(404);
   });
 });

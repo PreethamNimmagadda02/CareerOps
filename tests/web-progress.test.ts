@@ -9,6 +9,7 @@ import {
   levelFloor,
   levelFor,
   levelName,
+  mostSeen,
   progressGain,
   progressInputFrom,
   type ProgressInput,
@@ -471,5 +472,19 @@ describe("progressGain", () => {
 
     expect(progressGain(before, undone)).toEqual({ points: 0, level: null, milestones: [] });
     expect(progressGain(before, before)).toEqual({ points: 0, level: null, milestones: [] });
+  });
+
+  it("doesn't celebrate again what comes back with an undo, only counts its points", () => {
+    const high = buildProgress(input({ onboarded: true, sent: 4, interviews: 2 }), NOW, null);
+    const steppedBack = mostSeen(high, before);
+
+    const back = progressGain(steppedBack, high);
+    expect(back).toEqual({ points: 2 * POINTS.interview, level: null, milestones: [] });
+
+    const higher = buildProgress(input({ onboarded: true, sent: 9, interviews: 2 }), NOW, null);
+    expect(progressGain(steppedBack, higher)).toMatchObject({
+      level: 5,
+      milestones: [{ id: "application-5" }],
+    });
   });
 });

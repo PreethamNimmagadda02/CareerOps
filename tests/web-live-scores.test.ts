@@ -4,6 +4,7 @@ import {
   followScores,
   holdOrder,
   inListAfter,
+  landingDelays,
   mergeScored,
   newScores,
   type ListEvent,
@@ -32,6 +33,25 @@ describe("newScores", () => {
     // Each question covers some seconds the last one covered too: "a" comes again.
     const read = [row("a", 4), row("b", 3), row("c", 5), row("d"), row("e", 1)];
     expect(newScores(shown, read)).toEqual(["b", "c", "e"]);
+  });
+});
+
+describe("landingDelays", () => {
+  it("lets the scores follow each other down the list, whatever order they came in", () => {
+    expect([...landingDelays(["a", "b", "c", "d"], ["d", "b"])]).toEqual([
+      ["b", 0],
+      ["d", 40],
+    ]);
+  });
+
+  it("keeps nobody waiting for more than 0.4 s", () => {
+    const many = Array.from({ length: 30 }, (_, i) => String(i));
+    const delays = [...landingDelays(many, many).values()];
+    expect(delays.slice(9, 13)).toEqual([360, 400, 400, 400]);
+  });
+
+  it("has nothing for a job that isn't in the list", () => {
+    expect(landingDelays(["a"], ["x"]).size).toBe(0);
   });
 });
 

@@ -4,14 +4,16 @@ import * as React from "react";
 import { Check, ChevronDown } from "lucide-react";
 
 import { STATUS_DOT as DOT, StatusBadge } from "@/components/status-badge";
-import { Spinner } from "@/components/ui/spinner";
 import { normalizeStatus, statusLabel, STATUS_OPTIONS } from "@/lib/status";
+import { useLeaving } from "@/lib/use-leaving";
 import { cn } from "@/lib/utils";
 
 const MENU_WIDTH = 176;
 /** Kept clear between the menu and its trigger, and between the menu and the window's edge. */
 const GAP = 4;
 const EDGE = 8;
+/** The length of `animate-scale-out`. */
+const LEAVE_MS = 120;
 
 /**
  * Click-to-open status picker. Replaces the cramped native <select>: the status
@@ -19,17 +21,17 @@ const EDGE = 8;
  * current one checked.
  *
  * The menu is placed against the window, not the row: the table clips what
- * overflows it, so a menu positioned inside the last rows would be cut off. It
- * opens upward when there is no room below, and closes when the page scrolls.
+ * overflows it, so a menu positioned inside the last rows would be cut off. As a
+ * popover it is drawn above the whole page, so a row that glides doesn't take it
+ * along. It opens upward when there is no room below, and closes when the page
+ * scrolls.
  */
 export function StatusSelect({
   status,
-  saving,
   onChange,
   align = "start",
 }: {
   status: string;
-  saving: boolean;
   onChange: (next: string) => void;
   /** The side the menu opens from: "end" where the picker sits at the right edge. */
   align?: "start" | "end";
@@ -39,14 +41,15 @@ export function StatusSelect({
   const ref = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
+  const phase = useLeaving(open, LEAVE_MS);
   const norm = normalizeStatus(status);
 
   // Measured once the menu is in the page, before it is painted, so it never jumps.
   React.useLayoutEffect(() => {
-    if (!open) {
-      setPlace(null);
-      return;
-    }
+    if (!open) return;
+    const menu = menuRef.current;
+    // Without popovers (Safari before 17) it is an element like any other, and shows as it is.
+    if (menu?.showPopover && !menu.matches(":popover-open")) menu.showPopover();
     const trigger = triggerRef.current?.getBoundingClientRect();
     const height = menuRef.current?.offsetHeight ?? 0;
     if (!trigger) return;
@@ -89,31 +92,31 @@ export function StatusSelect({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        disabled={saving}
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Change status"
-        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-full px-2 transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:opacity-60 aria-expanded:bg-foreground/[0.08]"
+        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-full px-2 transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] aria-expanded:bg-foreground/[0.08]"
       >
         <StatusBadge status={norm} />
-        {saving ? (
-          <Spinner className="h-3 w-3 text-muted-foreground" />
-        ) : (
-          <ChevronDown
-            className={cn(
-              "h-3 w-3 text-muted-foreground transition-transform",
-              open && "rotate-180",
-            )}
-          />
-        )}
+        <ChevronDown
+          className={cn(
+            "h-3 w-3 text-muted-foreground transition-transform",
+            open && "rotate-180",
+          )}
+        />
       </button>
 
-      {open && (
+      {phase !== "gone" && (
         <div
           ref={menuRef}
+          popover="manual"
           role="listbox"
+          inert={!open}
           style={place ?? { visibility: "hidden" }}
-          className="popover fixed z-40 w-44 animate-scale-in overflow-hidden p-1"
+          className={cn(
+            "popover fixed inset-auto z-40 m-0 w-44 overflow-hidden p-1 text-foreground",
+            open ? "animate-scale-in" : "animate-scale-out",
+          )}
         >
           {STATUS_OPTIONS.map((s) => {
             const sn = normalizeStatus(s);

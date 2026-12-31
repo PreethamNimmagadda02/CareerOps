@@ -20,6 +20,7 @@ import { AiNote } from "@/components/ai-note";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Confetti } from "@/components/ui/confetti";
+import { useCountUp } from "@/components/ui/count-up";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
@@ -97,33 +98,6 @@ function phaseFor(o: OnboardingState): Phase {
   if (!o.profile.done || !o.keywords.done) return "profile";
   if (!o.scan.done || !o.evaluate.done) return "scan";
   return "reveal";
-}
-
-/** Ease-out count-up to a fixed target. The reveal's dopamine beat. */
-function useCountUp(target: number, active: boolean, duration = 1000): number {
-  const [value, setValue] = React.useState(0);
-  React.useEffect(() => {
-    if (!active) return;
-    const reduce =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) {
-      setValue(target);
-      return;
-    }
-    let raf = 0;
-    let start: number | null = null;
-    const tick = (t: number) => {
-      if (start === null) start = t;
-      const p = Math.min(1, (t - start) / duration);
-      setValue(target * (1 - Math.pow(1 - p, 3)));
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else setValue(target);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, active, duration]);
-  return value;
 }
 
 /** A short, one-time haptic tap on supporting devices — silent no-op elsewhere. */
@@ -1294,7 +1268,7 @@ function RevealStep({
       your command center to finish.
     </p>
   );
-  const shown = useCountUp(top, true);
+  const shown = useCountUp(top, { from: 0, duration: 1000 });
   const [barsIn, setBarsIn] = React.useState(false);
   const [celebrate, setCelebrate] = React.useState(false);
   React.useEffect(() => {

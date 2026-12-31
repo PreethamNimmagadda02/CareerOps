@@ -81,6 +81,30 @@ describe("what the pop-up says when a run ends", () => {
     expect(ended("scan:fallback", COMPARED.join("\n")).title).toBe("Scan complete");
   });
 
+  it("says how many new roles a scan found", () => {
+    const added = (n: number) =>
+      ended(
+        "scan:fallback",
+        [...COMPARED, `➕ Added ${n} new shortlisted job(s) to Postgres:`].join("\n"),
+      );
+    expect(added(12)).toEqual({
+      complete: true,
+      title: "Scan complete",
+      text: "Found 12 new roles.",
+    });
+    expect(added(1).text).toBe("Found 1 new role.");
+    expect(added(1234).text).toBe("Found 1,234 new roles.");
+  });
+
+  it("says so when a scan found nothing new, whatever the reason", () => {
+    const none = "No new roles this time.";
+    const tracked = "No new jobs to add (all shortlisted URLs already tracked).";
+    expect(ended("scan:fallback", tracked).text).toBe(none);
+    // Every match was closed, or its description ruled the user out: no line says so.
+    expect(ended("scan:fallback", COMPARED.join("\n")).text).toBe(none);
+    expect(ended("scan:fallback", "").text).toBe("Your roles are up to date.");
+  });
+
   it("says how many roles still need a score when some didn't go through", () => {
     expect(ended("evaluate:all", "📊 41 evaluated  0 skipped  0 unreadable  51 errors")).toEqual({
       complete: false,

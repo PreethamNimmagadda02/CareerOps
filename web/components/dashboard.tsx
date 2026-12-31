@@ -61,10 +61,21 @@ import type { DashboardData } from "@/lib/page-data";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { isSetUp } from "@/lib/setup";
 import { shownBefore } from "@/lib/shown-before";
-import { followScores, holdOrder, mergeScored, newScores } from "@/lib/live-scores";
+import {
+  followScores,
+  holdOrder,
+  landingDelays,
+  mergeScored,
+  newScores,
+} from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
+import { GLIDE_MS } from "@/lib/glide";
+import { holdScroll, keepPlace } from "@/lib/keep-place";
 import { useHydrating } from "@/lib/use-hydrating";
+import { FOLD_MS } from "@/lib/use-leaving";
+import { useGlide } from "@/lib/use-glide";
 import { useInList } from "@/lib/use-in-list";
+import { useStatusChanges } from "@/lib/use-status-changes";
 import { cn } from "@/lib/utils";
 import { waitWhileSeen } from "@/lib/wait-while-seen";
 import { followUpState } from "../../src/lib/follow-up";
@@ -120,6 +131,10 @@ const SORT_LABELS: Record<SortMode, string> = {
 
 /** How long a row opened from "Next up" stays tinted, so the eye finds it. */
 const FLASH_MS = 1600;
+
+/** After this long the last of the scores that came together has counted up. */
+const LANDED_MS = 1000;
+const NOTHING_LANDS: ReadonlyMap<string, number> = new Map();
 
 /** The one line under the greeting: what is waiting, in the candidate's own numbers. */
 function summaryLine(toApply: number | null, followUps: number): string {
@@ -250,22 +265,34 @@ export function Dashboard({
   const [rowsShown, setRowsShown] = React.useState(useHydrating() ? ROWS_AT_FIRST : ROWS_AT_ONCE);
   const [openReport, setOpenReport] = React.useState<Application | null>(null);
   const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
-  const [savingNum, setSavingNum] = React.useState<string | null>(null);
   /** The row whose "Tailor my résumé" request is in flight. */
   const [tailoringNum, setTailoringNum] = React.useState<string | null>(null);
   /** The row asked to wait before tailoring again (the server answered 429). */
   const [tailorWaitNum, setTailorWaitNum] = React.useState<string | null>(null);
   const [expandedNum, setExpandedNum] = React.useState<string | null>(null);
+  /** The job whose details are folding shut. */
+  const [foldingNum, setFoldingNum] = React.useState<string | null>(null);
+  /** The job on its way to a place below the rows that are drawn. */
+  const [leavingNum, setLeavingNum] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
   /** The row "Next up" just opened: scrolled to once, and tinted for a moment. */
   const [focusNum, setFocusNum] = React.useState<string | null>(null);
   const [flashNum, setFlashNum] = React.useState<string | null>(null);
   const [listRef, inList] = useInList();
+  const rowsRef = React.useRef<HTMLTableSectionElement>(null);
+  /** Called just before rows change places, so that they glide there. */
+  const glide = useGlide(rowsRef);
   const [held, setHeld] = React.useState<HeldOrder | null>(null);
   /** Asks for the jobs scored since the last answer. */
   const asOfRef = React.useRef(initial?.asOf ?? null);
   /** What is on the screen, for answers that arrive later. */
-  const screenRef = React.useRef({ apps, rows: [] as Application[], view: "", inUse: false });
+  const screenRef = React.useRef({
+    apps,
+    rows: [] as Application[],
+    view: "",
+    inUse: false,
+    expandedNum,
+  });
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
   const lastLoadedAtRef = React.useRef(0);
   const [reads] = React.useState(trackReads);
@@ -279,6 +306,21 @@ export function Dashboard({
     [reads],
   );
 
+  const { changeStatus, overlay, moved, settleMoved } = useStatusChanges({
+    rows: () => screenRef.current.rows,
+    glide,
+    changeRow,
+    onSaved: () => {
+      // The cards and the tab badges are counted by the server.
+      void refreshMetrics();
+      // A job that is no longer "Evaluated" stops being a new match: drop it
+      // from the strip and the badge now, not at the next poll.
+      void refreshAlerts();
+      // An application sent, a reply, an interview: each moves the level.
+      void refreshProgress();
+    },
+  });
+
   /** New scores must not move the rows under someone who is using the list: they stay put. */
   const holdRows = React.useCallback((scored: string[]) => {
     const { inUse, rows, view } = screenRef.current;
@@ -288,6 +330,18 @@ export function Dashboard({
       order: now?.order ?? rows.map((app) => app.num),
       scored: new Set([...(now?.scored ?? []), ...scored]),
     }));
+  }, []);
+
+  /** The scores that have just come in, until they have counted up. */
+  const [landing, setLanding] = React.useState<ReadonlyMap<string, number>>(NOTHING_LANDS);
+  React.useEffect(() => {
+    if (landing.size === 0) return;
+    const timer = window.setTimeout(() => setLanding(NOTHING_LANDS), LANDED_MS);
+    return () => window.clearTimeout(timer);
+  }, [landing]);
+  const land = React.useCallback((scored: string[]) => {
+    const rows = screenRef.current.rows.map((app) => app.num);
+    setLanding(landingDelays(rows, scored));
   }, []);
 
   // Metrics + tab counts are aggregated server-side (SQL), so they stay correct
@@ -304,6 +358,8 @@ export function Dashboard({
     }
   }, []);
 
+  /** The run that is over while its result is still being read. Its button stays busy till then. */
+  const [settling, setSettling] = React.useState<PipelineCommand | null>(null);
   const load = React.useCallback(async ({ background = false } = {}) => {
     const isNewest = reads.start();
     // A background refresh keeps the current table on screen and leaves the
@@ -315,14 +371,21 @@ export function Dashboard({
         const res = await fetch("/api/onboarding", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
-        if (isNewest()) setOnboarding(data.onboarding as OnboardingState);
+        if (!isNewest()) return;
+        setOnboarding(data.onboarding as OnboardingState);
+        setSettling(null);
       };
       const show = (read: Application[]) => {
         const { apps: shown } = screenRef.current;
         // A job that isn't in the list yet has no place to keep.
         const known = new Set(shown.map((app) => app.num));
-        holdRows(newScores(shown, read).filter((num) => known.has(num)));
-        setApps(reads.withChanges(read));
+        const scored = newScores(shown, read).filter((num) => known.has(num));
+        holdRows(scored);
+        if (scored.length > 0) {
+          land(scored);
+          glide();
+        }
+        setApps(overlay(reads.withChanges(read)));
       };
       const [{ jobs, asOf }] = await Promise.all([
         readJobs((soFar) => {
@@ -345,7 +408,7 @@ export function Dashboard({
       // Also after a background load: the one it overtook may have shown the placeholders.
       if (isNewest()) setLoading(false);
     }
-  }, [reads, refreshMetrics, forgetDetails, holdRows]);
+  }, [reads, overlay, refreshMetrics, forgetDetails, holdRows, land, glide]);
 
   // Nothing to ask for when every job came with the page, unless Back brought an old page. A click
   // on the logo sends the page again: this one stays, and only notes the new data for Back.
@@ -387,13 +450,15 @@ export function Dashboard({
   }, [alertCount, running, load]);
 
   // The end of a run, also of one that was going when the page opened. Reading everything again
-  // takes off the jobs whose description ruled the user out, too.
+  // takes off the jobs whose description ruled the user out, too. Before the page is drawn, so that
+  // no button shows the count from before the run.
   const wasRunning = React.useRef(running);
-  React.useEffect(() => {
-    const ended = wasRunning.current !== null && running === null;
+  React.useLayoutEffect(() => {
+    const ended = running === null ? wasRunning.current : null;
     wasRunning.current = running;
-    if (!ended || lastOutcome === "refused") return;
-    void load();
+    if (ended === null || lastOutcome === "refused") return;
+    setSettling(ended);
+    void load().finally(() => setSettling(null));
     void refreshAlerts();
   }, [running, lastOutcome, load, refreshAlerts]);
 
@@ -410,9 +475,13 @@ export function Dashboard({
         asOfRef.current = asOf;
         // Each question covers some seconds of the last one too.
         const fresh = new Set(newScores(screenRef.current.apps, jobs));
-        const scored = reads.withChanges(jobs.filter((app) => fresh.has(app.num)));
+        const scored = overlay(reads.withChanges(jobs.filter((app) => fresh.has(app.num))));
         forgetDetails([...fresh]);
         holdRows([...fresh]);
+        if (fresh.size > 0) {
+          land([...fresh]);
+          glide();
+        }
         setApps((prev) => mergeScored(prev, scored));
       },
       numbers: refreshMetrics,
@@ -422,7 +491,7 @@ export function Dashboard({
     return () => {
       stopped = true;
     };
-  }, [running, reads, forgetDetails, holdRows, refreshMetrics]);
+  }, [running, reads, overlay, forgetDetails, holdRows, land, refreshMetrics, glide]);
 
   const {
     rows: sorted,
@@ -472,7 +541,10 @@ export function Dashboard({
     addOpen ||
     (expandedNum !== null && sorted.some((a) => a.num === expandedNum));
   // Leaving the list, or looking at it another way, puts its rows in order.
-  if (held && (!inUse || held.view !== view)) setHeld(null);
+  if (held && (!inUse || held.view !== view)) {
+    if (held.view === view) glide();
+    setHeld(null);
+  }
 
   const filtered = React.useMemo(() => {
     if (!held) return sorted;
@@ -483,21 +555,17 @@ export function Dashboard({
   const outOfOrder = held !== null && filtered.some((app, i) => app !== sorted[i]);
 
   React.useLayoutEffect(() => {
-    screenRef.current = { apps, rows: filtered, view, inUse };
+    screenRef.current = { apps, rows: filtered, view, inUse, expandedNum };
   });
 
   // Rows that change places must not take the page with them, as the browser would have it.
   React.useLayoutEffect(() => {
     const list = document.getElementById("jobs");
-    if (!list) return;
-    list.style.overflowAnchor = "none";
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => (list.style.overflowAnchor = ""));
-    });
-    return () => cancelAnimationFrame(frame);
+    if (list) holdScroll(list)();
   }, [filtered]);
 
   const showInOrder = () => {
+    glide();
     setHeld(null);
     const list = document.getElementById("jobs");
     // The button goes away: the keyboard's place is the list, and its best jobs are at the top.
@@ -511,6 +579,24 @@ export function Dashboard({
   React.useEffect(() => {
     React.startTransition(() => setRowsShown(ROWS_AT_ONCE));
   }, [tab, sort, grouped, search, hideStale, hideBlocked]);
+
+  // A job that moves below the rows that are drawn is drawn after them till it is out of sight. Its
+  // details fold on the way: open, they would have all the rows above them drawn.
+  if (moved !== null) {
+    settleMoved();
+    if (filtered.findIndex((a) => a.num === moved) >= rowsShown) {
+      setLeavingNum(moved);
+      if (moved === expandedNum) {
+        setExpandedNum(null);
+        setFoldingNum(moved);
+      }
+    }
+  }
+  React.useEffect(() => {
+    if (leavingNum === null) return;
+    const timer = window.setTimeout(() => setLeavingNum(null), GLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leavingNum]);
 
   // The opened row is always drawn, however far down "Next up" found it.
   const drawn = Math.max(
@@ -539,48 +625,6 @@ export function Dashboard({
       peekTimerRef.current = window.setTimeout(() => void readDetails(app.num), PEEK_MS);
     },
     [readDetails],
-  );
-
-  const changeStatus = React.useCallback(
-    async (app: Application, newStatus: string) => {
-      setSavingNum(app.num);
-      try {
-        const res = await fetch("/api/applications", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            num: app.num,
-            reportNumber: app.reportNumber ?? undefined,
-            newStatus,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to update");
-        const appliedAt = (data.appliedAt as string | null | undefined) ?? null;
-        changeRow(app.num, {
-          status: newStatus,
-          normStatus: normalizeStatus(newStatus),
-          appliedAt,
-        });
-        toast.success(
-          "Status updated",
-          `${app.company} → ${statusLabel(normalizeStatus(newStatus))}`,
-        );
-        // A status change shifts the funnel — refresh the SQL-aggregated
-        // metrics + tab counts so the cards and tab badges stay accurate.
-        void refreshMetrics();
-        // A job that is no longer "Evaluated" stops being a new match: drop it
-        // from the strip and the badge now, not at the next poll.
-        void refreshAlerts();
-        // An application sent, a reply, an interview: each moves the level.
-        void refreshProgress();
-      } catch (err) {
-        toast.error("Couldn't update status", (err as Error).message);
-      } finally {
-        setSavingNum(null);
-      }
-    },
-    [changeRow, toast, refreshMetrics, refreshAlerts, refreshProgress],
   );
 
   // "I followed up" / "Not now" on a follow-up nudge. The server stamps the
@@ -762,10 +806,29 @@ export function Dashboard({
     [load, refreshProgress],
   );
 
-  const toggleExpanded = React.useCallback(
-    (num: string) => setExpandedNum((cur) => (cur === num ? null : num)),
-    [],
-  );
+  const keepPlaceRef = React.useRef<(() => void) | null>(null);
+  const toggleExpanded = React.useCallback((num: string) => {
+    const open = screenRef.current.expandedNum;
+    const row = document.getElementById(`app-${num}`);
+    const openRow = open === null ? null : document.getElementById(`app-${open}`);
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+    if (row && openRow && openRow.compareDocumentPosition(row) & follows) {
+      // Details that fold above the row would take it from under the pointer.
+      keepPlaceRef.current = keepPlace(row);
+    } else if (open !== null) {
+      setFoldingNum(open);
+    }
+    setExpandedNum(open === num ? null : num);
+  }, []);
+  React.useLayoutEffect(() => {
+    keepPlaceRef.current?.();
+    keepPlaceRef.current = null;
+  }, [expandedNum]);
+  React.useEffect(() => {
+    if (foldingNum === null) return;
+    const timer = window.setTimeout(() => setFoldingNum(null), FOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [foldingNum]);
 
   const cycleSort = () => {
     const order: SortMode[] = ["score", "date", "company", "status"];
@@ -827,7 +890,7 @@ export function Dashboard({
           {setupDone && (
             <PipelineActions
               pending={onboarding.evaluate.pending}
-              running={running}
+              running={running ?? settling}
               percent={percent}
               progressLabel={progressLabel}
               onRun={run}
@@ -849,7 +912,7 @@ export function Dashboard({
         onboarding={onboarding}
         loading={loading && onboarding === null}
         seenScore={seenScore}
-        running={running}
+        running={running ?? settling}
         percent={percent}
         progressLabel={progressLabel}
         onRun={run}
@@ -937,7 +1000,14 @@ export function Dashboard({
               <ViewToggle onClick={cycleSort} label={`Sort: ${SORT_LABELS[sort]}`}>
                 <ArrowUpDown className="h-3.5 w-3.5" />
               </ViewToggle>
-              <ViewToggle pressed={grouped} onClick={() => setGrouped((g) => !g)} label="Group by status" />
+              <ViewToggle
+                pressed={grouped}
+                onClick={() => {
+                  glide();
+                  setGrouped((g) => !g);
+                }}
+                label="Group by status"
+              />
               <ViewToggle
                 pressed={hideStale}
                 onClick={() => setHideStale((h) => !h)}
@@ -993,16 +1063,17 @@ export function Dashboard({
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={rowsRef}>
                   <Rows
-                    apps={filtered.length > drawn ? filtered.slice(0, drawn) : filtered}
+                    apps={filtered.filter((app, i) => i < drawn || app.num === leavingNum)}
                     details={details}
                     onRetryDetails={readDetails}
                     onPeek={peek}
                     grouped={grouped}
                     scoring={running === "evaluate:all"}
-                    savingNum={savingNum}
+                    landing={landing}
                     expandedNum={expandedNum}
+                    foldingNum={foldingNum}
                     flashNum={flashNum}
                     onToggleExpanded={toggleExpanded}
                     senderName={name}
@@ -1171,8 +1242,8 @@ interface RowHandlers {
   onRetryDetails: (num: string) => void;
   /** The pointer or the keyboard is on this job's row, or on none any more. */
   onPeek: (app: Application | null) => void;
-  savingNum: string | null;
   expandedNum: string | null;
+  foldingNum: string | null;
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
   onFollowUp: (app: Application, action: "done" | "dismiss") => Promise<void>;
@@ -1250,7 +1321,7 @@ function RowLinks({
 const AppRow = React.memo(function AppRow({
   app,
   waiting,
-  saving,
+  landing,
   expanded,
   flash,
   onPeek,
@@ -1261,7 +1332,8 @@ const AppRow = React.memo(function AppRow({
   app: Application;
   /** A run is going that will score this job. */
   waiting: boolean;
-  saving: boolean;
+  /** Its score has just come in, and counts up this many ms from now. */
+  landing: number | undefined;
   expanded: boolean;
   flash: boolean;
   onPeek: RowHandlers["onPeek"];
@@ -1275,6 +1347,7 @@ const AppRow = React.memo(function AppRow({
   return (
     <tr
       id={`app-${app.num}`}
+      data-glide={app.num}
       className={cn(
         "cursor-pointer border-t border-border/60 align-top transition-colors duration-150 hover:bg-accent/40",
         expanded && "bg-accent/30",
@@ -1303,7 +1376,7 @@ const AppRow = React.memo(function AppRow({
         </button>
       </td>
       <td className="whitespace-nowrap px-2 py-2.5">
-        <ScoreBadge score={app.score} />
+        <ScoreBadge score={app.score} landing={landing} />
       </td>
       <td className="max-w-0 py-3 pl-2 pr-4 sm:pr-2">
         <p className="flex flex-col gap-x-2 sm:flex-row sm:items-baseline">
@@ -1347,7 +1420,9 @@ const AppRow = React.memo(function AppRow({
         <span className="mt-1 flex items-center justify-between gap-3 md:hidden">
           <span className="min-w-0">
             {waiting && <WaitingForScore />}
-            {app.recommendation && <RecommendationBadge recommendation={app.recommendation} />}
+            {app.recommendation && (
+              <RecommendationBadge recommendation={app.recommendation} landing={landing} />
+            )}
             {blockedReason && (
               <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
             )}
@@ -1355,7 +1430,6 @@ const AppRow = React.memo(function AppRow({
           <span className="-mr-2 shrink-0 sm:hidden" onClick={(e) => e.stopPropagation()}>
             <StatusSelect
               status={app.status}
-              saving={saving}
               onChange={(s) => onChangeStatus(app, s)}
               align="end"
             />
@@ -1363,7 +1437,11 @@ const AppRow = React.memo(function AppRow({
         </span>
       </td>
       <td className="hidden max-w-[14rem] px-3 py-3 md:table-cell">
-        {waiting ? <WaitingForScore /> : <RecommendationBadge recommendation={app.recommendation} />}
+        {waiting ? (
+          <WaitingForScore />
+        ) : (
+          <RecommendationBadge recommendation={app.recommendation} landing={landing} />
+        )}
         {blockedReason && (
           <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
         )}
@@ -1371,7 +1449,6 @@ const AppRow = React.memo(function AppRow({
       <td className="hidden px-3 py-2 sm:table-cell" onClick={(e) => e.stopPropagation()}>
         <StatusSelect
           status={app.status}
-          saving={saving}
           onChange={(s) => onChangeStatus(app, s)}
         />
       </td>
@@ -1395,8 +1472,9 @@ function Rows({
   onPeek,
   grouped,
   scoring,
-  savingNum,
+  landing,
   expandedNum,
+  foldingNum,
   flashNum,
   onToggleExpanded,
   senderName,
@@ -1414,6 +1492,7 @@ function Rows({
   grouped: boolean;
   /** Whether jobs are being scored now. */
   scoring: boolean;
+  landing: ReadonlyMap<string, number>;
   senderName: string | null;
   flashNum: string | null;
 }) {
@@ -1425,7 +1504,7 @@ function Rows({
     if (grouped && norm !== prevStatus) {
       prevStatus = norm;
       rows.push(
-        <tr key={`group-${norm}`} className="border-t border-border/60 bg-muted/50">
+        <tr key={`group-${norm}`} data-glide={`group-${norm}`} className="border-t border-border/60 bg-muted/50">
           <th
             scope="colgroup"
             colSpan={COLUMNS}
@@ -1444,7 +1523,7 @@ function Rows({
         key={app.num}
         app={app}
         waiting={scoring && app.score === null && !app.jdError}
-        saving={savingNum === app.num}
+        landing={landing.get(app.num)}
         expanded={expanded}
         flash={flashNum === app.num}
         onPeek={onPeek}
@@ -1454,12 +1533,12 @@ function Rows({
       />,
     );
 
-    if (expanded) {
+    if (expanded || foldingNum === app.num) {
       const found = isEvaluated(app) ? (details.get(app.num) ?? "loading") : NO_DETAILS;
       rows.push(
-        <tr key={`${app.num}-detail`} className="bg-accent/20">
+        <tr key={`${app.num}-detail`} data-glide={`${app.num}-detail`} className="bg-accent/20">
           <td colSpan={COLUMNS} className="p-0">
-            <div className="expand">
+            <div className="expand" data-leaving={expanded ? undefined : ""} inert={!expanded}>
               <div>
                 <div className="px-4 pb-6 pt-2 sm:pl-[3.75rem] sm:pr-6">
                   {/* What needs an answer comes first: a follow-up due, a posting taken down. */}
