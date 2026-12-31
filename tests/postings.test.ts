@@ -16,7 +16,11 @@ import {
   backfillGroupKeys,
   deactivatePostingsNotSeenSince,
   getActivePostings,
+  getPostingFacts,
+  getPostingsNeedingFacts,
   refreshPostingTrust,
+  setPostingFacts,
+  setPostingJD,
   upsertPostings,
 } from "../src/lib/postings.js";
 import {
@@ -401,5 +405,48 @@ describe("the open-ended wording in other languages reaches the trust query", ()
         " " + SQL_FOLD_TO,
       ]),
     );
+  });
+});
+
+describe("job facts", () => {
+  const FACTS = {
+    kind: "Backend engineering",
+    field: "software" as const,
+    level: "senior" as const,
+    required: ["Go"],
+    preferred: [],
+    model: "m1",
+  };
+
+  it("says so when a description is stored for a link no posting has", async () => {
+    vi.mocked(db.$executeRaw).mockResolvedValue(0);
+    await expect(setPostingJD("https://jobs.test/none", "text")).rejects.toThrow(/No posting/);
+    vi.mocked(db.$executeRaw).mockResolvedValue(1);
+    await expect(setPostingJD("https://jobs.test/one", "text")).resolves.toBeUndefined();
+  });
+
+  it("asks the database for nothing with a limit of none", async () => {
+    expect(await getPostingsNeedingFacts(0)).toEqual([]);
+    expect(db.posting.findMany).not.toHaveBeenCalled();
+  });
+
+  it("stores facts only where the description is still the one they were read from", async () => {
+    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 0 });
+    expect(await setPostingFacts("https://jobs.test/1", "the text", FACTS, null)).toBe(false);
+    const [call] = vi.mocked(db.posting.updateMany).mock.calls[0]!;
+    expect(call.where).toEqual({ url: "https://jobs.test/1", jd: "the text" });
+    expect(call.data).not.toHaveProperty("eligibility");
+  });
+
+  it("reads stored facts in lots, and gives nothing for a value that isn't facts", async () => {
+    vi.mocked(db.posting.findMany).mockResolvedValue([
+      { url: "https://jobs.test/0", facts: FACTS, eligibility: null },
+      { url: "https://jobs.test/1", facts: { field: "nope" }, eligibility: "junk" },
+    ] as never);
+    const urls = Array.from({ length: 1001 }, (_, i) => `https://jobs.test/${i}`);
+    const found = await getPostingFacts(urls);
+    expect(db.posting.findMany).toHaveBeenCalledTimes(3);
+    expect(found.get("https://jobs.test/0")).toEqual({ facts: FACTS, minYears: null });
+    expect(found.get("https://jobs.test/1")).toEqual({ facts: null, minYears: null });
   });
 });

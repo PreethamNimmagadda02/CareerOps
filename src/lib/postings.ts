@@ -17,6 +17,8 @@
 import { Prisma } from "@prisma/client";
 
 import { db } from "./db.js";
+import { type EligibilityFacts, readEligibilityFacts } from "./eligibility.js";
+import { type JobFacts, readJobFacts } from "./job-facts.js";
 import { sharedTexts } from "./job-copies.js";
 import { looksLikeJob } from "./sources/browser-links.js";
 import {
@@ -206,6 +208,16 @@ export async function getPostingSources(urls: string[]): Promise<Map<string, str
 }
 
 /**
+ * What was read from a description goes with it: the job facts, when they were read, and the
+ * eligibility facts. Spread into any write that forgets or replaces a posting's description.
+ */
+const NO_FACTS = {
+  facts: Prisma.DbNull,
+  factsAt: null,
+  eligibility: Prisma.DbNull,
+} as const;
+
+/**
  * Forget the cached JD of the active postings where it is shorter than `maxChars` and `keep` says
  * it isn't a description: a robot check, an error page or a cookie banner cached before the check
  * knew them. They are then read again, with the postings never tried. Returns how many were
@@ -221,7 +233,7 @@ export async function dropCachedJDs(
   if (urls.length === 0) return 0;
   const { count } = await db.posting.updateMany({
     where: { url: { in: urls } },
-    data: { jd: null, jdFetchedAt: null },
+    data: { jd: null, jdFetchedAt: null, ...NO_FACTS },
   });
   return count;
 }
@@ -246,7 +258,7 @@ export async function dropSharedJDs(): Promise<number> {
   if (urls.length === 0) return 0;
   const { count } = await db.posting.updateMany({
     where: { url: { in: urls } },
-    data: { jd: null, jdFetchedAt: new Date() },
+    data: { jd: null, jdFetchedAt: new Date(), ...NO_FACTS },
   });
   return count;
 }
@@ -257,7 +269,17 @@ export async function dropSharedJDs(): Promise<number> {
  * lets the next scan or evaluate's live-fetch fallback simply retry.
  */
 export async function setPostingJD(url: string, jd: string): Promise<void> {
-  await db.posting.update({ where: { url }, data: { jd, jdFetchedAt: new Date() } });
+  // One statement, so the facts are judged against the text this very write replaces: what was
+  // read from another text goes, and storing the same text again keeps it.
+  const stored = await db.$executeRaw`
+    UPDATE "Posting" SET
+      facts = CASE WHEN jd IS DISTINCT FROM ${jd} THEN NULL ELSE facts END,
+      "factsAt" = CASE WHEN jd IS DISTINCT FROM ${jd} THEN NULL ELSE "factsAt" END,
+      eligibility = CASE WHEN jd IS DISTINCT FROM ${jd} THEN NULL ELSE eligibility END,
+      jd = ${jd}, "jdFetchedAt" = ${new Date()}, "updatedAt" = now()
+    WHERE url = ${url}
+  `;
+  if (stored === 0) throw new Error("No posting has this link.");
 }
 
 /** Like `setPostingJD`, for a posting that has none yet: one that is stored stays. */
@@ -304,6 +326,100 @@ export async function getPostingJDs(urls: string[]): Promise<Map<string, string>
     select: { url: true, jd: true },
   });
   return new Map(rows.flatMap(({ url, jd }) => (jd === null ? [] : [[url, jd] as const])));
+}
+
+// ─── Job facts ───────────────────────────────────────────────────────────────
+
+/** A posting whose facts are still to be read, with what the prompt needs. */
+export interface PostingToRead {
+  url: string;
+  company: string;
+  title: string;
+  location: string;
+  jd: string;
+}
+
+/**
+ * Open postings with a description and no facts: never tried first, oldest-discovered first, then
+ * the ones tried, the longest ago first (`markPostingFactsTried`). At most `limit`. With
+ * `triedBefore`, without the ones tried since then.
+ */
+export async function getPostingsNeedingFacts(
+  limit: number,
+  triedBefore?: Date,
+): Promise<PostingToRead[]> {
+  if (limit <= 0) return [];
+  const rows = await db.posting.findMany({
+    where: {
+      active: true,
+      jd: { not: null },
+      facts: { equals: Prisma.DbNull },
+      ...(triedBefore && {
+        OR: [{ factsAt: null }, { factsAt: { lt: triedBefore } }],
+      }),
+    },
+    orderBy: [{ factsAt: { sort: "asc", nulls: "first" } }, { firstSeenAt: "asc" }],
+    take: limit,
+    select: { url: true, company: true, title: true, location: true, jd: true },
+  });
+  return rows.map(({ jd, ...row }) => ({ ...row, jd: jd ?? "" }));
+}
+
+/**
+ * Store what was read from `jd`. False when the posting's description is no longer `jd` (it changed
+ * while the answer was on its way) or no posting has the link: nothing is stored then. Without
+ * `eligibility`, the stored one stays.
+ */
+export async function setPostingFacts(
+  url: string,
+  jd: string,
+  facts: JobFacts,
+  eligibility: EligibilityFacts | null,
+): Promise<boolean> {
+  const { count } = await db.posting.updateMany({
+    where: { url, jd },
+    data: {
+      facts: facts as unknown as Prisma.InputJsonValue,
+      factsAt: new Date(),
+      ...(eligibility && { eligibility: eligibility as unknown as Prisma.InputJsonValue }),
+    },
+  });
+  return count > 0;
+}
+
+/** Note that a posting's facts were asked for just now and couldn't be read. */
+export async function markPostingFactsTried(url: string): Promise<void> {
+  await db.posting.updateMany({
+    where: { url, facts: { equals: Prisma.DbNull } },
+    data: { factsAt: new Date() },
+  });
+}
+
+/** What the chooser goes by for one posting. */
+export interface StoredFacts {
+  facts: JobFacts | null;
+  /** The fewest years the posting requires, as the score reads it; null for none or not read. */
+  minYears: number | null;
+}
+
+const FACTS_READ_CHUNK = 500;
+
+/** What is stored for each of `urls` that has a posting, by URL. */
+export async function getPostingFacts(urls: readonly string[]): Promise<Map<string, StoredFacts>> {
+  const found = new Map<string, StoredFacts>();
+  for (let i = 0; i < urls.length; i += FACTS_READ_CHUNK) {
+    const rows = await db.posting.findMany({
+      where: { url: { in: urls.slice(i, i + FACTS_READ_CHUNK) } },
+      select: { url: true, facts: true, eligibility: true },
+    });
+    for (const { url, facts, eligibility } of rows) {
+      found.set(url, {
+        facts: readJobFacts(facts),
+        minYears: readEligibilityFacts(eligibility)?.minYears.value ?? null,
+      });
+    }
+  }
+  return found;
 }
 
 const BACKFILL_PAGE = 1000;
