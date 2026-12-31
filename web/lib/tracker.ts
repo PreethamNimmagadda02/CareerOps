@@ -300,6 +300,13 @@ export const APPLIED_OR_LATER: AppStatus[] = [
   AppStatus.Offer,
 ];
 
+/** Where a job stands. `changeId` names the change a call wrote; null when it wrote none. */
+export interface StatusNow {
+  status: AppStatus;
+  appliedAt: Date | null;
+  changeId: string | null;
+}
+
 /**
  * Move an application to a new status, stamp the dates and log the change.
  *
@@ -310,8 +317,8 @@ export const APPLIED_OR_LATER: AppStatus[] = [
  * - Every real change also writes a `status` event carrying the job's grade at
  *   that moment. A request for the status the job already has writes nothing.
  *
- * Returns the job's `appliedAt` after the change, or null when the signed-in
- * user has no matching row. Unexpected database errors are not swallowed: they
+ * Returns where the job stands after the call, also when another change won, or null when the
+ * signed-in user has no matching row. Unexpected database errors are not swallowed: they
  * propagate so the caller answers with a server error, not a false "not found".
  */
 export async function updateApplicationStatus(opts: {
@@ -319,7 +326,7 @@ export async function updateApplicationStatus(opts: {
   num?: string;
   reportNumber?: string;
   newStatus: AppStatus;
-}): Promise<{ appliedAt: Date | null } | null> {
+}): Promise<StatusNow | null> {
   let targetId = opts.num;
 
   if (targetId === undefined && opts.reportNumber) {
@@ -336,7 +343,9 @@ export async function updateApplicationStatus(opts: {
     select: { id: true, status: true, appliedAt: true, scoreNumeric: true, recommendation: true },
   });
   if (!row) return null;
-  if (row.status === opts.newStatus) return { appliedAt: row.appliedAt };
+  if (row.status === opts.newStatus) {
+    return { status: row.status, appliedAt: row.appliedAt, changeId: null };
+  }
 
   const now = new Date();
   // A job that is already applied-or-later but has no date was applied to before
@@ -349,7 +358,7 @@ export async function updateApplicationStatus(opts: {
   // The write only lands if the job still has the status we read, and, on a
   // first apply, still has no applied date. A request that lost the race
   // (another change, or the row was deleted) writes no event.
-  const changed = await db.$transaction(async (tx) => {
+  const changeId = await db.$transaction(async (tx) => {
     const { count } = await tx.application.updateMany({
       where: {
         id: row.id,
@@ -363,8 +372,8 @@ export async function updateApplicationStatus(opts: {
         ...(firstApplied ? { appliedAt: now } : {}),
       },
     });
-    if (count === 0) return false;
-    await tx.applicationEvent.create({
+    if (count === 0) return null;
+    const event = await tx.applicationEvent.create({
       data: {
         userId: opts.userId,
         applicationId: row.id,
@@ -373,18 +382,74 @@ export async function updateApplicationStatus(opts: {
         toStatus: opts.newStatus,
         scoreNumeric: row.scoreNumeric,
         recommendation: row.recommendation,
+        // The same moment as the job's applied date: `undoStatusChange` tells by it whose date
+        // that is.
+        at: now,
       },
+      select: { id: true },
     });
-    return true;
+    return event.id;
   });
-  if (changed) return { appliedAt: firstApplied ? now : row.appliedAt };
+  if (changeId !== null) {
+    return { status: opts.newStatus, appliedAt: firstApplied ? now : row.appliedAt, changeId };
+  }
 
   // Lost the race: report what the job looks like now, or not found if it's gone.
   const current = await db.application.findFirst({
     where: { id: row.id, userId: opts.userId },
-    select: { appliedAt: true },
+    select: { status: true, appliedAt: true },
   });
-  return current ? { appliedAt: current.appliedAt } : null;
+  return current && { status: current.status, appliedAt: current.appliedAt, changeId: null };
+}
+
+/**
+ * Takes back a status change that was a slip: the job gets the status it had, loses the applied
+ * date if that change gave it one, and the change leaves the history, and with it the points.
+ *
+ * Only the job's newest change can go, and only while the job still has the status it gave.
+ * Otherwise nothing is written and `undone` is false. Returns where the job stands, or null when
+ * the signed-in user has no such job.
+ */
+export async function undoStatusChange(opts: {
+  userId: string;
+  num: string;
+  changeId: string;
+}): Promise<{ undone: boolean; status: AppStatus; appliedAt: Date | null } | null> {
+  if (!APPLICATION_ID_RE.test(opts.num)) return null;
+  const mine = { id: opts.num, userId: opts.userId };
+  const current = () =>
+    db.application.findFirst({ where: mine, select: { status: true, appliedAt: true } });
+  const row = await current();
+  if (!row) return null;
+
+  const [change, before] = await db.applicationEvent.findMany({
+    where: { applicationId: opts.num, userId: opts.userId, kind: "status" },
+    orderBy: { at: "desc" },
+    take: 2,
+    select: { id: true, fromStatus: true, toStatus: true, at: true },
+  });
+  const from = change?.fromStatus;
+  if (change?.id !== opts.changeId || !from || change.toStatus !== row.status) {
+    return { undone: false, status: row.status, appliedAt: row.appliedAt };
+  }
+
+  const gaveDate = row.appliedAt?.getTime() === change.at.getTime();
+  const undone = await db.$transaction(async (tx) => {
+    const { count } = await tx.application.updateMany({
+      where: { ...mine, status: row.status },
+      data: {
+        status: from,
+        statusChangedAt: before?.at ?? null,
+        ...(gaveDate ? { appliedAt: null } : {}),
+      },
+    });
+    if (count === 0) return false;
+    await tx.applicationEvent.delete({ where: { id: change.id } });
+    return true;
+  });
+  if (undone) return { undone, status: from, appliedAt: gaveDate ? null : row.appliedAt };
+  const now = await current();
+  return now && { undone, status: now.status, appliedAt: now.appliedAt };
 }
 
 /**

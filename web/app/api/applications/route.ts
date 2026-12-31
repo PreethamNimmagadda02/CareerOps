@@ -8,6 +8,7 @@ import {
   recordFollowUp,
   recordReferralDraft,
   saveJobDescription,
+  undoStatusChange,
   updateApplicationNotes,
   updateApplicationStatus,
 } from "@/lib/tracker";
@@ -38,6 +39,9 @@ function jdTextProblem(jdText: string): string | null {
   }
   return null;
 }
+
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const isUuid = (value: unknown): value is string => typeof value === "string" && UUID_RE.test(value);
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,9 +107,24 @@ export async function PATCH(request: Request) {
       jdText?: unknown;
       followUp?: unknown;
       referralCopied?: unknown;
+      undoChange?: unknown;
     };
     // A `num` that isn't a string counts as no `num` at all.
     const num = typeof body.num === "string" ? body.num : undefined;
+    // Taking a status change back comes alone.
+    if (body.undoChange !== undefined) {
+      const { undoChange, ...rest } = body;
+      if (!num || !isUuid(undoChange) || Object.keys(rest).length > 1) {
+        return NextResponse.json({ error: "Send num and undoChange." }, { status: 400 });
+      }
+      const now = await undoStatusChange({ userId, num, changeId: undoChange });
+      if (!now) return NextResponse.json({ error: "Application not found" }, { status: 404 });
+      return NextResponse.json({
+        ok: true,
+        ...now,
+        appliedAt: now.appliedAt?.toISOString() ?? null,
+      });
+    }
     // Any combination of the updates may arrive in one request.
     const notes = bodyText(body.notes) ?? null;
     const jdText = bodyText(body.jdText) ?? null;
@@ -151,9 +170,13 @@ export async function PATCH(request: Request) {
 
     const notFound = () => NextResponse.json({ error: "Application not found" }, { status: 404 });
     // One response for every field that was sent; each field adds its own key.
-    const response: { ok: true; appliedAt?: string | null; lastFollowUpAt?: string } = {
-      ok: true,
-    };
+    const response: {
+      ok: true;
+      status?: AppStatus;
+      appliedAt?: string | null;
+      changeId?: string | null;
+      lastFollowUpAt?: string;
+    } = { ok: true };
     if (newStatus !== null) {
       const changed = await updateApplicationStatus({
         userId,
@@ -162,7 +185,9 @@ export async function PATCH(request: Request) {
         newStatus: newStatus as AppStatus,
       });
       if (!changed) return notFound();
+      response.status = changed.status;
       response.appliedAt = changed.appliedAt?.toISOString() ?? null;
+      response.changeId = changed.changeId;
     }
     if (notes !== null && !(await updateApplicationNotes({ userId, num: num!, notes }))) {
       return notFound();
