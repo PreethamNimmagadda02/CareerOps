@@ -40,6 +40,7 @@ import {
   targetProblem,
 } from "../lib/pipeline-commands.js";
 import { scaleToZeroIfDrained, workerScalingEnabled } from "../lib/worker-scaling.js";
+import { exitCodeOf } from "./exit-code.js";
 
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2));
 // How often an idle slot looks for a job: the longest a run waits for a free worker to notice it.
@@ -144,7 +145,7 @@ async function runJob(job: Job, slot: number): Promise<void> {
       append(`\n[error] ${err.message}`);
       resolve(1);
     });
-    child.on("close", (code) => resolve(code ?? 0));
+    child.on("close", (code, signal) => resolve(exitCodeOf(code, signal)));
   });
   clearInterval(heartbeat);
   // Wait for any heartbeat write still in flight so it can't land after — and
