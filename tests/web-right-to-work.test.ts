@@ -88,6 +88,14 @@ describe("the rows of the question", () => {
     expect(chips(answerRows(NONE, ["germany", "berlin"]))).toEqual([["DE", ["Germany", "Berlin"]]]);
   });
 
+  it("leave the country out of a city's name in its own row, and nothing else", () => {
+    expect(chips(answerRows(NONE, ["Toronto, Canada", "austin, tx", "paris, france"]))).toEqual([
+      ["CA", ["Toronto"]],
+      ["US", ["Austin, TX"]],
+      ["FR", ["Paris"]],
+    ]);
+  });
+
   it("show every place picked, one no table knows and a region's second name too", () => {
     expect(chips(answerRows(NONE, ["atlantis", "eu", "berlin", "european union"]))).toEqual([
       ["DE", ["Berlin"]],

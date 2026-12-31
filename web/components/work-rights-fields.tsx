@@ -37,6 +37,7 @@ const SUGGESTION =
  */
 export function ChipPicker({
   label,
+  labelClass = "label",
   help,
   placeholder,
   source,
@@ -53,6 +54,8 @@ export function ChipPicker({
   shortcut,
 }: {
   label: string;
+  /** How the label looks: a question's, unless it is a row's name. */
+  labelClass?: string;
   help?: string;
   placeholder: string;
   /** What the dropdown lists. */
@@ -110,11 +113,11 @@ export function ChipPicker({
   return (
     <div className="min-w-0 space-y-2">
       {editing ? (
-        <label id={labelId} htmlFor={inputId} className="label block">
+        <label id={labelId} htmlFor={inputId} className={`${labelClass} block`}>
           {label}
         </label>
       ) : (
-        <p id={labelId} className="label">
+        <p id={labelId} className={labelClass}>
           {label}
         </p>
       )}

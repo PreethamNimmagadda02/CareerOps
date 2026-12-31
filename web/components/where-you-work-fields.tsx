@@ -401,6 +401,7 @@ function RegionRow({
       <div className="min-w-0 flex-1">
         <ChipPicker
           label={label}
+          labelClass="text-sm font-medium"
           help="Tick the countries where you can work without a visa sponsor."
           placeholder="Add a country"
           source={() => countryList().filter(({ value }) => names.includes(value))}

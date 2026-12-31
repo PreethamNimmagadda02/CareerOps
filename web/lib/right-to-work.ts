@@ -146,7 +146,11 @@ export function answerRows(answers: Answers, places: readonly string[]): AnswerR
         const itself = countries.some((c) => c.code === code && c.places.length === 0);
         // With a city in it picked too, the search looks in the city: "Anywhere" would be wrong.
         const name = here.length > 1 ? countryName(code) : "Anywhere";
-        return itself ? { key: place, label: name } : chip(place);
+        if (itself) return { key: place, label: name };
+        // The row is the country's: "Toronto, Canada" is "Toronto" in it.
+        const end = `, ${countryName(code)}`;
+        const repeated = place.toLowerCase().endsWith(end.toLowerCase());
+        return { key: place, label: placeLabel(repeated ? place.slice(0, -end.length) : place) };
       }),
     );
   });
