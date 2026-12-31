@@ -4,18 +4,33 @@ import * as React from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useKeptLink, useShownPath } from "@/components/kept-pages";
+import { placeOf } from "@/lib/kept-pages";
+
+/** A click that asks for the link's page here, and not in a new tab or as a download. */
+const isPlain = (e: React.MouseEvent<HTMLAnchorElement>) =>
+  e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.defaultPrevented;
+
 /**
- * A link to one of the app's own pages. The server makes those with the user's data, so the old
- * page stays until the new one is here, and a thin line shows that it is coming when it takes a
- * moment. Pointing at the profile's link, touching it or reaching it with Tab already asks for the
- * page. Not the dashboard's: a run can end before the click, and its jobs would be missing.
+ * A link to one of the app's own pages. The pipeline and the profile are kept in the browser, so a
+ * click shows them at once, as they were left, and the router follows in the background. A click
+ * on the link of the page that is on screen goes to its top.
+ *
+ * Any other page the server makes with the user's data, so the old page stays until the new one is
+ * here, and a thin line shows that it is coming when it takes a moment. That is the profile while
+ * the user is setting up: pointing at its link, touching it or reaching it with Tab already asks
+ * for the page. Not the dashboard's: the visit is what tells the server that the user is here.
  *
  * Other links to these pages have `prefetch={false}`: left alone, Next asks for the page of every
  * link in view, and gets nothing it can use.
  */
-export function PageLink({ children, ...link }: React.ComponentProps<typeof Link>) {
+export function PageLink({ children, onClick, ...link }: React.ComponentProps<typeof Link>) {
   const pathname = usePathname();
-  const ahead = link.href === "/profile" && pathname !== "/profile";
+  const shown = useShownPath();
+  const href = String(link.href);
+  const { path, mark } = placeOf(href);
+  const { show, waits } = useKeptLink(href);
+  const ahead = waits && link.href === "/profile" && pathname !== "/profile";
   const [wanted, setWanted] = React.useState(false);
   const want = () => setWanted(ahead);
   const leave = () => setWanted(false);
@@ -24,13 +39,20 @@ export function PageLink({ children, ...link }: React.ComponentProps<typeof Link
     <Link
       {...link}
       prefetch={wanted}
+      // A kept page is on screen before the router is there, and is as far down as it was left.
+      scroll={waits ? link.scroll : false}
+      onClick={(e) => {
+        onClick?.(e);
+        if (!isPlain(e) || show()) return;
+        if (path === shown && !mark) window.scrollTo({ top: 0 });
+      }}
       onPointerEnter={want}
       onPointerLeave={leave}
       onFocus={want}
       onBlur={leave}
     >
       {children}
-      <OnItsWay />
+      {path !== shown && <OnItsWay />}
     </Link>
   );
 }

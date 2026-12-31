@@ -24,6 +24,7 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 vi.mock("@/lib/tailored-resume", () => import("../web/lib/tailored-resume.ts"));
 vi.mock("@/lib/use-sheet-drag", () => import("../web/lib/use-sheet-drag.ts"));
 vi.mock("@/lib/use-leaving", () => import("../web/lib/use-leaving.ts"));
+vi.mock("@/lib/on-screen", () => import("../web/lib/on-screen.ts"));
 vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));

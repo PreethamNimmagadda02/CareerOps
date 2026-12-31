@@ -1,15 +1,17 @@
-import { cookies } from "next/headers";
 import { after } from "next/server";
 
-import { Dashboard } from "@/components/dashboard";
-import { judgeSampleJob, readDashboardData } from "@/lib/page-data";
-import { SEEN_SCORE_COOKIE, seenScoreFrom } from "@/lib/seen-score";
+import { KeptPage } from "@/components/kept-pages";
+import { judgeSampleJob } from "@/lib/page-data";
 import { signedInUser } from "@/lib/signed-in-user";
 import { wakeWorker } from "@/lib/wake-worker";
 import { WARM_UP_USER } from "@/lib/warm-up-user";
 import { touchLastActive } from "../../../../src/lib/alerts";
 
-/** The command center, with the user's jobs in it. The layout beside it lets only the onboarded in. */
+/**
+ * The command center's address. The command center itself, with the user's jobs in it, is in the
+ * signed-in layout, where it stays while the profile is open. The layout beside this lets only the
+ * onboarded in.
+ */
 export default async function Home() {
   const user = await signedInUser();
   if (!user) return null;
@@ -27,7 +29,5 @@ export default async function Home() {
     }),
   );
 
-  const [initial, stored] = await Promise.all([readDashboardData(user.id), cookies()]);
-  const seenScore = seenScoreFrom(stored.get(SEEN_SCORE_COOKIE)?.value);
-  return <Dashboard name={user.name} seenScore={seenScore} initial={initial} />;
+  return <KeptPage path="/" />;
 }

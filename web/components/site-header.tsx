@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 
 import { useAlerts } from "@/components/alerts-provider";
 import { Wordmark } from "@/components/brand";
+import { useShownPath } from "@/components/kept-pages";
 import { LevelChip } from "@/components/level-chip";
 import { PageLink } from "@/components/page-link";
 import { UserMenu, type MenuUser } from "@/components/user-menu";
@@ -27,6 +27,8 @@ const NAV = [
  */
 export function SiteHeader({ user }: { user: MenuUser | null }) {
   const pathname = usePathname();
+  // The page on screen: a click on the other's link shows it before the router is there.
+  const shown = useShownPath();
   // During onboarding the dashboard is gated (until the first evaluation
   // completes), so we hide primary nav — no dead links that just bounce back.
   const onboarding = pathname === "/onboarding";
@@ -53,7 +55,7 @@ export function SiteHeader({ user }: { user: MenuUser | null }) {
             aria-label="Primary"
           >
             {NAV.map(({ href, label }) => {
-              const active = pathname === href;
+              const active = shown === href;
               return (
                 <PageLink
                   key={href}
@@ -76,9 +78,8 @@ export function SiteHeader({ user }: { user: MenuUser | null }) {
         <div className="flex items-center gap-0.5 sm:gap-1.5">
           {!onboarding && <LevelChip />}
           {!onboarding && badge && (
-            <Link
+            <PageLink
               href="/#new-for-you"
-              prefetch={false}
               aria-label={`${count} new ${count === 1 ? "match" : "matches"}`}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.94]"
             >
@@ -89,7 +90,7 @@ export function SiteHeader({ user }: { user: MenuUser | null }) {
               >
                 {badge}
               </span>
-            </Link>
+            </PageLink>
           )}
           <ThemeToggle />
           {user && <UserMenu user={user} />}

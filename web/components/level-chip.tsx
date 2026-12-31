@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 
 import { useProgress } from "@/components/progress-provider";
 
@@ -20,9 +20,8 @@ export function LevelChip() {
   const done = span > 0 ? Math.min(1, (progress.points - progress.levelFloor) / span) : 0;
 
   return (
-    <Link
+    <PageLink
       href="/#progress"
-      prefetch={false}
       aria-label={`Level ${progress.level}, ${progress.levelName}. ${progress.points.toLocaleString("en-US")} points.`}
       className="relative inline-flex h-9 items-center gap-2 rounded-full pl-1.5 pr-3 text-[0.8125rem] font-medium transition-[background-color,transform] duration-150 ease-out hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
     >
@@ -54,6 +53,6 @@ export function LevelChip() {
           +{gain.points}
         </span>
       )}
-    </Link>
+    </PageLink>
   );
 }
