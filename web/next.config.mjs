@@ -6,6 +6,23 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          // No other site may show the app in a frame, over which it could trick someone into a
+          // click. The second is for browsers that don't know the first.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          // Job sites aren't told which page of the app a click came from.
+          { key: "Referrer-Policy", value: "same-origin" },
+        ],
+      },
+    ];
+  },
   // The repo root (parent of web/) is where route handlers read data/ and reports/.
   outputFileTracingRoot: join(__dirname, ".."),
   // Keep these node-oriented libs out of the webpack bundle — they're loaded at
