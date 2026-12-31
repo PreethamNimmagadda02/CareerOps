@@ -646,6 +646,12 @@ tr[data-lead] {
 }
 
 /* Markdown report rendering */
+.markdown-body {
+  overflow-wrap: break-word;
+}
+.markdown-body pre {
+  @apply my-3 overflow-x-auto;
+}
 .markdown-body h1 {
   @apply mb-3 mt-6 font-display text-2xl font-bold leading-8 tracking-[-0.016em] text-foreground;
 }
@@ -687,4 +693,41 @@ tr[data-lead] {
 }
 .markdown-body blockquote {
   @apply my-3 rounded-lg bg-muted px-4 py-2 text-muted-foreground;
+}
+/* In a table of two columns a long link breaks before it widens the table, and short words don't. */
+.markdown-body table:not([data-stack]) :is(th, td) {
+  min-width: 5.5rem;
+  overflow-wrap: anywhere;
+}
+/* Three columns and more don't fit a phone: each row is a block there, its first cell the heading,
+   the others under it with their column's name (stack-tables.ts). */
+@media (max-width: 639.98px) {
+  .markdown-body [data-stack],
+  .markdown-body [data-stack] :is(tbody, tr, td) {
+    display: block;
+  }
+  .markdown-body [data-stack] thead {
+    @apply sr-only;
+  }
+  .markdown-body [data-stack] tr {
+    @apply border-b border-border/60 py-3;
+  }
+  .markdown-body [data-stack] tr:first-child {
+    @apply border-t;
+  }
+  .markdown-body [data-stack] td {
+    @apply mt-1.5 border-0 p-0;
+  }
+  .markdown-body [data-stack] td:empty {
+    display: none;
+  }
+  .markdown-body [data-stack] td[data-heading] {
+    @apply mr-1.5 mt-0 inline font-semibold;
+  }
+  .markdown-body [data-stack] td[data-label]::before {
+    @apply block text-xs text-muted-foreground;
+    content: attr(data-label);
+    /* Screen readers have the column's name from the table itself. */
+    content: attr(data-label) / "";
+  }
 }

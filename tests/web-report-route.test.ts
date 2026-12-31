@@ -196,12 +196,10 @@ describe.each([
         report: {
           number: "007",
           path: `Reports/${USER_ID}/${FILE}`,
-          absolutePath: `MinIO/Reports/${USER_ID}/${FILE}`,
           company: "Acme",
           role: "Backend Engineer",
           markdown: MARKDOWN,
           url: "https://jobs.test/1",
-          provider: "Nvidia (nemotron)",
           date: "2026-12-31",
         },
       },

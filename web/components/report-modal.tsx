@@ -3,7 +3,7 @@
 import * as React from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ExternalLink, FileText } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 
 import { LinesOnTheirWay, ScoreBreakdown } from "@/components/application-detail";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
@@ -12,7 +12,9 @@ import { Modal } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { followReport } from "@/lib/follow-report";
+import { readableReport } from "@/lib/readable-report";
 import type { ReportView } from "@/lib/report-view";
+import { stackTables } from "@/lib/stack-tables";
 import type { Application, ReportPayload } from "@/lib/types";
 import type { DetailsState } from "@/lib/use-application-details";
 import { cn } from "@/lib/utils";
@@ -41,7 +43,7 @@ export function ReportModal({
       open={application !== null}
       onClose={onClose}
       title={application ? `${application.company} — ${application.role}` : "Report"}
-      subtitle={report && <ReportLinks report={report} />}
+      subtitle={report?.url && <PostingLink url={report.url} />}
       className="max-w-4xl"
     >
       {application && (
@@ -58,27 +60,16 @@ export function ReportModal({
   );
 }
 
-function ReportLinks({ report }: { report: ReportPayload }) {
+function PostingLink({ url }: { url: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      {report.url && (
-        <a
-          href={report.url}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
-        >
-          View job posting <ExternalLink className="h-3 w-3" />
-        </a>
-      )}
-      <a
-        href={`file://${report.absolutePath}`}
-        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
-        title={report.absolutePath}
-      >
-        <FileText className="h-3 w-3" /> Open report file
-      </a>
-    </div>
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
+    >
+      View job posting <ExternalLink className="h-3 w-3" />
+    </a>
   );
 }
 
@@ -172,12 +163,20 @@ function ReportBody({
 
       {opening && <ReportOnItsWay />}
       {!opening && !report && app.score !== null && <ScoreSoFar app={app} details={details} />}
-      {report && (
-        <article className="markdown-body animate-fade-in">
-          <Markdown remarkPlugins={[remarkGfm]}>{report.markdown}</Markdown>
-        </article>
-      )}
+      {report && <ReportText markdown={report.markdown} />}
     </div>
+  );
+}
+
+function ReportText({ markdown }: { markdown: string }) {
+  const { text, writtenOn } = readableReport(markdown);
+  return (
+    <article className="markdown-body animate-fade-in">
+      {writtenOn && <p className="!mt-0 text-xs !text-muted-foreground">Written on {writtenOn}</p>}
+      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[stackTables]}>
+        {text}
+      </Markdown>
+    </article>
   );
 }
 
