@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
-import { RunProgress } from "@/components/launch-pad";
+import { RunProgress } from "@/components/run-progress";
 import { SalaryFields } from "@/components/salary-fields";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { WhereYouWorkFields } from "@/components/where-you-work-fields";
@@ -302,7 +302,7 @@ export function OnboardingFlow({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { run, running, lastOutcome, log, percent, progressLabel } = usePipeline();
+  const { run, stop, running, lastOutcome, log, percent, progressLabel } = usePipeline();
 
   const [onboarding, setOnboarding] = React.useState<OnboardingState>(initial);
   // An in-flight scan/evaluate means we're still on the score step — never the
@@ -877,6 +877,7 @@ export function OnboardingFlow({
                     <RunProgress
                       percent={percent}
                       progressLabel={progressLabel}
+                      onStop={stop}
                       className="mt-0 max-w-sm"
                     />
                   )}

@@ -22,11 +22,8 @@ interface PipelineContextValue {
   log: string;
   /** Start a pipeline command. No-ops while another run is in flight. */
   run: (command: PipelineCommand) => void;
-  /** Request cancellation of the in-flight run. */
-  cancel: () => void;
-  /** Re-open the docked console — retained for API compatibility; no-op now. */
-  openConsole: () => void;
-  hasLog: boolean;
+  /** Stop the run. Null while there is none to stop, or it is stopping already. */
+  stop: (() => void) | null;
   /** 0–100 for the step the run is on, or null while that step's length isn't
    * known (waiting to start, the scan's comparison). See `runProgress`. */
   percent: number | null;
@@ -78,9 +75,6 @@ function commandLabel(command: PipelineCommand): string {
 
 const POLL_INTERVAL_MS = 1500;
 
-/** Module-level so it never destabilizes the memoized status value. */
-const noop = () => {};
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -110,7 +104,9 @@ export function PipelineProvider({
   const [running, setRunning] = React.useState<PipelineCommand | null>(null);
   const [lastOutcome, setLastOutcome] = React.useState<RunOutcome | null>(null);
   const runningRef = React.useRef<PipelineCommand | null>(null);
-  const jobIdRef = React.useRef<string | null>(null);
+  const [jobId, setJobId] = React.useState<string | null>(null);
+  // From the click on "Stop" until the worker has stopped: a few seconds when it is running.
+  const [stopping, setStopping] = React.useState(false);
   // Bumped whenever a run starts/stops so a stale poll loop exits promptly.
   const pollGenRef = React.useRef(0);
   const [log, setLog] = React.useState("");
@@ -122,7 +118,8 @@ export function PipelineProvider({
   // observes the job row.
   const attach = React.useCallback(
     (jobId: string, command: PipelineCommand) => {
-      jobIdRef.current = jobId;
+      setJobId(jobId);
+      setStopping(false);
       runningRef.current = command;
       setRunning(command);
       const gen = ++pollGenRef.current;
@@ -157,7 +154,7 @@ export function PipelineProvider({
 
         if (pollGenRef.current !== gen) return;
         runningRef.current = null;
-        jobIdRef.current = null;
+        setJobId(null);
         setLastOutcome(
           final?.status === "Succeeded"
             ? "succeeded"
@@ -241,12 +238,14 @@ export function PipelineProvider({
     [toast, attach],
   );
 
-  const cancel = React.useCallback(() => {
-    const jobId = jobIdRef.current;
-    if (!jobId) return;
-    void fetch(`/api/pipeline/jobs/${jobId}/cancel`, { method: "POST" }).catch(() => {});
-    // Let the poll loop observe the terminal Canceled status for the toast.
-  }, []);
+  const stop = React.useCallback(async () => {
+    setStopping(true);
+    const res = await fetch(`/api/pipeline/jobs/${jobId}/cancel`, { method: "POST" }).catch(() => null);
+    // The poll sees that it stopped, or, after a 404, that it had just ended by itself.
+    if (res?.ok || res?.status === 404) return;
+    setStopping(false);
+    toast.error("Couldn't stop the run", res ? "Try again in a moment." : NETWORK_ERROR);
+  }, [jobId, toast]);
 
   // Reattach to an in-flight run after a page reload so progress isn't lost.
   const firstJob = React.useRef(job);
@@ -261,21 +260,18 @@ export function PipelineProvider({
   const tel = React.useMemo(() => parseScanTelemetry(log), [log]);
   const progress = running === null ? null : runProgress(running, waitedMs, tel);
   const percent = progress?.percent ?? null;
-  const progressLabel = progress?.label ?? null;
-  const hasLog = log.length > 0;
+  const progressLabel = progress && stopping ? "Stopping…" : (progress?.label ?? null);
 
   const status = React.useMemo<PipelineStatus>(
     () => ({
       running,
       lastOutcome,
       run,
-      cancel,
-      openConsole: noop,
-      hasLog,
+      stop: jobId === null || stopping ? null : () => void stop(),
       percent,
       progressLabel,
     }),
-    [running, lastOutcome, run, cancel, hasLog, percent, progressLabel],
+    [running, lastOutcome, run, stop, jobId, stopping, percent, progressLabel],
   );
 
   return (

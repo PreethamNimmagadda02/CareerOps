@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Lock, MapPin, Pencil, Radar, RotateCw, Sparkles } from "lucide-react";
 
+import { RunProgress } from "@/components/run-progress";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Confetti } from "@/components/ui/confetti";
@@ -35,6 +36,8 @@ interface LaunchPadProps {
   percent: number | null;
   progressLabel: string | null;
   onRun: (command: PipelineCommand) => void;
+  /** Stops the current run; null while it can't be stopped. */
+  onStop: (() => void) | null;
 }
 
 const COPY: Record<DashboardStep, { title: string; help: string }> = {
@@ -56,48 +59,6 @@ function runningStep(running: PipelineCommand | null): DashboardStep | null {
 }
 
 /**
- * How far the current run is: the step it is on and, once the run counts, a bar that fills. Until
- * then the bar only shows that something is happening. Renders nothing when nothing runs, so
- * callers don't need their own guards.
- */
-export function RunProgress({
-  percent,
-  progressLabel,
-  className,
-}: {
-  percent: number | null;
-  progressLabel: string | null;
-  className?: string;
-}) {
-  if (progressLabel === null) return null;
-  return (
-    <div className={cn("mt-2 w-full max-w-[260px]", className)}>
-      <div
-        className="h-1 overflow-hidden rounded-full bg-muted"
-        role="progressbar"
-        aria-label={progressLabel}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent ?? undefined}
-      >
-        {percent === null ? (
-          <div className="h-full w-1/3 animate-indeterminate rounded-full bg-primary/70" />
-        ) : (
-          <div
-            className="h-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
-            style={{ transform: `scaleX(${percent / 100})` }}
-          />
-        )}
-      </div>
-      <p className="num mt-1.5 truncate text-xs text-muted-foreground">
-        {progressLabel}
-        {percent !== null && ` · ${percent}%`}
-      </p>
-    </div>
-  );
-}
-
-/**
  * The two things the pipeline can be asked to do once setup is done: look for new roles,
  * and score the ones not scored yet. They sit in the page's heading, with the live
  * progress of a run under them.
@@ -108,7 +69,8 @@ export function PipelineActions({
   percent,
   progressLabel,
   onRun,
-}: Pick<LaunchPadProps, "running" | "percent" | "progressLabel" | "onRun"> & {
+  onStop,
+}: Pick<LaunchPadProps, "running" | "percent" | "progressLabel" | "onRun" | "onStop"> & {
   /** How many roles wait for a score. The button that gives it leads while there are any. */
   pending: number;
 }) {
@@ -144,7 +106,7 @@ export function PipelineActions({
           {active === "scan" ? "Scanning…" : "Find new roles"}
         </Button>
       </div>
-      <RunProgress percent={percent} progressLabel={progressLabel} />
+      <RunProgress percent={percent} progressLabel={progressLabel} onStop={onStop} />
     </div>
   );
 }
@@ -329,6 +291,7 @@ export function LaunchPad({
   percent,
   progressLabel,
   onRun,
+  onStop,
 }: LaunchPadProps) {
   const [seen, setSeen] = React.useState<number | null>(closedScore ?? seenScore);
   // Safari keeps a cookie written here for a week only, so each visit writes it again.
@@ -400,7 +363,7 @@ export function LaunchPad({
               Scan again
             </Button>
           </div>
-          <RunProgress percent={percent} progressLabel={progressLabel} />
+          <RunProgress percent={percent} progressLabel={progressLabel} onStop={onStop} />
         </Card>
       );
     }
@@ -497,7 +460,7 @@ export function LaunchPad({
                     duration — which silently hid the bar for exactly the
                     pre-completion runs a user watches most closely. `step.busy`
                     alone is what actually means "this step is running now". */}
-                {step.busy && <RunProgress percent={percent} progressLabel={progressLabel} />}
+                {step.busy && <RunProgress percent={percent} progressLabel={progressLabel} onStop={onStop} />}
               </div>
               <div className="shrink-0">
                 <StepAction step={step} busyAny={busyAny} onRun={onRun} />

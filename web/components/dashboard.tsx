@@ -225,7 +225,7 @@ export function Dashboard({
   const firstName = name?.trim().split(/\s+/)[0] || null;
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
-  const { run, running, lastOutcome, percent, progressLabel } = usePipelineStatus();
+  const { run, stop, running, lastOutcome, percent, progressLabel } = usePipelineStatus();
   const { count, counted, refresh: refreshAlerts } = useAlerts();
   const alertCount = counted ? count : null;
   const { refresh: refreshProgress } = useProgress();
@@ -840,7 +840,8 @@ export function Dashboard({
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)}>
+          {/* On a phone it has a row of its own, where its text starts at the page's edge. */}
+          <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)} className="max-sm:-ml-4">
             <Plus className="h-4 w-4" /> Add a job
           </Button>
           {setupDone && (
@@ -850,6 +851,7 @@ export function Dashboard({
               percent={percent}
               progressLabel={progressLabel}
               onRun={run}
+              onStop={stop}
             />
           )}
         </div>
@@ -872,6 +874,7 @@ export function Dashboard({
         percent={percent}
         progressLabel={progressLabel}
         onRun={run}
+        onStop={stop}
       />
 
       {error && (
