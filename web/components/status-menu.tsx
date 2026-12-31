@@ -4,7 +4,6 @@ import * as React from "react";
 import { Check, ChevronDown } from "lucide-react";
 
 import { STATUS_DOT as DOT, StatusBadge } from "@/components/status-badge";
-import { Spinner } from "@/components/ui/spinner";
 import { normalizeStatus, statusLabel, STATUS_OPTIONS } from "@/lib/status";
 import { useLeaving } from "@/lib/use-leaving";
 import { cn } from "@/lib/utils";
@@ -29,12 +28,10 @@ const LEAVE_MS = 120;
  */
 export function StatusSelect({
   status,
-  saving,
   onChange,
   align = "start",
 }: {
   status: string;
-  saving: boolean;
   onChange: (next: string) => void;
   /** The side the menu opens from: "end" where the picker sits at the right edge. */
   align?: "start" | "end";
@@ -95,23 +92,18 @@ export function StatusSelect({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        disabled={saving}
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Change status"
-        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-full px-2 transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:opacity-60 aria-expanded:bg-foreground/[0.08]"
+        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-full px-2 transition-[background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] aria-expanded:bg-foreground/[0.08]"
       >
         <StatusBadge status={norm} />
-        {saving ? (
-          <Spinner className="h-3 w-3 text-muted-foreground" />
-        ) : (
-          <ChevronDown
-            className={cn(
-              "h-3 w-3 text-muted-foreground transition-transform",
-              open && "rotate-180",
-            )}
-          />
-        )}
+        <ChevronDown
+          className={cn(
+            "h-3 w-3 text-muted-foreground transition-transform",
+            open && "rotate-180",
+          )}
+        />
       </button>
 
       {phase !== "gone" && (

@@ -66,6 +66,7 @@ import { useApplicationDetails, type DetailsState } from "@/lib/use-application-
 import { useHydrating } from "@/lib/use-hydrating";
 import { useGlide } from "@/lib/use-glide";
 import { useInList } from "@/lib/use-in-list";
+import { useStatusChanges } from "@/lib/use-status-changes";
 import { cn } from "@/lib/utils";
 import { waitWhileSeen } from "@/lib/wait-while-seen";
 import { followUpState } from "../../src/lib/follow-up";
@@ -251,7 +252,6 @@ export function Dashboard({
   const [rowsShown, setRowsShown] = React.useState(useHydrating() ? ROWS_AT_FIRST : ROWS_AT_ONCE);
   const [openReport, setOpenReport] = React.useState<Application | null>(null);
   const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
-  const [savingNum, setSavingNum] = React.useState<string | null>(null);
   /** The row whose "Tailor my résumé" request is in flight. */
   const [tailoringNum, setTailoringNum] = React.useState<string | null>(null);
   /** The row asked to wait before tailoring again (the server answered 429). */
@@ -282,6 +282,21 @@ export function Dashboard({
     },
     [reads],
   );
+
+  const { changeStatus, overlay, moved, settleMoved } = useStatusChanges({
+    rows: () => screenRef.current.rows,
+    glide,
+    changeRow,
+    onSaved: () => {
+      // The cards and the tab badges are counted by the server.
+      void refreshMetrics();
+      // A job that is no longer "Evaluated" stops being a new match: drop it
+      // from the strip and the badge now, not at the next poll.
+      void refreshAlerts();
+      // An application sent, a reply, an interview: each moves the level.
+      void refreshProgress();
+    },
+  });
 
   /** New scores must not move the rows under someone who is using the list: they stay put. */
   const holdRows = React.useCallback((scored: string[]) => {
@@ -326,7 +341,7 @@ export function Dashboard({
         // A job that isn't in the list yet has no place to keep.
         const known = new Set(shown.map((app) => app.num));
         holdRows(newScores(shown, read).filter((num) => known.has(num)));
-        setApps(reads.withChanges(read));
+        setApps(overlay(reads.withChanges(read)));
       };
       const [{ jobs, asOf }] = await Promise.all([
         readJobs((soFar) => {
@@ -349,7 +364,7 @@ export function Dashboard({
       // Also after a background load: the one it overtook may have shown the placeholders.
       if (isNewest()) setLoading(false);
     }
-  }, [reads, refreshMetrics, forgetDetails, holdRows]);
+  }, [reads, overlay, refreshMetrics, forgetDetails, holdRows]);
 
   // Nothing to ask for when every job came with the page, unless Back brought an old page. A click
   // on the logo sends the page again: this one stays, and only notes the new data for Back.
@@ -414,7 +429,7 @@ export function Dashboard({
         asOfRef.current = asOf;
         // Each question covers some seconds of the last one too.
         const fresh = new Set(newScores(screenRef.current.apps, jobs));
-        const scored = reads.withChanges(jobs.filter((app) => fresh.has(app.num)));
+        const scored = overlay(reads.withChanges(jobs.filter((app) => fresh.has(app.num))));
         forgetDetails([...fresh]);
         holdRows([...fresh]);
         glide();
@@ -427,7 +442,7 @@ export function Dashboard({
     return () => {
       stopped = true;
     };
-  }, [running, reads, forgetDetails, holdRows, refreshMetrics, glide]);
+  }, [running, reads, overlay, forgetDetails, holdRows, refreshMetrics, glide]);
 
   const {
     rows: sorted,
@@ -521,6 +536,15 @@ export function Dashboard({
     React.startTransition(() => setRowsShown(ROWS_AT_ONCE));
   }, [tab, sort, grouped, search, hideStale, hideBlocked]);
 
+  // A job that moves below the rows that are drawn doesn't take its details there, nor have all
+  // the rows above them drawn for it.
+  if (moved !== null) {
+    settleMoved();
+    if (moved === expandedNum && filtered.findIndex((a) => a.num === moved) >= rowsShown) {
+      setExpandedNum(null);
+    }
+  }
+
   // The opened row is always drawn, however far down "Next up" found it.
   const drawn = Math.max(
     rowsShown,
@@ -548,48 +572,6 @@ export function Dashboard({
       peekTimerRef.current = window.setTimeout(() => void readDetails(app.num), PEEK_MS);
     },
     [readDetails],
-  );
-
-  const changeStatus = React.useCallback(
-    async (app: Application, newStatus: string) => {
-      setSavingNum(app.num);
-      try {
-        const res = await fetch("/api/applications", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            num: app.num,
-            reportNumber: app.reportNumber ?? undefined,
-            newStatus,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to update");
-        const appliedAt = (data.appliedAt as string | null | undefined) ?? null;
-        changeRow(app.num, {
-          status: newStatus,
-          normStatus: normalizeStatus(newStatus),
-          appliedAt,
-        });
-        toast.success(
-          "Status updated",
-          `${app.company} → ${statusLabel(normalizeStatus(newStatus))}`,
-        );
-        // A status change shifts the funnel — refresh the SQL-aggregated
-        // metrics + tab counts so the cards and tab badges stay accurate.
-        void refreshMetrics();
-        // A job that is no longer "Evaluated" stops being a new match: drop it
-        // from the strip and the badge now, not at the next poll.
-        void refreshAlerts();
-        // An application sent, a reply, an interview: each moves the level.
-        void refreshProgress();
-      } catch (err) {
-        toast.error("Couldn't update status", (err as Error).message);
-      } finally {
-        setSavingNum(null);
-      }
-    },
-    [changeRow, toast, refreshMetrics, refreshAlerts, refreshProgress],
   );
 
   // "I followed up" / "Not now" on a follow-up nudge. The server stamps the
@@ -1017,7 +999,6 @@ export function Dashboard({
                     onPeek={peek}
                     grouped={grouped}
                     scoring={running === "evaluate:all"}
-                    savingNum={savingNum}
                     expandedNum={expandedNum}
                     flashNum={flashNum}
                     onToggleExpanded={toggleExpanded}
@@ -1187,7 +1168,6 @@ interface RowHandlers {
   onRetryDetails: (num: string) => void;
   /** The pointer or the keyboard is on this job's row, or on none any more. */
   onPeek: (app: Application | null) => void;
-  savingNum: string | null;
   expandedNum: string | null;
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
@@ -1266,7 +1246,6 @@ function RowLinks({
 const AppRow = React.memo(function AppRow({
   app,
   waiting,
-  saving,
   expanded,
   flash,
   onPeek,
@@ -1277,7 +1256,6 @@ const AppRow = React.memo(function AppRow({
   app: Application;
   /** A run is going that will score this job. */
   waiting: boolean;
-  saving: boolean;
   expanded: boolean;
   flash: boolean;
   onPeek: RowHandlers["onPeek"];
@@ -1372,7 +1350,6 @@ const AppRow = React.memo(function AppRow({
           <span className="-mr-2 shrink-0 sm:hidden" onClick={(e) => e.stopPropagation()}>
             <StatusSelect
               status={app.status}
-              saving={saving}
               onChange={(s) => onChangeStatus(app, s)}
               align="end"
             />
@@ -1388,7 +1365,6 @@ const AppRow = React.memo(function AppRow({
       <td className="hidden px-3 py-2 sm:table-cell" onClick={(e) => e.stopPropagation()}>
         <StatusSelect
           status={app.status}
-          saving={saving}
           onChange={(s) => onChangeStatus(app, s)}
         />
       </td>
@@ -1412,7 +1388,6 @@ function Rows({
   onPeek,
   grouped,
   scoring,
-  savingNum,
   expandedNum,
   flashNum,
   onToggleExpanded,
@@ -1461,7 +1436,6 @@ function Rows({
         key={app.num}
         app={app}
         waiting={scoring && app.score === null && !app.jdError}
-        saving={savingNum === app.num}
         expanded={expanded}
         flash={flashNum === app.num}
         onPeek={onPeek}
