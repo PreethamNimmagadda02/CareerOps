@@ -385,16 +385,52 @@
     animation: logo-arrow 640ms var(--spring) backwards;
     animation-delay: 220ms;
   }
-  /* Opens a panel's height without measuring it: the child must have min-height 0.
-     "backwards" here too: a finished animation that still holds an opacity keeps the panel a
-     layer of its own, and a dialog opened from inside it would be painted under what follows. */
-  .expand {
+  /* Opens and closes a panel's height without measuring it. By transition, so that closing one
+     that is still opening turns round where it is, and nothing is held once it has arrived.
+     `.expand` opens and closes; `.fold` only closes, and until then clips nothing (a card's
+     shadow). `--leave-mt` takes up a gap that the panel's parent leaves above it. */
+  .expand,
+  .fold {
     display: grid;
-    animation: expand 260ms var(--ease-out) backwards;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 260ms var(--ease-out),
+      margin-top 260ms var(--ease-out),
+      opacity 260ms var(--ease-out);
   }
-  .expand > * {
+  .expand > *,
+  .fold > * {
+    min-width: 0;
     min-height: 0;
+  }
+  .expand > *,
+  .fold[data-leaving] > * {
     overflow: hidden;
+  }
+  .expand[data-leaving],
+  .fold[data-leaving] {
+    opacity: 0;
+    pointer-events: none;
+    transition-duration: 200ms;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .expand[data-leaving],
+    .fold[data-leaving] {
+      grid-template-rows: 0fr;
+      margin-top: var(--leave-mt, 0px) !important;
+    }
+  }
+}
+@starting-style {
+  .expand {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .expand {
+      grid-template-rows: 0fr;
+    }
   }
 }
 
@@ -474,16 +510,6 @@
     transform: translateY(4px);
   }
 }
-@keyframes expand {
-  from {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-  to {
-    grid-template-rows: 1fr;
-    opacity: 1;
-  }
-}
 
 /* Someone who asked for less motion keeps every state change, as a short fade,
    and loses the movement: nothing slides, grows, falls or loops. The fade fills
@@ -494,7 +520,6 @@
   }
   .enter,
   .logo-arrow,
-  .expand,
   .animate-fade-in-up,
   .animate-scale-in,
   .animate-toast-in,
@@ -505,7 +530,8 @@
   .animate-rise-out {
     animation: fade-in 200ms ease-out backwards !important;
   }
-  .animate-sheet-out {
+  .animate-sheet-out,
+  .animate-scale-out {
     animation: fade-out 160ms ease-out forwards !important;
   }
   .animate-pulse-dot,
@@ -527,6 +553,11 @@
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
+  }
+  /* These fade where they are, and give up their room when they are gone. */
+  .expand,
+  .fold {
+    transition: opacity 200ms ease-out !important;
   }
 }
 

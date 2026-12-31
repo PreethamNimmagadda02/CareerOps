@@ -9,22 +9,29 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { foundAgo, stripSummary } from "@/lib/alerts-view";
+import { FOLD_MS, useLast, useLeaving } from "@/lib/use-leaving";
 import { useTimeZone } from "./time-zone";
 
 /**
  * "New for you": the jobs that became a good match since the user last looked,
- * newest first. Renders nothing when there are none. The header badge links here.
+ * newest first. Renders nothing when there are none, after folding away the last ones shown. The
+ * header badge links here.
  */
 export function NewForYou() {
-  const { count, items, marking, markAllSeen } = useAlerts();
+  const alerts = useAlerts();
+  const { marking, markAllSeen } = alerts;
+  const any = alerts.items.length > 0;
+  const phase = useLeaving(any, FOLD_MS);
+  const { count, items } = useLast(alerts, any);
   const headingId = React.useId();
   const zone = useTimeZone();
 
-  if (items.length === 0) return null;
+  if (phase === "gone") return null;
   const now = new Date();
 
   return (
-    // scroll-mt keeps the sticky header from covering the heading when the badge links here.
+    <div className="fold" data-leaving={any ? undefined : ""} inert={!any}>
+    {/* scroll-mt keeps the sticky header from covering the heading when the badge links here. */}
     <Card
       id="new-for-you"
       role="region"
@@ -73,13 +80,14 @@ export function NewForYou() {
               <ScoreBadge score={item.score} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="flex min-w-0 items-baseline gap-2 text-sm">
+              {/* On a phone the role has its own line: beside the company it was cut short. */}
+              <p className="flex min-w-0 flex-col gap-x-2 text-sm sm:flex-row sm:items-baseline">
                 <span dir="auto" className="font-medium">
                   {item.company}
                 </span>
                 <span
                   dir="auto"
-                  className="min-w-0 truncate text-muted-foreground"
+                  className="line-clamp-2 min-w-0 text-muted-foreground sm:line-clamp-1"
                   title={item.role}
                 >
                   {item.role}
@@ -103,5 +111,6 @@ export function NewForYou() {
         ))}
       </ul>
     </Card>
+    </div>
   );
 }

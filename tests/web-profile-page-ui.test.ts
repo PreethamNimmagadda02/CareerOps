@@ -22,6 +22,7 @@ const plain = vi.hoisted(
 );
 vi.mock("next/link", () => ({ default: plain("a") }));
 vi.mock("next-auth/react", () => ({ signOut: () => {} }));
+vi.mock("@/lib/use-leaving", () => import("../web/lib/use-leaving.ts"));
 vi.mock("@/lib/utils", () => ({ cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") }));
 vi.mock("@/lib/your-data", () => import("../web/lib/your-data.ts"));
 vi.mock("@/components/ui/button", () => ({ Button: plain("button") }));

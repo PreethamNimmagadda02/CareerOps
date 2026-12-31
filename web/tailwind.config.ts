@@ -138,6 +138,11 @@ const config: Config = {
           from: { opacity: "0", transform: "scale(0.96)", filter: "blur(4px)" },
           to: { opacity: "1", transform: "scale(1)", filter: "blur(0)" },
         },
+        // A menu going back into its button.
+        "scale-out": {
+          from: { opacity: "1", transform: "scale(1)" },
+          to: { opacity: "0", transform: "scale(0.96)" },
+        },
         "toast-in": {
           from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(4px)" },
           to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
@@ -219,6 +224,7 @@ const config: Config = {
         "fade-out": "fade-out 0.18s ease-out forwards",
         "fade-in-up": "fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "scale-in": "scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "scale-out": "scale-out 0.12s ease-out forwards",
         "toast-in": "toast-in 0.5s var(--spring) backwards",
         "sheet-in": "sheet-in 0.5s var(--spring) backwards",
         "sheet-out": "sheet-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",

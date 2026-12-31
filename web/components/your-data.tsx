@@ -5,6 +5,7 @@ import { signOut } from "next-auth/react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { FOLD_MS, useLeaving } from "@/lib/use-leaving";
 import { canConfirmDelete, deleteMyAccount, downloadMyData } from "@/lib/your-data";
 import { BRAND } from "../../src/lib/brand";
 
@@ -49,6 +50,7 @@ export function YourData() {
   const [downloading, setDownloading] = React.useState(false);
   const [downloadError, setDownloadError] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState(false);
+  const phase = useLeaving(confirming, FOLD_MS);
   const [typed, setTyped] = React.useState("");
   const [deleting, setDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
@@ -156,8 +158,13 @@ export function YourData() {
           </p>
         </div>
 
-        {confirming ? (
-          <form onSubmit={(e) => void confirmDelete(e)} className="expand">
+        {phase !== "gone" && (
+          <form
+            onSubmit={(e) => void confirmDelete(e)}
+            className="expand"
+            data-leaving={confirming ? undefined : ""}
+            inert={!confirming}
+          >
             {/* Room for the focus rings, which the opening panel would otherwise clip. */}
             <div className="-m-1 space-y-3 p-1">
               <div className="space-y-1.5">
@@ -208,7 +215,8 @@ export function YourData() {
               )}
             </div>
           </form>
-        ) : (
+        )}
+        {!confirming && (
           <Button
             ref={openerRef}
             type="button"

@@ -22,6 +22,7 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 // view helpers are the real ones; the button is a plain element and the class helper a join,
 // since their styling packages are only installed under web/. lucide-react is too.
 vi.mock("@/lib/tailored-resume", () => import("../web/lib/tailored-resume.ts"));
+vi.mock("@/lib/use-leaving", () => import("../web/lib/use-leaving.ts"));
 vi.mock("@/lib/utils", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));
@@ -41,8 +42,9 @@ vi.mock("lucide-react", () => ({
 
 import { TailoredLine } from "../web/components/tailored-line.tsx";
 // By path, so the stand-in spinner above (for TailoredLine) doesn't replace the real one.
-import { Modal, nextPhase, wrapFocus } from "../web/components/ui/modal.tsx";
+import { Modal, wrapFocus } from "../web/components/ui/modal.tsx";
 import { Spinner } from "../web/components/ui/spinner.tsx";
+import { nextPhase } from "../web/lib/use-leaving.ts";
 
 afterAll(() => {
   delete (globalThis as { React?: unknown }).React;

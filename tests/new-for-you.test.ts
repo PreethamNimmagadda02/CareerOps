@@ -31,6 +31,7 @@ const alerts = vi.hoisted(() => ({
 // installed the real icon renders, and in CI the stand-in does. No check reads it.
 vi.mock("@/components/alerts-provider", () => ({ useAlerts: () => alerts.current }));
 vi.mock("@/lib/alerts-view", () => import("../web/lib/alerts-view.ts"));
+vi.mock("@/lib/use-leaving", () => import("../web/lib/use-leaving.ts"));
 vi.mock("@/components/ui/button", () => ({
   Button: ({ variant: _variant, size: _size, ...props }: Record<string, unknown>) =>
     createElement("button", props),
@@ -119,7 +120,7 @@ describe("NewForYou", () => {
 
     expect(headingId).toBeTruthy();
     expect(html).toMatch(
-      new RegExp(`^<div id="new-for-you" role="region" aria-labelledby="${headingId}"`),
+      new RegExp(`<div id="new-for-you" role="region" aria-labelledby="${headingId}"`),
     );
     expect(html).toContain("1 new match since your last visit");
   });
@@ -158,6 +159,12 @@ describe("NewForYou", () => {
       '<a href="https://jobs.example.com/a1" target="_blank" rel="noopener noreferrer" aria-label="Open the Staff Engineer posting at Acme"',
     );
     expect(html).toContain('aria-label="Open the Platform Lead posting at Globex"');
+  });
+
+  it("gives the role a line of its own on a phone, two at most", () => {
+    const html = show({ count: 1, items: [item({})] });
+    expect(html).toMatch(/<p class="[^"]*\bflex-col\b[^"]*\bsm:flex-row\b/);
+    expect(html).toMatch(/class="line-clamp-2 [^"]*"[^>]*>Staff Engineer</);
   });
 
   it("lets the company and role read right to left when they are written so", () => {

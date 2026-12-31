@@ -3,6 +3,7 @@
 import * as React from "react";
 import { X } from "lucide-react";
 
+import { useLast, useLeaving } from "@/lib/use-leaving";
 import { cn } from "@/lib/utils";
 
 interface ModalProps {
@@ -48,19 +49,6 @@ export function wrapFocus<T>(
 /** How long a dialog takes to leave: the length of `animate-sheet-out`. */
 const LEAVE_MS = 180;
 
-/** Where a dialog is: open, on its way out, or out of the page. */
-export type ModalPhase = "open" | "leaving" | "gone";
-
-/**
- * The phase that follows `phase` once the caller says the dialog is `open` or not. Closing an
- * open dialog starts it leaving, and opening it again at any point brings it straight back;
- * only the leave timer takes it from "leaving" to "gone".
- */
-export function nextPhase(phase: ModalPhase, open: boolean): ModalPhase {
-  if (open) return "open";
-  return phase === "open" ? "leaving" : phase;
-}
-
 /**
  * Lightweight accessible modal dialog (no external dependency).
  *
@@ -73,25 +61,9 @@ export function Modal(props: ModalProps) {
   const titleId = React.useId();
   const panelRef = React.useRef<HTMLDivElement>(null);
 
-  // Open, leaving, or gone. Worked out while rendering, so no frame is drawn without the dialog
-  // between its closing and its leaving.
-  const [phase, setPhase] = React.useState<ModalPhase>(open ? "open" : "gone");
-  const now = nextPhase(phase, open);
-  if (now !== phase) setPhase(now);
-  const leaving = now === "leaving";
-
-  // What the dialog showed when it was last open, for the moment it takes to leave.
-  const last = React.useRef(props);
-  React.useLayoutEffect(() => {
-    if (open) last.current = props;
-  });
-  const { title, subtitle, children, className } = open ? props : last.current;
-
-  React.useEffect(() => {
-    if (!leaving) return;
-    const timer = window.setTimeout(() => setPhase("gone"), LEAVE_MS);
-    return () => window.clearTimeout(timer);
-  }, [leaving]);
+  const phase = useLeaving(open, LEAVE_MS);
+  const leaving = phase === "leaving";
+  const { title, subtitle, children, className } = useLast(props, open);
 
   React.useEffect(() => {
     if (!open) return;
@@ -121,7 +93,7 @@ export function Modal(props: ModalProps) {
     };
   }, [open, onClose]);
 
-  if (now === "gone") return null;
+  if (phase === "gone") return null;
 
   return (
     <div
