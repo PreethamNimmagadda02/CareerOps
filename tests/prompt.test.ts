@@ -266,10 +266,25 @@ describe("buildScorePrompt", () => {
     expect(headings(prompt)).toEqual([
       "## A) ROLE SUMMARY",
       "## B) CV MATCH",
+      "## C) LEVEL & STRATEGY",
       "## D) COMPENSATION",
       "## ELIGIBILITY",
       "## SCORE BREAKDOWN",
     ]);
+  });
+
+  // Shorter forms rated the skills lower than a report does, and gave other verdicts.
+  it("asks for sections A to C word for word as the report does", () => {
+    const inputs = readScoreInputs("", { yearsAsked: null, posted: null });
+    const report = buildReportPrompt(JOB, {
+      inputs,
+      result: scoreJob(inputs, STANDING),
+      facts: "nothing stated",
+    });
+    const sections = (text: string) =>
+      text.slice(text.indexOf("## A) ROLE SUMMARY"), text.indexOf("## D) COMPENSATION"));
+    expect(sections(prompt)).toContain("## C) LEVEL & STRATEGY\n- Detected seniority");
+    expect(sections(prompt)).toBe(sections(report));
   });
 
   it("asks for the pay line in the candidate's currency", () => {
@@ -296,11 +311,16 @@ describe("a short answer", () => {
     "| TL;DR | Builds payment APIs in Go. |",
     "",
     "## B) CV MATCH",
-    "Go: Strong",
-    "Rust: Gap",
+    "| JD Requirement | CV Evidence | Strength (Strong/Partial/Gap) |",
+    "|---|---|---|",
+    "| Go | Payment APIs at Acme | Strong |",
+    "| Rust | None | Gap |",
     "",
     "**Gaps**:",
     "- No Rust in the CV",
+    "",
+    "## C) LEVEL & STRATEGY",
+    "- Detected seniority: senior, the same as yours",
     "",
     "## D) COMPENSATION",
     "PAY: INR 3000000-4000000 a year",

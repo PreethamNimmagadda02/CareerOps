@@ -68,11 +68,11 @@ export const SCORES_AT_ONCE = 40;
 /** How many job pages are read at once: a browser page needs far more of the machine than a call. */
 const PAGES_AT_ONCE = 12;
 
-/** A short answer takes about 6 seconds. One this late is lost, and asked for again. */
-const SCORE_WITHIN_MS = 30_000;
+/** A short answer takes about 9 seconds. One this late is lost, and asked for again. */
+const SCORE_WITHIN_MS = 60_000;
 
-/** A short answer is about 500 tokens long. */
-const SCORE_MAX_TOKENS = 1500;
+/** A short answer is about 1,200 tokens long, the longest of 200 about 1,900. */
+const SCORE_MAX_TOKENS = 3000;
 
 /** Statuses the user has closed a job out with: such a row can never become a new match. */
 const CLOSED_OUT: ReadonlySet<AppStatus> = new Set<AppStatus>(["Discarded", "Rejected", "SKIP"]);

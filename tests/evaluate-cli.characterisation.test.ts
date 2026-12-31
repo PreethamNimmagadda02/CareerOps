@@ -203,8 +203,8 @@ it("scores pending rows up to --limit and skips complete ones", async () => {
     apiKey: "test-key",
     baseURL: "https://integrate.api.nvidia.com/v1",
     model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    maxTokens: 1500,
-    onceWithinMs: 30_000,
+    maxTokens: 3000,
+    onceWithinMs: 60_000,
   });
   expect(m.launch).toHaveBeenCalledTimes(1); // only `wall` misses the cache
   expect(m.browserClose).toHaveBeenCalledTimes(1);

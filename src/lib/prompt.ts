@@ -77,8 +77,12 @@ function payLine(candidateCurrency: string | null | undefined): string {
 PAY: ${currency ?? "<ISO code>"} <lowest>-<highest> a year`;
 }
 
-/** Sections A to F of a report. */
-const REPORT_SECTIONS = `## A) ROLE SUMMARY
+/**
+ * Sections A to C. The ratings are only as good as what is written before them, so the prompt for
+ * the score asks for these in the same words as the one for the report: every shorter form that was
+ * tried rated the skills lower (docs/superpowers/specs/2026-12-30-score-first-design.md).
+ */
+const MATCH_SECTIONS = `## A) ROLE SUMMARY
 | Field | Value |
 |---|---|
 | Kind of work | the job's own field in two to four words, such as "Brand design", "Backend engineering" or "Financial control" |
@@ -97,9 +101,10 @@ Map each key JD requirement to a specific line/project from the CV:
 ## C) LEVEL & STRATEGY
 - Detected seniority vs candidate's natural level for this kind of work
 - How to frame the application (specific phrases, proof points to lead with)
-- If likely downleveled: acceptable and why?
+- If likely downleveled: acceptable and why?`;
 
-## D) COMPENSATION
+/** Sections D to F, which only a report has in full. */
+const ADVICE_SECTIONS = `## D) COMPENSATION
 - Estimated pay range for this role in the job's country, in that country's currency, with its ISO 4217 code (for example "<ISO code> <low>–<high> a year"). For a remote role, use the candidate's country unless the posting states pay for another country.
 - If the candidate's currency (see CANDIDATE COUNTRY AND CURRENCY) is different, add the range in the candidate's currency in brackets, marked "about".
 - Name the pay sources you used: ones people in the job's country rely on (national salary surveys, local job boards' salary data, Glassdoor or Levels.fyi where they cover that country). If you have no data, say so instead of guessing.
@@ -169,22 +174,13 @@ How to choose each rating:
 Don't write an overall score, a verdict or whether to apply: that is worked out from these ratings.`;
 
 /**
- * The prompt for a job's score: only what the score, the verdict and the row are read from, in the
- * headings and line forms of a stored report, so the same code reads both. The answer rates the
- * job; the score and the verdict are worked out from it in `scoring.ts`.
+ * The prompt for a job's score: a report's sections A to C, then only what the score, the verdict
+ * and the row are read from, in the headings and line forms of a stored report, so the same code
+ * reads both. The answer rates the job; the score and the verdict are worked out from it in
+ * `scoring.ts`.
  */
 export function buildScorePrompt(job: JobPrompt): string {
-  return `${opening(job)}## A) ROLE SUMMARY
-| Field | Value |
-|---|---|
-| Kind of work | the job's own field in two to four words, such as "Brand design", "Backend engineering" or "Financial control" |
-| Remote | remote, hybrid or on-site, in under ten words |
-| TL;DR | one sentence |
-
-## B) CV MATCH
-The posting's required skills, at most eight, on one line each and nothing else on the line:
-<skill>: Strong | Partial | Gap
-**Gaps**: at most three hard blockers, each in under ten words.
+  return `${opening(job)}${MATCH_SECTIONS}
 
 ## D) COMPENSATION
 Only ${payLine(job.candidateCurrency)}
@@ -227,7 +223,9 @@ function foundWhenScored({ inputs, result, facts }: GivenScore): string {
  * has. The eligibility and score sections are added from what is stored (`report-run.ts`).
  */
 export function buildReportPrompt(job: JobPrompt, given: GivenScore): string {
-  return `${opening(job, foundWhenScored(given))}${REPORT_SECTIONS}`;
+  return `${opening(job, foundWhenScored(given))}${MATCH_SECTIONS}
+
+${ADVICE_SECTIONS}`;
 }
 
 /**

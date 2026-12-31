@@ -749,7 +749,7 @@ describe("a score without a report", () => {
     m.getApplications.mockResolvedValue([row("pasted", { jdText })]);
     await evaluatePending("u1", { limit: 5 });
     const [call] = m.callLLM.mock.calls[0]!;
-    expect(call).toMatchObject({ onceWithinMs: 30_000, maxTokens: 1500 });
+    expect(call).toMatchObject({ onceWithinMs: 60_000, maxTokens: 3000 });
     expect(call.prompt).not.toContain("INTERVIEW PREP");
     const [id, userId, saved] = m.saveScore.mock.calls[0]!;
     expect([id, userId]).toEqual(["pasted", "u1"]);

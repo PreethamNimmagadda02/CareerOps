@@ -1,6 +1,6 @@
 # Score first, reports after
 
-Date: 2026-12-30. Status: built, not released. The score check isn't passed yet (see "Results so far").
+Date: 2026-12-30. Status: built, not released. The score check is passed (see "Results").
 
 ## Why
 
@@ -107,16 +107,16 @@ The switch for automatic matching says it scores "up to 50 each time" new jobs a
 
 ### The short answer
 
-- A new prompt builder beside `buildPrompt` (`src/lib/prompt.ts`) asks for only: kind of work, remote,
-  one-sentence summary, up to eight required skills with their strength, up to three gaps, the `PAY:`
-  line, ELIGIBILITY and SCORE BREAKDOWN with the `WHY:` line.
+- A new prompt builder beside `buildPrompt` (`src/lib/prompt.ts`) asks for sections A to C in
+  the report's own words, then only the `PAY:` line, ELIGIBILITY and SCORE BREAKDOWN with the `WHY:`
+  line. Shorter forms were tried first and rated the skills lower (see "Results").
 - It keeps the headings and line forms of today's report, so `parseEvaluation`, `parseEligibility` and
   `readScoreInputs` read it unchanged. In the test calls every answer that arrived could be scored.
   The rules for each rating are written once and used by the prompt that needs them.
 - The score, verdict and eligibility are worked out exactly as today, and saved in the same columns.
   `reportName` stays empty.
 - Up to 40 answers at once instead of 12.
-- An answer gets 30 seconds, then is asked for again, three tries in all. In one test run 2 of 40
+- An answer gets 60 seconds, then is asked for again, three tries in all. In one test run 2 of 40
   calls never finished, and with today's 120-second limit one such call would hold up the end of a
   run.
 - If the AI service refuses calls for being too many, the run waits as long as it is told to, or a
@@ -241,7 +241,7 @@ different fields, with two full reports per job as the yardstick. It may ship wh
 
 If tuning doesn't get there, the owner decides what to do next with the numbers in hand.
 
-### Results so far (31 December 2026)
+### Results (31 December 2026)
 
 Four made-up people (backend engineer, marketing manager, financial controller, designer), up to 50 real
 jobs each, two full reports per job. "Gap" is how much less often the answer agrees with a report's
@@ -254,34 +254,40 @@ verdict than two reports agree with each other, in points. It may be 5 at most.
 | 2     | the same as a table                                | 15   | 7   | −0.02                  |
 | 3     | the table and one line about the level             | 124  | 10  | −0.16                  |
 | 4     | the table with a few words of evidence from the CV | 94   | 17  | −0.13                  |
-| 5     | sections A to C of the report, word for word       | 24   | 6   | −0.01                  |
+| 5     | sections A to C of the report, word for word       | 200  | 2   | −0.02                  |
+| 5     | the same, on 200 other jobs to confirm             | 199  | 2   | +0.01                  |
 
-- None passes. The skills rating causes nearly all of it. Taken from a report instead, the gap is gone.
-  Averaging two or three short answers doesn't close it.
-- Round 5 is the last of the five. Its answers are half as long as a report. On its 24 jobs its score
-  is as close to a report's as two reports are to each other (0.19 against 0.21 points; round 0 on the
-  same jobs: 0.28). For the verdicts 24 jobs are too few to tell.
-- It couldn't be finished: from about 02:07 the AI service answered every call for this model with 404,
-  "function not found", while other models answered. The confirming run on 200 other jobs is open too.
+- Rounds 0 to 4 don't pass. The skills rating causes nearly all of it. Taken from a report instead, the
+  gap is gone. Averaging two or three short answers doesn't close it.
+- Round 5 passes all three limits, on its own jobs and on the others, and is what the app uses. No job
+  that both reports call worth applying to comes out as "Skip". Its answers are half as long as a report.
+- By field the gap on the confirming jobs is widest in finance (7 points on 50 jobs, 5 in the first
+  half). That is few jobs, but watch it if finance users say a verdict looks wrong.
+- One of the 200 confirming jobs has no comparison: one call failed with a server error.
+- From about 02:07 to 04:50 the AI service answered every call for this model with 404, "function not
+  found", while other models answered. Why isn't known.
 - Not covered: people whose work isn't done at a desk.
 
 ## Measured speed (31 December 2026)
 
 In a browser, with the production build, the built worker and real postings. The AI was a stand-in that
-replays real answers after 4 to 10 seconds, with the short form of round 0.
+replays real answers after about as long as the real one took: 4 to 10 seconds for the short form of
+round 0, 6 to 13 for that of round 5, which the app uses.
 
 | What                                                 | Time            |
 | ---------------------------------------------------- | --------------- |
-| First scores on screen after the click               | 6 to 8 s        |
-| 60 jobs                                              | 17 s            |
-| 300 jobs                                             | 59 s            |
-| 300 jobs with 6 s of failures of the AI service      | 78 s, none lost |
-| A new user, from "Start the scan" to the first score | 15 s            |
+| First scores on screen after the click               | 10 s            |
+| 300 jobs                                             | 81 s            |
+| With round 0: first scores, 60 jobs, 300 jobs        | 6–8, 17, 59 s   |
+| Round 0, 300 jobs, 6 s of failures of the AI service | 78 s, none lost |
+| Round 0, from "Start the scan" to the first score    | 15 s            |
 
 The real AI service answered 200 short questions in 51 s and wrote 200 full reports in 172 s between
 00:05 and 00:26. From 00:41 it refused most calls and let 3 to 5 a minute through. A run at such a time
-is slow, or gives up after 2 minutes without an answer and leaves the rest for the next run. With the
-answers of round 5, expect the first scores after about 15 s.
+is slow, or gives up after 2 minutes without an answer and leaves the rest for the next run. In the
+morning, at 20 calls a minute, it answered 775 of 776: a round 5 answer took 8.6 s, and 9 in 10 were
+back within 12 s. How it copes with 40 of these at once isn't measured: time the first run after the
+release.
 
 ## Testing
 
