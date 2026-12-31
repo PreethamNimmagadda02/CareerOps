@@ -21,11 +21,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Confetti } from "@/components/ui/confetti";
 import { useCountUp } from "@/components/ui/count-up";
+import { askJson } from "@/lib/ask-json";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { usePipeline } from "@/components/pipeline-provider";
 import { Spinner } from "@/components/ui/spinner";
-import { RunProgress } from "@/components/launch-pad";
+import { RunProgress } from "@/components/run-progress";
 import { SalaryFields } from "@/components/salary-fields";
 import { SavingFieldset } from "@/components/saving-fieldset";
 import { WhereYouWorkFields } from "@/components/where-you-work-fields";
@@ -301,7 +302,7 @@ export function OnboardingFlow({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { run, running, lastOutcome, log, percent, progressLabel } = usePipeline();
+  const { run, stop, running, lastOutcome, log, percent, progressLabel } = usePipeline();
 
   const [onboarding, setOnboarding] = React.useState<OnboardingState>(initial);
   // An in-flight scan/evaluate means we're still on the score step — never the
@@ -369,16 +370,15 @@ export function OnboardingFlow({
     async (patch: { name?: string; profile?: Record<string, unknown>; cv?: Record<string, unknown> }) => {
       setSavingFields(true);
       try {
-        const res = await fetch("/api/profile", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(patch),
-        });
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          throw new Error(j.error || "Couldn't save your changes");
-        }
-        const data = await res.json();
+        const data = await askJson<Record<string, unknown>>(
+          "/api/profile",
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch),
+          },
+          "Couldn't save your changes. Try again in a moment.",
+        );
         setExtracted({ profile: data.profile ?? null, cv: data.cv ?? null });
         // The save is done, so the cards don't wait for this. It never throws.
         void refetchOnboarding();
@@ -466,23 +466,22 @@ export function OnboardingFlow({
     try {
       const form = new FormData();
       form.append("file", file);
-      const up = await fetch("/api/profile/resume", { method: "POST", body: form });
-      if (!up.ok) {
-        const j = await up.json().catch(() => ({}));
-        throw new Error(j.error || "Upload failed");
-      }
+      await askJson(
+        "/api/profile/resume",
+        { method: "POST", body: form },
+        "The upload didn't go through. Try again.",
+      );
       setResumeState("extracting");
       // Another file replaces what the one before it filled in.
-      const ex = await fetch("/api/profile/resume/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "restart" }),
-      });
-      if (!ex.ok) {
-        const j = await ex.json().catch(() => ({}));
-        throw new Error(j.error || "Couldn't extract your résumé");
-      }
-      const { profile, cv } = await ex.json();
+      const { profile, cv } = await askJson<Record<string, unknown>>(
+        "/api/profile/resume/extract",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "restart" }),
+        },
+        "We couldn't read your résumé just now. Try again in a minute.",
+      );
       setExtracted({ profile: profile ?? null, cv: cv ?? null });
       setResumeState("done");
       await refetchOnboarding();
@@ -878,6 +877,7 @@ export function OnboardingFlow({
                     <RunProgress
                       percent={percent}
                       progressLabel={progressLabel}
+                      onStop={stop}
                       className="mt-0 max-w-sm"
                     />
                   )}

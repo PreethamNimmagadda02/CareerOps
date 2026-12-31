@@ -10,6 +10,7 @@ vi.mock("../src/lib/db.js", () => ({
 }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: vi.fn() }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: vi.fn() }));
+vi.mock("@/lib/server-error", () => import("../web/lib/server-error.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
 vi.mock("@/lib/onboarding", () => import("../web/lib/onboarding.ts"));
 vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts"));

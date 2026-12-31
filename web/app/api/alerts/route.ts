@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { ALERT_STRIP_LIMIT, newMatchesForUser } from "../../../../src/lib/alerts";
+import { serverError } from "@/lib/server-error";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -15,6 +16,6 @@ export async function GET() {
     const { count, items } = await newMatchesForUser(userId, ALERT_STRIP_LIMIT);
     return NextResponse.json({ count, items });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[alerts] GET", err);
   }
 }

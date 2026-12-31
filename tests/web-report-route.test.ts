@@ -1,5 +1,3 @@
-import { gunzipSync } from "node:zlib";
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // One job's report: read it, say how far it is, or have it written. The tables are arrays the
@@ -84,7 +82,6 @@ vi.mock("@aws-sdk/client-s3", () => {
 });
 // The route imports these through the web app's "@/" alias, which vitest doesn't resolve.
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
-vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
 vi.mock("@/lib/report-view", () => import("../web/lib/report-view.ts"));
 
 import { requireUserId } from "@/lib/session";
@@ -250,18 +247,6 @@ describe.each([
 });
 
 describe("GET /api/applications/:id/report", () => {
-  it("sends a long report compressed", async () => {
-    job({ reportName: FILE });
-    store.files.set(`Reports/${USER_ID}/${FILE}`, MARKDOWN + "Long. ".repeat(500));
-    const res = await GET(
-      new Request("http://app.test/", { headers: { "accept-encoding": "gzip" } }),
-      { params: Promise.resolve({ id: APP_ID }) },
-    );
-    expect(res.headers.get("content-encoding")).toBe("gzip");
-    const body = JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString());
-    expect(body.state).toBe("ready");
-  });
-
   it("says it isn't written when nobody asked for it", async () => {
     job();
     // A résumé made for the same job, and another job's report, are neither here nor there.

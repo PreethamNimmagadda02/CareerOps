@@ -9,6 +9,8 @@ import { cleanProfilePatch } from "../../../../src/lib/profile-validation";
 import { readAccountData } from "@/lib/account-data";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
 import { changesJobMatching, removeMisfitsAfterSave } from "@/lib/misfit-removal";
+import { readBody, unreadableBody } from "@/lib/request-body";
+import { serverError } from "@/lib/server-error";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -24,7 +26,7 @@ export async function GET() {
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
     return NextResponse.json({ user, profile, cv });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[profile] GET", err);
   }
 }
 
@@ -33,12 +35,13 @@ export async function PATCH(request: Request) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const body = (await request.json()) as {
+    const body: null | {
       name?: string;
       profile?: Record<string, unknown>;
       cv?: Record<string, unknown>;
       alertsEnabled?: unknown;
-    };
+    } = await readBody(request);
+    if (!body) return unreadableBody();
 
     if (typeof body.name === "string") {
       const trimmed = body.name.trim();
@@ -94,6 +97,6 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ user, profile, cv, removedJobs });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[profile] PATCH", err);
   }
 }

@@ -13,8 +13,9 @@ import {
   updateApplicationStatus,
 } from "@/lib/tracker";
 import { loadEligibilityContext } from "@/lib/eligibility-view";
-import { compressedJson } from "@/lib/json-response";
 import { JD_PASTE_MAX_CHARS, JD_PASTE_MIN_CHARS, NOTES_MAX_CHARS } from "@/lib/limits";
+import { readBody, unreadableBody } from "@/lib/request-body";
+import { serverError } from "@/lib/server-error";
 import { requireUserId } from "@/lib/session";
 import { STATUS_OPTIONS } from "@/lib/status";
 import { wakeWorker } from "@/lib/wake-worker";
@@ -57,13 +58,18 @@ export async function GET(request: Request) {
     const limit = limitParam ? Number(limitParam) : undefined;
     const sinceParam = searchParams.get("scoredSince");
     const scoredSince = sinceParam === null ? undefined : new Date(sinceParam);
-    if (scoredSince && Number.isNaN(scoredSince.getTime())) {
+    // Postgres can't take every year that JavaScript can. NaN isn't in the range either.
+    const year = scoredSince?.getUTCFullYear();
+    if (year !== undefined && !(year >= 1970 && year <= 9999)) {
       return NextResponse.json(
         { error: "scoredSince must be a date and time." },
         { status: 400 },
       );
     }
 
+    if (cursor && !isUuid(cursor)) {
+      return NextResponse.json({ error: "cursor must be a nextCursor." }, { status: 400 });
+    }
     const read = loadEligibilityContext(userId).then((eligibility) =>
       readApplications(userId, {
         limit: Number.isFinite(limit) ? limit : undefined,
@@ -73,7 +79,7 @@ export async function GET(request: Request) {
       }),
     );
     // The list asks for new scores by itself: that is no visit.
-    if (scoredSince) return await compressedJson(request, await read);
+    if (scoredSince) return NextResponse.json(await read);
     if (!cursor) after(() => wakeWorker(userId));
 
     // Recording that the user is here runs beside the read, so it adds no wait,
@@ -88,9 +94,9 @@ export async function GET(request: Request) {
         return false;
       }),
     ]);
-    return await compressedJson(request, page);
+    return NextResponse.json(page);
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[applications] GET", err);
   }
 }
 
@@ -99,7 +105,7 @@ export async function PATCH(request: Request) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const body = (await request.json()) as {
+    const body: null | {
       num?: string;
       reportNumber?: string;
       newStatus?: string;
@@ -108,7 +114,8 @@ export async function PATCH(request: Request) {
       followUp?: unknown;
       referralCopied?: unknown;
       undoChange?: unknown;
-    };
+    } = await readBody(request);
+    if (!body) return unreadableBody();
     // A `num` that isn't a string counts as no `num` at all.
     const num = typeof body.num === "string" ? body.num : undefined;
     // Taking a status change back comes alone.
@@ -197,7 +204,12 @@ export async function PATCH(request: Request) {
     }
     if (followUp !== null) {
       const stamped = await recordFollowUp({ userId, num: num!, action: followUp });
-      if (!stamped) return notFound();
+      if (!stamped) {
+        return NextResponse.json(
+          { error: "This job's status has changed. Refresh to see the latest." },
+          { status: 404 },
+        );
+      }
       response.lastFollowUpAt = stamped.toISOString();
     }
     if (referralCopied && !(await recordReferralDraft({ userId, num: num! }))) {
@@ -206,7 +218,7 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json(response);
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[applications] PATCH", err);
   }
 }
 
@@ -216,13 +228,14 @@ export async function POST(request: Request) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const body = (await request.json().catch(() => ({}))) as {
+    const body: null | {
       url?: unknown;
       company?: unknown;
       role?: unknown;
       location?: unknown;
       jdText?: unknown;
-    };
+    } = await readBody(request);
+    if (!body) return unreadableBody();
     const url = bodyText(body.url);
     if (!url) {
       return NextResponse.json({ error: "Paste the job's link." }, { status: 400 });
@@ -244,6 +257,6 @@ export async function POST(request: Request) {
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ id: result.id }, { status: 201 });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[applications] POST", err);
   }
 }

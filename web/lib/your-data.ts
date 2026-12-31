@@ -38,10 +38,14 @@ export const REQUEST_REFUSED = "That didn't go through. Reload the page and try 
 /**
  * What to tell the person about a failed response. The routes answer 401, 403 and 415 in terse
  * words ("Unauthorized"), so those get plain messages (`signedOut` is the one for a 401, which
- * differs by action); other statuses carry the server's own copy in `{ error }`, with the plain
- * fallback when the body isn't JSON or names none.
+ * differs by action); other statuses carry the server's own copy in `{ error }`, with `failed`
+ * when the body isn't JSON or names none.
  */
-async function errorFrom(res: Response, signedOut: string): Promise<string> {
+export async function errorFrom(
+  res: Response,
+  signedOut: string,
+  failed = ACTION_FAILED,
+): Promise<string> {
   if (res.status === 401) return signedOut;
   if (res.status === 403 || res.status === 415) return REQUEST_REFUSED;
   try {
@@ -49,9 +53,9 @@ async function errorFrom(res: Response, signedOut: string): Promise<string> {
     const error = (body as { error?: unknown } | null)?.error;
     if (typeof error === "string" && error.trim()) return error;
   } catch {
-    // Not JSON (a proxy's HTML page, say): the plain message below.
+    // Not JSON (a proxy's HTML page, say): `failed` below.
   }
-  return ACTION_FAILED;
+  return failed;
 }
 
 /** Fetch the export and hand it to `save` under the server's file name. A failure is never saved. */

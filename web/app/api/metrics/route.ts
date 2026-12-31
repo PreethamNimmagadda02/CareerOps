@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { readDashboardMetrics } from "@/lib/metrics-db";
+import { serverError } from "@/lib/server-error";
 import { requireUserId } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -15,6 +16,6 @@ export async function GET() {
     const { metrics, tabCounts } = await readDashboardMetrics(userId);
     return NextResponse.json({ metrics, tabCounts });
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    return serverError("[metrics] GET", err);
   }
 }

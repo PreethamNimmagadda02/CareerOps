@@ -42,12 +42,14 @@ import { LaunchPad, PipelineActions } from "@/components/launch-pad";
 import { RecommendationBadge, ScoreBadge } from "@/components/status-badge";
 import { StatusSelect } from "@/components/status-menu";
 import { useToast } from "@/components/ui/toast";
+import { askJson } from "@/lib/ask-json";
 import { hasMoreMatches } from "@/lib/alerts-view";
 import { isEvaluated, readAllApplications, trackReads } from "@/lib/all-applications";
 import { searchFilter } from "@/lib/app-search";
 import { blockedLast, isBlocked, isBlockedUnapplied } from "@/lib/eligibility-sort";
 import { nextSteps, type NextStep } from "@/lib/next-steps";
 import { normalizeStatus, statusLabel, statusPriority } from "@/lib/status";
+import { inTab, TABS, type TabKey } from "@/lib/tabs";
 import { retryAfterMs, rowPdfLabel, tailorButtonLabel } from "@/lib/tailored-resume";
 import { byScoreThenTrust, filterLikelyStale, hiddenStaleNote } from "@/lib/trust-view";
 import type {
@@ -165,13 +167,26 @@ const NO_DETAILS: ApplicationDetails = {
   gaps: [],
 };
 
+/** Saves one change of a job. */
+const saveChange = (change: Record<string, unknown>) =>
+  askJson<{ lastFollowUpAt?: string }>(
+    "/api/applications",
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(change),
+    },
+    "Try again in a moment.",
+  );
+
 /** One page of the user's jobs, or of those scored since a time. */
 async function readApplicationsPage(cursor: string | null, scoredSince?: string) {
   const query = new URLSearchParams({ ...(cursor && { cursor }), ...(scoredSince && { scoredSince }) });
-  const res = await fetch(`/api/applications?${query}`, { cache: "no-store" });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Failed to load");
-  return data as { applications: Application[]; nextCursor: string | null; asOf: string };
+  return askJson<{ applications: Application[]; nextCursor: string | null; asOf: string }>(
+    `/api/applications?${query}`,
+    { cache: "no-store" },
+    "Couldn't load your jobs. Try again in a moment.",
+  );
 }
 
 /** Every job, or every one scored since a time, and the time to ask from after this. */
@@ -196,34 +211,6 @@ interface HeldOrder {
 /** How stale the loaded data must be before a window refocus refetches it. */
 const REFRESH_STALE_MS = 30_000;
 
-const TABS = [
-  { key: "all", label: "All" },
-  { key: "apply", label: "Apply now" },
-  { key: "evaluated", label: "Evaluated" },
-  { key: "applied", label: "Applied" },
-  { key: "interview", label: "Interview" },
-  { key: "skip", label: "Skip" },
-] as const;
-
-type TabKey = (typeof TABS)[number]["key"];
-
-/** Whether an application belongs under a given filter tab. */
-function inTab(app: Application, key: TabKey): boolean {
-  const norm = normalizeStatus(app.status);
-  if (key === "all") return true;
-  if (key === "apply") {
-    // The evaluation's verdict when we have one; a strong score otherwise
-    // (covers rows evaluated before verdicts were persisted).
-    if (norm === "skip") return false;
-    if (app.recommendation) return app.recommendation === "APPLY_NOW";
-    return (app.score ?? 0) >= 4;
-  }
-  if (key === "evaluated") {
-    return norm === "evaluated" && (app.score !== null || app.recommendation !== null);
-  }
-  return norm === key;
-}
-
 export function Dashboard({
   name,
   seenScore,
@@ -238,7 +225,7 @@ export function Dashboard({
   const firstName = name?.trim().split(/\s+/)[0] || null;
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
-  const { run, running, lastOutcome, percent, progressLabel } = usePipelineStatus();
+  const { run, stop, running, lastOutcome, percent, progressLabel } = usePipelineStatus();
   const { count, counted, refresh: refreshAlerts } = useAlerts();
   const alertCount = counted ? count : null;
   const { refresh: refreshProgress } = useProgress();
@@ -632,18 +619,7 @@ export function Dashboard({
   const followUp = React.useCallback(
     async (app: Application, action: "done" | "dismiss") => {
       try {
-        const res = await fetch("/api/applications", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ num: app.num, followUp: action }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 404) {
-          throw new Error("This job's status has changed. Refresh to see the latest.");
-        }
-        if (!res.ok) throw new Error(data.error || "Failed to save");
-        const lastFollowUpAt = data.lastFollowUpAt as string | undefined;
-        if (!lastFollowUpAt) throw new Error("Failed to save");
+        const { lastFollowUpAt } = await saveChange({ num: app.num, followUp: action });
         changeRow(app.num, { lastFollowUpAt });
         if (action === "done") void refreshProgress();
       } catch (err) {
@@ -657,15 +633,7 @@ export function Dashboard({
   // a failure here is only logged, never shown.
   const referralCopied = React.useCallback(async (num: string) => {
     try {
-      const res = await fetch("/api/applications", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ num, referralCopied: true }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to record the copy");
-      }
+      await saveChange({ num, referralCopied: true });
       void refreshProgress();
     } catch (err) {
       console.error("Couldn't record the referral request", err);
@@ -675,13 +643,7 @@ export function Dashboard({
   const saveNotes = React.useCallback(
     async (num: string, notes: string) => {
       try {
-        const res = await fetch("/api/applications", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ num, notes }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Failed to save");
+        await saveChange({ num, notes });
         changeRow(num, { notes });
       } catch (err) {
         toast.error("Couldn't save notes", (err as Error).message);
@@ -709,13 +671,7 @@ export function Dashboard({
   const saveJobDescription = React.useCallback(
     async (num: string, jdText: string) => {
       try {
-        const res = await fetch("/api/applications", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ num, jdText }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Failed to save");
+        await saveChange({ num, jdText });
         changeRow(num, { jdError: null });
         if (running) {
           toast.success("Description saved", "It'll be scored on your next fit check.");
@@ -884,7 +840,8 @@ export function Dashboard({
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)}>
+          {/* On a phone it has a row of its own, where its text starts at the page's edge. */}
+          <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)} className="max-sm:-ml-4">
             <Plus className="h-4 w-4" /> Add a job
           </Button>
           {setupDone && (
@@ -894,6 +851,7 @@ export function Dashboard({
               percent={percent}
               progressLabel={progressLabel}
               onRun={run}
+              onStop={stop}
             />
           )}
         </div>
@@ -916,6 +874,7 @@ export function Dashboard({
         percent={percent}
         progressLabel={progressLabel}
         onRun={run}
+        onStop={stop}
       />
 
       {error && (

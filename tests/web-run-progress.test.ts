@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { finishedMessage, LONG_WAIT_MS, runProgress } from "../web/lib/run-progress.js";
+import {
+  failedMessage,
+  finishedMessage,
+  LONG_WAIT_MS,
+  runProgress,
+} from "../web/lib/run-progress.js";
 import { parseScanTelemetry } from "../web/lib/scan-telemetry.js";
 
 const STARTED = null;
@@ -114,5 +119,15 @@ describe("what the pop-up says when a run ends", () => {
     expect(ended("evaluate:all", "📊 1 evaluated  0 skipped  0 unreadable  1 errors").title).toBe(
       "1 role isn't scored yet",
     );
+  });
+});
+
+describe("failedMessage", () => {
+  it("says what happened and what to do, not the process's exit code", () => {
+    expect(failedMessage("scan:fallback")).toEqual({
+      title: "The scan stopped early",
+      text: "Something went wrong on our side. Try again.",
+    });
+    expect(failedMessage("evaluate:all").title).toBe("Scoring stopped early");
   });
 });

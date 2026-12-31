@@ -89,6 +89,8 @@ COPY templates ./templates
 # Copy Web App — .next/cache is build-only tooling cache, never needed at
 # runtime, so it's dropped in the build stage before either copy below.
 COPY --from=build /app/web/.next ./web/.next
+# `next start` reads its settings again; without them it runs with Next's own.
+COPY web/next.config.mjs ./web/
 
 # Production-only web dependencies (build stage's node_modules also carries
 # devDependencies like typescript/eslint/tailwindcss, which the runtime never

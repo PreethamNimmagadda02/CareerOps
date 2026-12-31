@@ -10,10 +10,11 @@ vi.mock("../src/lib/alerts.js", () => ({
 }));
 // The routes import these through the web app's "@/" alias, which vitest doesn't
 // resolve: the plain modules are the real ones, the rest are stand-ins.
+vi.mock("@/lib/request-body", () => import("../web/lib/request-body.ts"));
+vi.mock("@/lib/server-error", () => import("../web/lib/server-error.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn() }));
 vi.mock("@/lib/tracker", () => ({ readApplications: vi.fn() }));
 vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
-vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
 vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
 vi.mock("@/lib/status", () => import("../web/lib/status.ts"));
 vi.mock("@/lib/wake-worker", () => ({ wakeWorker: vi.fn() }));
@@ -26,8 +27,10 @@ import { readApplications } from "@/lib/tracker";
 import { GET as readAlerts } from "../web/app/api/alerts/route.ts";
 import { POST as markSeen } from "../web/app/api/alerts/seen/route.ts";
 import { GET as listApplications } from "../web/app/api/applications/route.ts";
+import { ACTION_FAILED } from "../web/lib/your-data.ts";
 
 const USER = "user-1";
+const JOB = "0b9f7c1e-3d5a-4c7e-9f10-2a6b8c4d1e2f";
 const FOUND = new Date("2026-12-22T09:00:00Z");
 
 beforeEach(() => {
@@ -72,13 +75,14 @@ describe("GET /api/alerts", () => {
     });
   });
 
-  it("answers 500 with the reason when the lookup fails", async () => {
+  it("answers 500 in plain words when the lookup fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(newMatchesForUser).mockRejectedValue(new Error("db down"));
 
     const res = await readAlerts();
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "db down" });
+    expect(await res.json()).toEqual({ error: ACTION_FAILED });
   });
 });
 
@@ -103,13 +107,14 @@ describe("POST /api/alerts/seen", () => {
     expect(markAlertsSeen).toHaveBeenCalledWith(USER, expect.any(Date));
   });
 
-  it("answers 500 with the reason when it can't save", async () => {
+  it("answers 500 in plain words when it can't save", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(markAlertsSeen).mockRejectedValue(new Error("db down"));
 
     const res = await markSeen();
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "db down" });
+    expect(await res.json()).toEqual({ error: ACTION_FAILED });
   });
 });
 
@@ -132,7 +137,7 @@ describe("GET /api/applications", () => {
   });
 
   it("has the worker ready when the list is opened, not for its later pages or new scores", async () => {
-    for (const query of ["?cursor=c1", "?scoredSince=2026-12-31T00%3A10%3A00.000Z"]) {
+    for (const query of [`?cursor=${JOB}`, "?scoredSince=2026-12-31T00%3A10%3A00.000Z"]) {
       expect((await load(query)).status).toBe(200);
     }
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -143,14 +148,14 @@ describe("GET /api/applications", () => {
   });
 
   it("still returns the page, and says the user was active", async () => {
-    const res = await load("?limit=25&cursor=c1");
+    const res = await load(`?limit=25&cursor=${JOB}`);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(PAGE);
     expect(touchLastActive).toHaveBeenCalledWith(USER, expect.any(Date));
     expect(readApplications).toHaveBeenCalledWith(USER, {
       limit: 25,
-      cursor: "c1",
+      cursor: JOB,
       eligibility: ELIGIBILITY,
     });
   });
@@ -220,12 +225,13 @@ describe("GET /api/applications", () => {
   });
 
   it("still fails the request when the read itself fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(readApplications).mockRejectedValue(new Error("read failed"));
 
     const res = await load();
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "read failed" });
+    expect(await res.json()).toEqual({ error: ACTION_FAILED });
   });
 
   it("refuses a visitor who isn't signed in, without recording any activity", async () => {

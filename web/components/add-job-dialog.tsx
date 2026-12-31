@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Spinner } from "@/components/ui/spinner";
+import { askJson } from "@/lib/ask-json";
 import { JD_PASTE_MAX_CHARS } from "@/lib/limits";
 
 const inputCls = "field h-10";
@@ -51,13 +52,15 @@ export function AddJobDialog({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, company, role, location, jdText }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Couldn't add this job");
+      await askJson(
+        "/api/applications",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, company, role, location, jdText }),
+        },
+        "Couldn't add this job. Try again in a moment.",
+      );
       onAdded();
       onClose();
       empty();
