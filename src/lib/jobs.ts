@@ -20,6 +20,7 @@ import {
   isUuid,
   type PipelineCommand,
   TARGETED_COMMANDS,
+  type TargetedCommand,
   type UserCommand,
 } from "./pipeline-commands.js";
 import { ensureWorkerRunning } from "./worker-scaling.js";
@@ -101,9 +102,10 @@ export async function countPendingJobs(): Promise<number> {
  * slot, never behind queued scan or score runs, whoever started them (a run
  * already holding a slot still finishes first). Background jobs come last, so a
  * click never waits behind other users' queued refreshes. Within each group the
- * oldest job goes first.
+ * oldest job goes first. With `background: false` they aren't claimed at all: a
+ * worker slot that never takes one is free when a user clicks.
  */
-export async function claimNextJob(): Promise<Job | null> {
+export async function claimNextJob({ background = true } = {}): Promise<Job | null> {
   const rows = await db.$queryRaw<Job[]>`
     UPDATE "Job"
     SET status = 'Running',
@@ -114,6 +116,7 @@ export async function claimNextJob(): Promise<Job | null> {
     WHERE id = (
       SELECT id FROM "Job"
       WHERE status = 'Queued'
+        AND (${background}::boolean OR command <> ALL(${[...BACKGROUND_COMMANDS]}::text[]))
       ORDER BY (command = ANY(${[...TARGETED_COMMANDS]}::text[])) DESC,
                (command = ANY(${[...BACKGROUND_COMMANDS]}::text[])) ASC,
                "createdAt" ASC
@@ -215,12 +218,30 @@ export async function latestActiveJobForUser(userId: string): Promise<Job | null
   });
 }
 
-/** The newest per-job command (`tailor` or `render-cv`) for one of the user's applications. */
-export async function latestJobForTarget(userId: string, target: string): Promise<Job | null> {
+/** The newest of these per-job commands, by default a résumé's, for one of the user's applications. */
+export async function latestJobForTarget(
+  userId: string,
+  target: string,
+  commands: readonly TargetedCommand[] = ["tailor", "render-cv"],
+): Promise<Job | null> {
   return db.job.findFirst({
-    where: { userId, target, command: { in: [...TARGETED_COMMANDS] } },
+    where: { userId, target, command: { in: [...commands] } },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/** How many of the user's jobs with this command are waiting or going on. */
+export async function countActiveJobs(userId: string, command: PipelineCommand): Promise<number> {
+  return db.job.count({ where: { userId, command, status: { in: ["Queued", "Running"] } } });
+}
+
+/** Queue the reports of the user's best jobs, unless that is waiting or going on already. */
+export async function queueReports(userId: string): Promise<void> {
+  const active = await db.job.findFirst({
+    where: { userId, command: "reports", status: { in: ["Queued", "Running"] } },
+    select: { id: true },
+  });
+  if (!active) await enqueueJob(userId, "reports");
 }
 
 /**

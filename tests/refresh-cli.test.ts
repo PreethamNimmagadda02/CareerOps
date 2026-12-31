@@ -4,7 +4,7 @@ import { runCli } from "./helpers/run-cli.js";
 
 // `refresh` is the worker's background job for one user. Its logic lives in
 // refreshUser (tests/background-refresh.test.ts): these tests cover only what
-// the CLI adds, which is reading its flag and the owner and calling refreshUser.
+// the CLI adds, which is finding the owner and calling refreshUser.
 //
 // Nothing here reaches Postgres or an AI provider.
 
@@ -27,7 +27,7 @@ beforeEach(() => {
     throw new Error("network disabled in tests");
   });
   m.resolveOwnerUserId.mockResolvedValue("u1");
-  m.refreshUser.mockResolvedValue({ status: "done", added: 0, scoreLimit: 20, evaluated: 0 });
+  m.refreshUser.mockResolvedValue({ status: "done", added: 0, evaluated: 0, reports: 0 });
 });
 
 afterEach(() => {
@@ -35,16 +35,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("refreshes the job's owner with --concurrency", async () => {
-  const run = await runCli(load, ["--concurrency", "12"], m.closeDb);
+it("refreshes the job's owner", async () => {
+  const run = await runCli(load, [], m.closeDb);
 
   expect(run.exitCode).toBe(0);
-  expect(m.refreshUser).toHaveBeenCalledWith("u1", expect.any(Date), { concurrency: 12 });
-});
-
-it("scores eight at a time unless told otherwise", async () => {
-  await runCli(load, [], m.closeDb);
-  expect(m.refreshUser).toHaveBeenCalledWith("u1", expect.any(Date), { concurrency: 8 });
+  expect(m.refreshUser).toHaveBeenCalledWith("u1");
 });
 
 it("resolves the owner before it refreshes", async () => {
@@ -55,16 +50,8 @@ it("resolves the owner before it refreshes", async () => {
   expect(first(m.resolveOwnerUserId)).toBeLessThan(first(m.refreshUser));
 });
 
-it("passes the time it started, not a fixed one", async () => {
-  const before = Date.now();
-  await runCli(load, [], m.closeDb);
-  const now = (m.refreshUser.mock.calls[0]?.[1] as Date).getTime();
-  expect(now).toBeGreaterThanOrEqual(before);
-  expect(now).toBeLessThanOrEqual(Date.now());
-});
-
 it("exits 0 when the user has switched automatic matching off", async () => {
-  m.refreshUser.mockResolvedValue({ status: "alerts_off", added: 0, scoreLimit: 0, evaluated: 0 });
+  m.refreshUser.mockResolvedValue({ status: "alerts_off", added: 0, evaluated: 0, reports: 0 });
   const run = await runCli(load, [], m.closeDb);
   expect(run.exitCode).toBe(0);
 });

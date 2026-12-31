@@ -511,7 +511,7 @@ export function LaunchPad({
                   {step.status === "locked" ? step.lockedReason : COPY[step.key].help}
                 </p>
                 {/* Not gated on onboarding.complete: `onboarding` is a snapshot
-                    fetched once on load/onDone, so during the very run that
+                    fetched on load and after a run, so during the very run that
                     would flip it true (e.g. the first evaluate that clears the
                     last N/A score) it's still stale-false for the run's whole
                     duration — which silently hid the bar for exactly the

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { slugify, today } from "../src/lib/text.js";
-import type { writeReport } from "../src/lib/tracker.js";
+import { MAX_JD_CHARS } from "../src/lib/jd.js";
 import { runCli } from "./helpers/run-cli.js";
 
 // Characterisation tests: they pin what `evaluate` writes, logs and exits with
@@ -17,6 +16,7 @@ const m = vi.hoisted(() => ({
   launch: vi.fn(),
   browserClose: vi.fn(),
   resolveOwnerUserId: vi.fn(),
+  queueReports: vi.fn(),
   getProfile: vi.fn(),
   getCV: vi.fn(),
   validateCandidateReadiness: vi.fn(),
@@ -27,9 +27,7 @@ const m = vi.hoisted(() => ({
   getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
   getApplications: vi.fn(),
-  updateTracker: vi.fn(),
-  writeReport: vi.fn(),
-  nextReportNumber: vi.fn(),
+  saveScore: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
   removeMisfits: vi.fn(),
@@ -38,6 +36,7 @@ const m = vi.hoisted(() => ({
 vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
 vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
 vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId }));
+vi.mock("../src/lib/jobs.js", () => ({ queueReports: m.queueReports }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
 vi.mock("../src/lib/profile-validation.js", () => ({
@@ -61,9 +60,7 @@ vi.mock("../src/lib/postings.js", () => ({
 }));
 vi.mock("../src/lib/tracker.js", () => ({
   getApplications: m.getApplications,
-  updateTracker: m.updateTracker,
-  writeReport: m.writeReport,
-  nextReportNumber: m.nextReportNumber,
+  saveScore: m.saveScore,
   markJdUnreadable: m.markJdUnreadable,
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
@@ -162,6 +159,7 @@ beforeEach(() => {
   vi.stubEnv("CAREER_OPS_MODEL", undefined);
   vi.stubEnv("MINIO_BUCKET", "test-bucket"); // printed in the summary: never the shell's
   m.resolveOwnerUserId.mockResolvedValue("u1");
+  m.queueReports.mockResolvedValue(undefined);
   // A visa status and a country, so each job gets a real eligibility status.
   m.getProfile.mockResolvedValue({
     location: { visa_status: "H-1B, needs sponsorship", country: "United States" },
@@ -183,15 +181,7 @@ beforeEach(() => {
   m.getPostingSources.mockResolvedValue(new Map()); // no row came from a board that gives the text
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
-  // Each job gets the next number, in the order the CLI asks: 7, then 8, and so on.
-  let reportSeq = 6;
-  m.nextReportNumber.mockImplementation(async (_userId: string) => ++reportSeq);
-  // The filename is built the way tracker.ts's reportFilename builds it.
-  m.writeReport.mockImplementation(
-    async ({ num, company }: Parameters<typeof writeReport>[0]) =>
-      `${String(num).padStart(3, "0")}-${slugify(company)}-${today()}.md`,
-  );
-  m.updateTracker.mockResolvedValue(true);
+  m.saveScore.mockResolvedValue(true);
   m.markJdUnreadable.mockResolvedValue(undefined);
   m.rejudgeAfterEvaluate.mockResolvedValue(undefined);
 });
@@ -205,8 +195,7 @@ afterEach(() => {
 it("scores pending rows up to --limit and skips complete ones", async () => {
   const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
   expect(run.exitCode).toBe(0);
-  expect(m.updateTracker.mock.calls).toMatchSnapshot();
-  expect(m.writeReport.mock.calls).toMatchSnapshot();
+  expect(m.saveScore.mock.calls).toMatchSnapshot();
   expect(m.markJdUnreadable).toHaveBeenCalledWith("wall", "u1", expect.any(String));
   expect(run.lines).toMatchSnapshot();
   expect(m.callLLM).toHaveBeenCalledWith({
@@ -214,6 +203,8 @@ it("scores pending rows up to --limit and skips complete ones", async () => {
     apiKey: "test-key",
     baseURL: "https://integrate.api.nvidia.com/v1",
     model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    maxTokens: 3000,
+    onceWithinMs: 60_000,
   });
   expect(m.launch).toHaveBeenCalledTimes(1); // only `wall` misses the cache
   expect(m.browserClose).toHaveBeenCalledTimes(1);
@@ -222,27 +213,27 @@ it("scores pending rows up to --limit and skips complete ones", async () => {
   expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1);
   expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
   expect(m.rejudgeAfterEvaluate.mock.invocationCallOrder[0]).toBeGreaterThan(
-    Math.max(...m.updateTracker.mock.invocationCallOrder),
+    Math.max(...m.saveScore.mock.invocationCallOrder),
   );
 });
 
 it("stops at --limit, and takes the one typed after the npm script's own", async () => {
   await runCli(load, ["--limit", "5", "--concurrency", "1", "--limit", "1"], m.closeDb);
   expect(m.callLLM).toHaveBeenCalledTimes(1);
-  expect(m.updateTracker.mock.calls[0][0]).toBe("cached");
+  expect(m.saveScore.mock.calls[0][0]).toBe("cached");
   expect(m.launch).not.toHaveBeenCalled(); // the one job left has a cached JD
 });
 
 it("re-scores complete rows with --recheck", async () => {
   await runCli(load, ["--limit", "5", "--recheck", "--concurrency", "1"], m.closeDb);
-  expect(m.updateTracker.mock.calls.map((c) => c[0])).toContain("done");
+  expect(m.saveScore.mock.calls.map((c) => c[0])).toContain("done");
 });
 
 it("makes no AI calls with --dry-run", async () => {
   const run = await runCli(load, ["--limit", "5", "--dry-run", "--concurrency", "1"], m.closeDb);
   expect(m.callLLM).not.toHaveBeenCalled();
   expect(m.markJdUnreadable).not.toHaveBeenCalled();
-  expect(m.updateTracker).not.toHaveBeenCalled();
+  expect(m.saveScore).not.toHaveBeenCalled();
   expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
   expect(run.lines).toMatchSnapshot();
 });
@@ -250,7 +241,7 @@ it("makes no AI calls with --dry-run", async () => {
 it("exits 1 when --job names no pending row", async () => {
   const run = await runCli(load, ["--job", "nope", "--concurrency", "1"], m.closeDb);
   expect(run.exitCode).toBe(1);
-  expect(run.lines).toContain("❌ Row #nope not found or already has a score/report.");
+  expect(run.lines).toContain("❌ Row #nope not found or already has a score.");
 });
 
 it("exits 0 with nothing to do and never opens a browser", async () => {
@@ -274,7 +265,9 @@ it("exits 1 when the profile is incomplete", async () => {
 
 it("fails the run when every AI call fails", async () => {
   // `wall` is unreadable, so only 2 attempts are made, and both fail.
-  m.callLLM.mockRejectedValue(new Error("410 The model has been retired"));
+  m.callLLM.mockRejectedValue(
+    Object.assign(new Error("410 The model has been retired"), { status: 410 }),
+  );
   const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
   expect(run.exitCode).toBe(1);
   expect(run.lines.at(-1)).toBe("❌ Fatal: No jobs could be checked — all 2 attempt(s) failed.");
@@ -287,13 +280,10 @@ it("stores no eligibility when the section can't be read, and scores the job wit
   const run = await runCli(load, ["--limit", "1", "--concurrency", "1"], m.closeDb);
   expect(run.exitCode).toBe(0);
   expect(run.lines).toContain("[#cached] 🛂 Eligibility: not stated");
-  // The stored report never shows a quote nobody checked.
-  expect(m.writeReport.mock.calls[0][0].evaluation).toContain(
-    "## ELIGIBILITY\nCouldn't check this section against the job posting, so it isn't shown.\n",
-  );
-  expect(m.writeReport.mock.calls[0][0].evaluation).not.toContain("| Sponsorship | No |");
-  expect(m.updateTracker.mock.calls[0][7]).toEqual({ facts: null, status: null });
-  expect(m.updateTracker.mock.calls[0][2]).toBe("4.2");
+  expect(m.saveScore.mock.calls[0][2]).toMatchObject({
+    score: "4.2",
+    eligibility: { facts: null, status: null },
+  });
   expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1); // the profile may have changed meanwhile
 });
 
@@ -307,7 +297,7 @@ describe("provider, model and API key", () => {
   const GET_KEY = "   Get your key at: https://opencode.ai/auth  then run /connect in opencode";
 
   function llmCall(baseURL: string, model: string, apiKey: string) {
-    return { prompt: expect.any(String), apiKey, baseURL, model };
+    return expect.objectContaining({ prompt: expect.any(String), apiKey, baseURL, model });
   }
 
   it("uses --provider and --model, with that provider's own key", async () => {
@@ -322,9 +312,6 @@ describe("provider, model and API key", () => {
     expect(run.lines).toContain(`   provider    : zen  (${ZEN_URL})`);
     expect(run.lines).toContain("   model       : some-model");
     expect(run.lines).toContain("[#cached] 🤖 Evaluating via zen / some-model...");
-    expect(m.writeReport).toHaveBeenCalledWith(
-      expect.objectContaining({ providerLabel: "zen / some-model" }),
-    );
   });
 
   it("takes the provider and model from CAREER_OPS_PROVIDER and CAREER_OPS_MODEL with no flags", async () => {
@@ -421,15 +408,10 @@ describe("branches the main fixture doesn't reach", () => {
     expect(run.lines).toContain(`[#wall] 📄 ✓ (${JD.length} chars)`);
     expect(m.setPostingJD).toHaveBeenCalledWith("https://jobs.test/wall", JD);
     expect(m.markJdUnreadable).not.toHaveBeenCalled();
-    expect(m.updateTracker).toHaveBeenCalledWith(
+    expect(m.saveScore).toHaveBeenCalledWith(
       "wall",
       "u1",
-      "2.0",
-      7,
-      "Umbrella",
-      "2026-12-22",
-      expect.any(Object),
-      expect.any(Object),
+      expect.objectContaining({ score: "2.0", text: JD }),
     );
   });
 
@@ -446,31 +428,21 @@ describe("branches the main fixture doesn't reach", () => {
   });
 
   it("counts a failed save as an error and carries on with the next job", async () => {
-    m.writeReport.mockRejectedValueOnce(new Error("MinIO unavailable")); // only `cached`'s save
+    m.saveScore.mockRejectedValueOnce(new Error("connection reset")); // only `cached`'s save
     const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
     expect(run.exitCode).toBe(0);
-    expect(run.lines).toContain("[#cached] ❌ Failed to save report/tracker: MinIO unavailable");
-    expect(run.lines).toContain("[#pasted] ✅ Tracker → #pasted score=2.0/5  report=[008]");
+    expect(run.lines).toContain("[#cached] ❌ Failed to save the score: connection reset");
+    expect(run.lines).toContain("[#pasted] ✅ Saved");
     expect(run.lines).toContain("📊 1 evaluated  0 skipped  1 unreadable  1 errors");
-    expect(m.updateTracker).not.toHaveBeenCalledWith(
-      "cached",
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-    );
     expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
   });
 
   it("doesn't re-judge when no row was updated", async () => {
-    m.updateTracker.mockResolvedValue(false); // e.g. each row was deleted mid-run
+    m.saveScore.mockResolvedValue(false); // e.g. each row was deleted mid-run
     const run = await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
     expect(run.exitCode).toBe(0);
-    expect(run.lines).not.toContain("[#cached] ✅ Tracker → #cached score=2.0/5  report=[007]");
-    expect(run.lines).toContain("📊 2 evaluated  0 skipped  1 unreadable  0 errors");
+    expect(run.lines).not.toContain("[#cached] ✅ Saved");
+    expect(run.lines).toContain("📊 0 evaluated  2 skipped  1 unreadable  0 errors");
     expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
   });
 
@@ -488,21 +460,54 @@ describe("branches the main fixture doesn't reach", () => {
     expect(m.callLLM).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: expect.not.stringContaining(NO_SPONSORSHIP) }),
     );
-    expect(m.updateTracker).toHaveBeenCalledWith(
+    expect(m.saveScore).toHaveBeenCalledWith(
       "long",
       "u1",
-      "4.2",
-      7,
-      "Globex",
-      "2026-12-22",
-      expect.any(Object),
-      {
-        facts: expect.objectContaining({
-          sponsorship: { value: "unknown", quote: null },
-          minYears: { value: 5, quote: null },
-        }),
-        status: expect.any(String),
-      },
+      expect.objectContaining({
+        score: "4.2",
+        text: pasted.slice(0, MAX_JD_CHARS),
+        eligibility: {
+          facts: expect.objectContaining({
+            sponsorship: { value: "unknown", quote: null },
+            minYears: { value: 5, quote: null },
+          }),
+          status: expect.any(String),
+        },
+      }),
     );
+  });
+});
+
+describe("the reports of the best jobs", () => {
+  it("are queued once the scores are in", async () => {
+    await runCli(load, ["--limit", "5", "--concurrency", "1"], m.closeDb);
+    expect(m.queueReports).toHaveBeenCalledTimes(1);
+    expect(m.queueReports).toHaveBeenCalledWith("u1");
+    expect(m.queueReports.mock.invocationCallOrder[0]).toBeGreaterThan(
+      Math.max(...m.saveScore.mock.invocationCallOrder),
+    );
+  });
+
+  it("are queued when nothing is left to score: an earlier run may have been stopped", async () => {
+    m.getApplications.mockResolvedValue([DONE]);
+    await runCli(load, ["--limit", "5"], m.closeDb);
+    expect(m.queueReports).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["--dry-run"], ["--job", "cached"]])("aren't queued with %s", async (...flags) => {
+    await runCli(load, ["--limit", "5", ...flags], m.closeDb);
+    expect(m.queueReports).not.toHaveBeenCalled();
+  });
+
+  it("aren't queued for a profile that isn't ready", async () => {
+    m.validateCandidateReadiness.mockReturnValue({ ok: false, missing: ["CV"] });
+    await runCli(load, ["--limit", "5"], m.closeDb);
+    expect(m.queueReports).not.toHaveBeenCalled();
+  });
+
+  it("don't fail the run when they can't be queued: the scores are saved", async () => {
+    m.queueReports.mockRejectedValue(new Error("connection reset"));
+    const run = await runCli(load, ["--limit", "5"], m.closeDb);
+    expect(run.exitCode).toBe(0);
   });
 });

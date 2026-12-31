@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `refreshUser` is what the worker runs for one user in the background: match
-// the shared corpus, then score what's left of the day's 20. Matching and
-// scoring are mocked here (their own tests cover them); these tests cover what
-// refreshUser decides: whether to run, how many to score, and what it says.
+// the shared corpus, score the best fits, then write the best ones' reports. All
+// three are mocked here (their own tests cover them); these tests cover what
+// refreshUser decides: whether to run, how much to do, and what it says.
 // `enqueueBackgroundRefresh` is the queueing side the shared scan calls: who
 // gets a refresh, and that the worker is nudged once afterwards.
 //
@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   findUnique: vi.fn(),
   findMany: vi.fn(),
   createMany: vi.fn(),
-  count: vi.fn(),
+  writeBestReports: vi.fn(),
   ensureWorkerRunning: vi.fn(),
   matchNewPostingsForUser: vi.fn(),
   evaluatePending: vi.fn(),
@@ -25,7 +25,6 @@ vi.mock("../src/lib/db.js", () => ({
   db: {
     user: { findUnique: m.findUnique, findMany: m.findMany },
     job: { createMany: m.createMany },
-    application: { count: m.count },
   },
 }));
 vi.mock("../src/lib/worker-scaling.js", () => ({ ensureWorkerRunning: m.ensureWorkerRunning }));
@@ -35,20 +34,16 @@ vi.mock("../src/lib/evaluate-run.js", () => ({
   evaluatePending: m.evaluatePending,
   resolveEvaluateProvider: m.resolveEvaluateProvider,
 }));
+vi.mock("../src/lib/report-run.js", () => ({ writeBestReports: m.writeBestReports }));
 
 import {
   ACTIVE_WINDOW_DAYS,
-  BACKGROUND_SCORE_DAILY_CAP,
-  backgroundScoreLimit,
-  countEvaluatedSince,
-  DAY_MS,
   enqueueBackgroundRefresh,
   refreshCandidateWhere,
   refreshUser,
 } from "../src/lib/background-refresh.js";
 
 const NOW = new Date("2026-12-22T12:00:00Z");
-const A_DAY_BEFORE = new Date("2026-12-21T12:00:00Z");
 
 let lines: string[];
 const output = () => lines.join("\n");
@@ -62,7 +57,7 @@ beforeEach(() => {
   });
   m.findUnique.mockResolvedValue({ alertsEnabled: true });
   m.latestActiveJobForUser.mockResolvedValue(null);
-  m.count.mockResolvedValue(7);
+  m.writeBestReports.mockResolvedValue({ written: 2, failed: 0 });
   m.matchNewPostingsForUser.mockResolvedValue({
     status: "ok",
     shortlist: [],
@@ -83,102 +78,58 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("backgroundScoreLimit", () => {
-  it("allows 20 a day, minus what was scored in the last 24 hours", () => {
-    expect(BACKGROUND_SCORE_DAILY_CAP).toBe(20);
-    expect(backgroundScoreLimit(0)).toBe(20);
-    expect(backgroundScoreLimit(7)).toBe(13);
-    expect(backgroundScoreLimit(19)).toBe(1);
-    expect(backgroundScoreLimit(20)).toBe(0);
-    expect(backgroundScoreLimit(35)).toBe(0);
-  });
-});
-
-describe("countEvaluatedSince", () => {
-  it("counts one user's rows scored since a time", async () => {
-    m.count.mockResolvedValue(5);
-    expect(await countEvaluatedSince("u1", NOW)).toBe(5);
-    expect(m.count).toHaveBeenCalledWith({ where: { userId: "u1", evaluatedAt: { gte: NOW } } });
-  });
-});
-
 describe("refreshUser", () => {
-  it("matches without low-trust postings, then scores what's left of the day's 20", async () => {
-    const result = await refreshUser("u1", NOW, { concurrency: 12 });
+  const order = (fn: { mock: { invocationCallOrder: number[] } }) =>
+    fn.mock.invocationCallOrder[0] as number;
+
+  it("matches, scores at most the 50 best fits, then writes at most 10 reports", async () => {
+    const result = await refreshUser("u1");
 
     // A scan that found nothing active must not delete the user's matches.
     expect(m.matchNewPostingsForUser).toHaveBeenCalledWith("u1", {
       skipLowTrust: true,
       skipPruneWhenEmpty: true,
     });
-    expect(m.count).toHaveBeenCalledWith({
-      where: { userId: "u1", evaluatedAt: { gte: A_DAY_BEFORE } },
-    });
     // Discarded, Rejected and SKIP rows can't become new matches, so they don't
-    // use up the day's scoring.
+    // use up the run's scores.
     expect(m.evaluatePending).toHaveBeenCalledWith("u1", {
-      limit: 13,
+      limit: 50,
       newestFirst: true,
       skipUnreadable: true,
       skipClosedOut: true,
-      concurrency: 12,
     });
-    expect(result).toEqual({ status: "done", added: 3, scoreLimit: 13, evaluated: 4 });
+    expect(m.writeBestReports).toHaveBeenCalledWith("u1", { limit: 10 });
+    expect(result).toEqual({ status: "done", added: 3, evaluated: 4, reports: 2 });
     expect(output()).toContain("🔔 Background refresh for new matches");
-    expect(output()).toContain("🎯 Scoring up to 13 new job(s) (daily limit 20).");
+    expect(output()).toContain("🎯 Scoring up to 50 new job(s).");
+    // A run scores what it just added, and the reports are about the new scores.
+    expect(order(m.matchNewPostingsForUser)).toBeLessThan(order(m.evaluatePending));
+    expect(order(m.evaluatePending)).toBeLessThan(order(m.writeBestReports));
   });
 
-  it("looks back exactly one day", () => {
-    expect(DAY_MS).toBe(24 * 60 * 60 * 1000);
+  it("writes reports when there was nothing left to score", async () => {
+    m.evaluatePending.mockResolvedValue({ status: "nothing_to_do" });
+    expect(await refreshUser("u1")).toMatchObject({ evaluated: 0, reports: 2 });
   });
 
-  it("matches before it counts and scores, so a run scores what it just added", async () => {
-    await refreshUser("u1", NOW);
-
-    const order = (fn: { mock: { invocationCallOrder: number[] } }) =>
-      fn.mock.invocationCallOrder[0] as number;
-    expect(order(m.matchNewPostingsForUser)).toBeLessThan(order(m.count));
-    expect(order(m.count)).toBeLessThan(order(m.evaluatePending));
-  });
-
-  it("scores one more once only 19 were scored in the last 24 hours", async () => {
-    m.count.mockResolvedValue(19);
-    const result = await refreshUser("u1", NOW);
-    expect(m.evaluatePending).toHaveBeenCalledWith("u1", expect.objectContaining({ limit: 1 }));
-    expect(result.scoreLimit).toBe(1);
-  });
-
-  it("scores nothing once 20 were scored in the last 24 hours", async () => {
-    m.count.mockResolvedValue(20);
-
-    const result = await refreshUser("u1", NOW);
-
-    expect(m.evaluatePending).not.toHaveBeenCalled();
-    expect(result).toEqual({ status: "done", added: 3, scoreLimit: 0, evaluated: 0 });
-    expect(output()).toContain(
-      "⏸️  Daily scoring limit reached (20 scored in the last 24 hours) — the rest wait for a later run.",
-    );
-  });
-
-  it("still matches when the day's scoring is used up, and doesn't look for an API key", async () => {
-    m.count.mockResolvedValue(35);
-    await refreshUser("u1", NOW);
-    expect(m.matchNewPostingsForUser).toHaveBeenCalledTimes(1);
-    expect(m.resolveEvaluateProvider).not.toHaveBeenCalled();
+  it("keeps the scores when the reports fail", async () => {
+    m.writeBestReports.mockRejectedValue(new Error("MinIO unavailable"));
+    expect(await refreshUser("u1")).toEqual({ status: "done", added: 3, evaluated: 4, reports: 0 });
+    expect(lines).toContain("⚠️  Reports skipped for user u1: MinIO unavailable");
   });
 
   it("does nothing when automatic matching was switched off after the job was queued", async () => {
     m.findUnique.mockResolvedValue({ alertsEnabled: false });
 
-    const result = await refreshUser("u1", NOW);
+    const result = await refreshUser("u1");
 
-    expect(result).toEqual({ status: "alerts_off", added: 0, scoreLimit: 0, evaluated: 0 });
+    expect(result).toEqual({ status: "alerts_off", added: 0, evaluated: 0, reports: 0 });
     expect(m.findUnique).toHaveBeenCalledWith({
       where: { id: "u1" },
       select: { alertsEnabled: true },
     });
     expect(m.matchNewPostingsForUser).not.toHaveBeenCalled();
-    expect(m.count).not.toHaveBeenCalled();
+    expect(m.writeBestReports).not.toHaveBeenCalled();
     expect(m.evaluatePending).not.toHaveBeenCalled();
     expect(output()).toContain("🔕 Automatic matching is off for this account — nothing to do.");
   });
@@ -186,7 +137,7 @@ describe("refreshUser", () => {
   it("does nothing for a user that no longer exists", async () => {
     m.findUnique.mockResolvedValue(null);
 
-    expect((await refreshUser("gone", NOW)).status).toBe("alerts_off");
+    expect((await refreshUser("gone")).status).toBe("alerts_off");
 
     expect(m.matchNewPostingsForUser).not.toHaveBeenCalled();
     expect(m.evaluatePending).not.toHaveBeenCalled();
@@ -195,12 +146,12 @@ describe("refreshUser", () => {
   it("steps aside when the user has their own run going", async () => {
     m.latestActiveJobForUser.mockResolvedValue({ id: "j9", command: "scan:fallback" });
 
-    const result = await refreshUser("u1", NOW);
+    const result = await refreshUser("u1");
 
-    expect(result).toEqual({ status: "stepped_aside", added: 0, scoreLimit: 0, evaluated: 0 });
+    expect(result).toEqual({ status: "stepped_aside", added: 0, evaluated: 0, reports: 0 });
     expect(m.latestActiveJobForUser).toHaveBeenCalledWith("u1");
     expect(m.matchNewPostingsForUser).not.toHaveBeenCalled();
-    expect(m.count).not.toHaveBeenCalled();
+    expect(m.writeBestReports).not.toHaveBeenCalled();
     expect(m.evaluatePending).not.toHaveBeenCalled();
     expect(output()).toContain(
       "⏭️  A run the user started is in progress — skipping this background refresh.",
@@ -210,7 +161,7 @@ describe("refreshUser", () => {
   it("looks for the user's run only once it knows automatic matching is on", async () => {
     m.findUnique.mockResolvedValue({ alertsEnabled: false });
 
-    await refreshUser("u1", NOW);
+    await refreshUser("u1");
 
     expect(m.latestActiveJobForUser).not.toHaveBeenCalled();
   });
@@ -221,7 +172,7 @@ describe("refreshUser", () => {
       missing: ["Add at least one job title"],
     });
 
-    const result = await refreshUser("u1", NOW);
+    const result = await refreshUser("u1");
 
     expect(m.evaluatePending).toHaveBeenCalled();
     expect(result).toMatchObject({ status: "done", added: 0, evaluated: 4 });
@@ -236,30 +187,32 @@ describe("refreshUser", () => {
       missing: ["Upload your CV", "Add your name"],
     });
 
-    const result = await refreshUser("u1", NOW);
+    const result = await refreshUser("u1");
 
-    expect(result).toEqual({ status: "done", added: 3, scoreLimit: 13, evaluated: 0 });
+    expect(result).toEqual({ status: "done", added: 3, evaluated: 0, reports: 0 });
     expect(lines).toContain(
       "⚠️  Scoring skipped for user u1: not_ready (Upload your CV, Add your name)",
     );
+    // A report needs the same details.
+    expect(m.writeBestReports).not.toHaveBeenCalled();
   });
 
   it("says so when there is nothing left to score", async () => {
     m.evaluatePending.mockResolvedValue({ status: "nothing_to_do" });
 
-    const result = await refreshUser("u1", NOW);
+    const result = await refreshUser("u1");
 
     expect(result.evaluated).toBe(0);
     expect(lines).toContain("ℹ️  Scoring skipped for user u1: nothing_to_do");
   });
 
   it("logs nothing about a skipped step when both steps ran", async () => {
-    await refreshUser("u1", NOW);
+    await refreshUser("u1");
     expect(output()).not.toContain("skipped for user");
   });
 
   it("lets the environment pick the model: it passes neither a model nor a provider", async () => {
-    await refreshUser("u1", NOW, { concurrency: 3 });
+    await refreshUser("u1");
 
     const options = m.evaluatePending.mock.calls[0]?.[1] as object;
     expect(options).not.toHaveProperty("model");
@@ -275,7 +228,7 @@ describe("refreshUser", () => {
       ],
     });
 
-    const result = await refreshUser("u1", NOW);
+    const result = await refreshUser("u1");
 
     expect(lines).toContain("⚠️  No API key found. Set NVIDIA_API_KEY in .env or env.");
     expect(lines).toContain("   Get a key.");
@@ -287,13 +240,13 @@ describe("refreshUser", () => {
   });
 
   it("says nothing about a key when there is one", async () => {
-    await refreshUser("u1", NOW);
+    await refreshUser("u1");
     expect(output()).not.toContain("API key");
   });
 
   it("lets a failed scoring run surface, as the evaluate CLI does", async () => {
     m.evaluatePending.mockRejectedValue(new Error("All 3 evaluation attempts failed"));
-    await expect(refreshUser("u1", NOW)).rejects.toThrow("All 3 evaluation attempts failed");
+    await expect(refreshUser("u1")).rejects.toThrow("All 3 evaluation attempts failed");
   });
 });
 
@@ -313,9 +266,12 @@ describe("refreshCandidateWhere: one test per rule", () => {
     expect(where.lastActiveAt).toEqual({ gte: new Date("2026-12-08T12:00:00Z") });
   });
 
-  it("skips users with a queued or running job, except a per-job one", () => {
+  it("skips users with a queued or running job, except one about a job, or writing reports", () => {
     expect(where.jobs).toEqual({
-      none: { status: { in: ["Queued", "Running"] }, command: { notIn: ["tailor", "render-cv"] } },
+      none: {
+        status: { in: ["Queued", "Running"] },
+        command: { notIn: ["tailor", "render-cv", "report", "reports"] },
+      },
     });
   });
 

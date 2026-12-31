@@ -43,7 +43,7 @@ import { scaleToZeroIfDrained, workerScalingEnabled } from "../lib/worker-scalin
 
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2));
 // How often an idle slot looks for a job: the longest a run waits for a free worker to notice it.
-const POLL_INTERVAL_MS = 2_000;
+const POLL_INTERVAL_MS = 500;
 // How often a running job's log is saved and a cancel request noticed.
 const HEARTBEAT_MS = 2_000;
 // A running job whose worker has been quiet this long is put back in the queue.
@@ -176,7 +176,8 @@ async function runJob(job: Job, slot: number): Promise<void> {
 async function workLoop(slot: number): Promise<void> {
   while (!shuttingDown) {
     try {
-      const job = await claimNextJob();
+      // Background jobs run in one slot only, so another is free when a user clicks.
+      const job = await claimNextJob({ background: slot === 0 });
       if (!job) {
         await sleep(POLL_INTERVAL_MS);
         continue;

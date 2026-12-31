@@ -18,6 +18,7 @@ import {
 import { routeFetch } from "./helpers/fetch-routes.js";
 
 const BROWSER = {} as Browser;
+const launch = vi.fn(async () => BROWSER);
 const BOARD = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
 const LINK = "https://www.acme.test/open-positions/?gh_jid=42";
 const JOB_API = `${BOARD}/42`;
@@ -130,14 +131,16 @@ describe("boardGivesDescription", () => {
 describe("readJobDescription", () => {
   it("uses the board's text and never opens the page", async () => {
     routeFetch({ [JOB_API]: { body: { title: "Backend Engineer", content: CONTENT } } });
-    const text = await readJobDescription(BROWSER, { url: LINK, source: BOARD });
+    const text = await readJobDescription(launch, { url: LINK, source: BOARD });
     expect(text).toContain("Requirements: five years of experience");
     expect(m.fetchJD).not.toHaveBeenCalled();
+    // A browser takes seconds to start and 300 MB, so it is asked for only when a page is opened.
+    expect(launch).not.toHaveBeenCalled();
   });
 
   it("opens the page when the board has nothing to give", async () => {
     routeFetch({}); // the board answers 404
-    expect(await readJobDescription(BROWSER, { url: LINK, source: BOARD })).toBe(PAGE_TEXT);
+    expect(await readJobDescription(launch, { url: LINK, source: BOARD })).toBe(PAGE_TEXT);
     expect(m.fetchJD).toHaveBeenCalledWith(BROWSER, LINK);
   });
 
@@ -146,13 +149,13 @@ describe("readJobDescription", () => {
     routeFetch({
       [JOB_API]: { body: { title: "Backend Engineer", content: "&lt;p&gt;TBD&lt;/p&gt;" } },
     });
-    expect(await readJobDescription(BROWSER, { url: LINK, source: BOARD })).toBe(PAGE_TEXT);
+    expect(await readJobDescription(launch, { url: LINK, source: BOARD })).toBe(PAGE_TEXT);
     expect(m.fetchJD).toHaveBeenCalledTimes(1);
   });
 
   it("opens the page of a posting no board gives text for", async () => {
     const fetchMock = routeFetch({});
-    expect(await readJobDescription(BROWSER, { url: "https://jobs.test/1" })).toBe(PAGE_TEXT);
+    expect(await readJobDescription(launch, { url: "https://jobs.test/1" })).toBe(PAGE_TEXT);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(m.fetchJD).toHaveBeenCalledWith(BROWSER, "https://jobs.test/1");
   });
@@ -160,7 +163,7 @@ describe("readJobDescription", () => {
   it("hands back what the page fetch says when that fails too", async () => {
     routeFetch({});
     m.fetchJD.mockResolvedValue("(JD fetch failed: Timeout 30000ms exceeded)");
-    expect(await readJobDescription(BROWSER, { url: LINK, source: BOARD })).toBe(
+    expect(await readJobDescription(launch, { url: LINK, source: BOARD })).toBe(
       "(JD fetch failed: Timeout 30000ms exceeded)",
     );
   });

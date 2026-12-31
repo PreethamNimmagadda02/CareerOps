@@ -8,6 +8,7 @@ import { getCV, patchCV } from "../../../../../../src/lib/cv-store";
 import { cleanProfilePatch } from "../../../../../../src/lib/profile-validation";
 import { cleanCountryCodes, homeCountries, workRights } from "../../../../../../src/lib/work-rights";
 import { rejudgeAfterProfileSave } from "@/lib/eligibility-rejudge";
+import { movedByResume } from "@/lib/home-location";
 import { requireUserId, userStillExists } from "@/lib/session";
 import { downloadResume } from "@/lib/storage";
 import { extractResumeText, structureResume, UnreadableResumeError } from "@/lib/resume-extract";
@@ -82,8 +83,10 @@ export async function POST(req: Request) {
         { status: 422 },
       );
     }
+    // The résumé's address may be in another country than the one saved before.
+    const before = movedByResume(currentProfile, extracted.profile, mode);
     const { profile: mergedProfile, cv: mergedCv } = mergeResume(
-      { profile: currentProfile, cv: currentCv },
+      { profile: before, cv: currentCv },
       extracted,
       mode,
     );
@@ -98,8 +101,8 @@ export async function POST(req: Request) {
     // A list they saved is never touched, nor are their answers country by country, even with no
     // country they can work in: `mergeResume` fills an empty list, so both are put back.
     const fromResume = cleanCountryCodes(extracted.profile?.location?.work_countries);
-    const alreadySaved = cleanCountryCodes(currentProfile?.location?.work_countries);
-    const answers = currentProfile?.location;
+    const alreadySaved = cleanCountryCodes(before?.location?.work_countries);
+    const answers = before?.location;
     let profileToSave = mergedProfile;
     if (Array.isArray(answers?.sponsor_countries)) {
       const { work_countries = [], sponsor_countries } = answers;

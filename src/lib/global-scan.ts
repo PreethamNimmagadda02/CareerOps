@@ -219,7 +219,7 @@ async function readDescriptions(
       const browser = await launchBrowser();
       try {
         pagesRead = await readEach("pages", fromPages, limits.pagesAtOnce, (posting) =>
-          readJobDescription(browser, posting),
+          readJobDescription(async () => browser, posting),
         );
       } finally {
         await browser.close();

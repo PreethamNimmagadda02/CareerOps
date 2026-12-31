@@ -36,6 +36,8 @@ export interface DashboardData {
   applications: string;
   /** Asks for the next page of jobs; null when these are all. */
   nextCursor: string | null;
+  /** Asks for the jobs scored since the page was made. */
+  asOf: string;
   metrics: Metrics;
   tabCounts: TabCounts;
   onboarding: OnboardingState;
@@ -77,8 +79,15 @@ export async function readDashboardData(userId: string): Promise<DashboardData |
     ]),
   );
   if (!parts) return null;
-  const [{ applications, nextCursor }, { metrics, tabCounts }, onboarding] = parts;
-  return { applications: JSON.stringify(applications), nextCursor, metrics, tabCounts, onboarding };
+  const [{ applications, nextCursor, asOf }, { metrics, tabCounts }, onboarding] = parts;
+  return {
+    applications: JSON.stringify(applications),
+    nextCursor,
+    asOf,
+    metrics,
+    tabCounts,
+    onboarding,
+  };
 }
 
 /**

@@ -1,11 +1,11 @@
 /**
  * Score ONE user's pending applications, the best fits first
- * (`src/lib/job-fit.ts`): for each row without a complete evaluation, read
- * its job description (pasted, cached or fetched), run the
- * A–F evaluation through an OpenAI-compatible provider, upload the report to
- * MinIO and write the score, verdict and eligibility back to Postgres. This is
- * the body of the `evaluate` CLI, as a function so the background refresh can
- * run it too.
+ * (`src/lib/job-fit.ts`): for each row without a score, read its job
+ * description (pasted, cached or fetched), ask an OpenAI-compatible provider for
+ * a short answer with the ratings, and write the score, verdict and eligibility
+ * to Postgres. The report is written afterwards, from the same text
+ * (`src/lib/report-run.ts`). This is the body of the `evaluate` CLI, as a
+ * function so the background refresh can run it too.
  *
  * It never exits the process: a profile that isn't ready, a `--job` row that
  * isn't pending, or nothing left to score comes back as a status, and the
@@ -13,43 +13,35 @@
  * throws, as the CLI always has.
  */
 import type { AppStatus } from "@prisma/client";
-import { chromium } from "playwright";
+import type { Browser } from "playwright";
 
+import { askMany } from "./ask-many.js";
 import { loadCandidateContext } from "./candidate-loader.js";
 import { mapLimit } from "./concurrency.js";
 import { checkJdReadable, MAX_JD_CHARS } from "./jd.js";
 import { readJobDescription } from "./job-description.js";
 import { callLLM, resolveProvider } from "./llm.js";
 import { log } from "./logger.js";
-import { buildPrompt } from "./prompt.js";
+import { buildScorePrompt } from "./prompt.js";
 import {
   describeEligibilityFacts,
   eligibilityContext,
   judgeEligibility,
   parseEligibility,
-  reportWithCheckedEligibility,
 } from "./eligibility.js";
 import { parseEvaluation } from "./evaluation.js";
 import { placeInfo } from "./geo/places.js";
-import { sharedTexts } from "./job-copies.js";
+import { employerKey, sharedTexts } from "./job-copies.js";
 import { bestFitFirst, candidateFrom, yearsAsked } from "./job-fit.js";
 import { getPostingJDs, getPostingSources, setPostingJD } from "./postings.js";
 import { removeMisfits, RULED_OUT_WHY } from "./preference-fit.js";
 import { personFrom, standingOn } from "./rescore.js";
-import { readScoreInputs, reportWithScore, scoredInsights, scoreJob } from "./scoring.js";
+import { readScoreInputs, scoredInsights, scoreJob } from "./scoring.js";
 import { comparablePay } from "./stated-pay.js";
-import {
-  nextReportNumber,
-  getApplications,
-  markJdUnreadable,
-  rejudgeAfterEvaluate,
-  updateTracker,
-  writeReport,
-} from "./tracker.js";
+import { getApplications, markJdUnreadable, rejudgeAfterEvaluate, saveScore } from "./tracker.js";
 import { getProfile } from "./profile-store.js";
 import { getCV } from "./cv-store.js";
 import { validateCandidateReadiness } from "./profile-validation.js";
-import { today } from "./text.js";
 import { profileCountry, profileCurrency } from "./user-locale.js";
 import type { ProviderConfig } from "../types.js";
 
@@ -58,7 +50,7 @@ export interface EvaluateOptions {
   onlyRow?: string | null; // --job
   dryRun?: boolean; // --dry-run
   recheck?: boolean; // --recheck
-  concurrency?: number; // --concurrency; default 8
+  concurrency?: number; // --concurrency, how many answers are asked for at once; default SCORES_AT_ONCE
   provider?: string; // --provider; default process.env.CAREER_OPS_PROVIDER || "nvidia"
   // --model. Omitted => CAREER_OPS_MODEL, else the provider's default. null => the provider's default.
   model?: string | null;
@@ -66,6 +58,21 @@ export interface EvaluateOptions {
   skipUnreadable?: boolean; // skip rows with jdError and no pasted jdText; default false
   skipClosedOut?: boolean; // skip Discarded, Rejected and SKIP rows (CLOSED_OUT); default false
 }
+
+/**
+ * How many short answers are asked for at once. The AI service answers about as many a minute
+ * either way beyond this, each only slower.
+ */
+export const SCORES_AT_ONCE = 40;
+
+/** How many job pages are read at once: a browser page needs far more of the machine than a call. */
+const PAGES_AT_ONCE = 12;
+
+/** A short answer takes about 9 seconds. One this late is lost, and asked for again. */
+const SCORE_WITHIN_MS = 60_000;
+
+/** A short answer is about 1,200 tokens long, the longest of 200 about 1,900. */
+const SCORE_MAX_TOKENS = 3000;
 
 /** Statuses the user has closed a job out with: such a row can never become a new match. */
 const CLOSED_OUT: ReadonlySet<AppStatus> = new Set<AppStatus>(["Discarded", "Rejected", "SKIP"]);
@@ -122,7 +129,8 @@ export async function evaluatePending(
   userId: string,
   opts: EvaluateOptions,
 ): Promise<EvaluateResult> {
-  const { limit, onlyRow = null, dryRun = false, recheck = false, concurrency = 8 } = opts;
+  const { limit, onlyRow = null, dryRun = false, recheck = false } = opts;
+  const concurrency = opts.concurrency ?? SCORES_AT_ONCE;
   const { provider, model, apiKey, providerLabel } = resolveEvaluateProvider({
     provider: opts.provider,
     model: opts.model,
@@ -156,25 +164,17 @@ export async function evaluatePending(
     }
   }
   const allJobs = await getApplications(userId);
+  type Target = (typeof allJobs)[number];
 
-  // Subsequent evaluations are idempotent: skip an application only when it
-  // already has BOTH a report (Postgres `reportName`) AND a score — i.e. a
-  // complete evaluation. Anything missing either is (re)queued.
-  const isComplete = (j: (typeof allJobs)[number]): boolean => {
-    const hasReport = j.reportName.trim() !== "";
-    // A real score is a number like "4.2/5". Anything else ("N/A", "N/A/5",
-    // "", etc.) means the evaluation never produced a parseable result.
-    const hasScore = /^\d+(\.\d+)?\/5$/.test(j.score.trim());
-    return hasReport && hasScore;
-  };
+  // A job is scored once. A real score is a number like "4.2/5": anything else ("N/A",
+  // "N/A/5", "", etc.) means no evaluation ever produced one. Its report may still be to come.
+  const isComplete = (j: Target): boolean => /^\d+(\.\d+)?\/5$/.test(j.score.trim());
   let targets = recheck ? allJobs : allJobs.filter((j) => !isComplete(j));
   const alreadyComplete = allJobs.length - targets.length;
   if (recheck) {
     log.info(`🔁 Re-checking all ${allJobs.length} application(s), including scored ones.`);
   } else if (alreadyComplete > 0) {
-    log.info(
-      `⏭️  Skipping ${alreadyComplete} application(s) that already have a report and score.`,
-    );
+    log.info(`⏭️  Skipping ${alreadyComplete} application(s) that already have a score.`);
   }
 
   // What each row's description says: pasted by the candidate, or cached on its
@@ -236,16 +236,16 @@ export async function evaluatePending(
   if (onlyRow !== null) {
     targets = targets.filter((j) => j.num === onlyRow);
     if (!targets.length) {
-      log.error(`❌ Row #${onlyRow} not found or already has a score/report.`);
+      log.error(`❌ Row #${onlyRow} not found or already has a score.`);
       return { status: "row_not_found", row: onlyRow };
     }
   }
 
   // The best fits first, so a limited run spends its calls on them, and a long
-  // one shows them early. Sorted before the limit, and again below once the
-  // missing descriptions of the chosen rows are read.
+  // one shows them early. Sorted before the limit; the jobs whose description is
+  // missing are sorted again below, once it is read.
   const candidate = cvRec ? candidateFrom(cvRec, new Date()) : null;
-  const sortByFit = (jobs: typeof targets): typeof targets => {
+  const sortByFit = (jobs: Target[]): Target[] => {
     if (!candidate || jobs.length < 2) return jobs;
     return bestFitFirst(jobs, candidate, (job) => {
       const text = descriptions.get(job.num);
@@ -259,53 +259,84 @@ export async function evaluatePending(
     return { status: "nothing_to_do" };
   }
 
+  // Jobs that can be scored now, and those that wait for a description: their own, or another job's
+  // of the same employer. Only once those are read can a careers page shown for all of them be told
+  // from a description. What the candidate pasted is theirs to judge, so it waits for nobody.
   const missing = targets.filter((job) => job.url && !descriptions.has(job.num));
-  if (missing.length > 0) {
-    if (targets.length > 1) {
-      log.info(`📄 Reading ${missing.length} missing job description(s) first:`);
-    }
-    // Where each posting was found: a board that gives the text is asked before the page is opened.
-    const sources = await getPostingSources(missing.map((job) => job.url as string));
-    const browser = await chromium.launch({ headless: true });
-    let read = 0;
-    try {
-      await mapLimit(missing, concurrency, async (job) => {
-        const tag = `[#${job.num}]`;
-        const url = job.url as string;
-        log.info(`${tag} 📄 Fetching JD...`);
-        const text = await readJobDescription(browser, { url, source: sources.get(url) });
-        const readable = checkJdReadable(text).ok;
-        log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
-        // Kept either way: what couldn't be read is reported when its turn comes.
-        descriptions.set(job.num, text);
-        if (readable) await setPostingJD(url, text).catch(() => {});
-        read += 1;
-        if (targets.length > 1) {
-          log.info(`📊 Progress: ${read}/${missing.length} descriptions read`);
-        }
-      });
-    } finally {
-      await browser.close();
-    }
-    targets = sortByFit(targets);
-  }
-  // A limited run may read only one of the jobs that share a page, so the cached ones count too.
-  const notDescriptions = new Set([...cachedPages, ...companyPages()]);
+  const employersWaiting = new Set(missing.map((job) => employerKey(job.company)));
+  const isWaiting = (job: Target): boolean =>
+    !job.jdText && Boolean(job.url) && employersWaiting.has(employerKey(job.company));
+  const ready = targets.filter((job) => !isWaiting(job));
+  const waiting = targets.filter(isWaiting);
 
   log.info(
     targets.length > 1
       ? `📋 ${targets.length} job(s) queued, the best fits for your skills and experience first:\n`
       : `📋 ${targets.length} job(s) queued:\n`,
   );
-  for (const j of targets) log.info(`   #${j.num}  ${j.company} — ${j.role}`);
+  for (const j of [...ready, ...waiting]) log.info(`   #${j.num}  ${j.company} — ${j.role}`);
   log.info("");
 
-  const date = today();
+  // Where each posting was found: a board that gives the text is asked before the page is opened.
+  const sources =
+    missing.length > 0
+      ? await getPostingSources(missing.map((job) => job.url as string))
+      : new Map<string, string>();
+  // One browser for every page, started by the first that has to be opened.
+  let browser: Promise<Browser> | undefined;
+  const openBrowser = (): Promise<Browser> =>
+    (browser ??= import("playwright").then(({ chromium }) => chromium.launch({ headless: true })));
+  /** Why a description couldn't even be asked for, by job. The page itself may be fine. */
+  const failedReads = new Map<string, string>();
+
+  /** Reads the missing descriptions. Never rejects: what fails counts against its own job. */
+  const readMissing = async (): Promise<void> => {
+    if (missing.length === 0) return;
+    // The dashboard's bar follows the last count it sees. While jobs are scored it follows those.
+    const counted = targets.length > 1 && ready.length === 0;
+    if (targets.length > 1) {
+      log.info(
+        `📄 Reading ${missing.length} missing job description(s)${ready.length === 0 ? " first" : ""}:`,
+      );
+    }
+    let read = 0;
+    await mapLimit(missing, Math.min(concurrency, PAGES_AT_ONCE), async (job) => {
+      const tag = `[#${job.num}]`;
+      const url = job.url as string;
+      log.info(`${tag} 📄 Fetching JD...`);
+      try {
+        const text = await readJobDescription(openBrowser, { url, source: sources.get(url) });
+        const readable = checkJdReadable(text).ok;
+        log.info(`${tag} 📄 ${readable ? "✓" : "⚠️  unreadable"} (${text.length} chars)`);
+        // Kept either way: what couldn't be read is reported when its turn comes.
+        descriptions.set(job.num, text);
+        if (readable) await setPostingJD(url, text).catch(() => {});
+      } catch (err) {
+        failedReads.set(job.num, (err as Error).message);
+      }
+      read += 1;
+      if (counted) log.info(`📊 Progress: ${read}/${missing.length} descriptions read`);
+    });
+    await browser?.then((opened) => opened.close()).catch(() => {});
+  };
+
+  // One queue for the whole run, so a busy AI service slows every job down together.
+  const ask = askMany({
+    send: (prompt) =>
+      callLLM({
+        prompt,
+        apiKey,
+        baseURL: provider.baseURL,
+        model,
+        maxTokens: SCORE_MAX_TOKENS,
+        onceWithinMs: SCORE_WITHIN_MS,
+      }),
+    atOnce: concurrency,
+  });
   const results = { evaluated: 0, skipped: 0, unreadable: 0, errors: 0 };
   let completed = 0;
-  let stored = 0;
 
-  await mapLimit(targets, concurrency, async (job) => {
+  const score = async (job: Target, notDescriptions: ReadonlySet<string>): Promise<void> => {
     try {
       const tag = `[#${job.num}]`;
       log.rule();
@@ -319,6 +350,13 @@ export async function evaluatePending(
         return;
       }
       log.info(`${tag} 🔗 ${url}`);
+
+      const failedRead = failedReads.get(job.num);
+      if (failedRead !== undefined) {
+        log.info(`${tag} ❌ Couldn't read the job description: ${failedRead}`);
+        results.errors += 1;
+        return;
+      }
 
       const jdText = descriptions.get(job.num) ?? "";
       if (job.jdText) {
@@ -350,10 +388,36 @@ export async function evaluatePending(
         return;
       }
 
+      // `jdText` is exactly the posting the model sees (pasted text capped
+      // above, cached and fetched text capped by fetchJD), so a quote that
+      // isn't in it was not in the posting. The prompt's "Location as
+      // listed" line isn't posting text: it is judged from `job.location`.
+      const location = job.location ?? null;
+      const { countries } = placeInfo(location ?? "");
+      const posted = comparablePay(
+        jdText,
+        person.pay,
+        countries.length === 1 ? countries[0] : null,
+      );
+      // The model rates the job; the score is worked out from its ratings and what can be
+      // counted (scoring.ts).
+      const scoreOf = (answer: string) => {
+        const facts = parseEligibility(answer, jdText);
+        const inputs = readScoreInputs(answer, {
+          yearsAsked: facts?.minYears.value ?? yearsAsked(jdText),
+          posted,
+        });
+        const result = scoreJob(
+          inputs,
+          standingOn({ location, otherPlaces: job.otherPlaces, facts }, person),
+        );
+        return { facts, inputs, result };
+      };
+
       log.info(`${tag} 🤖 Evaluating via ${providerLabel}...`);
-      let evaluation = "";
+      let answer = "";
       try {
-        const prompt = buildPrompt({
+        const prompt = buildScorePrompt({
           cv,
           profileYml,
           jdText,
@@ -364,7 +428,8 @@ export async function evaluatePending(
           candidateCurrency,
           candidateYears: person.years,
         });
-        evaluation = await callLLM({ prompt, apiKey, baseURL: provider.baseURL, model });
+        // An answer that was cut off before its ratings gives no score: it is asked for again.
+        answer = await ask(prompt, (text) => scoreOf(text).result.score !== null);
         log.info(`${tag} 🤖 ✓`);
       } catch (err) {
         log.info(`${tag} ❌ ${(err as Error).message}`);
@@ -372,115 +437,67 @@ export async function evaluatePending(
         return;
       }
 
-      // `jdText` is exactly the posting the model saw (pasted text capped
-      // above, cached and fetched text capped by fetchJD), so a quote that
-      // isn't in it was not in the posting. The prompt's "Location as
-      // listed" line isn't posting text: it is judged from `job.location`.
-      const facts = parseEligibility(evaluation, jdText);
-      const judgement = facts
-        ? judgeEligibility(facts, eligibilityCtx, job.location ?? null)
-        : null;
-
-      // The model rated the job; the score is worked out from its ratings and what can be
-      // counted (scoring.ts).
-      const location = job.location ?? null;
-      const { countries } = placeInfo(location ?? "");
-      const inputs = readScoreInputs(evaluation, {
-        yearsAsked: facts?.minYears.value ?? yearsAsked(jdText),
-        posted: comparablePay(jdText, person.pay, countries.length === 1 ? countries[0] : null),
-      });
-      const result = scoreJob(
-        inputs,
-        standingOn({ location, otherPlaces: job.otherPlaces, facts }, person),
-      );
-      const insights = scoredInsights(
-        parseEvaluation(evaluation),
-        inputs,
-        result,
-        candidateCountry,
-      );
-      const score = result.score;
-      log.info(`${tag} 📊 Score: ${score ? score + "/5" : "could not parse — check report"}`);
+      const { facts, inputs, result } = scoreOf(answer);
+      const overall = result.score as string;
+      log.info(`${tag} 📊 Score: ${overall}/5`);
       if (result.recommendation) {
         log.info(`${tag} 🎯 Verdict: ${result.recommendation.replace(/_/g, " ")}`);
       }
       // The posting's facts, never the verdict: that would show the user's sponsorship need.
       log.info(`${tag} 🛂 Eligibility: ${describeEligibilityFacts(facts)}`);
 
-      // Report-number allocation is now atomic per-user (a single
-      // `UPDATE … RETURNING` inside nextReportNumber), so concurrent tasks
-      // can each grab a distinct number without the old in-process
-      // `trackerLock` serialization. writeReport / updateTracker below
-      // target distinct rows/objects, so they're safe to run in parallel.
-      //
-      // Guarded like the LLM call above: a DB or MinIO hiccup on ONE job
-      // must not reject the shared `mapLimit` and take down every
-      // other job still mid-flight — it should just count as an error and
-      // let the batch keep going.
+      // Guarded like the AI call above: a database hiccup on ONE job must not
+      // reject the shared `mapLimit` and take down every other job still
+      // mid-flight — it counts as an error and the batch goes on.
       try {
-        const reportNum = await nextReportNumber(userId);
-        const filename = await writeReport({
-          userId,
-          num: reportNum,
-          company: job.company,
-          role: job.role,
-          url: url as string,
-          // The stored report keeps only the quotes that were checked, and the score that counts.
-          evaluation: reportWithScore(
-            reportWithCheckedEligibility(evaluation, facts),
-            inputs,
-            result,
-          ),
-          providerLabel,
+        const saved = await saveScore(job.num, userId, {
+          score: overall,
+          insights: scoredInsights(parseEvaluation(answer), inputs, result, candidateCountry),
+          eligibility: {
+            facts,
+            status: facts ? judgeEligibility(facts, eligibilityCtx, location).status : null,
+          },
+          text: jdText,
         });
-        log.info(`${tag} ☁️  Uploaded → ${filename}`);
-
-        const updated = await updateTracker(
-          job.num,
-          userId,
-          score || "N/A",
-          reportNum,
-          job.company,
-          date,
-          insights,
-          { facts, status: judgement?.status ?? null },
-        );
-        if (updated) {
-          log.info(
-            `${tag} ✅ Tracker → #${job.num} score=${score}/5  report=[${String(reportNum).padStart(3, "0")}]`,
-          );
-          stored += 1;
+        if (saved) {
+          log.info(`${tag} ✅ Saved`);
+          results.evaluated += 1;
+        } else {
+          log.info(`${tag} ⏭️  The job was deleted meanwhile.`);
+          results.skipped += 1;
         }
-
-        results.evaluated += 1;
       } catch (err) {
-        log.info(`${tag} ❌ Failed to save report/tracker: ${(err as Error).message}`);
+        log.info(`${tag} ❌ Failed to save the score: ${(err as Error).message}`);
         results.errors += 1;
       }
     } finally {
       completed += 1;
       log.info(`📊 Progress: ${completed}/${targets.length} roles evaluated`);
     }
-  });
+  };
+  const scoreAll = async (jobs: Target[]): Promise<void> => {
+    // A limited run may read only one of the jobs that share a page, so the cached ones count too.
+    const notDescriptions = new Set([...cachedPages, ...companyPages()]);
+    await mapLimit(jobs, concurrency, (job) => score(job, notDescriptions));
+  };
+
+  // The stored descriptions are scored while the rest are read, so the first scores come at once.
+  await Promise.all([scoreAll(ready), readMissing().then(() => scoreAll(sortByFit(waiting)))]);
 
   log.rule("═");
   log.info(
     `📊 ${results.evaluated} evaluated  ${results.skipped} skipped  ${results.unreadable} unreadable  ${results.errors} errors`,
   );
-  if (results.evaluated > 0) {
-    log.info(`☁️  Reports  → MinIO / ${process.env.MINIO_BUCKET ?? "careerops"}/`);
-    log.info(`📋 Tracker  → Postgres (Application table)`);
-  }
 
   // Each job was judged against the profile read at the start. If the profile
   // was saved meanwhile, bring every stored status and score in line with it now.
-  if (stored > 0) await rejudgeAfterEvaluate(userId, cvRec);
+  if (results.evaluated > 0) await rejudgeAfterEvaluate(userId, cvRec);
 
   // Scoring read each description, and some say what the board's label didn't: the remote work
   // is limited to countries the candidate can't work in, no visa is sponsored, or the pay is below
   // what they want. Those jobs leave the list now, not at the next scan. The scores are saved by
   // this point, so a failure here doesn't fail the run.
-  if (stored > 0) {
+  if (results.evaluated > 0) {
     try {
       const fit = await removeMisfits(userId);
       if (fit.status === "ok" && fit.ruledOut > 0) {

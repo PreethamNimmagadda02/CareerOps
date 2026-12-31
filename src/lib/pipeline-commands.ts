@@ -11,6 +11,8 @@ export const PIPELINE_COMMANDS = [
   "refresh",
   "tailor",
   "render-cv",
+  "report",
+  "reports",
 ] as const;
 
 export type PipelineCommand = (typeof PIPELINE_COMMANDS)[number];
@@ -21,16 +23,18 @@ export function isPipelineCommand(value: string): value is PipelineCommand {
 
 /**
  * Commands only the system queues, never a user: `refresh` is the background
- * matching and scoring that runs after the shared scan. The web tier rejects
+ * matching and scoring that runs after the shared scan, and `reports` writes the
+ * reports of a user's best jobs after a scoring run. The web tier rejects
  * these (see `isUserCommand`), and its browser code can't name them.
  */
-export const BACKGROUND_COMMANDS = ["refresh"] as const;
+export const BACKGROUND_COMMANDS = ["refresh", "reports"] as const;
 
 export type BackgroundCommand = (typeof BACKGROUND_COMMANDS)[number];
 
 /**
  * Commands that act on one job (an application), named by `Job.target`: `tailor`
- * writes a tailored résumé for it and `render-cv` makes its PDF. The web tier
+ * writes a tailored résumé for it, `render-cv` makes its PDF and `report` writes
+ * its report. The web tier
  * queues them from their own routes, so the pipeline route rejects them (see
  * `isUserCommand`). They don't hold up the user's scan or score runs, and
  * queued runs don't hold them up: the worker claims them first, so they wait
@@ -40,6 +44,7 @@ export type BackgroundCommand = (typeof BACKGROUND_COMMANDS)[number];
 export const TARGETED_COMMANDS = [
   "tailor",
   "render-cv",
+  "report",
 ] as const satisfies readonly PipelineCommand[];
 
 export type TargetedCommand = (typeof TARGETED_COMMANDS)[number];
@@ -125,10 +130,12 @@ export function childEnv(
 /** The compiled CLI each command runs on the worker tier, and its flags. */
 const COMMAND_ARGS: Record<PipelineCommand, readonly string[]> = {
   "scan:fallback": ["dist/cli/scan.js", "--compact", "--fallback", "--browser-concurrency", "12"],
-  "evaluate:all": ["dist/cli/evaluate.js", "--limit", "99999", "--concurrency", "12"],
-  refresh: ["dist/cli/refresh.js", "--concurrency", "12"],
+  "evaluate:all": ["dist/cli/evaluate.js", "--limit", "99999"],
+  refresh: ["dist/cli/refresh.js"],
   tailor: ["dist/cli/tailor.js"],
   "render-cv": ["dist/cli/render-cv.js"],
+  report: ["dist/cli/report.js"],
+  reports: ["dist/cli/reports.js"],
 };
 
 /**

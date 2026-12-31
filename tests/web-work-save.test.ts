@@ -163,15 +163,9 @@ describe("text left in a box", () => {
       expect(sent({ languages: { ...ENGLISH, text: " " } })).not.toHaveProperty("candidate");
     });
 
-    it("adds the EU typed in Another country, though nothing else was edited", () => {
-      const { location } = sent({ where: { answerText: " EU " } });
-      expect(location.work_countries).toHaveLength(31);
-      expect(location.sponsor_countries).toEqual([]);
-    });
-
     it("ticks a country typed in a region's box, and says which box can't be read", () => {
       const europe = { places: { value: ["bonn", "europe"], text: "" } };
-      const none = { yes: ["DE"], no: [], added: [] };
+      const none = { yes: ["DE"], no: [] };
       const typed = (text: string) => ({
         where: { ...europe, answers: none, regionText: { europe: text, asia: "Narnia" } },
       });
@@ -184,24 +178,17 @@ describe("text left in a box", () => {
       });
     });
 
-    it("asks for the answer of a country typed or added without one", () => {
-      const stopped = (error: string) => ({ ok: false, box: "countries", error });
-      // Its row isn't there yet, so the message names the button that brings it.
-      expect(send({ where: { answerText: "Canada" } })).toEqual(
-        stopped("Press Add, then answer Yes or No for Canada."),
-      );
-      const added = { ...where().answers, added: ["CA"] };
-      expect(send({ where: { answers: added, changed: true } })).toEqual(
-        stopped("Answer Yes or No for Canada, or remove it."),
-      );
-      // One the form asks about by itself may stay blank.
-      const berlin = { places: { value: ["bonn"], text: "" }, answerText: "Germany" };
-      expect(send({ where: berlin })).toMatchObject({ ok: true });
+    it("saves a place typed but not added, without an answer", () => {
+      const places = { value: ["bonn"], text: "Toronto" };
+      const { location } = sent({ where: { places } });
+      expect(location.work_countries).toContain("DE");
+      expect(location.work_countries).not.toContain("CA");
+      expect(location.sponsor_countries).toEqual([]);
     });
 
     it("saves nothing when a box can't be saved, and says which", () => {
       const stops = (edits: Edits, box: string, error: string) =>
-        expect(send(edits)).toEqual({ ok: false, box, error });
+        expect(send(edits)).toMatchObject({ ok: false, box, error });
       stops({ where: { setups: [] } }, "setups", "Pick at least one.");
       stops(
         { where: { places: { value: [], text: "94107" } } },
@@ -209,7 +196,9 @@ describe("text left in a box", () => {
         "Enter a city or country.",
       );
       stops(
-        { where: { answerText: "Narnia" } },
+        {
+          where: { places: { value: ["europe"], text: "" }, regionText: { europe: "Narnia" } },
+        },
         "countries",
         "We don't know that country. Pick one from the list.",
       );
@@ -233,14 +222,15 @@ describe("text left in a box", () => {
     it("names the first problem down the page", () => {
       const wrong: Partial<WhereDraft>[] = [
         { setups: [] },
-        { places: { value: [], text: "94107" } },
-        { answerText: "Narnia" },
+        { places: { value: ["europe"], text: "94107" } },
+        { places: { value: ["europe"], text: "" }, regionText: { europe: "Narnia" } },
         { note: "x".repeat(1001), changed: true },
       ];
       const boxes = ["setups", "locations", "countries", "note", "languages", "from"];
       const rest = { languages: { ...ENGLISH, text: "Klingon" }, salary: { from: "lots" } };
       boxes.forEach((box, at) => {
-        const left = Object.assign({}, ...wrong.slice(at)) as Partial<WhereDraft>;
+        // The first problem left wins, so the places are bad only while that one is asked for.
+        const left = Object.assign({}, ...wrong.slice(at).reverse()) as Partial<WhereDraft>;
         const { languages, ...pay } = rest;
         const edits = at < 5 ? { where: left, languages, ...pay } : pay;
         expect(send(edits)).toMatchObject({ ok: false, box });
@@ -259,22 +249,22 @@ describe("the questions about where they'll work, saved", () => {
   it("open with what is stored", () => {
     expect(openWhere(STORED)).toEqual({
       setups: ["remote", "hybrid", "on_site"],
-      country: "Germany",
       places: { value: ["bonn"], text: "" },
       // A German citizen's 31 countries.
-      answers: { yes: expect.arrayContaining(["DE", "FR", "CH"]), no: [], added: [] },
-      answerText: "",
+      answers: { yes: expect.arrayContaining(["DE", "FR", "CH"]), no: [] },
+      // Bonn is in Germany; the other 30 are only answers.
+      unplaced: expect.arrayContaining(["FR", "CH"]),
       regionText: {},
       // Berlin isn't among the places, so only these words say it.
       note: "Can travel; Open to relocating to Berlin · Citizen",
       changed: false,
     });
+    expect(openWhere(STORED).unplaced).not.toContain("DE");
     expect(openWhere(null)).toEqual({
       setups: ["remote", "hybrid", "on_site"],
-      country: "",
       places: { value: [], text: "" },
-      answers: { yes: [], no: [], added: [] },
-      answerText: "",
+      answers: { yes: [], no: [] },
+      unplaced: [],
       regionText: {},
       note: "",
       changed: false,
@@ -302,15 +292,15 @@ describe("the questions about where they'll work, saved", () => {
     expect([...again.answers.yes].sort()).toEqual([...opened.answers.yes].sort());
   });
 
-  it("save the home country with the answer to it", () => {
-    const answers = { yes: ["FR"], no: [], added: [] };
-    const { location } = sent({ country: "France", answers, changed: true });
-    expect(location).toMatchObject({ country: "France", work_countries: ["FR"] });
+  it("leave the home country as it was read, whatever is picked", () => {
+    const places = { value: ["paris"], text: "" };
+    const { location } = sent({ places, answers: { yes: ["FR"], no: [] }, changed: true });
+    expect(location).toMatchObject({ country: "Germany", city: "Bonn", work_countries: ["FR"] });
   });
 
   it("answer for a place still in its box", () => {
     const places = { value: ["bonn"], text: "Paris" };
-    const answers = { yes: ["DE"], no: ["FR"], added: [] };
+    const answers = { yes: ["DE"], no: ["FR"] };
     expect(sent({ places, answers, changed: true }).location.sponsor_countries).toEqual(["FR"]);
     // Typed and nothing else: the US has no answer yet, so it is in neither list.
     const { location } = sent({ places: { value: ["bonn"], text: "New York" } });
@@ -341,7 +331,7 @@ describe("the questions about where they'll work, saved", () => {
     it("save no answers for someone who took theirs away", () => {
       const canada = { ...STORED.location, visa_status: "", work_countries: ["CA"] };
       const stored = { ...STORED, location: { ...canada, country: "" }, matching: {} };
-      const none = { yes: [], no: [], added: [] };
+      const none = { yes: [], no: [] };
       expect(sent({ answers: none, changed: true }, stored).location).toMatchObject({
         work_countries: [],
         sponsor_countries: [],
@@ -389,8 +379,7 @@ describe("profileWorkSave", () => {
         timezone: "Europe/Paris",
         languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
         where: where({
-          country: "France",
-          answers: { yes: ["FR"], no: ["DE"], added: [] },
+          answers: { yes: ["FR"], no: ["DE"] },
           note: "Trains only",
           changed: true,
         }),
@@ -409,7 +398,7 @@ describe("profileWorkSave", () => {
           period: "year",
         },
         location: {
-          country: "France",
+          country: "Germany",
           city: "Bonn",
           timezone: "Europe/Paris",
           visa_status: "",

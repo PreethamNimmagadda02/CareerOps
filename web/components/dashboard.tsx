@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  ArrowUp,
   ArrowUpDown,
   Check,
   ChevronRight,
@@ -60,21 +61,24 @@ import type { DashboardData } from "@/lib/page-data";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { isSetUp } from "@/lib/setup";
 import { shownBefore } from "@/lib/shown-before";
+import { followScores, holdOrder, mergeScored, newScores } from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
 import { useHydrating } from "@/lib/use-hydrating";
+import { useInList } from "@/lib/use-in-list";
 import { cn } from "@/lib/utils";
+import { waitWhileSeen } from "@/lib/wait-while-seen";
 import { followUpState } from "../../src/lib/follow-up";
 import { TAILOR_ERRORS } from "../../src/lib/tailor";
 
 /** Stands in for a window whose code didn't arrive, and says so when it is asked for. */
 function MissingWindow(props: {
-  reportNumber?: string | null;
+  application?: Application | null;
   applicationId?: string | null;
   onClose: (changed: boolean) => void;
 }) {
   const { onClose } = props;
   const toast = useToast();
-  const asked = Boolean(props.reportNumber ?? props.applicationId);
+  const asked = Boolean(props.application ?? props.applicationId);
   React.useEffect(() => {
     if (!asked) return;
     toast.error("Couldn't open that", "Reload the page and try again.");
@@ -84,7 +88,11 @@ function MissingWindow(props: {
 }
 
 // Both open on a click, so the page doesn't wait for their code: it comes once the page is up.
-const ReportModal = dynamic<{ reportNumber: string | null; title?: string; onClose: () => void }>(
+const ReportModal = dynamic<{
+  application: Application | null;
+  details: DetailsState | undefined;
+  onClose: () => void;
+}>(
   () => import("@/components/report-modal").then((m) => m.ReportModal, () => MissingWindow),
   { ssr: false },
 );
@@ -142,15 +150,32 @@ const NO_DETAILS: ApplicationDetails = {
   gaps: [],
 };
 
-/** One page of the user's jobs. */
-async function readApplicationsPage(cursor: string | null) {
-  const res = await fetch(
-    cursor ? `/api/applications?cursor=${encodeURIComponent(cursor)}` : "/api/applications",
-    { cache: "no-store" },
-  );
+/** One page of the user's jobs, or of those scored since a time. */
+async function readApplicationsPage(cursor: string | null, scoredSince?: string) {
+  const query = new URLSearchParams({ ...(cursor && { cursor }), ...(scoredSince && { scoredSince }) });
+  const res = await fetch(`/api/applications?${query}`, { cache: "no-store" });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Failed to load");
-  return data as { applications: Application[]; nextCursor: string | null };
+  return data as { applications: Application[]; nextCursor: string | null; asOf: string };
+}
+
+/** Every job, or every one scored since a time, and the time to ask from after this. */
+async function readJobs(onPage: (soFar: Application[]) => boolean, scoredSince?: string) {
+  let asOf = "";
+  const jobs = await readAllApplications(async (cursor) => {
+    const page = await readApplicationsPage(cursor, scoredSince);
+    asOf ||= page.asOf;
+    return page;
+  }, onPage);
+  return { jobs, asOf };
+}
+
+/** The order the rows keep while someone is using the list, and the jobs scored meanwhile. */
+interface HeldOrder {
+  /** The way of looking at the list that this order belongs to. */
+  view: string;
+  order: string[];
+  scored: ReadonlySet<string>;
 }
 
 /** How stale the loaded data must be before a window refocus refetches it. */
@@ -198,7 +223,7 @@ export function Dashboard({
   const firstName = name?.trim().split(/\s+/)[0] || null;
   // Status only — the table must not re-render on every poll tick of a run's
   // log (see the two-context note in pipeline-provider).
-  const { run, running, percent, progressLabel } = usePipelineStatus();
+  const { run, running, lastOutcome, percent, progressLabel } = usePipelineStatus();
   const { count, counted, refresh: refreshAlerts } = useAlerts();
   const alertCount = counted ? count : null;
   const { refresh: refreshProgress } = useProgress();
@@ -223,7 +248,7 @@ export function Dashboard({
   const [search, setSearch] = React.useState("");
   // The page comes with the rows a screen can show; the browser draws the others itself.
   const [rowsShown, setRowsShown] = React.useState(useHydrating() ? ROWS_AT_FIRST : ROWS_AT_ONCE);
-  const [openReport, setOpenReport] = React.useState<{ num: string; title: string } | null>(null);
+  const [openReport, setOpenReport] = React.useState<Application | null>(null);
   const [openTailor, setOpenTailor] = React.useState<{ num: string; title: string } | null>(null);
   const [savingNum, setSavingNum] = React.useState<string | null>(null);
   /** The row whose "Tailor my résumé" request is in flight. */
@@ -235,6 +260,12 @@ export function Dashboard({
   /** The row "Next up" just opened: scrolled to once, and tinted for a moment. */
   const [focusNum, setFocusNum] = React.useState<string | null>(null);
   const [flashNum, setFlashNum] = React.useState<string | null>(null);
+  const [listRef, inList] = useInList();
+  const [held, setHeld] = React.useState<HeldOrder | null>(null);
+  /** Asks for the jobs scored since the last answer. */
+  const asOfRef = React.useRef(initial?.asOf ?? null);
+  /** What is on the screen, for answers that arrive later. */
+  const screenRef = React.useRef({ apps, rows: [] as Application[], view: "", inUse: false });
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
   const lastLoadedAtRef = React.useRef(0);
   const [reads] = React.useState(trackReads);
@@ -247,6 +278,17 @@ export function Dashboard({
     },
     [reads],
   );
+
+  /** New scores must not move the rows under someone who is using the list: they stay put. */
+  const holdRows = React.useCallback((scored: string[]) => {
+    const { inUse, rows, view } = screenRef.current;
+    if (scored.length === 0 || !inUse) return;
+    setHeld((now) => ({
+      view,
+      order: now?.order ?? rows.map((app) => app.num),
+      scored: new Set([...(now?.scored ?? []), ...scored]),
+    }));
+  }, []);
 
   // Metrics + tab counts are aggregated server-side (SQL), so they stay correct
   // and cheap regardless of how many application rows are actually loaded below.
@@ -275,19 +317,27 @@ export function Dashboard({
         const data = await res.json();
         if (isNewest()) setOnboarding(data.onboarding as OnboardingState);
       };
-      const [allApps] = await Promise.all([
-        readAllApplications(readApplicationsPage, (soFar) => {
+      const show = (read: Application[]) => {
+        const { apps: shown } = screenRef.current;
+        // A job that isn't in the list yet has no place to keep.
+        const known = new Set(shown.map((app) => app.num));
+        holdRows(newScores(shown, read).filter((num) => known.has(num)));
+        setApps(reads.withChanges(read));
+      };
+      const [{ jobs, asOf }] = await Promise.all([
+        readJobs((soFar) => {
           if (!isNewest()) return false;
           forgetDetails();
           // The first page of a refresh must not shorten a list that is all here.
-          setApps((prev) => (soFar.length >= prev.length ? reads.withChanges(soFar) : prev));
+          if (soFar.length >= screenRef.current.apps.length) show(soFar);
           return true;
         }),
         showOnboarding(),
         refreshMetrics(),
       ]);
       if (!isNewest()) return;
-      setApps(reads.withChanges(allApps));
+      show(jobs);
+      asOfRef.current = asOf;
       lastLoadedAtRef.current = Date.now();
     } catch (err) {
       if (isNewest()) setError((err as Error).message);
@@ -295,7 +345,7 @@ export function Dashboard({
       // Also after a background load: the one it overtook may have shown the placeholders.
       if (isNewest()) setLoading(false);
     }
-  }, [reads, refreshMetrics, forgetDetails]);
+  }, [reads, refreshMetrics, forgetDetails, holdRows]);
 
   // Nothing to ask for when every job came with the page, unless Back brought an old page. A click
   // on the logo sends the page again: this one stays, and only notes the new data for Back.
@@ -315,7 +365,7 @@ export function Dashboard({
   // this app, so an unconditional refetch here fired three requests every few
   // seconds and briefly disabled the toolbar each time. Refresh in the
   // background, no more than once per REFRESH_STALE_MS, and never while a run
-  // is live — that run's own `onDone` already reloads.
+  // is live — its end already reloads.
   React.useEffect(() => {
     const onFocus = () => {
       if (running) return;
@@ -328,7 +378,7 @@ export function Dashboard({
 
   // Background refreshes score jobs without the user pressing anything. When a
   // poll finds more new matches than before, reload the table so those jobs show
-  // up there too — unless a run is live, since its own `onDone` reloads.
+  // up there too — unless a run is live, since its end reloads.
   const prevAlertCountRef = React.useRef(alertCount);
   React.useEffect(() => {
     const prev = prevAlertCountRef.current;
@@ -336,19 +386,46 @@ export function Dashboard({
     if (hasMoreMatches(prev, alertCount) && !running) void load({ background: true });
   }, [alertCount, running, load]);
 
-  const launchRun = React.useCallback(
-    (command: PipelineCommand) =>
-      run(command, {
-        onDone: () => {
-          void load();
-          void refreshAlerts();
-        },
-      }),
-    [run, load, refreshAlerts],
-  );
+  // The end of a run, also of one that was going when the page opened. Reading everything again
+  // takes off the jobs whose description ruled the user out, too.
+  const wasRunning = React.useRef(running);
+  React.useEffect(() => {
+    const ended = wasRunning.current !== null && running === null;
+    wasRunning.current = running;
+    if (!ended || lastOutcome === "refused") return;
+    void load();
+    void refreshAlerts();
+  }, [running, lastOutcome, load, refreshAlerts]);
+
+  // While jobs are being scored, each score shows as soon as it is saved.
+  React.useEffect(() => {
+    if (running !== "evaluate:all") return;
+    let stopped = false;
+    void followScores({
+      ask: async () => {
+        const since = asOfRef.current;
+        if (since === null) return; // the list itself is still being read
+        const { jobs, asOf } = await readJobs(() => !stopped, since);
+        if (stopped) return;
+        asOfRef.current = asOf;
+        // Each question covers some seconds of the last one too.
+        const fresh = new Set(newScores(screenRef.current.apps, jobs));
+        const scored = reads.withChanges(jobs.filter((app) => fresh.has(app.num)));
+        forgetDetails([...fresh]);
+        holdRows([...fresh]);
+        setApps((prev) => mergeScored(prev, scored));
+      },
+      numbers: refreshMetrics,
+      wait: waitWhileSeen,
+      stopped: () => stopped,
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [running, reads, forgetDetails, holdRows, refreshMetrics]);
 
   const {
-    rows: filtered,
+    rows: sorted,
     hiddenStale,
     hiddenBlocked,
   } = React.useMemo(() => {
@@ -386,6 +463,49 @@ export function Dashboard({
     });
     return { rows, hiddenStale: hidden, hiddenBlocked: blockedHidden };
   }, [apps, tab, sort, grouped, search, hideStale, hideBlocked]);
+
+  const view = [tab, sort, grouped, hideStale, hideBlocked, search].join("|");
+  const inUse =
+    inList ||
+    openReport !== null ||
+    openTailor !== null ||
+    addOpen ||
+    (expandedNum !== null && sorted.some((a) => a.num === expandedNum));
+  // Leaving the list, or looking at it another way, puts its rows in order.
+  if (held && (!inUse || held.view !== view)) setHeld(null);
+
+  const filtered = React.useMemo(() => {
+    if (!held) return sorted;
+    const rows = holdOrder(sorted, held.order);
+    // A job whose status was changed still goes to its group.
+    return grouped ? rows.sort((a, b) => statusPriority(a.status) - statusPriority(b.status)) : rows;
+  }, [sorted, held, grouped]);
+  const outOfOrder = held !== null && filtered.some((app, i) => app !== sorted[i]);
+
+  React.useLayoutEffect(() => {
+    screenRef.current = { apps, rows: filtered, view, inUse };
+  });
+
+  // Rows that change places must not take the page with them, as the browser would have it.
+  React.useLayoutEffect(() => {
+    const list = document.getElementById("jobs");
+    if (!list) return;
+    list.style.overflowAnchor = "none";
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => (list.style.overflowAnchor = ""));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [filtered]);
+
+  const showInOrder = () => {
+    setHeld(null);
+    const list = document.getElementById("jobs");
+    // The button goes away: the keyboard's place is the list, and its best jobs are at the top.
+    list?.focus({ preventScroll: true });
+    if (!list || list.getBoundingClientRect().top >= 0) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    list.scrollIntoView({ behavior: calm ? "auto" : "smooth" });
+  };
 
   // A new way of looking at the list starts at its top again. Drawing the rows can wait for a click.
   React.useEffect(() => {
@@ -536,9 +656,9 @@ export function Dashboard({
     } else {
       toast.success("Job added", "Scoring it against your CV now.");
       void load({ background: true });
-      launchRun("evaluate:all");
+      run("evaluate:all");
     }
-  }, [running, toast, load, launchRun]);
+  }, [running, toast, load, run]);
 
   // A pasted description stands in for a page scoring couldn't read: save it,
   // then score it now unless a run is already going.
@@ -557,20 +677,25 @@ export function Dashboard({
           toast.success("Description saved", "It'll be scored on your next fit check.");
         } else {
           toast.success("Description saved", "Scoring this job now.");
-          launchRun("evaluate:all");
+          run("evaluate:all");
         }
       } catch (err) {
         toast.error("Couldn't save the description", (err as Error).message);
         throw err;
       }
     },
-    [changeRow, running, toast, launchRun],
+    [changeRow, running, toast, run],
   );
 
+  // While a report is being written, its window shows what the score rests on.
   const openReportFor = React.useCallback(
-    (r: { num: string; title: string }) => setOpenReport(r),
-    [],
+    (app: Application) => {
+      setOpenReport(app);
+      void readDetails(app.num);
+    },
+    [readDetails],
   );
+  const closeReport = React.useCallback(() => setOpenReport(null), []);
 
   // The row's Tailor button. A job with a tailored résumé opens its review. One without starts
   // tailoring first, then opens the review, which follows the job as it runs.
@@ -705,7 +830,7 @@ export function Dashboard({
               running={running}
               percent={percent}
               progressLabel={progressLabel}
-              onRun={launchRun}
+              onRun={run}
             />
           )}
         </div>
@@ -727,7 +852,7 @@ export function Dashboard({
         running={running}
         percent={percent}
         progressLabel={progressLabel}
-        onRun={launchRun}
+        onRun={run}
       />
 
       {error && (
@@ -827,67 +952,86 @@ export function Dashboard({
           </div>
 
           {/* Table */}
-          <div className="surface overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th className="w-10 py-2.5 pl-3 sm:pl-4">
-                    <span className="sr-only">Details</span>
-                  </th>
-                  <th scope="col" className="px-2 py-2.5 font-medium">
-                    Score
-                  </th>
-                  <th scope="col" className="w-full px-2 py-2.5 font-medium">
-                    Role
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2.5 font-medium md:table-cell">
-                    Verdict
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2.5 font-medium sm:table-cell">
-                    Status
-                  </th>
-                  <th scope="col" className="hidden py-2.5 pl-2 pr-4 text-right font-medium lg:table-cell">
-                    <span className="sr-only">Links</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <Rows
-                  apps={filtered.length > drawn ? filtered.slice(0, drawn) : filtered}
-                  details={details}
-                  onRetryDetails={readDetails}
-                  onPeek={peek}
-                  grouped={grouped}
-                  savingNum={savingNum}
-                  expandedNum={expandedNum}
-                  flashNum={flashNum}
-                  onToggleExpanded={toggleExpanded}
-                  senderName={name}
-                  onChangeStatus={changeStatus}
-                  onFollowUp={followUp}
-                  onOpenReport={openReportFor}
-                  onReferralCopied={referralCopied}
-                  onSaveNotes={saveNotes}
-                  onSaveJd={saveJobDescription}
-                  tailoringNum={tailoringNum}
-                  tailorWaitNum={tailorWaitNum}
-                  onTailor={startTailor}
-                />
-                {filtered.length === 0 && (
-                  <tr className="border-t border-border/60">
-                    <td colSpan={COLUMNS} className="px-4 py-14 text-center text-muted-foreground">
-                      {hiddenStale > 0
-                        ? "Only likely-stale listings match. Turn off “Hide likely-stale listings” to see them."
-                        : hiddenBlocked > 0
-                          ? "Only jobs you can't get match. Turn off “Hide jobs I can't get” to see them."
-                          : search.trim()
-                            ? `No applications match "${search.trim()}".`
-                            : "No applications match this filter."}
-                    </td>
+          <div id="jobs" ref={listRef} tabIndex={-1} className="outline-none">
+            {/* Takes no room, so the rows don't move when it comes and goes. */}
+            <div
+              aria-live="polite"
+              className="pointer-events-none sticky top-[5.5rem] z-20 flex h-0 justify-center"
+            >
+              {held && outOfOrder && (
+                <Button
+                  size="sm"
+                  className="pointer-events-auto -mt-5 animate-scale-in shadow-pop"
+                  onClick={showInOrder}
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                  Show {held.scored.size} new score{held.scored.size === 1 ? "" : "s"} in order
+                </Button>
+              )}
+            </div>
+            <div className="surface overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th className="w-10 py-2.5 pl-3 sm:pl-4">
+                      <span className="sr-only">Details</span>
+                    </th>
+                    <th scope="col" className="px-2 py-2.5 font-medium">
+                      Score
+                    </th>
+                    <th scope="col" className="w-full px-2 py-2.5 font-medium">
+                      Role
+                    </th>
+                    <th scope="col" className="hidden px-3 py-2.5 font-medium md:table-cell">
+                      Verdict
+                    </th>
+                    <th scope="col" className="hidden px-3 py-2.5 font-medium sm:table-cell">
+                      Status
+                    </th>
+                    <th scope="col" className="hidden py-2.5 pl-2 pr-4 text-right font-medium lg:table-cell">
+                      <span className="sr-only">Links</span>
+                    </th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  <Rows
+                    apps={filtered.length > drawn ? filtered.slice(0, drawn) : filtered}
+                    details={details}
+                    onRetryDetails={readDetails}
+                    onPeek={peek}
+                    grouped={grouped}
+                    scoring={running === "evaluate:all"}
+                    savingNum={savingNum}
+                    expandedNum={expandedNum}
+                    flashNum={flashNum}
+                    onToggleExpanded={toggleExpanded}
+                    senderName={name}
+                    onChangeStatus={changeStatus}
+                    onFollowUp={followUp}
+                    onOpenReport={openReportFor}
+                    onReferralCopied={referralCopied}
+                    onSaveNotes={saveNotes}
+                    onSaveJd={saveJobDescription}
+                    tailoringNum={tailoringNum}
+                    tailorWaitNum={tailorWaitNum}
+                    onTailor={startTailor}
+                  />
+                  {filtered.length === 0 && (
+                    <tr className="border-t border-border/60">
+                      <td colSpan={COLUMNS} className="px-4 py-14 text-center text-muted-foreground">
+                        {hiddenStale > 0
+                          ? "Only likely-stale listings match. Turn off “Hide likely-stale listings” to see them."
+                          : hiddenBlocked > 0
+                            ? "Only jobs you can't get match. Turn off “Hide jobs I can't get” to see them."
+                            : search.trim()
+                              ? `No applications match "${search.trim()}".`
+                              : "No applications match this filter."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {staleNote && <p className="text-xs text-muted-foreground">{staleNote}</p>}
@@ -916,13 +1060,13 @@ export function Dashboard({
           ))}
         </div>
       ) : (
-        <EmptyRoles onboarding={onboarding} onRun={launchRun} running={running} />
+        <EmptyRoles onboarding={onboarding} onRun={run} running={running} />
       )}
 
       <ReportModal
-        reportNumber={openReport?.num ?? null}
-        title={openReport?.title}
-        onClose={() => setOpenReport(null)}
+        application={openReport}
+        details={openReport ? details.get(openReport.num) : undefined}
+        onClose={closeReport}
       />
       <TailoredResumeModal
         applicationId={openTailor?.num ?? null}
@@ -1032,7 +1176,7 @@ interface RowHandlers {
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
   onFollowUp: (app: Application, action: "done" | "dismiss") => Promise<void>;
-  onOpenReport: (r: { num: string; title: string }) => void;
+  onOpenReport: (app: Application) => void;
   onReferralCopied: (num: string) => void;
   onSaveNotes: (num: string, notes: string) => Promise<void>;
   onSaveJd: (num: string, jdText: string) => Promise<void>;
@@ -1056,15 +1200,13 @@ function RowLinks({
     : "inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.94]";
   return (
     <>
-      {app.reportNumber && (
+      {(app.score !== null || app.reportNumber !== null) && (
         <button
           type="button"
           className={link}
-          onClick={() =>
-            onOpenReport({ num: app.reportNumber!, title: `${app.company} — ${app.role}` })
-          }
-          title={named ? undefined : `Open report #${app.reportNumber}`}
-          aria-label={named ? undefined : `Open report ${app.reportNumber}`}
+          onClick={() => onOpenReport(app)}
+          title={named ? undefined : "Open report"}
+          aria-label={named ? undefined : "Open report"}
         >
           <FileText className="h-4 w-4" />
           {named && "Report"}
@@ -1107,6 +1249,7 @@ function RowLinks({
  */
 const AppRow = React.memo(function AppRow({
   app,
+  waiting,
   saving,
   expanded,
   flash,
@@ -1116,6 +1259,8 @@ const AppRow = React.memo(function AppRow({
   onOpenReport,
 }: {
   app: Application;
+  /** A run is going that will score this job. */
+  waiting: boolean;
   saving: boolean;
   expanded: boolean;
   flash: boolean;
@@ -1201,6 +1346,7 @@ const AppRow = React.memo(function AppRow({
         {/* Below md the verdict has no column of its own; on a phone the status has none either. */}
         <span className="mt-1 flex items-center justify-between gap-3 md:hidden">
           <span className="min-w-0">
+            {waiting && <WaitingForScore />}
             {app.recommendation && <RecommendationBadge recommendation={app.recommendation} />}
             {blockedReason && (
               <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
@@ -1217,7 +1363,7 @@ const AppRow = React.memo(function AppRow({
         </span>
       </td>
       <td className="hidden max-w-[14rem] px-3 py-3 md:table-cell">
-        <RecommendationBadge recommendation={app.recommendation} />
+        {waiting ? <WaitingForScore /> : <RecommendationBadge recommendation={app.recommendation} />}
         {blockedReason && (
           <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
         )}
@@ -1238,12 +1384,17 @@ const AppRow = React.memo(function AppRow({
   );
 });
 
+const WaitingForScore = () => (
+  <span className="whitespace-nowrap text-xs text-muted-foreground">Waiting for its score</span>
+);
+
 function Rows({
   apps,
   details,
   onRetryDetails,
   onPeek,
   grouped,
+  scoring,
   savingNum,
   expandedNum,
   flashNum,
@@ -1261,6 +1412,8 @@ function Rows({
 }: RowHandlers & {
   apps: Application[];
   grouped: boolean;
+  /** Whether jobs are being scored now. */
+  scoring: boolean;
   senderName: string | null;
   flashNum: string | null;
 }) {
@@ -1290,6 +1443,7 @@ function Rows({
       <AppRow
         key={app.num}
         app={app}
+        waiting={scoring && app.score === null && !app.jdError}
         saving={savingNum === app.num}
         expanded={expanded}
         flash={flashNum === app.num}

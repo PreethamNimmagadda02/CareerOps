@@ -178,10 +178,11 @@ describe("runGlobalScan description pass", () => {
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([READ, WALLED, PAGE]);
     const stats = await runGlobalScan();
     expect(vi.mocked(boardDescription).mock.calls).toEqual([[READ]]);
-    expect(vi.mocked(readJobDescription).mock.calls).toEqual([
-      [browser, WALLED],
-      [browser, PAGE],
+    expect(vi.mocked(readJobDescription).mock.calls.map(([, posting]) => posting)).toEqual([
+      WALLED,
+      PAGE,
     ]);
+    expect(await vi.mocked(readJobDescription).mock.calls[0]?.[0]()).toBe(browser);
     expect(vi.mocked(setPostingJD).mock.calls).toEqual(
       expect.arrayContaining([
         [READ.url, "a description"],
@@ -272,7 +273,9 @@ describe("runGlobalScan description pass", () => {
     ]);
     expect(vi.mocked(getPostingsNeedingJD).mock.calls).toEqual([[], [expect.any(Date)]]);
     expect(first(vi.mocked(dropSharedJDs))).toBeLessThan(first(vi.mocked(readListedDescriptions)));
-    expect(vi.mocked(readJobDescription).mock.calls).toEqual([[browser, WALLED]]);
+    expect(vi.mocked(readJobDescription).mock.calls.map(([, posting]) => posting)).toEqual([
+      WALLED,
+    ]);
     expect(stats).toMatchObject({ jdFetched: 1, jdFailed: 1 });
     expect(log.info).toHaveBeenCalledWith(
       "   📄 1 description(s) came with the boards' job lists.",

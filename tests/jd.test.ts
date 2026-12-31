@@ -49,7 +49,8 @@ describe("visitJobPage", () => {
       evaluate: async () => "The description",
       close: vi.fn(async () => undefined),
     };
-    return { page, browser: { newPage: async () => page } as unknown as Browser };
+    const browser = { newPage: async () => page, isConnected: () => true };
+    return { page, browser: browser as unknown as Browser };
   }
   const LINK = "https://careers.acme.org/jobs/1";
   beforeEach(() =>
@@ -64,6 +65,26 @@ describe("visitJobPage", () => {
       jd: "The description",
     });
     expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails when the browser is gone: that says nothing about the page", async () => {
+    const { browser, page } = browserAt("93.184.216.34");
+    const gone = new Error("page.waitForTimeout: Browser closed");
+    page.waitForTimeout = async () => {
+      browser.isConnected = () => false;
+      throw gone;
+    };
+    page.close.mockRejectedValue(gone);
+    await expect(visitJobPage(browser, LINK)).rejects.toBe(gone);
+    await expect(fetchJD(browser, LINK)).rejects.toBe(gone);
+  });
+
+  it("says why when only the page failed", async () => {
+    const { browser, page } = browserAt("93.184.216.34");
+    page.waitForTimeout = async () => {
+      throw new Error("net::ERR_ABORTED");
+    };
+    expect((await visitJobPage(browser, LINK)).jd).toBe("(JD fetch failed: net::ERR_ABORTED)");
   });
 
   it("gives no description when the page was answered from inside the network", async () => {

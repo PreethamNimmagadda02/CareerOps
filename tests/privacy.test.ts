@@ -123,7 +123,7 @@ describe("the privacy notice", () => {
     for (const text of [
       // web/lib/resume-extract.ts sends the résumé's whole text.
       "To fill in your profile: the text of your résumé, including your contact details.",
-      // profileToYaml and cvToMarkdown (src/lib/candidate-loader.ts) in buildPrompt.
+      // profileToYaml and cvToMarkdown (src/lib/candidate-loader.ts) in buildScorePrompt.
       "To score a job: your whole profile, your CV and the job&#x27;s listing.",
       "your name, email address, phone number, location and links, your languages, salary " +
         "expectations and job preferences, your visa status, and the countries where you can work.",

@@ -8,11 +8,6 @@ import { finishedMessage, runProgress } from "@/lib/run-progress";
 import { parseScanTelemetry } from "@/lib/scan-telemetry";
 import type { PipelineCommand } from "@/lib/pipeline";
 
-interface RunOptions {
-  /** Fired once the run finishes (success or error) — e.g. to refresh data. */
-  onDone?: () => void;
-}
-
 interface PipelineContextValue {
   /** The command currently running, or null when idle. */
   running: PipelineCommand | null;
@@ -25,7 +20,7 @@ interface PipelineContextValue {
   /** Captured console output for the latest run (drives progress telemetry). */
   log: string;
   /** Start a pipeline command. No-ops while another run is in flight. */
-  run: (command: PipelineCommand, opts?: RunOptions) => void;
+  run: (command: PipelineCommand) => void;
   /** Request cancellation of the in-flight run. */
   cancel: () => void;
   /** Re-open the docked console — retained for API compatibility; no-op now. */
@@ -125,7 +120,7 @@ export function PipelineProvider({
   // captured log into state. The heavy work runs on the worker tier — this just
   // observes the job row.
   const attach = React.useCallback(
-    (jobId: string, command: PipelineCommand, opts?: RunOptions) => {
+    (jobId: string, command: PipelineCommand) => {
       jobIdRef.current = jobId;
       runningRef.current = command;
       setRunning(command);
@@ -180,14 +175,13 @@ export function PipelineProvider({
         } else if (final) {
           toast.error(`${label} failed`, final.error ?? "Please try again.");
         }
-        opts?.onDone?.();
       })();
     },
     [toast],
   );
 
   const run = React.useCallback(
-    (command: PipelineCommand, opts?: RunOptions) => {
+    (command: PipelineCommand) => {
       if (runningRef.current) return;
       // Set the guard synchronously, before the enqueue round trip, so a fast
       // double-click or a slow network can't fire a second POST while the
@@ -234,7 +228,7 @@ export function PipelineProvider({
 
         // attach() re-sets running to the (possibly reused, per the server's
         // single-flight guard) job's own command — a no-op if it matches.
-        attach(data.jobId, command, opts);
+        attach(data.jobId, command);
       })();
     },
     [toast, attach],

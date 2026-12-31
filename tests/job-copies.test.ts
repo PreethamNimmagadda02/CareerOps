@@ -5,6 +5,7 @@ import {
   planCards,
   readOtherPlaces,
   sameDescription,
+  employerKey,
   sharedTexts,
   type CopyPosting,
   type TrackedJob,
@@ -318,6 +319,13 @@ describe("the stored list", () => {
     ).toEqual([{ url: "https://jobs.test/1", place: "Berlin" }]);
     expect(readOtherPlaces(null)).toEqual([]);
     expect(readOtherPlaces({ url: "https://jobs.test/1", place: "Berlin" })).toEqual([]);
+  });
+});
+
+describe("employerKey", () => {
+  it("is the same however the employer's name is written", () => {
+    expect(employerKey(" ACME  Corp ")).toBe(employerKey("Acme corp"));
+    expect(employerKey("Acme")).not.toBe(employerKey("Globex"));
   });
 });
 

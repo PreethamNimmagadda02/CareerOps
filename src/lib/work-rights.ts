@@ -2164,8 +2164,9 @@ export function visaText(
 export const MAX_HOMES = 3;
 
 /**
- * The countries the profile form asks about one by one: where the user lives, then each country
- * behind a place they picked. Never a region's: those are ticked in a list.
+ * The countries whose missing answer is a blank, not a no: where the user lives, which the form asks
+ * about only when it is picked, then each country behind a place they picked. Never a region's:
+ * those are ticked in a list.
  */
 export function askedCountries(country: string, places: readonly string[] | undefined): string[] {
   const picked = pickedPlaces(places).countries.map(({ code }) => code);

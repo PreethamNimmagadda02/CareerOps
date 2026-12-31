@@ -6,138 +6,160 @@ import type { Profile } from "../src/lib/profile-store.js";
 import { ownCountry } from "../src/lib/picked-places.js";
 import { askedCountries, workRights } from "../src/lib/work-rights.js";
 import {
-  addCountryRow,
   type AnswerRow,
   type Answers,
   answerRows,
-  answersText,
   answersToSave,
   openAnswers,
   placeLabel,
-  removeCountries,
+  removeAnswers,
+  removePlaces,
+  rowAnswer,
   setAnswer,
   tickCountries,
   tickTyped,
-  type Where,
 } from "../web/lib/right-to-work.ts";
+import { eeaCodes } from "../web/lib/work-rights-options.ts";
 
-const NONE: Answers = { yes: [], no: [], added: [] };
+const NONE: Answers = { yes: [], no: [] };
 const answers = (some: Partial<Answers>): Answers => ({ ...NONE, ...some });
-const inIndia = (...places: string[]): Where => ({ country: "India", places });
 const EEA = "All EU/EEA countries and Switzerland";
 /** Yes for the 31, as the shortcut answers them. */
-const EU_YES = addCountryRow(NONE, "EU").answers;
+const EU_YES = answers({ yes: [...eeaCodes()] });
 
-const countryRow = (rows: AnswerRow[], code: string) =>
-  rows.find((row) => row.kind === "country" && row.code === code);
+const countryRow = (rows: AnswerRow[], code: string) => {
+  const row = rows.find((each) => each.kind === "country" && each.code === code);
+  return row?.kind === "country" ? row : undefined;
+};
 const regionRow = (rows: AnswerRow[]) => {
   const row = rows.find((each) => each.kind === "region");
   if (row?.kind !== "region") throw new Error("no region row");
   return row;
 };
+/** Every place a row shows, by the row's kind and name. */
+const chips = (rows: AnswerRow[]) =>
+  rows.map((row) => [
+    row.kind === "country" ? row.code : row.kind === "region" ? row.name : row.kind,
+    row.kind === "eea" ? [] : row.places.map(({ label }) => label),
+  ]);
 
-describe("the rows of the right-to-work question", () => {
-  it("are home, the picked countries, then the regions with what is ticked in them", () => {
-    const rows = answerRows(
-      answers({ yes: ["IN", "IE"], no: ["DE"] }),
-      inIndia("bengaluru", "berlin", "europe"),
-    );
+describe("the rows of the question", () => {
+  it("are one per picked country with its places, then the regions with what is ticked in them", () => {
+    const rows = answerRows(answers({ yes: ["IN", "IE"], no: ["DE"] }), [
+      "bengaluru",
+      "berlin",
+      "europe",
+      "hyderabad",
+    ]);
     expect(rows.slice(0, 2)).toEqual([
       {
         kind: "country",
         code: "IN",
         label: "India",
-        because: null,
+        places: [
+          { key: "bengaluru", label: "Bengaluru" },
+          { key: "hyderabad", label: "Hyderabad" },
+        ],
+        within: null,
         answer: "yes",
-        removable: false,
       },
       {
         kind: "country",
         code: "DE",
         label: "Germany",
-        because: "you chose Berlin",
+        places: [{ key: "berlin", label: "Berlin" }],
+        within: null,
         answer: "no",
-        removable: false,
       },
     ]);
     expect(rows).toHaveLength(3);
     const europe = regionRow(rows);
-    expect(europe).toMatchObject({ name: "europe", ticked: ["IE"] });
+    expect(europe).toMatchObject({
+      name: "europe",
+      places: [{ key: "europe", label: "Europe" }],
+      ticked: ["IE"],
+    });
     expect(europe.members).not.toContain("DE");
     expect(europe.members).toHaveLength(57);
   });
 
-  it("say which places brought a country, unless it was picked itself", () => {
-    const because = (...places: string[]) => {
-      const row = countryRow(answerRows(NONE, { country: "", places }), "DE");
-      return row?.kind === "country" ? row.because : undefined;
-    };
-    expect(because("berlin", "munich")).toBe("you chose Berlin and Munich");
-    expect(because("germany")).toBeNull();
+  it("call a country picked itself Anywhere, and by its name beside a city, which narrows it", () => {
+    expect(chips(answerRows(NONE, ["germany"]))).toEqual([["DE", ["Anywhere"]]]);
+    expect(chips(answerRows(NONE, ["germany", "berlin"]))).toEqual([["DE", ["Germany", "Berlin"]]]);
+  });
+
+  it("leave the country out of a city's name in its own row, and nothing else", () => {
+    expect(chips(answerRows(NONE, ["Toronto, Canada", "austin, tx", "paris, france"]))).toEqual([
+      ["CA", ["Toronto"]],
+      ["US", ["Austin, TX"]],
+      ["FR", ["Paris"]],
+    ]);
+  });
+
+  it("show every place picked, one no table knows and a region's second name too", () => {
+    expect(chips(answerRows(NONE, ["atlantis", "eu", "berlin", "european union"]))).toEqual([
+      ["DE", ["Berlin"]],
+      ["eu", ["EU", "European Union"]],
+      ["places", ["Atlantis"]],
+    ]);
+    // Every country of this region has a row of its own, and its chip still needs a place.
+    const dach = answerRows(NONE, ["dach", "berlin", "vienna", "zurich"]);
+    expect(chips(dach).at(-1)).toEqual(["places", ["DACH"]]);
   });
 
   it("offer the shortcut a region holds: the EU/EEA, all of a small one, or none", () => {
-    const shortcut = (region: string) => regionRow(answerRows(NONE, inIndia(region))).shortcut;
+    const shortcut = (region: string) => regionRow(answerRows(NONE, [region])).shortcut;
     expect(shortcut("europe")).toMatchObject({ label: EEA });
     expect(shortcut("europe")?.codes).toHaveLength(31);
     expect(shortcut("dach")).toEqual({ label: "All of them", codes: ["AT", "CH", "DE"] });
     expect(shortcut("eu")).toMatchObject({ label: "All of them" });
     expect(shortcut("apac")).toBeNull();
     // A country with a row of its own is answered there.
-    const beside = regionRow(answerRows(NONE, inIndia("europe", "berlin"))).shortcut;
+    const beside = regionRow(answerRows(NONE, ["europe", "berlin"])).shortcut;
     expect(beside).toMatchObject({ label: EEA });
     expect(beside?.codes).not.toContain("DE");
   });
 
-  it("show an answer nothing picked asks for on its own, and let it be removed", () => {
-    const rows = answerRows(answers({ yes: ["CA"], no: ["US"], added: ["BR"] }), inIndia());
-    expect(rows.map((row) => row.kind === "country" && [row.code, row.removable])).toEqual([
-      ["IN", false],
-      ["BR", true],
-      ["CA", true],
-      ["US", true],
+  it("show a saved answer for a country nothing picked is in, and let it be removed", () => {
+    const saved = answers({ yes: ["CA"], no: ["US"] });
+    const rows = answerRows(saved, ["pune"]);
+    expect(rows.map((row) => row.kind === "country" && [row.code, row.answer])).toEqual([
+      ["IN", null],
+      ["CA", "yes"],
+      ["US", "no"],
     ]);
+    expect(countryRow(rows, "CA")).toMatchObject({ places: [], within: null });
+    expect(answerRows(removeAnswers(saved, ["CA"]), ["pune"])).toHaveLength(2);
   });
 
   it("show the whole EU/EEA as one row, for the countries without one of their own", () => {
-    const rows = answerRows(EU_YES, inIndia("berlin"));
-    expect(countryRow(rows, "DE")).toMatchObject({ answer: "yes", removable: false });
+    const rows = answerRows(EU_YES, ["berlin"]);
+    expect(countryRow(rows, "DE")).toMatchObject({ answer: "yes" });
     const last = rows.at(-1);
     if (last?.kind !== "eea") throw new Error("no EU/EEA row");
     expect(last.label).toBe(EEA);
     expect(last.codes).toHaveLength(30);
     // One of them taken away, and the rest are named again.
-    const less = removeCountries(EU_YES, ["SE"]);
-    expect(answerRows(less, inIndia()).some((row) => row.kind === "eea")).toBe(false);
+    const less = removeAnswers(EU_YES, ["SE"]);
+    expect(answerRows(less, []).some((row) => row.kind === "eea")).toBe(false);
   });
 
-  it("keep a country added by hand in place while it is answered, inside a picked region too", () => {
-    const { answers: added } = addCountryRow(NONE, "France");
-    for (const next of [added, setAnswer(added, "FR", "no"), setAnswer(added, "FR", "yes")]) {
-      expect(countryRow(answerRows(next, inIndia("europe")), "FR")).toMatchObject({
-        removable: true,
-      });
-    }
-  });
-
-  it("show a No inside a picked region too, once no picked place asks about it", () => {
-    const rows = answerRows(answers({ no: ["FR"] }), inIndia("europe"));
-    expect(countryRow(rows, "FR")).toMatchObject({ answer: "no", removable: true });
+  it("show a No inside a picked region too, and say which", () => {
+    const rows = answerRows(answers({ no: ["FR"] }), ["europe"]);
+    expect(countryRow(rows, "FR")).toMatchObject({ answer: "no", places: [], within: "Europe" });
     expect(regionRow(rows).members).not.toContain("FR");
     expect(answersToSave(rows)).toEqual({ work_countries: [], sponsor_countries: ["FR"] });
-    const cleared = answerRows(removeCountries(answers({ no: ["FR"] }), ["FR"]), inIndia("europe"));
+    const cleared = answerRows(removeAnswers(answers({ no: ["FR"] }), ["FR"]), ["europe"]);
     expect(countryRow(cleared, "FR")).toBeUndefined();
     expect(regionRow(cleared).members).toContain("FR");
   });
 
-  it("ask about the countries the checks count as asked, and no region as a home", () => {
-    for (const where of [inIndia("berlin", "austin"), { country: "Europe", places: ["pune"] }]) {
-      const asked = answerRows(NONE, where).flatMap((row) =>
-        row.kind === "country" ? [row.code] : [],
-      );
-      expect(asked).toEqual(askedCountries(where.country, where.places));
-      expect(asked.length).toBeLessThan(4);
-    }
+  it("ask about the picked countries the checks count as asked", () => {
+    const places = ["berlin", "austin", "europe"];
+    const asked = answerRows(NONE, places).flatMap((row) =>
+      row.kind === "country" ? [row.code] : [],
+    );
+    expect(asked).toEqual(askedCountries("", places));
   });
 });
 
@@ -153,21 +175,66 @@ describe("changing an answer", () => {
     expect(ticked).toMatchObject({ yes: ["FR", "IE"], no: [] });
     expect(tickCountries(ticked, ["FR"], false)).toMatchObject({ yes: ["IE"], no: [] });
   });
+});
 
-  it("adds a country to answer, the EU as a yes, and refuses a name it doesn't know", () => {
-    expect(addCountryRow(NONE, " Canada ")).toEqual({
-      answers: answers({ added: ["CA"] }),
-      error: null,
+describe("removing a place", () => {
+  it("takes its country's answer along once no other place is in it", () => {
+    const both = answers({ yes: ["IN"], no: ["DE", "US"] });
+    expect(removePlaces(both, ["berlin", "munich", "pune"], ["berlin"])).toEqual({
+      places: ["munich", "pune"],
+      answers: both,
     });
-    expect(EU_YES.yes).toHaveLength(31);
-    expect(addCountryRow(NONE, "Narnia")).toEqual({
-      answers: NONE,
-      error: "We don't know that country. Pick one from the list.",
+    // The answer for the US was there without a place, and stays.
+    expect(removePlaces(both, ["munich", "pune"], ["munich"])).toEqual({
+      places: ["pune"],
+      answers: answers({ yes: ["IN"], no: ["US"] }),
     });
-    expect(addCountryRow(NONE, "  ")).toEqual({ answers: NONE, error: null });
-    // One that is there already stays as it was answered.
-    const no = answers({ no: ["CA"] });
-    expect(addCountryRow(no, "Canada").answers).toMatchObject({ yes: [], no: ["CA"] });
+  });
+
+  it("keeps a Yes a picked region still shows, and lets a No go: not ticked says the same", () => {
+    const places = ["berlin", "paris", "europe"];
+    const said = answers({ yes: ["DE", "IE"], no: ["FR", "SE"] });
+    expect(removePlaces(said, places, ["berlin"]).answers).toEqual(said);
+    expect(removePlaces(said, places, ["paris"]).answers).toEqual(
+      answers({ yes: ["DE", "IE"], no: ["SE"] }),
+    );
+  });
+
+  it("takes a region's ticks along, but not those of a country picked by itself", () => {
+    const said = answers({ yes: ["DE", "IE", "CA"], no: ["SE"] });
+    expect(removePlaces(said, ["berlin", "europe"], ["europe"])).toEqual({
+      places: ["berlin"],
+      answers: answers({ yes: ["DE", "CA"] }),
+    });
+    // The EU is still picked, and Ireland is in it.
+    expect(removePlaces(said, ["eu", "europe"], ["europe"]).answers.yes).toEqual([
+      "DE",
+      "IE",
+      "CA",
+    ]);
+  });
+
+  it("leaves the answers that had no place when the form opened", () => {
+    // Europe added to a German citizen's search in Austin, then taken back.
+    expect(removePlaces(EU_YES, ["austin", "europe"], ["europe"], [...eeaCodes()]).answers).toEqual(
+      EU_YES,
+    );
+    const said = answers({ yes: ["CA", "DE", "IE"], no: ["US"] });
+    expect(removePlaces(said, ["berlin", "austin"], ["berlin"], ["DE", "US"]).answers).toEqual(
+      said,
+    );
+    // Ireland was ticked in Europe since.
+    expect(removePlaces(said, ["europe"], ["europe"], ["DE", "CA", "US"]).answers).toEqual(
+      answers({ yes: ["CA", "DE"], no: ["US"] }),
+    );
+  });
+
+  it("only goes itself when no table knows its country", () => {
+    const said = answers({ yes: ["IN"] });
+    expect(removePlaces(said, ["atlantis", "pune"], ["atlantis"])).toEqual({
+      places: ["pune"],
+      answers: said,
+    });
   });
 });
 
@@ -242,10 +309,7 @@ describe("the answers a saved profile opens with", () => {
     for (const location of locations) {
       for (const places of [[], ["berlin"], ["europe"], ["europe", "austin"], ["dach", "pune"]]) {
         const old = profile(location, places);
-        const rows = answerRows(openAnswers(old), {
-          country: old.location.country,
-          places,
-        });
+        const rows = answerRows(openAnswers(old), places);
         const saved = answersToSave(rows);
         const now = workRights(profile({ ...location, visa_status: "", ...saved }, places));
         const before = workRights(old);
@@ -262,50 +326,53 @@ describe("the answers a saved profile opens with", () => {
 });
 
 describe("what a save sends", () => {
-  const sent = (some: Partial<Answers>, where: Where) =>
-    answersToSave(answerRows(answers(some), where));
+  const sent = (some: Partial<Answers>, ...places: string[]) =>
+    answersToSave(answerRows(answers(some), places));
 
   it("is the yes and the no countries, without a region's unticked ones or a blank row", () => {
-    const where = inIndia("berlin", "paris", "europe");
-    expect(sent({ yes: ["IN", "IE"], no: ["DE"] }, where)).toEqual({
+    const places = ["pune", "berlin", "paris", "europe"];
+    expect(sent({ yes: ["IN", "IE"], no: ["DE"] }, ...places)).toEqual({
       work_countries: ["IN", "IE"],
       sponsor_countries: ["DE"],
     });
-    expect(sent({ no: ["DE"] }, inIndia("berlin"))).toEqual({
+    expect(sent({ no: ["DE"] }, "berlin")).toEqual({
       work_countries: [],
       sponsor_countries: ["DE"],
     });
   });
 
   it("is nothing when no row has an answer", () => {
-    expect(sent({}, inIndia("berlin", "europe"))).toBeNull();
-    expect(sent({ added: ["CA"] }, inIndia())).toBeNull();
+    expect(sent({}, "berlin", "europe")).toBeNull();
+    expect(sent({})).toBeNull();
   });
 
   it("holds the whole EU/EEA, its own rows included", () => {
-    expect(answersToSave(answerRows(EU_YES, inIndia("berlin")))?.work_countries).toHaveLength(31);
+    expect(answersToSave(answerRows(EU_YES, ["berlin"]))?.work_countries).toHaveLength(31);
   });
 });
 
-describe("the answers as a sentence", () => {
-  const said = (some: Partial<Answers>, where: Where) =>
-    answersText(answerRows(answers(some), where));
+describe("a row's answer in words", () => {
+  const said = (some: Partial<Answers>, ...places: string[]) =>
+    answerRows(answers(some), places).map(rowAnswer);
 
-  it("names each group that has any", () => {
-    const where = inIndia("berlin", "paris", "europe");
-    expect(said({ yes: ["IN", "IE"], no: ["DE"] }, where)).toBe(
-      "Yes: India, Ireland. No: Germany. Not answered: France.",
-    );
-    expect(said({}, inIndia())).toBe("Not answered: India.");
-    expect(answersText([])).toBe("Not set");
+  it("says whether a sponsor is needed, or that it isn't answered", () => {
+    expect(said({ yes: ["IN"], no: ["DE"] }, "pune", "berlin", "paris")).toEqual([
+      "No sponsor needed",
+      "Needs a sponsor",
+      "Not answered",
+    ]);
+    expect(said({ yes: ["IE", "FR"] }, "europe")).toEqual([
+      "No sponsor needed in France and Ireland",
+    ]);
+    expect(said({}, "europe", "atlantis")).toEqual(["Not answered", null]);
   });
 
   it("names the whole EU/EEA, or the whole of a region, as one", () => {
-    expect(said(EU_YES, { country: "", places: [] })).toBe(`Yes: ${EEA}.`);
-    expect(said({ yes: ["IN", ...EU_YES.yes] }, inIndia("europe"))).toBe(`Yes: India, ${EEA}.`);
-    expect(said({ yes: ["AT", "CH", "DE"] }, { country: "", places: ["dach"] })).toBe(
-      "Yes: all of DACH.",
-    );
+    expect(said(EU_YES)).toEqual(["No sponsor needed"]);
+    expect(said(EU_YES, "europe")).toEqual([
+      "No sponsor needed in all EU/EEA countries and Switzerland",
+    ]);
+    expect(said({ yes: ["AT", "CH", "DE"] }, "dach")).toEqual(["No sponsor needed in all of DACH"]);
   });
 });
 

@@ -16,9 +16,11 @@ vi.mock("@/lib/eligibility-view", () => ({ loadEligibilityContext: vi.fn() }));
 vi.mock("@/lib/json-response", () => import("../web/lib/json-response.ts"));
 vi.mock("@/lib/limits", () => import("../web/lib/limits.ts"));
 vi.mock("@/lib/status", () => import("../web/lib/status.ts"));
+vi.mock("@/lib/wake-worker", () => ({ wakeWorker: vi.fn() }));
 
 import { markAlertsSeen, newMatchesForUser, touchLastActive } from "../src/lib/alerts.js";
 import { loadEligibilityContext } from "@/lib/eligibility-view";
+import { wakeWorker } from "@/lib/wake-worker";
 import { requireUserId } from "@/lib/session";
 import { readApplications } from "@/lib/tracker";
 import { GET as readAlerts } from "../web/app/api/alerts/route.ts";
@@ -113,7 +115,11 @@ describe("POST /api/alerts/seen", () => {
 
 describe("GET /api/applications", () => {
   const ELIGIBILITY = { need: "needs", country: "India" };
-  const PAGE = { applications: [{ id: "a1" }], nextCursor: null };
+  const PAGE = {
+    applications: [{ id: "a1" }],
+    nextCursor: null,
+    asOf: "2026-12-31T00:00:00.000Z",
+  };
 
   function load(query = "") {
     return listApplications(new Request(`http://localhost/api/applications${query}`));
@@ -123,6 +129,17 @@ describe("GET /api/applications", () => {
     vi.mocked(loadEligibilityContext).mockResolvedValue(ELIGIBILITY as never);
     vi.mocked(readApplications).mockResolvedValue(PAGE as never);
     vi.mocked(touchLastActive).mockResolvedValue(true);
+  });
+
+  it("has the worker ready when the list is opened, not for its later pages or new scores", async () => {
+    for (const query of ["?cursor=c1", "?scoredSince=2026-12-31T00%3A10%3A00.000Z"]) {
+      expect((await load(query)).status).toBe(200);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(wakeWorker).not.toHaveBeenCalled();
+
+    await load();
+    await vi.waitFor(() => expect(wakeWorker).toHaveBeenCalledWith(USER));
   });
 
   it("still returns the page, and says the user was active", async () => {
@@ -136,6 +153,28 @@ describe("GET /api/applications", () => {
       cursor: "c1",
       eligibility: ELIGIBILITY,
     });
+  });
+
+  it("gives only the jobs scored since a time, and doesn't take the question for a visit", async () => {
+    const res = await load("?scoredSince=2026-12-31T00%3A10%3A00.000Z");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(PAGE);
+    expect(readApplications).toHaveBeenCalledWith(USER, {
+      limit: undefined,
+      cursor: null,
+      scoredSince: new Date("2026-12-31T00:10:00.000Z"),
+      eligibility: ELIGIBILITY,
+    });
+    expect(touchLastActive).not.toHaveBeenCalled();
+  });
+
+  it.each(["yesterday", ""])("refuses %j as a time, and reads nothing", async (since) => {
+    const res = await load(`?scoredSince=${since}`);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "scoredSince must be a date and time." });
+    expect(readApplications).not.toHaveBeenCalled();
   });
 
   it("returns the same page when recording the activity fails, and logs it", async () => {

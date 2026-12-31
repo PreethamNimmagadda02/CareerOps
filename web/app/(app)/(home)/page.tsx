@@ -5,6 +5,7 @@ import { Dashboard } from "@/components/dashboard";
 import { judgeSampleJob, readDashboardData } from "@/lib/page-data";
 import { SEEN_SCORE_COOKIE, seenScoreFrom } from "@/lib/seen-score";
 import { signedInUser } from "@/lib/signed-in-user";
+import { wakeWorker } from "@/lib/wake-worker";
 import { WARM_UP_USER } from "@/lib/warm-up-user";
 import { touchLastActive } from "../../../../src/lib/alerts";
 
@@ -15,7 +16,8 @@ export default async function Home() {
 
   if (user.id === WARM_UP_USER.id) judgeSampleJob();
 
-  // Once the page is out, so it adds no wait, and a failure to record it never fails the page.
+  // Once the page is out, so they add no wait, and neither can fail the page.
+  after(() => wakeWorker(user.id));
   after(() =>
     touchLastActive(user.id, new Date()).catch((err) => {
       console.error(

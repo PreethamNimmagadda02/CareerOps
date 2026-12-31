@@ -301,6 +301,8 @@ describe("exportAccount", () => {
     expect(db.user.findUnique).toHaveBeenCalledWith({ where: { id: "u1" } });
     expect(db.application.findMany).toHaveBeenCalledWith({
       where: { userId: "u1" },
+      // The employer's text, kept only until the report is written from it.
+      omit: { scoredText: true },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     expect(db.applicationEvent.findMany).toHaveBeenCalledWith({
@@ -337,6 +339,12 @@ describe("exportAccount", () => {
       where: { userId: "u1" },
       select: { provider: true, type: true, providerAccountId: true },
     });
+  });
+
+  it("says what is left out", () => {
+    expect(EXPORT_ABOUT).toMatch(
+      /Sign-in tokens, run logs and the job text kept for a report still to be written are left out\.$/,
+    );
   });
 
   it("leaves run logs out", async () => {

@@ -20,6 +20,7 @@ import {
   hasLiveJob,
   latestActiveJobForUser,
   latestJobForTarget,
+  queueReports,
   startUserJob,
   stopUserJobs,
 } from "../src/lib/jobs.js";
@@ -44,7 +45,7 @@ describe("latestActiveJobForUser", () => {
       where: {
         userId: "u1",
         status: { in: ["Queued", "Running"] },
-        command: { notIn: ["refresh", "tailor", "render-cv"] },
+        command: { notIn: ["refresh", "reports", "tailor", "render-cv", "report"] },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -79,6 +80,33 @@ describe("latestJobForTarget", () => {
   });
 });
 
+describe("latestJobForTarget for a report", () => {
+  it("looks for the commands it is given, so a report never passes for a résumé", async () => {
+    await latestJobForTarget("u1", ID, ["report"]);
+    expect(vi.mocked(db.job.findFirst).mock.calls[0]![0]).toMatchObject({
+      where: { userId: "u1", target: ID, command: { in: ["report"] } },
+    });
+  });
+});
+
+describe("queueReports", () => {
+  it("queues one", async () => {
+    await queueReports("u1");
+    expect(db.job.findFirst).toHaveBeenCalledWith({
+      where: { userId: "u1", command: "reports", status: { in: ["Queued", "Running"] } },
+      select: { id: true },
+    });
+    expect(db.job.create).toHaveBeenCalledWith({ data: { userId: "u1", command: "reports" } });
+    expect(ensureWorkerRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds none while one is waiting or being written", async () => {
+    vi.mocked(db.job.findFirst).mockResolvedValue({ id: "j1" } as never);
+    await queueReports("u1");
+    expect(db.job.create).not.toHaveBeenCalled();
+  });
+});
+
 describe("cancelBackgroundJobs", () => {
   it("cancels a queued refresh now and flags a running one, and counts both", async () => {
     vi.mocked(db.job.updateMany)
@@ -88,11 +116,11 @@ describe("cancelBackgroundJobs", () => {
     expect(await cancelBackgroundJobs("u1")).toBe(3);
 
     expect(db.job.updateMany).toHaveBeenNthCalledWith(1, {
-      where: { userId: "u1", command: { in: ["refresh"] }, status: "Queued" },
+      where: { userId: "u1", command: { in: ["refresh", "reports"] }, status: "Queued" },
       data: { status: "Canceled", finishedAt: expect.any(Date) },
     });
     expect(db.job.updateMany).toHaveBeenNthCalledWith(2, {
-      where: { userId: "u1", command: { in: ["refresh"] }, status: "Running" },
+      where: { userId: "u1", command: { in: ["refresh", "reports"] }, status: "Running" },
       data: { cancelRequested: true },
     });
   });
@@ -168,11 +196,11 @@ describe("startUserJob", () => {
     await startUserJob("u1", "evaluate:all");
 
     expect(db.job.updateMany).toHaveBeenNthCalledWith(1, {
-      where: { userId: "u1", command: { in: ["refresh"] }, status: "Queued" },
+      where: { userId: "u1", command: { in: ["refresh", "reports"] }, status: "Queued" },
       data: { status: "Canceled", finishedAt: expect.any(Date) },
     });
     expect(db.job.updateMany).toHaveBeenNthCalledWith(2, {
-      where: { userId: "u1", command: { in: ["refresh"] }, status: "Running" },
+      where: { userId: "u1", command: { in: ["refresh", "reports"] }, status: "Running" },
       data: { cancelRequested: true },
     });
     expect(db.job.create).toHaveBeenCalledWith({ data: { userId: "u1", command: "evaluate:all" } });
@@ -200,12 +228,29 @@ describe("claimNextJob", () => {
     expect(strings.join("?").replace(/\s+/g, " ")).toMatch(
       /ORDER BY \(command = ANY\(\?::text\[\]\)\) DESC, \(command = ANY\(\?::text\[\]\)\) ASC, "createdAt" ASC/,
     );
-    // The per-job list fills the first placeholder, the background list the second.
-    expect(values).toContainEqual(["tailor", "render-cv"]);
-    expect(values).toContainEqual(["refresh"]);
-    expect(values.findIndex((v) => Array.isArray(v) && v[0] === "tailor")).toBeLessThan(
-      values.findIndex((v) => Array.isArray(v) && v[0] === "refresh"),
-    );
+    // In the order of the placeholders: the per-job list, then the background one.
+    expect(values.slice(-2)).toEqual([
+      ["tailor", "render-cv", "report"],
+      ["refresh", "reports"],
+    ]);
+  });
+
+  it("can leave background commands to another worker", async () => {
+    const skips = async (opts?: { background?: boolean }) => {
+      vi.mocked(db.$queryRaw).mockClear();
+      await claimNextJob(opts);
+      const [strings, ...values] = vi.mocked(db.$queryRaw).mock.calls[0] as unknown as [
+        TemplateStringsArray,
+        ...unknown[],
+      ];
+      expect(strings.join("?").replace(/\s+/g, " ")).toContain(
+        "WHERE status = 'Queued' AND (?::boolean OR command <> ALL(?::text[]))",
+      );
+      return values.slice(0, 2);
+    };
+    expect(await skips({ background: false })).toEqual([false, ["refresh", "reports"]]);
+    expect(await skips({ background: true })).toEqual([true, ["refresh", "reports"]]);
+    expect(await skips()).toEqual([true, ["refresh", "reports"]]);
   });
 
   it("returns null when the queue is empty", async () => {

@@ -103,7 +103,7 @@ export async function deleteAccount(
 }
 
 /** The export's `about` line: what is in the file and what is left out. */
-export const EXPORT_ABOUT = `Everything ${BRAND.name} keeps about you. Your résumé, AI reports and tailored résumé PDFs are listed under storedFiles by name, not included: download them in ${BRAND.name}. Sign-in tokens and run logs are left out.`;
+export const EXPORT_ABOUT = `Everything ${BRAND.name} keeps about you. Your résumé, AI reports and tailored résumé PDFs are listed under storedFiles by name, not included: download them in ${BRAND.name}. Sign-in tokens, run logs and the job text kept for a report still to be written are left out.`;
 
 export interface AccountExport {
   format: "careerops-export";
@@ -114,7 +114,7 @@ export interface AccountExport {
   signInMethods: { provider: string; type: string; providerAccountId: string }[];
   profile: Profile | null;
   cv: CV | null;
-  applications: Application[];
+  applications: Omit<Application, "scoredText">[];
   applicationEvents: ApplicationEvent[];
   tailoredResumes: TailoredResume[];
   jobs: Omit<Job, "log">[];
@@ -152,6 +152,8 @@ export async function exportAccount(userId: string, now: Date): Promise<AccountE
     getCV(userId),
     db.application.findMany({
       where: { userId },
+      // The employer's text, kept only until the report is written from it.
+      omit: { scoredText: true },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
     db.applicationEvent.findMany({

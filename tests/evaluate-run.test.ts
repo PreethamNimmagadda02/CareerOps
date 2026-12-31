@@ -24,9 +24,7 @@ const m = vi.hoisted(() => ({
   setPostingJD: vi.fn(),
   fetchGreenhouseDescription: vi.fn(),
   getApplications: vi.fn(),
-  updateTracker: vi.fn(),
-  writeReport: vi.fn(),
-  nextReportNumber: vi.fn(),
+  saveScore: vi.fn(),
   markJdUnreadable: vi.fn(),
   rejudgeAfterEvaluate: vi.fn(),
   removeMisfits: vi.fn(),
@@ -62,9 +60,7 @@ vi.mock("../src/lib/sources/greenhouse.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/tracker.js", () => ({
   getApplications: m.getApplications,
-  updateTracker: m.updateTracker,
-  writeReport: m.writeReport,
-  nextReportNumber: m.nextReportNumber,
+  saveScore: m.saveScore,
   markJdUnreadable: m.markJdUnreadable,
   rejudgeAfterEvaluate: m.rejudgeAfterEvaluate,
 }));
@@ -75,7 +71,12 @@ vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/db.js", () => ({ closeDb: m.closeDb }));
 
-import { evaluatePending, resolveEvaluateProvider } from "../src/lib/evaluate-run.js";
+import {
+  evaluatePending,
+  resolveEvaluateProvider,
+  SCORES_AT_ONCE,
+} from "../src/lib/evaluate-run.js";
+import { MAX_JD_CHARS } from "../src/lib/jd.js";
 import { RULED_OUT_WHY } from "../src/lib/preference-fit.js";
 
 const JD =
@@ -145,8 +146,11 @@ const ROWS = [
   row("wall", { jdError: CANT_READ }),
 ];
 
+/** The AI service's answer when the model was retired: asking again can't help. */
+const gone = () => Object.assign(new Error("410 The model has been retired"), { status: 410 });
+
 let lines: string[];
-const updatedIds = () => m.updateTracker.mock.calls.map((c) => c[0]);
+const updatedIds = () => m.saveScore.mock.calls.map((c) => c[0]);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -187,10 +191,7 @@ beforeEach(() => {
   m.fetchGreenhouseDescription.mockResolvedValue(null);
   m.setPostingJD.mockResolvedValue(undefined);
   m.callLLM.mockResolvedValue(REPORT);
-  let reportSeq = 6;
-  m.nextReportNumber.mockImplementation(async () => ++reportSeq);
-  m.writeReport.mockImplementation(async ({ num }: { num: number }) => `${num}.md`);
-  m.updateTracker.mockResolvedValue(true);
+  m.saveScore.mockResolvedValue(true);
   m.markJdUnreadable.mockResolvedValue(undefined);
   m.rejudgeAfterEvaluate.mockResolvedValue(undefined);
 });
@@ -267,7 +268,7 @@ describe("jobs their own description rules the user out of", () => {
     // No profile passed: it is read again, since it may have been saved during the run.
     expect(m.removeMisfits).toHaveBeenLastCalledWith("u1");
     expect(m.removeMisfits.mock.invocationCallOrder[1]).toBeGreaterThan(
-      m.updateTracker.mock.invocationCallOrder[0] as number,
+      m.saveScore.mock.invocationCallOrder[0] as number,
     );
   });
 
@@ -283,7 +284,7 @@ describe("jobs their own description rules the user out of", () => {
   });
 
   it("aren't looked for when the run scored nothing", async () => {
-    m.callLLM.mockRejectedValue(new Error("model is down"));
+    m.callLLM.mockRejectedValue(Object.assign(new Error("the key is wrong"), { status: 401 }));
     m.getApplications.mockResolvedValue([row("a")]);
     await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow();
     expect(m.removeMisfits).toHaveBeenCalledTimes(1);
@@ -433,7 +434,7 @@ describe("which rows it scores", () => {
     expect(result).toMatchObject({ evaluated: 2, unreadable: 3 });
 
     // A run that takes only one of them knows the page all the same.
-    vi.mocked(m.updateTracker).mockClear();
+    vi.mocked(m.saveScore).mockClear();
     m.getApplications.mockResolvedValue([
       acme("api", "Backend Engineer"),
       acme("web", "Frontend Engineer"),
@@ -572,24 +573,34 @@ describe("which rows it scores first", () => {
     expect(m.launch).not.toHaveBeenCalled();
   });
 
-  it("reads the missing descriptions first, keeps them, and sorts by what they say", async () => {
+  it("reads the missing descriptions, keeps them, and puts those jobs in order too", async () => {
     m.getApplications.mockResolvedValue([row("new"), row("java"), row("best"), row("some")]);
     m.fetchJD.mockImplementation(async (_browser: unknown, url: string) =>
       url === urlOf("best") ? STORED.python : about("Java, Scala and Kafka", 10),
     );
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
-    expect(updatedIds()).toEqual(["best", "some", "java", "new"]);
+    const inOrder = (...nums: string[]) => updatedIds().filter((id) => nums.includes(id));
+    expect(inOrder("some", "java")).toEqual(["some", "java"]);
+    // Of the two late ones, too, the better fit is asked first.
+    expect(inOrder("best", "new")).toEqual(["best", "new"]);
     expect(m.setPostingJD.mock.calls.map(([url]) => url)).toEqual([urlOf("new"), urlOf("best")]);
     expect(m.launch).toHaveBeenCalledTimes(1);
     expect(m.browserClose).toHaveBeenCalledTimes(1);
-    expect(lines.filter((l) => l.includes("descriptions read"))).toEqual([
+  });
+
+  it("counts the descriptions only while there is nothing to score", async () => {
+    const counted = () => lines.filter((l) => l.includes("descriptions read"));
+    m.getApplications.mockResolvedValue([row("new"), row("java"), row("best")]);
+    m.fetchJD.mockResolvedValue(STORED.python);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    // The bar shows the jobs scored: a second count beside it would make it jump.
+    expect(counted()).toEqual([]);
+    m.getApplications.mockResolvedValue([row("new"), row("best")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(counted()).toEqual([
       "📊 Progress: 1/2 descriptions read",
       "📊 Progress: 2/2 descriptions read",
     ]);
-    // Scoring starts once every description is in.
-    expect(Math.min(...m.callLLM.mock.invocationCallOrder)).toBeGreaterThan(
-      Math.max(...m.fetchJD.mock.invocationCallOrder),
-    );
   });
 
   it("only reads the descriptions of the rows it will score", async () => {
@@ -601,10 +612,203 @@ describe("which rows it scores first", () => {
   });
 
   it("closes the browser when reading fails", async () => {
-    m.getApplications.mockResolvedValue([row("a"), row("b")]);
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("python")]);
     m.fetchJD.mockRejectedValue(new Error("browser crashed"));
-    await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow("crashed");
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toMatchObject({
+      evaluated: 1,
+      errors: 2,
+      unreadable: 0,
+    });
     expect(m.browserClose).toHaveBeenCalledTimes(1);
+    expect(updatedIds()).toEqual(["python"]);
+    expect(lines).toContain("[#a] ❌ Couldn't read the job description: browser crashed");
+    // Nothing is wrong with the page, so the candidate isn't asked to paste its text.
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+  });
+});
+
+describe("scoring while descriptions are read", () => {
+  /** Pages that stay loading until the test lets them through. */
+  function slowPages(text = JD) {
+    let settle!: () => void;
+    const reading = new Promise<void>((resolve) => (settle = resolve));
+    m.fetchJD.mockImplementation(() => reading.then(() => text));
+    return { settle };
+  }
+  const stored = (...nums: string[]) =>
+    m.getPostingJDs.mockImplementation(
+      async (urls: string[]) =>
+        new Map(urls.filter((url) => nums.some((n) => url.endsWith(`/${n}`))).map((u) => [u, JD])),
+    );
+
+  it("scores stored descriptions while the missing ones are read", async () => {
+    stored("best");
+    m.getApplications.mockResolvedValue([row("new"), row("best")]);
+    const pages = slowPages();
+    const run = evaluatePending("u1", { limit: 5 });
+    await vi.waitFor(() => expect(updatedIds()).toEqual(["best"]));
+    expect(m.fetchJD).toHaveBeenCalledTimes(1);
+    pages.settle();
+    expect(await run).toMatchObject({ evaluated: 2 });
+    expect(updatedIds()).toEqual(["best", "new"]);
+  });
+
+  it("waits for the rest of an employer's jobs, which may all show one page", async () => {
+    stored("a", "other");
+    m.getApplications.mockResolvedValue([
+      row("a", { company: "Acme" }),
+      row("b", { company: "ACME " }),
+      row("mine", { company: "Acme", jdText: JD }),
+      row("other", { company: "Globex" }),
+    ]);
+    const pages = slowPages();
+    const run = evaluatePending("u1", { limit: 5 });
+    // What the candidate pasted is theirs to judge, so it waits for nobody.
+    await vi.waitFor(() => expect(updatedIds().sort()).toEqual(["mine", "other"]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(updatedIds()).toHaveLength(2);
+    pages.settle();
+    await run;
+    expect(updatedIds().sort()).toEqual(["a", "b", "mine", "other"]);
+  });
+
+  it("catches a careers page when one of its copies was stored", async () => {
+    const PAGE = `${JD} Read more about working at Acme.`;
+    m.getPostingJDs.mockImplementation(async () => new Map([["https://jobs.test/api", PAGE]]));
+    m.getApplications.mockResolvedValue([
+      row("api", { company: "Acme", role: "Backend Engineer" }),
+      row("web", { company: "Acme", role: "Frontend Engineer" }),
+      row("data", { company: "Acme", role: "Data Engineer" }),
+    ]);
+    m.fetchJD.mockResolvedValue(PAGE);
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({
+      evaluated: 0,
+      unreadable: 3,
+    });
+  });
+
+  it("starts no browser when every description is stored or comes from a board", async () => {
+    stored("a");
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("c")]);
+    m.getPostingSources.mockResolvedValue(
+      new Map(["b", "c"].map((n) => [`https://jobs.test/${n}`, "https://board.test/jobs"])),
+    );
+    m.fetchGreenhouseDescription.mockResolvedValue(JD);
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({ evaluated: 3 });
+    expect(m.launch).not.toHaveBeenCalled();
+  });
+
+  it("starts one browser for all the pages", async () => {
+    stored();
+    m.getApplications.mockResolvedValue([row("a"), row("b"), row("c")]);
+    m.fetchJD.mockResolvedValue(JD);
+    await evaluatePending("u1", { limit: 5 });
+    expect(m.fetchJD).toHaveBeenCalledTimes(3);
+    expect(m.launch).toHaveBeenCalledTimes(1);
+    expect(m.browserClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the scores when the browser can't start", async () => {
+    stored("best");
+    m.getApplications.mockResolvedValue([row("new"), row("best")]);
+    m.launch.mockRejectedValue(new Error("no usable sandbox"));
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({ evaluated: 1, errors: 1 });
+    expect(updatedIds()).toEqual(["best"]);
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+    expect(lines).toContain("[#new] ❌ Couldn't read the job description: no usable sandbox");
+  });
+
+  it("scores the others when one page can't be read", async () => {
+    stored();
+    m.getApplications.mockResolvedValue([row("a"), row("b")]);
+    m.fetchJD.mockResolvedValueOnce(JD).mockRejectedValueOnce(new Error("page crashed"));
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toMatchObject({
+      evaluated: 1,
+      errors: 1,
+    });
+    expect(m.markJdUnreadable).not.toHaveBeenCalled();
+  });
+});
+
+describe("a score without a report", () => {
+  it("doesn't score a job again that has a score and no report yet", async () => {
+    m.getApplications.mockResolvedValue([row("scored", { score: "3.9/5" }), DONE, row("new")]);
+    await evaluatePending("u1", { limit: 5 });
+    expect(updatedIds()).toEqual(["new"]);
+    expect(lines).toContain("⏭️  Skipping 2 application(s) that already have a score.");
+  });
+
+  it("scores a job whose report has no score", async () => {
+    m.getApplications.mockResolvedValue([row("half", { reportName: "004-half-2026-12-20.md" })]);
+    await evaluatePending("u1", { limit: 5 });
+    expect(updatedIds()).toEqual(["half"]);
+  });
+
+  it("asks for a short answer, and saves the score with the text it was made from", async () => {
+    const jdText = `${JD} ${"More about the team. ".repeat(500)}`;
+    m.getApplications.mockResolvedValue([row("pasted", { jdText })]);
+    await evaluatePending("u1", { limit: 5 });
+    const [call] = m.callLLM.mock.calls[0]!;
+    expect(call).toMatchObject({ onceWithinMs: 60_000, maxTokens: 3000 });
+    expect(call.prompt).not.toContain("INTERVIEW PREP");
+    const [id, userId, saved] = m.saveScore.mock.calls[0]!;
+    expect([id, userId]).toEqual(["pasted", "u1"]);
+    expect(saved).toMatchObject({
+      score: expect.stringMatching(/^\d\.\d$/),
+      insights: { recommendation: expect.any(String), inputs: expect.any(Object) },
+      eligibility: { facts: expect.any(Object), status: expect.any(String) },
+      text: jdText.slice(0, MAX_JD_CHARS),
+    });
+    expect(call.prompt).toContain(saved.text);
+  });
+
+  it("asks for up to 40 answers at once", async () => {
+    m.getApplications.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => row(`${i}`, { jdText: JD })),
+    );
+    let going = 0;
+    let most = 0;
+    m.callLLM.mockImplementation(async () => {
+      most = Math.max(most, ++going);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      going -= 1;
+      return REPORT;
+    });
+    await evaluatePending("u1", { limit: 100 });
+    expect(updatedIds()).toHaveLength(60);
+    expect(most).toBe(SCORES_AT_ONCE);
+    expect(SCORES_AT_ONCE).toBe(40);
+  });
+
+  it("asks again for an answer without ratings, and saves nothing when none comes", async () => {
+    m.getApplications.mockResolvedValue([row("cut"), row("fine")]);
+    const cutOff = REPORT.slice(0, REPORT.indexOf("## SCORE BREAKDOWN"));
+    m.callLLM.mockImplementation(async ({ prompt }: { prompt: string }) =>
+      prompt.includes("Company cut") ? cutOff : REPORT,
+    );
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({ evaluated: 1, errors: 1 });
+    expect(m.callLLM).toHaveBeenCalledTimes(4);
+    expect(updatedIds()).toEqual(["fine"]);
+  });
+
+  it("counts a save that failed as an error, and goes on", async () => {
+    m.saveScore.mockRejectedValueOnce(new Error("connection reset"));
+    expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toMatchObject({
+      evaluated: 1,
+      errors: 1,
+    });
+    expect(lines).toContain("[#cached] ❌ Failed to save the score: connection reset");
+  });
+
+  it("doesn't count a job that was deleted meanwhile, nor judge the others again for it", async () => {
+    m.saveScore.mockResolvedValue(false);
+    expect(await evaluatePending("u1", { limit: 5 })).toMatchObject({
+      status: "done",
+      evaluated: 0,
+      skipped: 2,
+      errors: 0,
+    });
+    expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
   });
 });
 
@@ -624,7 +828,7 @@ describe("what it returns instead of exiting", () => {
       status: "row_not_found",
       row: "done",
     });
-    expect(lines).toContain("❌ Row #done not found or already has a score/report.");
+    expect(lines).toContain("❌ Row #done not found or already has a score.");
     expect(m.callLLM).not.toHaveBeenCalled();
   });
 
@@ -646,7 +850,7 @@ describe("what it returns instead of exiting", () => {
     expect(m.rejudgeAfterEvaluate).toHaveBeenCalledTimes(1);
     expect(m.rejudgeAfterEvaluate).toHaveBeenCalledWith("u1", CV);
     expect(m.rejudgeAfterEvaluate.mock.invocationCallOrder[0]).toBeGreaterThan(
-      Math.max(...m.updateTracker.mock.invocationCallOrder),
+      Math.max(...m.saveScore.mock.invocationCallOrder),
     );
   });
 
@@ -665,12 +869,12 @@ describe("what it returns instead of exiting", () => {
       ),
     );
     const statusWith = async (languages: object[]) => {
-      m.updateTracker.mockClear();
+      m.saveScore.mockClear();
       m.getCV.mockClear();
       m.getCV.mockResolvedValue({ ...CV, languages });
       await evaluatePending("u1", { limit: 5, concurrency: 1 });
       expect(m.getCV).toHaveBeenCalledTimes(1);
-      return m.updateTracker.mock.calls[0]?.at(-1) as { status: string };
+      return m.saveScore.mock.calls[0]?.[2].eligibility as { status: string };
     };
 
     expect((await statusWith([])).status).toBe("check");
@@ -678,7 +882,7 @@ describe("what it returns instead of exiting", () => {
   });
 
   it("counts a failed AI call as an error and still returns done when another job was scored", async () => {
-    m.callLLM.mockRejectedValueOnce(new Error("429 Too many requests")); // `cached` fails
+    m.callLLM.mockRejectedValueOnce(gone()); // `cached` fails
     expect(await evaluatePending("u1", { limit: 5, concurrency: 1 })).toEqual({
       status: "done",
       evaluated: 1,
@@ -698,13 +902,13 @@ describe("what it returns instead of exiting", () => {
       errors: 0,
     });
     expect(m.callLLM).not.toHaveBeenCalled();
-    expect(m.updateTracker).not.toHaveBeenCalled();
+    expect(m.saveScore).not.toHaveBeenCalled();
     expect(m.markJdUnreadable).not.toHaveBeenCalled();
     expect(m.rejudgeAfterEvaluate).not.toHaveBeenCalled();
   });
 
   it("still throws when every attempt failed, without re-judging", async () => {
-    m.callLLM.mockRejectedValue(new Error("410 The model has been retired"));
+    m.callLLM.mockRejectedValue(gone());
     await expect(evaluatePending("u1", { limit: 5, concurrency: 1 })).rejects.toThrow(
       "No jobs could be checked — all 2 attempt(s) failed.",
     );
@@ -770,14 +974,8 @@ describe("provider, model and API key", () => {
   it("scores with the provider and model it is given, and logs no key warning", async () => {
     vi.stubEnv("NVIDIA_API_KEY", undefined); // and OPENCODE_API_KEY isn't set: no key at all
     await evaluatePending("u1", { limit: 1, provider: "zen", model: "some-model" });
-    expect(m.callLLM).toHaveBeenCalledWith({
-      prompt: expect.any(String),
-      apiKey: "dummy",
-      baseURL: ZEN_URL,
-      model: "some-model",
-    });
-    expect(m.writeReport).toHaveBeenCalledWith(
-      expect.objectContaining({ providerLabel: "zen / some-model" }),
+    expect(m.callLLM).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: "dummy", baseURL: ZEN_URL, model: "some-model" }),
     );
     expect(lines.some((l) => l.includes("No API key found"))).toBe(false);
   });

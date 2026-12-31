@@ -25,6 +25,8 @@ import {
   type ObjectIdentifier,
 } from "@aws-sdk/client-s3";
 
+import { log } from "./logger.js";
+
 const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 
 /** Build the MinIO object key for a user's report. */
@@ -157,7 +159,32 @@ export async function downloadReport(userId: string, filename: string): Promise<
   try {
     const res = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
     return (await res.Body?.transformToString("utf-8")) ?? null;
-  } catch {
+  } catch (err) {
+    // Only the name: a message can carry the file's path, and so whose it is.
+    log.warn(
+      `[minio] couldn't read a report: ${err instanceof Error ? err.name : "unknown error"}`,
+    );
+    return null;
+  }
+}
+
+/**
+ * The name of the user's newest report file with this number, or null when there is none or the
+ * store can't be asked. `number` is written as in the file's name, e.g. "007".
+ */
+export async function newestReportNumbered(userId: string, number: string): Promise<string | null> {
+  const folder = reportObjectKey(userId, "");
+  try {
+    const res = await resolveConfig().send(
+      new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `${folder}${number}-` }),
+    );
+    const age = (file: { LastModified?: Date }) => file.LastModified?.getTime() ?? 0;
+    const newest = (res.Contents ?? []).sort((a, b) => age(b) - age(a))[0]?.Key;
+    return newest?.slice(folder.length) ?? null;
+  } catch (err) {
+    log.warn(
+      `[minio] couldn't look for a report: ${err instanceof Error ? err.name : "unknown error"}`,
+    );
     return null;
   }
 }

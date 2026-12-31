@@ -172,6 +172,17 @@ describe("profile-store settings", () => {
     expect(await getStoredProfile("user-1")).toEqual({ ...old, updatedAt });
   });
 
+  it("getProfile reads the home country from the Location; getStoredProfile doesn't", async () => {
+    const candidate = { ...sampleProfile.candidate, location: "Pune, India" };
+    findProfile.mockResolvedValue({
+      userId: "user-1",
+      data: { ...sampleProfile, candidate },
+      updatedAt: SAVED,
+    });
+    expect((await getProfile("user-1"))?.location.country).toBe("India");
+    expect((await getStoredProfile("user-1"))?.location.country).toBe("");
+  });
+
   it("patchProfile replaces the whole compensation, so a cleared salary is really gone", async () => {
     const stored = {
       ...sampleProfile.compensation,

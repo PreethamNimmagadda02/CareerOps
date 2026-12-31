@@ -60,15 +60,16 @@ export async function boardDescription(posting: DescribedPosting): Promise<strin
 /**
  * Read a job's description. The board's text is used when it reads as a description
  * (`checkJdReadable`); otherwise the job's page is opened, and what comes back is `fetchJD`'s:
- * the page's text, or a `(...)` sentinel saying why there is none.
+ * the page's text, or a `(...)` sentinel saying why there is none. `browser` is called only then:
+ * one takes seconds to start.
  */
 export async function readJobDescription(
-  browser: Browser,
+  browser: () => Promise<Browser>,
   posting: DescribedPosting,
 ): Promise<string> {
   const fromBoard = await boardDescription(posting);
   if (fromBoard !== null && checkJdReadable(fromBoard).ok) return fromBoard;
-  return fetchJD(browser, posting.url);
+  return fetchJD(await browser(), posting.url);
 }
 
 /** Boards asked for all their descriptions at the same time. */
