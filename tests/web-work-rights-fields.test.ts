@@ -233,7 +233,7 @@ describe("the onboarding card", () => {
     const start = html.indexOf("<fieldset");
     const end = html.lastIndexOf("</fieldset>");
     const [before, fields, after] = [html.slice(0, start), html.slice(start, end), html.slice(end)];
-    expect(fields.match(/<input|<select|<textarea/g)).toHaveLength(14);
+    expect(fields.match(/<input|<select|<textarea/g)).toHaveLength(12);
     expect(before + after).not.toMatch(/<input|<select|<textarea/);
     expect(text(after)).toContain("Save preferences");
   });

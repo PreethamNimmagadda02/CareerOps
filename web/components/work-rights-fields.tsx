@@ -51,7 +51,6 @@ export function ChipPicker({
   onAdd,
   onRemove,
   shortcut,
-  below,
 }: {
   label: string;
   help?: string;
@@ -74,8 +73,6 @@ export function ChipPicker({
   onRemove: (key: string) => void;
   /** A button beside "Add" that adds several at once, and goes when it has. */
   shortcut?: { label: string; onClick: () => void } | null;
-  /** Shown under the input while editing; announced when it changes. */
-  below?: React.ReactNode;
 }) {
   const id = React.useId();
   const labelId = `${id}-label`;
@@ -203,8 +200,6 @@ export function ChipPicker({
               {error}
             </p>
           )}
-          {/* Always mounted when the field has one, so a screen reader hears what appears. */}
-          {below !== undefined && <div aria-live="polite">{below}</div>}
         </>
       )}
     </div>

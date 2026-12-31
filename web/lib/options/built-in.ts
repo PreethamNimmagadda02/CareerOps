@@ -6,11 +6,8 @@
 import { COUNTRY_NAME_ALIASES, countryName } from "../../../src/lib/geo/countries";
 import { languageOptions } from "../../../src/lib/geo/languages";
 import { COUNTRY_CURRENCY } from "../../../src/lib/geo/locale-data";
-import { countryOptions, EEA_SHORTCUT_LABEL } from "../work-rights-options";
+import { countryOptions } from "../work-rights-options";
 import type { Option } from "./match";
-
-/** The text `addCountry` reads as the shortcut. */
-export const EEA_SHORTCUT = "EU/EEA";
 
 /** `make`'s list, made once. */
 function once(make: () => readonly Option[]): () => readonly Option[] {
@@ -29,16 +26,6 @@ const otherNames = (code: string): string[] => [
 export const countryList = once(() =>
   countryOptions().map(({ code, name }) => ({ value: name, also: otherNames(code).join("|") })),
 );
-
-/** The countries to add to a list, and the shortcut for the EU and EEA ones. */
-export const workCountryList = once(() => [
-  ...countryList(),
-  {
-    value: EEA_SHORTCUT,
-    label: EEA_SHORTCUT_LABEL,
-    also: "EU|EEA|European Union|European Economic Area|Schengen",
-  },
-]);
 
 export const languageList = once(() => languageOptions().map(({ name }) => ({ value: name })));
 

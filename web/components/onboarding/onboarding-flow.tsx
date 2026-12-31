@@ -1540,7 +1540,7 @@ export function WorkPrefsCard({
         <WhereYouWorkFields
           value={where}
           onChange={(update, box) => { whereEdited.current = true; setWhere(update); edited(box); }}
-          near={p?.candidate?.location}
+          near={p?.location?.country || p?.candidate?.location}
           problem={problem}
           editing
         />

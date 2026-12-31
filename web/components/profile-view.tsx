@@ -833,7 +833,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
   // Only this section shows it, and the first country read builds the place tables.
   const savedSalary = activeSection === "section-preferences" ? salaryText(p.compensation, profileCountry(p)) : "";
   // The dropdowns' lists: places and schools in the user's country come first, and so do its permits.
-  const home = (isEditing("preferences") ? draftWhere.country : p.location?.country) || p.candidate?.location;
+  const home = p.location?.country || p.candidate?.location;
   const near = (list: string): OptionSource => ({ list, near: home });
   // The one place the home country comes from. Only an edited Location is read here: see above.
   const homeCountry = isEditing("personal") && draftLocation !== shownLocation(p) ? countryOfAddress(draftLocation) : p.location?.country;
@@ -1026,7 +1026,7 @@ export function ProfileView({ initial }: { initial: AccountData }) {
             {/* ── Location ── */}
             <div className="border-t border-border/70 pt-6">
               <Group title="Where you'll work" missing={placesMissing}>
-                <WhereYouWorkFields value={isEditing("preferences") ? draftWhere : openWhere(p)} onChange={(update, box) => { setDraftWhere(update); editedBox(box); }} editing={isEditing("preferences")} near={p.candidate?.location} problem={problem} />
+                <WhereYouWorkFields value={isEditing("preferences") ? draftWhere : openWhere(p)} onChange={(update, box) => { setDraftWhere(update); editedBox(box); }} editing={isEditing("preferences")} near={home} problem={problem} />
               </Group>
             </div>
 

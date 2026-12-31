@@ -306,7 +306,7 @@ describe("PATCH /api/profile salary", () => {
       },
       where: {
         ...openWhere(stored),
-        answers: { yes: ["DE", "FR"], no: ["US"], added: [] },
+        answers: { yes: ["DE", "FR"], no: ["US"] },
         changed: true,
       },
       languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
@@ -341,7 +341,7 @@ describe("PATCH /api/profile salary", () => {
             country: "Germany",
             timezone: "Europe/Berlin",
             visa_status: "",
-            work_countries: ["DE", "FR"],
+            work_countries: ["FR", "DE"],
             sponsor_countries: ["US"],
           }),
           candidate: { full_name: "A", languages: [{ name: "German", level: "C1" }] },

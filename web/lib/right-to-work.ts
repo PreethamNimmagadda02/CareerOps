@@ -1,9 +1,9 @@
 /**
- * The question "Can you work there without a visa sponsor?": which rows the form shows for the
- * places picked, what each click changes, and the two lists a save sends.
+ * The question "Where do you want to work?", which also asks for the right to work there: the rows
+ * the form shows for the places picked, what each click changes, and the two lists a save sends.
  *
- * The rows and the checks must ask about the same countries, so both use `askedCountries`. Pure,
- * with no Node or DOM API: client components import this file.
+ * The checks count a country as asked about by the same places (`askedCountries`). Pure, with no
+ * Node or DOM API: client components import this file.
  */
 import { countryName } from "../../src/lib/geo/countries";
 import { nameKey } from "../../src/lib/geo/fold";
@@ -13,7 +13,6 @@ import type { LocationPrefs, MatchingPrefs, Profile } from "../../src/lib/profil
 import {
   askedCountries,
   cleanCountryCodes,
-  homeCountries,
   MAX_HOMES,
   visaNeeds,
   visaText,
@@ -33,14 +32,12 @@ export type Answer = "yes" | "no";
 export interface Answers {
   yes: string[];
   no: string[];
-  /** Added with "Another country": each keeps a row of its own, answered or not. */
-  added: string[];
 }
 
-/** Where the user lives and the places picked, as the form has them now. */
-export interface Where {
-  country: string;
-  places: readonly string[];
+/** A picked place, as stored and as people write it. */
+export interface PlaceChip {
+  key: string;
+  label: string;
 }
 
 export type AnswerRow =
@@ -48,25 +45,28 @@ export type AnswerRow =
       kind: "country";
       code: string;
       label: string;
-      /** The picked places that brought it: "you chose Berlin". */
-      because: string | null;
+      /** The picked places in it; none when only a saved answer brought it. */
+      places: PlaceChip[];
+      /** For a row without a place: the picked region it is in ("Europe"). */
+      within: string | null;
       answer: Answer | null;
-      /** False when the home country or a picked place asks about it. */
-      removable: boolean;
     }
   | {
       kind: "region";
       /** As picked: "europe". */
       name: string;
+      places: PlaceChip[];
       /** Its countries, without those that have a row of their own. */
       members: string[];
       ticked: string[];
       shortcut: { label: string; codes: string[] } | null;
     }
+  /** Places with nothing to answer: no table puts them in a country, or other rows ask for it all. */
+  | { kind: "places"; places: PlaceChip[] }
   /** The EU/EEA and Switzerland, all answered yes. */
   | { kind: "eea"; label: string; codes: string[] };
 
-const NO_ANSWERS: Answers = { yes: [], no: [], added: [] };
+const NO_ANSWERS: Answers = { yes: [], no: [] };
 
 const without = (codes: readonly string[], gone: readonly string[]): string[] =>
   codes.filter((code) => !gone.includes(code));
@@ -87,7 +87,6 @@ export function openAnswers(
     return {
       yes,
       no: without(cleanCountryCodes(profile.location.sponsor_countries), yes),
-      added: [],
     };
   }
   if (!rights.known) return NO_ANSWERS;
@@ -98,7 +97,7 @@ export function openAnswers(
     (rights.unsaid ?? []).map(ownCountry),
   );
   const no = withCodes(asked, needs.length > MAX_HOMES ? [] : needs);
-  return { yes, no: without(no, yes), added: [] };
+  return { yes, no: without(no, yes) };
 }
 
 /** What one click ticks in a region: the EU/EEA and Switzerland, or every country of a region inside it. */
@@ -115,52 +114,71 @@ function regionShortcut(
 }
 
 /**
- * The rows, in order: the home country, each country behind a picked place, each picked region,
- * then any other country with an answer or added by hand, A–Z. A no has a row even inside a picked
- * region, whose own row only shows what is ticked: with no row it would be lost at the next save.
+ * The rows, in order: each country a picked place is in, each picked region, the places that ask
+ * nothing, then every other country with a saved answer, A–Z. Each place is in one of them. A no has
+ * a row even inside a picked region, whose own row only shows what is ticked: with no row it would
+ * be lost at the next save.
  */
-export function answerRows(answers: Answers, where: Where): AnswerRow[] {
-  // "Europe" as the home is asked about as a picked region is.
-  const homeIsRegion = homeCountries(where.country).length > MAX_HOMES;
-  const picked = pickedPlaces(homeIsRegion ? [where.country, ...where.places] : where.places);
-  const asked = askedCountries(where.country, where.places);
-  const home = askedCountries(where.country, []);
-  const answerOf = (code: string): Answer | null =>
-    answers.yes.includes(code) ? "yes" : answers.no.includes(code) ? "no" : null;
-  const countryRow = (code: string): AnswerRow => {
-    const places = home.includes(code)
-      ? []
-      : (picked.countries.find((country) => country.code === code)?.places ?? []);
-    return {
-      kind: "country",
-      code,
-      label: countryName(code),
-      because: places.length > 0 ? `you chose ${andList(places.map(placeLabel))}` : null,
-      answer: answerOf(code),
-      removable: !asked.includes(code),
-    };
-  };
+export function answerRows(answers: Answers, places: readonly string[]): AnswerRow[] {
+  const picked = pickedPlaces(places);
+  const asked = picked.countries.map(({ code }) => code);
+  const own = withCodes(asked, answers.no);
 
-  const others = without(withCodes(answers.added, answers.no), asked);
-  const own = [...asked, ...others];
+  const chip = (place: string): PlaceChip => ({ key: place, label: placeLabel(place) });
+  const regionOf = (code: string): string | null => {
+    const region = picked.regions.find(({ members }) => members.includes(code));
+    return region ? placeLabel(region.name) : null;
+  };
+  const countryRow = (code: string, chips: PlaceChip[] = []): AnswerRow => ({
+    kind: "country",
+    code,
+    label: countryName(code),
+    places: chips,
+    within: chips.length > 0 ? null : regionOf(code),
+    answer: answers.yes.includes(code) ? "yes" : answers.no.includes(code) ? "no" : null,
+  });
+  const read = places.map((place) => ({ place, ...pickedPlaces([place]) }));
+  const countries = asked.map((code) => {
+    const here = read.filter(({ countries }) => countries.some((country) => country.code === code));
+    return countryRow(
+      code,
+      here.map(({ place, countries }) => {
+        const itself = countries.some((c) => c.code === code && c.places.length === 0);
+        // With a city in it picked too, the search looks in the city: "Anywhere" would be wrong.
+        const name = here.length > 1 ? countryName(code) : "Anywhere";
+        return itself ? { key: place, label: name } : chip(place);
+      }),
+    );
+  });
+
   const regions = picked.regions.flatMap(({ name, members: all }): AnswerRow[] => {
     const members = without(all, own);
     if (members.length === 0) return [];
     const ticked = members.filter((code) => answers.yes.includes(code));
-    return [{ kind: "region", name, members, ticked, shortcut: regionShortcut(all, members) }];
+    const chips = read
+      .filter(({ regions: [region] }) => region?.members.join() === all.join())
+      .map(({ place }) => chip(place));
+    const shortcut = regionShortcut(all, members);
+    return [{ kind: "region", name, places: chips, members, ticked, shortcut }];
   });
+
+  const shown = [...countries, ...regions].flatMap((row) =>
+    "places" in row ? row.places.map(({ key }) => key) : [],
+  );
+  const loose = without(places, shown).map(chip);
 
   const inRegion = picked.regions.flatMap(({ members }) => members);
   const rest = without(answers.yes, [...own, ...inRegion]);
   const wholeEea = eeaCodes().every((code) => answers.yes.includes(code));
   const grouped = wholeEea ? rest.filter((code) => eeaCodes().includes(code)) : [];
-  const single = [...others, ...without(rest, grouped)].sort((a, b) =>
+  const single = [...without(answers.no, asked), ...without(rest, grouped)].sort((a, b) =>
     countryName(a).localeCompare(countryName(b), "en"),
   );
   return [
-    ...asked.map(countryRow),
+    ...countries,
     ...regions,
-    ...single.map(countryRow),
+    ...(loose.length > 0 ? [{ kind: "places" as const, places: loose }] : []),
+    ...single.map((code) => countryRow(code)),
     ...(grouped.length > 0
       ? [{ kind: "eea" as const, label: EEA_SHORTCUT_LABEL, codes: grouped }]
       : []),
@@ -179,22 +197,7 @@ export function setAnswer(answers: Answers, code: string, answer: Answer): Answe
 /** Several countries ticked, which is a yes, or unticked, which is no answer. */
 export function tickCountries(answers: Answers, codes: readonly string[], on: boolean): Answers {
   const yes = on ? withCodes(answers.yes, codes) : without(answers.yes, codes);
-  return { ...answers, yes, no: without(answers.no, codes) };
-}
-
-/**
- * The country typed in "Another country", with a row to answer it; "EU" and the like answer yes
- * for them all. A name no country has changes nothing and gives the error to show.
- */
-export function addCountryRow(
-  answers: Answers,
-  input: string,
-): { answers: Answers; error: string | null } {
-  const { codes, error } = addCountry([], input);
-  if (codes.length === 0) return { answers, error };
-  return codes.length > 1
-    ? { answers: tickCountries(answers, codes, true), error }
-    : { answers: { ...answers, added: withCodes(answers.added, codes) }, error };
+  return { yes, no: without(answers.no, codes) };
 }
 
 /** The country typed in a region's box, ticked. `members` are the ones that box can tick. */
@@ -213,41 +216,51 @@ export function tickTyped(
   };
 }
 
-export function removeCountries(answers: Answers, codes: readonly string[]): Answers {
+export function removeAnswers(answers: Answers, codes: readonly string[]): Answers {
+  return { yes: without(answers.yes, codes), no: without(answers.no, codes) };
+}
+
+/**
+ * The places without `gone`, and the answers without those of the countries only `gone` was in. A
+ * yes stays while a picked region still shows it.
+ */
+export function removePlaces(
+  answers: Answers,
+  places: readonly string[],
+  gone: readonly string[],
+): { places: string[]; answers: Answers } {
+  const codes = (picked: ReturnType<typeof pickedPlaces>) => picked.countries.map((c) => c.code);
+  const members = (picked: ReturnType<typeof pickedPlaces>) =>
+    picked.regions.flatMap((region) => region.members);
+  const left = without(places, gone);
+  const [went, stays] = [pickedPlaces(gone), pickedPlaces(left)];
+  const freed = without([...codes(went), ...members(went)], codes(stays));
   return {
-    yes: without(answers.yes, codes),
-    no: without(answers.no, codes),
-    added: without(answers.added, codes),
+    places: left,
+    answers: {
+      yes: without(answers.yes, without(freed, members(stays))),
+      no: without(answers.no, freed),
+    },
   };
 }
 
-/** The ticked countries of a region, as one name when its shortcut is ticked. */
-function tickedNames(row: Extract<AnswerRow, { kind: "region" }>): string[] {
-  const { shortcut, ticked } = row;
-  if (shortcut === null || !shortcut.codes.every((code) => ticked.includes(code))) {
-    return ticked.map(countryName);
+/** What a row says while the form isn't edited; null for one that asks nothing. */
+export function rowAnswer(row: AnswerRow): string | null {
+  if (row.kind === "places") return null;
+  if (row.kind === "eea") return "No sponsor needed";
+  if (row.kind === "country") {
+    if (row.answer === null) return "Not answered";
+    return row.answer === "yes" ? "No sponsor needed" : "Needs a sponsor";
   }
+  const { shortcut, ticked, name } = row;
+  if (ticked.length === 0) return "Not answered";
+  const whole = shortcut?.codes.every((code) => ticked.includes(code)) ? shortcut : null;
   const all =
-    shortcut.label === EEA_SHORTCUT_LABEL ? shortcut.label : `all of ${placeLabel(row.name)}`;
-  return [all, ...without(ticked, shortcut.codes).map(countryName)];
-}
-
-/** "Yes: India, Ireland. No: Germany. Not answered: France." */
-export function answersText(rows: readonly AnswerRow[]): string {
-  const labels = (answer: Answer | null): string[] =>
-    rows.flatMap((row) => {
-      if (row.kind === "country") return row.answer === answer ? [row.label] : [];
-      if (answer !== "yes") return [];
-      return row.kind === "eea" ? [row.label] : tickedNames(row);
-    });
-  const groups = [
-    ["Yes", labels("yes")],
-    ["No", labels("no")],
-    ["Not answered", labels(null)],
-  ] as const;
-  const said = groups.filter(([, names]) => names.length > 0);
-  if (said.length === 0) return "Not set";
-  return said.map(([group, names]) => `${group}: ${[...new Set(names)].join(", ")}.`).join(" ");
+    whole?.label === EEA_SHORTCUT_LABEL
+      ? `all ${EEA_SHORTCUT_LABEL.replace(/^All /, "")}`
+      : `all of ${placeLabel(name)}`;
+  const names = without(ticked, whole?.codes ?? []).map(countryName);
+  return `No sponsor needed in ${andList([...(whole ? [all] : []), ...names.sort()])}`;
 }
 
 /**
@@ -260,6 +273,7 @@ export function answersToSave(
   const yes = rows.flatMap((row) => {
     if (row.kind === "region") return row.ticked;
     if (row.kind === "eea") return row.codes;
+    if (row.kind === "places") return [];
     return row.answer === "yes" ? [row.code] : [];
   });
   const no = rows.flatMap((row) =>

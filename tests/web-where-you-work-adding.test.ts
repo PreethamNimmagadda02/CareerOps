@@ -76,8 +76,14 @@ function add(label: string, text: string) {
   box(label).onChange(text);
   box(label).adds.onAdd(text);
 }
-const rows = () =>
-  answerRows(draft.answers, { country: draft.country, places: draft.places.value });
+const rows = () => answerRows(draft.answers, draft.places.value);
+/** Presses the button of this name, as it is drawn by then. */
+function press(name: string) {
+  draw();
+  const button = made.find(({ type, props }) => type === "button" && props["aria-label"] === name);
+  if (!button) throw new Error(`no button ${name}`);
+  (button.props.onClick as () => void)();
+}
 
 describe("adding from a box", () => {
   it("keeps the place and clears the box", () => {
@@ -92,15 +98,25 @@ describe("adding from a box", () => {
     expect(draft.regionText).toEqual({ europe: "" });
   });
 
-  it("gives another country its row and clears the box", () => {
-    add("Another country", "Japan");
-    expect(rows()).toContainEqual(expect.objectContaining({ kind: "country", label: "Japan" }));
-    expect(draft.answerText).toBe("");
+  it("keeps the text of a place it can't add", () => {
+    add("Europe", "Narnia");
+    expect(draft.regionText).toEqual({ europe: "Narnia" });
+    add("Where do you want to work?", "94107");
+    expect(draft.places.text).toBe("94107");
   });
 
-  it("keeps the text of a place it can't add", () => {
-    add("Another country", "Narnia");
-    expect(draft.answerText).toBe("Narnia");
+  it("gives a new country its row, and takes the answer along with its last place", () => {
+    add("Where do you want to work?", "Tokyo");
+    expect(rows()).toContainEqual(
+      expect.objectContaining({ kind: "country", label: "Japan", answer: null }),
+    );
+    draft = { ...draft, answers: { yes: ["DE"], no: ["JP"] } };
+    press("Remove Tokyo");
+    expect(draft.places.value).toEqual(["berlin", "europe"]);
+    expect(draft.answers).toEqual({ yes: ["DE"], no: [] });
+    press("Remove Europe");
+    press("Remove Berlin");
+    expect(draft).toMatchObject({ places: { value: [] }, answers: { yes: [], no: [] } });
   });
 
   it("moves to the region's box when its shortcut goes", () => {

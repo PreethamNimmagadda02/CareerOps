@@ -47,31 +47,27 @@ const fields = (edits: Partial<WhereDraft> = {}, props: object = {}): string =>
     .replace(/&quot;/g, '"')
     .replace(/&#x27;/g, "'");
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-/** The row of a country: a group named by it. */
+/** The row of a country, by its name. */
 const row = (html: string, country: string): string => {
-  const id = new RegExp(`id="([^"]+)"[^>]*>${country}<`).exec(html)?.[1];
-  const found = [...html.matchAll(/<fieldset(?:(?!<fieldset).)*?<\/fieldset>/gs)]
-    .map(([group]) => group)
-    .find((group) => group.startsWith("<fieldset") && group.includes(`aria-labelledby="${id}"`));
-  if (id === undefined || found === undefined) throw new Error(`no row for ${country}`);
+  const found = html.split('<li class="px-3').find((part) => part.includes(`>${country}</p>`));
+  if (found === undefined) throw new Error(`no row for ${country}`);
   return found;
 };
 const radios = (html: string) =>
   (html.match(/<input[^>]*type="radio"[^>]*>/g) ?? []).map((box) => box.includes('checked=""'));
 
 describe("the questions about where they'll work", () => {
-  it("are five, in this order", () => {
+  it("are three, in this order, and none asks where they live", () => {
     const said = text(fields());
     const questions = [
       "How do you want to work?",
-      "Where do you live?",
       "Where do you want to work?",
-      "Can you work there without a visa sponsor?",
       "Anything else? (optional)",
     ];
     const places = questions.map((question) => said.indexOf(question));
     expect(places.every((at) => at >= 0)).toBe(true);
     expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(said).not.toMatch(/Where do you live|Another country/);
   });
 
   it("ask yes or no for each country, with nothing chosen for one not answered", () => {
@@ -79,7 +75,10 @@ describe("the questions about where they'll work", () => {
     expect(radios(row(html, "India"))).toEqual([true, false]);
     expect(radios(row(html, "Germany"))).toEqual([false, true]);
     expect(radios(row(html, "France"))).toEqual([false, false]);
-    expect(text(row(html, "Germany"))).toMatch(/Germany \(you chose Berlin\) .*Yes .*No/);
+    expect(text(row(html, "Germany"))).toMatch(/Germany .*Berlin .*Without a sponsor\? .*Yes .*No/);
+    expect(row(html, "Germany")).toContain(
+      'aria-label="Germany: can you work there without a visa sponsor?"',
+    );
     // Both boxes of a row are one choice, and no two rows share it.
     const names = [...html.matchAll(/type="radio"[^>]*name="([^"]+)"/g)].map(([, name]) => name);
     expect(names).toHaveLength(6);
@@ -98,13 +97,16 @@ describe("the questions about where they'll work", () => {
     expect(blank).toContain("Once you answer for a country, the ones you don't tick count as No.");
   });
 
-  it("let go of a country only when nothing picked asks about it", () => {
-    const html = fields({ answers: { yes: ["IN"], no: ["US"], added: ["CA"] } });
-    expect(html).toContain('aria-label="Remove United States"');
-    expect(html).toContain('aria-label="Remove Canada"');
+  it("let go of each place, and of an answer nothing picked asks for", () => {
+    const html = fields({ answers: { yes: ["IN"], no: ["US"] } });
+    for (const name of ["Bengaluru", "Berlin", "Paris", "Europe", "United States"]) {
+      expect(html).toContain(`aria-label="Remove ${name}"`);
+    }
     expect(html).not.toContain('aria-label="Remove India"');
-    expect(html).not.toContain('aria-label="Remove France"');
-    expect(text(html)).toContain("Now answer Yes or No for Canada, above.");
+    expect(text(row(html, "United States"))).toContain("No place picked here");
+    const country = fields({ places: { value: ["germany"], text: "" } });
+    expect(text(row(country, "Germany"))).toContain("Anywhere");
+    expect(country).toContain('aria-label="Remove Germany"');
   });
 
   it("say what an answer does", () => {
@@ -128,10 +130,12 @@ describe("the questions about where they'll work", () => {
   it("show the chosen answers and no boxes when not editing", () => {
     const html = fields({}, { editing: false });
     expect(html).not.toMatch(/<input|<textarea|<button/);
-    expect(text(html)).toContain("Yes: India, Ireland. No: Germany. Not answered: France.");
+    expect(text(html)).toContain(
+      "India Bengaluru No sponsor needed Germany Berlin Needs a sponsor France Paris Not answered Europe No sponsor needed in Ireland",
+    );
     expect(text(html)).toContain("Can travel");
     const none = fields({ ...openWhere(null) }, { editing: false });
-    expect(text(none).match(/Not set/g)).toHaveLength(4);
+    expect(text(none).match(/Not set/g)).toHaveLength(2);
   });
 });
 
@@ -159,7 +163,6 @@ describe("a save the questions refuse", () => {
   it.each([
     [{ box: "setups" }, "the setups"],
     [{ box: "locations" }, "Where do you want to work?"],
-    [{ box: "countries" }, "Another country"],
     [{ box: "countries", region: "europe" }, "Europe"],
     [{ box: "note" }, "Anything else? (optional)"],
   ])("ties the error of %j to its own box", (where, label) => {
