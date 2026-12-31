@@ -10,9 +10,13 @@ services:
   app:
     build:
       target: dev
-    entrypoint: ["npm"]
-    # Run the Next.js development server inside the container
-    command: ["run", "dev", "--prefix", "web"]
+    # The code comes from this folder, but the Prisma client lives in the
+    # container and the tables in the database. Bring both up to date first, so
+    # after a branch switch or a pull `docker compose restart app` is enough.
+    # Otherwise every query fails on a column one of them doesn't know.
+    entrypoint: ["sh", "-c"]
+    command:
+      - npx prisma migrate deploy && npx prisma generate && exec npm run dev --prefix web
     environment:
       - NODE_ENV=development
     # Mount source code so changes are reflected instantly.
@@ -30,3 +34,8 @@ services:
       - /app/node_modules
       - /app/web/node_modules
       - /app/web/.next
+
+  # The scan opens job boards in eight browser pages at once and takes every core
+  # it can get, which leaves the app above unable to answer until it ends.
+  scan-scheduler:
+    cpus: 3

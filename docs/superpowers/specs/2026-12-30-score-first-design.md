@@ -1,6 +1,6 @@
 # Score first, reports after
 
-Date: 2026-12-30. Status: built, not released. The score check is passed (see "Results").
+Date: 2026-12-30. Status: released on 2026-12-31. The score check is passed (see "Results").
 
 ## Why
 
@@ -288,6 +288,22 @@ is slow, or gives up after 2 minutes without an answer and leaves the rest for t
 morning, at 20 calls a minute, it answered 775 of 776: a round 5 answer took 8.6 s, and 9 in 10 were
 back within 12 s. How it copes with 40 of these at once isn't measured: time the first run after the
 release.
+
+### In production (31 December 2026)
+
+One real account, on the live site, from the logs and the browser.
+
+| What                                 | Before          | After             |
+| ------------------------------------ | --------------- | ----------------- |
+| First score, from the job's start    | 31 s (35 jobs)  | 11 s (27 jobs)    |
+| The whole run                        | 186 s (35 jobs) | 48 s (27 jobs)    |
+| One job, middle and 9 in 10          | 48 s, 53 s      | 10 s, 14 s        |
+| The 8 best jobs' reports, afterwards | in the run      | 32 s, none failed |
+| Opening a report not written yet     | –               | 23, 23 and 29 s   |
+
+The "9 in 10" before is from the run of 324 jobs. The slowest of the 27 answers took
+45 s, and a single job scored later took 19 s. The largest run so far is 27 jobs, so 40
+questions at once hasn't been measured in production yet.
 
 ## Testing
 
