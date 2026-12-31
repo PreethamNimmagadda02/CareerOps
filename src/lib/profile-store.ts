@@ -4,6 +4,7 @@
 
 import { db } from "./db.js";
 import type { PayPeriod } from "./money.js";
+import { withHome } from "./home-country.js";
 import { withoutRetiredSettings } from "./retired-settings.js";
 import { fromRow, saveUserJson } from "./user-json.js";
 import type { WorkSetup } from "./work-setups.js";
@@ -61,6 +62,7 @@ export interface Compensation {
 }
 
 export interface LocationPrefs {
+  /** Where the user lives. Nothing asks for it: it follows `candidate.location` (`withHome`). */
   country: string;
   city: string;
   timezone: string;
@@ -130,12 +132,13 @@ export interface Profile {
 // ─── Reading and saving ──────────────────────────────────────────────────────
 
 /**
- * The profile the app works with: the stored one without the settings it no longer asks for.
+ * The profile the app works with: the stored one without the settings it no longer asks for, and
+ * with the home country its Location names (`withHome`).
  * Returns null if they have none yet.
  */
 export async function getProfile(userId: string): Promise<Profile | null> {
   const stored = await getStoredProfile(userId);
-  return stored && withoutRetiredSettings(stored);
+  return stored && withHome(withoutRetiredSettings(stored));
 }
 
 /**

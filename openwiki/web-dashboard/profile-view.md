@@ -24,9 +24,9 @@ This document describes the **Profile View** page (`web/components/profile-view.
 |------------|-------|-----------------------------|----------------------|
 | `section-account` | Account | Display name (editable), email (read‑only) | Avatar display, **Edit** button |
 | `section-resume` | Résumé / CV file | Upload/replace/delete PDF/Word, auto‑fill button | Drag‑and‑drop area, status notices, download link |
-| `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | Simple form fields |
+| `section-personal` | Personal Info | Full name, phone, location, LinkedIn, GitHub, portfolio URL | The home country read from the location is named under it while editing |
 | `section-career` | Career Profile | Headline, professional summary, target roles, superpowers, role archetypes, proof points | Chips input for roles & superpowers, repeatable cards for archetypes & proof points |
-| `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Where you'll work**: remote, hybrid and on‑site (each on its own), country, preferred locations, a yes or no for each country on working there without a visa sponsor, a free‑text note (used for scoring only). **Languages, pay and time zone**: languages, target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Where you'll work while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
+| `section-preferences` | Job preferences | **Roles**: job titles wanted, titles to avoid. **Where you'll work**: remote, hybrid and on‑site (each on its own), and one question for the places wanted: a row for each country, with its places and a yes or no on working there without a visa sponsor; a free‑text note (used for scoring only). **Languages, pay and time zone**: languages, target salary (from, to, currency, a year / month / hour), time zone | Automatic matching switch above it, *“Required for scans”* beside Roles or Where you'll work while a scan still needs something there, **Save** / **Cancel** at both ends of the form |
 | `section-experience` | Work Experience | Company, role, location, period, bullet‑point highlights (repeatable) |
 | `section-education` | Education | Institution, degree, field, location, period |
 | `section-skills` | Skills | Category + list of items (repeatable) |
@@ -89,7 +89,7 @@ Every box with a known set of answers opens a list as the user clicks or types (
 - **Work Preferences** and **Job Matching** are one section, *Job preferences*. Links to `#section-work` and `#section-matching` open it (`web/lib/profile-sections.ts`).
 - **Twitter** field removed from `candidate` (no longer displayed).
 - **Archetype `level`** and **fit** UI collapsed; only `name` and a simplified `fit` selection remain.
-- Duplicate location fields merged – *Personal Info* has the location shown on the CV, *Job preferences* the country the user lives in; onsite availability merged into the free‑text location note.
+- Duplicate location fields merged – *Personal Info* has the only one, shown on the CV, and the home country is read from it (`src/lib/home-country.ts`, `web/lib/home-location.ts`); onsite availability merged into the free‑text location note.
 
 ---
 

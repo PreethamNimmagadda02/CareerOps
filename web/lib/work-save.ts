@@ -12,12 +12,12 @@ import { NOTE_MAX, openNote } from "./location-note";
 import { deriveMatchingDefaults, uniqueLower, withoutCovered } from "./matching-defaults";
 import { placeError, SETUPS_ERROR } from "./matching-save";
 import {
-  addCountryRow,
   answerRows,
   type Answers,
   answersToSave,
   openAnswers,
   tickTyped,
+  unplacedAnswers,
 } from "./right-to-work";
 import { compensationToSave, type SalaryBox, type SalaryDraft } from "./salary";
 import { addLanguage, type FieldEdit, type WorkLanguage } from "./work-rights-options";
@@ -35,27 +35,26 @@ export interface StoredWork {
 export interface WhereDraft {
   /** The ways they want to work, as ticked. */
   setups: WorkSetup[];
-  /** Where they live. */
-  country: string;
   places: { value: string[]; text: string };
   answers: Answers;
-  /** Typed in "Another country" but not added. */
-  answerText: string;
+  /** The countries answered for without a place when the form opened (`removePlaces`). */
+  unplaced: string[];
   /** Typed in a region's box but not ticked, by the region's name. */
   regionText: Record<string, string>;
   note: string;
-  /** Country, places, answers or note edited; the setups don't count. */
+  /** Places, answers or note edited; the setups don't count. */
   changed: boolean;
 }
 
 /** The questions as they open for editing. */
 export function openWhere(profile: StoredWork | null): WhereDraft {
+  const places = profile?.matching?.preferred_locations ?? [];
+  const answers = openAnswers(profile);
   return {
     setups: setupsOf(profile?.matching),
-    country: profile?.location?.country ?? "",
-    places: { value: profile?.matching?.preferred_locations ?? [], text: "" },
-    answers: openAnswers(profile),
-    answerText: "",
+    places: { value: places, text: "" },
+    answers,
+    unplaced: unplacedAnswers(answers, places),
     regionText: {},
     note: openNote(profile ?? {}),
     changed: false,
@@ -77,7 +76,7 @@ export interface ProfileWorkDraft extends OnboardingWorkDraft {
 export interface WorkProblem {
   ok: false;
   box: SalaryBox | "setups" | "locations" | "countries" | "note" | "languages";
-  /** The region whose box it is, for "countries"; "Another country" when missing. */
+  /** The region whose box it is, for "countries". */
   region?: string;
   error: string;
 }
@@ -110,9 +109,9 @@ function whereToSave(
   if (where.setups.length === 0) return { ok: false, box: "setups", error: SETUPS_ERROR };
   const badPlace = placeError(where.places.text);
   if (badPlace !== null) return { ok: false, box: "locations", error: badPlace };
-  const at = { country: where.country, places: pickedIn(where) };
+  const picked = pickedIn(where);
   let { answers } = where;
-  for (const row of answerRows(answers, at)) {
+  for (const row of answerRows(answers, picked)) {
     if (row.kind !== "region") continue;
     const ticked = tickTyped(answers, row.members, where.regionText[row.name] ?? "");
     if (ticked.error !== null) {
@@ -120,18 +119,7 @@ function whereToSave(
     }
     ({ answers } = ticked);
   }
-  const added = addCountryRow(answers, where.answerText);
-  if (added.error !== null) return { ok: false, box: "countries", error: added.error };
-  ({ answers } = added);
-  const rows = answerRows(answers, at);
-  // Saved without an answer it would vanish, and count as a no.
-  const open = rows.find((row) => row.kind === "country" && row.removable && row.answer === null);
-  if (open?.kind === "country") {
-    const error = where.answers.added.includes(open.code)
-      ? `Answer Yes or No for ${open.label}, or remove it.`
-      : `Press Add, then answer Yes or No for ${open.label}.`;
-    return { ok: false, box: "countries", error };
-  }
+  const rows = answerRows(answers, picked);
 
   const flexibility = stored.compensation?.location_flexibility ?? "";
   const visa_status = visaText(stored);
@@ -161,7 +149,6 @@ function whereToSave(
     ok: true,
     location: {
       ...stored.location,
-      country: where.country,
       onsite_availability: "",
       // With no answer the visa status still decides, as long as the note shows it.
       visa_status: lists === null && note.includes(visa_status) ? visa_status : "",

@@ -1,6 +1,7 @@
 # Location and right to work: a simpler form
 
-Date: 2026-12-30. Status: approved.
+Date: 2026-12-30. Status: approved. The form was changed again on 2026-12-31: see
+`2026-12-31-one-question-for-where-design.md`.
 
 ## Why
 

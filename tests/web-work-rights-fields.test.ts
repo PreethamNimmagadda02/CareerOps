@@ -22,6 +22,7 @@ const { createElement, renderToStaticMarkup } = await vi.hoisted(async () => {
 vi.mock("@/lib/ime", () => import("../web/lib/ime.ts"));
 vi.mock("@/lib/work-rights-options", () => import("../web/lib/work-rights-options.ts"));
 vi.mock("@/lib/matching-defaults", () => import("../web/lib/matching-defaults.ts"));
+vi.mock("@/lib/home-location", () => import("../web/lib/home-location.ts"));
 vi.mock("@/lib/matching-hints", () => import("../web/lib/matching-hints.ts"));
 vi.mock("@/lib/onboarding-chain", () => import("../web/lib/onboarding-chain.ts"));
 vi.mock("@/lib/salary", () => import("../web/lib/salary.ts"));
@@ -233,7 +234,7 @@ describe("the onboarding card", () => {
     const start = html.indexOf("<fieldset");
     const end = html.lastIndexOf("</fieldset>");
     const [before, fields, after] = [html.slice(0, start), html.slice(start, end), html.slice(end)];
-    expect(fields.match(/<input|<select|<textarea/g)).toHaveLength(14);
+    expect(fields.match(/<input|<select|<textarea/g)).toHaveLength(12);
     expect(before + after).not.toMatch(/<input|<select|<textarea/);
     expect(text(after)).toContain("Save preferences");
   });

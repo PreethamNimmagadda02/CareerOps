@@ -7,24 +7,24 @@ import { cn } from "@/lib/utils";
 import { countryName } from "../../src/lib/geo/countries";
 // By path, not "@/": the tests that render these fields don't resolve it.
 import { NOTE_MAX } from "../lib/location-note";
-import { LOCATIONS_HINT } from "../lib/matching-hints";
+import { WHERE_HINT } from "../lib/matching-hints";
 import { placeError } from "../lib/matching-save";
-import { countryList, workCountryList } from "../lib/options/built-in";
+import { countryList } from "../lib/options/built-in";
 import {
-  addCountryRow,
   type Answer,
   type AnswerRow,
   answerRows,
-  answersText,
-  placeLabel,
-  removeCountries,
+  type PlaceChip,
+  removeAnswers,
+  removePlaces,
+  rowAnswer,
   setAnswer,
   tickCountries,
   tickTyped,
 } from "../lib/right-to-work";
+import { andList } from "../lib/work-rights-options";
 import { withTyped } from "../lib/typed-chips";
 import { type WhereDraft, type WorkProblem } from "../lib/work-save";
-import { Combobox } from "./ui/combobox";
 import { ChipPicker } from "./work-rights-fields";
 import { WorkSetupField } from "./work-setup-field";
 
@@ -34,8 +34,9 @@ const REMOVE =
   "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive";
 
 /**
- * The five questions about where the user works, for the profile page and onboarding alike: how,
- * where they live, where they want to work, whether they need a visa sponsor there, and a note.
+ * The three questions about where the user works, for the profile page and onboarding alike: how;
+ * where, and whether they need a visa sponsor there; and a note. Where they live isn't asked: it is
+ * the Location in their personal details.
  */
 export function WhereYouWorkFields({
   value,
@@ -51,7 +52,7 @@ export function WhereYouWorkFields({
    */
   onChange: (update: (before: WhereDraft) => WhereDraft, box: WorkProblem["box"]) => void;
   editing: boolean;
-  /** Where to look for places first, while no country is given. */
+  /** Where to look for places first: where they live. */
   near?: string;
   /** What stopped the form's last save. */
   problem?: Pick<WorkProblem, "box" | "error" | "region"> | null;
@@ -71,26 +72,29 @@ export function WhereYouWorkFields({
   const edit = (box: WorkProblem["box"], next: Partial<WhereDraft>) =>
     type(box, { ...next, changed: true });
 
-  const rightsRef = React.useRef<HTMLFieldSetElement>(null);
-  /** A row goes with the button that removed it, so the focus moves to the question. */
-  const remove = (codes: string[]) => {
-    edit("countries", { answers: removeCountries(value.answers, codes) });
-    rightsRef.current?.focus();
+  const groupRef = React.useRef<HTMLDivElement>(null);
+  const { places, answers, unplaced, note } = value;
+  const rows = answerRows(answers, places.value);
+  /** A button that removes something goes with it, so the focus moves to the question. */
+  const removed = (box: WorkProblem["box"], next: Partial<WhereDraft>) => {
+    edit(box, next);
+    groupRef.current?.focus();
   };
-
-  const { country, places, answers, note } = value;
-  const rows = answerRows(answers, { country, places: places.value });
+  const removePlace = (gone: string[]) => {
+    const left = removePlaces(answers, places.value, gone, unplaced);
+    removed("locations", { places: { ...places, value: left.places }, answers: left.answers });
+  };
+  const removeAnswer = (codes: string[]) =>
+    removed("countries", {
+      answers: removeAnswers(answers, codes),
+      unplaced: unplaced.filter((code) => !codes.includes(code)),
+    });
 
   if (!editing) {
     return (
       <>
         <WorkSetupField value={value.setups} onChange={() => {}} editing={false} />
-        <Shown label="Where you live" value={country} />
-        <Shown
-          label="Where you want to work"
-          value={places.value.length > 0 && <PlaceChips places={places.value} />}
-        />
-        <Shown label="Right to work without a visa sponsor" value={answersText(rows)} />
+        <Shown label="Where you want to work" value={rows.length > 0 && <Summary rows={rows} />} />
         <Shown label="Anything else" value={note} />
       </>
     );
@@ -104,120 +108,92 @@ export function WhereYouWorkFields({
         onChange={(setups) => type("setups", { setups })}
         error={errorAt("setups")}
       />
-      <div className="min-w-0 space-y-1.5 sm:max-w-sm">
-        <label htmlFor={`${id}-home`} className="label block">
-          Where do you live?
-        </label>
-        <Combobox
-          id={`${id}-home`}
-          source={countryList}
-          browse
-          only="No country matches"
-          value={country}
-          onChange={(next) => edit("countries", { country: next })}
-          placeholder="e.g. Canada"
-          className="field h-10"
-        />
-      </div>
-      <ChipPicker
-        label="Where do you want to work?"
-        help={LOCATIONS_HINT}
-        placeholder="Search cities, regions and countries…"
-        source={{ list: "places", near: country || near }}
-        chosen={places.value}
-        chips={places.value.map((place) => ({ key: place, label: placeLabel(place) }))}
-        editing
-        text={places.text}
-        onText={(text) => type("locations", (before) => ({ places: { ...before.places, text } }))}
-        problem={errorAt("locations")}
-        onAdd={(input) => {
-          const refusal = placeError(input);
-          const next = { value: withTyped(places.value, input), text: "" };
-          if (refusal === null) edit("locations", { places: next });
-          return refusal;
-        }}
-        onRemove={(key) => {
-          const left = places.value.filter((place) => place !== key);
-          edit("locations", { places: { ...places, value: left } });
-        }}
-      />
-      <fieldset
-        ref={rightsRef}
+      <div
+        ref={groupRef}
         tabIndex={-1}
+        role="group"
+        aria-label="Where do you want to work?"
         className="min-w-0 space-y-3 focus:outline-none"
-        aria-describedby={`${id}-rights`}
       >
-        <legend className="label">Can you work there without a visa sponsor?</legend>
-        <p
-          id={`${id}-rights`}
-          className="max-w-prose text-xs leading-relaxed text-muted-foreground"
-        >
-          {RIGHTS_HELP}
-        </p>
-        {rows.length > 0 && (
-          <ul className="divide-y divide-border/70 rounded-lg border border-border/70">
-            {rows.map((row) => (
-              <li key={rowKey(row)} className="px-3 py-2.5">
-                {row.kind === "country" ? (
-                  <CountryRow
-                    row={row}
-                    onAnswer={(answer) =>
-                      edit("countries", { answers: setAnswer(answers, row.code, answer) })
-                    }
-                    onRemove={() => remove([row.code])}
-                  />
-                ) : row.kind === "region" ? (
-                  <RegionRow
-                    row={row}
-                    answered={answers.yes.length + answers.no.length > 0}
-                    text={value.regionText[row.name] ?? ""}
-                    onText={(text) =>
-                      type("countries", (before) => ({
-                        regionText: { ...before.regionText, [row.name]: text },
-                      }))
-                    }
-                    problem={errorAt("countries", row.name)}
-                    onTick={(codes, on) =>
-                      edit("countries", { answers: tickCountries(answers, codes, on) })
-                    }
-                    onAdd={(input) => {
-                      const ticked = tickTyped(answers, row.members, input);
-                      if (ticked.error === null) {
-                        edit("countries", {
-                          answers: ticked.answers,
-                          regionText: { ...value.regionText, [row.name]: "" },
-                        });
-                      }
-                      return ticked.error;
-                    }}
-                  />
-                ) : (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 text-sm font-medium">{row.label}</span>
-                    <span className="flex shrink-0 items-center gap-1 text-sm">
-                      Yes
-                      <RemoveButton label={row.label} onClick={() => remove(row.codes)} />
-                    </span>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        <OtherCountry
-          rows={rows}
-          text={value.answerText}
-          onText={(answerText) => type("countries", { answerText })}
-          problem={errorAt("countries")}
+        <ChipPicker
+          label="Where do you want to work?"
+          help={WHERE_HINT}
+          placeholder="Search cities, regions and countries…"
+          source={{ list: "places", near }}
+          chosen={places.value}
+          chips={[]}
+          editing
+          text={places.text}
+          onText={(text) => type("locations", (before) => ({ places: { ...before.places, text } }))}
+          problem={errorAt("locations")}
           onAdd={(input) => {
-            const added = addCountryRow(answers, input);
-            if (added.error === null) {
-              edit("countries", { answers: added.answers, answerText: "" });
-            }
-            return added.error;
+            const refusal = placeError(input);
+            const next = { value: withTyped(places.value, input), text: "" };
+            if (refusal === null) edit("locations", { places: next });
+            return refusal;
           }}
+          onRemove={() => {}}
         />
-      </fieldset>
+        {rows.length > 0 && (
+          <>
+            <ul className="divide-y divide-border/70 rounded-lg border border-border/70">
+              {rows.map((row) => (
+                <li key={rowKey(row)} className="px-3 py-3">
+                  {row.kind === "country" ? (
+                    <CountryRow
+                      row={row}
+                      onAnswer={(answer) =>
+                        edit("countries", { answers: setAnswer(answers, row.code, answer) })
+                      }
+                      onRemovePlace={(place) => removePlace([place])}
+                      onRemoveAnswer={() => removeAnswer([row.code])}
+                    />
+                  ) : row.kind === "region" ? (
+                    <RegionRow
+                      row={row}
+                      answered={answers.yes.length + answers.no.length > 0}
+                      text={value.regionText[row.name] ?? ""}
+                      onText={(text) =>
+                        type("countries", (before) => ({
+                          regionText: { ...before.regionText, [row.name]: text },
+                        }))
+                      }
+                      problem={errorAt("countries", row.name)}
+                      onTick={(codes, on) =>
+                        edit("countries", { answers: tickCountries(answers, codes, on) })
+                      }
+                      onAdd={(input) => {
+                        const ticked = tickTyped(answers, row.members, input);
+                        if (ticked.error === null) {
+                          edit("countries", {
+                            answers: ticked.answers,
+                            regionText: { ...value.regionText, [row.name]: "" },
+                          });
+                        }
+                        return ticked.error;
+                      }}
+                      onRemove={() => removePlace(row.places.map(({ key }) => key))}
+                    />
+                  ) : row.kind === "places" ? (
+                    <PlaceChips places={row.places} onRemove={(place) => removePlace([place])} />
+                  ) : (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 text-sm font-medium">{row.label}</span>
+                      <span className="flex shrink-0 items-center gap-1 text-sm">
+                        {rowAnswer(row)}
+                        <RemoveButton label={row.label} onClick={() => removeAnswer(row.codes)} />
+                      </span>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
+              {RIGHTS_HELP}
+            </p>
+          </>
+        )}
+      </div>
       <div className="min-w-0 space-y-1.5">
         <label htmlFor={`${id}-note`} className="label block">
           Anything else? <span className="font-normal">(optional)</span>
@@ -248,7 +224,11 @@ export function WhereYouWorkFields({
 }
 
 const rowKey = (row: AnswerRow): string =>
-  row.kind === "country" ? row.code : row.kind === "region" ? `region ${row.name}` : "eea";
+  row.kind === "country" ? row.code : row.kind === "region" ? `region ${row.name}` : row.kind;
+
+/** What a country's row says in place of its places when none is picked. */
+const noPlace = (within: string | null): string =>
+  within ? `In ${within}` : "No place picked here";
 
 /** A question's answer while the form isn't being edited. */
 function Shown({ label, value }: { label: string; value: React.ReactNode }) {
@@ -262,12 +242,58 @@ function Shown({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function PlaceChips({ places }: { places: string[] }) {
+/** Each row in words: the country or region, its places, and the answer. */
+function Summary({ rows }: { rows: AnswerRow[] }) {
+  return (
+    <ul className="space-y-2 sm:max-w-xl">
+      {rows.map((row) => {
+        const names = row.kind === "eea" ? [] : row.places.map(({ label }) => label);
+        const country = row.kind === "country";
+        return (
+          <li key={rowKey(row)} className="sm:flex sm:justify-between sm:gap-6">
+            <span className="min-w-0">
+              <span className="font-medium">
+                {country || row.kind === "eea" ? row.label : andList(names)}
+              </span>{" "}
+              {country && (
+                <span className="text-muted-foreground">
+                  {names.length > 0 ? names.join(", ") : noPlace(row.within)}
+                </span>
+              )}
+            </span>{" "}
+            <span className="block shrink-0 text-muted-foreground sm:text-right">
+              {rowAnswer(row)}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PlaceChips({
+  places,
+  country,
+  onRemove,
+}: {
+  places: PlaceChip[];
+  /** The country's name, for the place that is the country itself ("Anywhere"). */
+  country?: string;
+  onRemove: (place: string) => void;
+}) {
   return (
     <ul className="flex flex-wrap gap-1.5">
-      {places.map((place) => (
-        <li key={place} className="chip max-w-full">
-          <span className="min-w-0 break-words">{placeLabel(place)}</span>
+      {places.map(({ key, label }) => (
+        <li key={key} className="chip max-w-full">
+          <span className="min-w-0 break-words">{label}</span>
+          <button
+            type="button"
+            onClick={() => onRemove(key)}
+            className="-my-0.5 -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
+            aria-label={`Remove ${label === "Anywhere" && country ? country : label}`}
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+          </button>
         </li>
       ))}
     </ul>
@@ -287,54 +313,63 @@ const ANSWERS: ReadonlyArray<{ answer: Answer; label: string }> = [
   { answer: "no", label: "No" },
 ];
 
-/** One country and its yes or no: real radio buttons, neither chosen while it isn't answered. */
+/** One country, its places and its yes or no: real radio buttons, neither chosen while blank. */
 function CountryRow({
   row,
   onAnswer,
-  onRemove,
+  onRemovePlace,
+  onRemoveAnswer,
 }: {
   row: Extract<AnswerRow, { kind: "country" }>;
   onAnswer: (answer: Answer) => void;
-  onRemove: () => void;
+  onRemovePlace: (place: string) => void;
+  /** For an answer without a place, which nothing else would remove. */
+  onRemoveAnswer: () => void;
 }) {
   const id = React.useId();
   return (
-    <fieldset aria-labelledby={`${id}-country`} className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="min-w-0 text-sm">
-          <span id={`${id}-country`} className="font-medium">
-            {row.label}
-          </span>
-          {row.because && <span className="text-muted-foreground"> ({row.because})</span>}
-        </p>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {ANSWERS.map(({ answer, label }) => {
-            const on = row.answer === answer;
-            return (
-              <label
-                key={answer}
-                className={cn(
-                  "relative flex h-9 min-w-14 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                  on
-                    ? "border-primary bg-primary/5 text-foreground"
-                    : "border-input text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={id}
-                  checked={on}
-                  onChange={() => onAnswer(answer)}
-                  className="sr-only"
-                />
-                {label}
-              </label>
-            );
-          })}
-          {row.removable && <RemoveButton label={row.label} onClick={onRemove} />}
-        </div>
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="min-w-0 space-y-1.5">
+        <p className="text-sm font-medium">{row.label}</p>
+        {row.places.length > 0 ? (
+          <PlaceChips places={row.places} country={row.label} onRemove={onRemovePlace} />
+        ) : (
+          <p className="text-xs text-muted-foreground">{noPlace(row.within)}</p>
+        )}
       </div>
-    </fieldset>
+      <fieldset
+        aria-label={`${row.label}: can you work there without a visa sponsor?`}
+        className="flex shrink-0 items-center gap-1.5"
+      >
+        <span aria-hidden="true" className="mr-auto pr-1.5 text-xs text-muted-foreground">
+          Without a sponsor?
+        </span>
+        {ANSWERS.map(({ answer, label }) => {
+          const on = row.answer === answer;
+          return (
+            <label
+              key={answer}
+              className={cn(
+                "relative flex h-9 min-w-14 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                on
+                  ? "border-primary bg-primary/5 text-foreground"
+                  : "border-input text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+              )}
+            >
+              <input
+                type="radio"
+                name={id}
+                checked={on}
+                onChange={() => onAnswer(answer)}
+                className="sr-only"
+              />
+              {label}
+            </label>
+          );
+        })}
+        {row.places.length === 0 && <RemoveButton label={row.label} onClick={onRemoveAnswer} />}
+      </fieldset>
+    </div>
   );
 }
 
@@ -347,6 +382,7 @@ function RegionRow({
   problem,
   onTick,
   onAdd,
+  onRemove,
 }: {
   row: Extract<AnswerRow, { kind: "region" }>;
   /** Any country has an answer: only then do the ones left out count as a no. */
@@ -356,75 +392,47 @@ function RegionRow({
   problem: string | null;
   onTick: (codes: string[], on: boolean) => void;
   onAdd: (input: string) => string | null;
+  onRemove: () => void;
 }) {
   const { members, ticked, shortcut } = row;
+  const label = andList(row.places.map((place) => place.label));
   const isWhole = shortcut?.codes.every((code) => ticked.includes(code)) ?? false;
   const single = isWhole ? ticked.filter((code) => !shortcut?.codes.includes(code)) : ticked;
   const names = members.map((code) => countryName(code));
   return (
-    <ChipPicker
-      label={placeLabel(row.name)}
-      help="Tick the countries where you can."
-      placeholder="Add a country"
-      source={() => countryList().filter(({ value }) => names.includes(value))}
-      only="No country here matches"
-      chosen={ticked.map((code) => countryName(code))}
-      chips={[
-        ...(isWhole && shortcut ? [{ key: "all", label: shortcut.label }] : []),
-        ...single.map((code) => ({ key: code, label: countryName(code) })),
-      ]}
-      note={
-        answered
-          ? "Countries you don't tick count as No."
-          : "Once you answer for a country, the ones you don't tick count as No."
-      }
-      editing
-      text={text}
-      onText={onText}
-      problem={problem}
-      onAdd={onAdd}
-      onRemove={(key) => onTick(key === "all" ? (shortcut?.codes ?? []) : [key], false)}
-      shortcut={
-        shortcut && !isWhole
-          ? { label: shortcut.label, onClick: () => onTick(shortcut.codes, true) }
-          : null
-      }
-    />
-  );
-}
-
-/** The box for a country that no picked place asks about. */
-function OtherCountry({
-  rows,
-  ...box
-}: {
-  rows: readonly AnswerRow[];
-  text: string;
-  onText: (text: string) => void;
-  problem: string | null;
-  onAdd: (input: string) => string | null;
-}) {
-  const open = rows.flatMap((row) =>
-    row.kind === "country" && row.removable && row.answer === null ? [row.label] : [],
-  );
-  return (
-    <ChipPicker
-      label="Another country"
-      placeholder="Add a country"
-      source={workCountryList}
-      only="No country matches"
-      chosen={rows.flatMap((row) => (row.kind === "country" ? [row.label] : []))}
-      chips={[]}
-      editing
-      {...box}
-      onRemove={() => {}}
-      below={
-        open.length > 0 && (
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Now answer Yes or No for {open.join(", ")}, above.
-          </p>
-        )
-      }
-    />
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <ChipPicker
+          label={label}
+          labelClass="text-sm font-medium"
+          help="Tick the countries where you can work without a visa sponsor."
+          placeholder="Add a country"
+          source={() => countryList().filter(({ value }) => names.includes(value))}
+          only="No country here matches"
+          chosen={ticked.map((code) => countryName(code))}
+          chips={[
+            ...(isWhole && shortcut ? [{ key: "all", label: shortcut.label }] : []),
+            ...single.map((code) => ({ key: code, label: countryName(code) })),
+          ]}
+          note={
+            answered
+              ? "Countries you don't tick count as No."
+              : "Once you answer for a country, the ones you don't tick count as No."
+          }
+          editing
+          text={text}
+          onText={onText}
+          problem={problem}
+          onAdd={onAdd}
+          onRemove={(key) => onTick(key === "all" ? (shortcut?.codes ?? []) : [key], false)}
+          shortcut={
+            shortcut && !isWhole
+              ? { label: shortcut.label, onClick: () => onTick(shortcut.codes, true) }
+              : null
+          }
+        />
+      </div>
+      <RemoveButton label={label} onClick={onRemove} />
+    </div>
   );
 }

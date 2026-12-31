@@ -14,6 +14,7 @@ vi.mock("../src/lib/preference-fit.js", () => ({ removeMisfits: vi.fn() }));
 // resolve: the eligibility helper is the real one, the rest are stand-ins.
 vi.mock("@/lib/account-data", () => import("../web/lib/account-data.ts"));
 vi.mock("@/lib/eligibility-rejudge", () => import("../web/lib/eligibility-rejudge.ts"));
+vi.mock("@/lib/home-location", () => import("../web/lib/home-location.ts"));
 vi.mock("@/lib/misfit-removal", () => import("../web/lib/misfit-removal.ts"));
 vi.mock("@/lib/session", () => ({ requireUserId: vi.fn(), userStillExists: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ downloadResume: vi.fn() }));
@@ -306,7 +307,7 @@ describe("PATCH /api/profile salary", () => {
       },
       where: {
         ...openWhere(stored),
-        answers: { yes: ["DE", "FR"], no: ["US"], added: [] },
+        answers: { yes: ["DE", "FR"], no: ["US"] },
         changed: true,
       },
       languages: { value: [{ name: "German", level: "C1" }], changed: true, text: "" },
@@ -341,7 +342,7 @@ describe("PATCH /api/profile salary", () => {
             country: "Germany",
             timezone: "Europe/Berlin",
             visa_status: "",
-            work_countries: ["DE", "FR"],
+            work_countries: ["FR", "DE"],
             sponsor_countries: ["US"],
           }),
           candidate: { full_name: "A", languages: [{ name: "German", level: "C1" }] },
@@ -843,6 +844,34 @@ describe("POST /api/profile/resume/extract", () => {
         candidate: { full_name: "New Name" },
         matching: SAVED_PROFILE.matching,
         location: US_CITIZEN.location,
+      });
+    });
+
+    it("moves the home with the new résumé's address, and keeps what an older visa status said", async () => {
+      vi.mocked(getProfile).mockResolvedValue({
+        ...SAVED_PROFILE,
+        candidate: { full_name: "Old Name", location: "Pune, India" },
+        location: { country: "India", city: "Pune", visa_status: "Citizen" },
+      } as never);
+      vi.mocked(structureResume).mockResolvedValue(
+        normalizeExtraction({
+          profile: {
+            candidate: { location: "Berlin, Germany" },
+            location: { country: "Germany", city: "Berlin", citizenship: ["German"] },
+          },
+          cv: { skills: [{ category: "Languages", items: ["Go"] }] },
+        }),
+      );
+      expect((await extractResume({ mode: "replace" })).status).toBe(200);
+      expect(sent().profile).toMatchObject({
+        candidate: { location: "Berlin, Germany" },
+        // They'd work in Austin too, and a citizen of India needs a sponsor there.
+        location: {
+          country: "Germany",
+          city: "Berlin",
+          work_countries: ["IN"],
+          sponsor_countries: ["US"],
+        },
       });
     });
 

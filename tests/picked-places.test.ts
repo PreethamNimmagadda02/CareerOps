@@ -22,6 +22,14 @@ describe("the countries and regions behind the places a user picked", () => {
     expect(pickedPlaces(picked)).toEqual({ countries, regions: [] });
   });
 
+  it('reads "US", which is stored as "us"', () => {
+    for (const typed of ["US", "us", " us "]) {
+      expect(pickedPlaces([typed]).countries).toEqual([{ code: "US", places: [] }]);
+    }
+    // Two letters that are also a state's stay open.
+    expect(pickedPlaces(["ca", "de", "in"]).countries).toEqual([]);
+  });
+
   it.each([
     ["europe", 58],
     ["eu", 27],

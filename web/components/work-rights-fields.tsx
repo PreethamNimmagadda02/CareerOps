@@ -37,6 +37,7 @@ const SUGGESTION =
  */
 export function ChipPicker({
   label,
+  labelClass = "label",
   help,
   placeholder,
   source,
@@ -51,9 +52,10 @@ export function ChipPicker({
   onAdd,
   onRemove,
   shortcut,
-  below,
 }: {
   label: string;
+  /** How the label looks: a question's, unless it is a row's name. */
+  labelClass?: string;
   help?: string;
   placeholder: string;
   /** What the dropdown lists. */
@@ -74,8 +76,6 @@ export function ChipPicker({
   onRemove: (key: string) => void;
   /** A button beside "Add" that adds several at once, and goes when it has. */
   shortcut?: { label: string; onClick: () => void } | null;
-  /** Shown under the input while editing; announced when it changes. */
-  below?: React.ReactNode;
 }) {
   const id = React.useId();
   const labelId = `${id}-label`;
@@ -113,11 +113,11 @@ export function ChipPicker({
   return (
     <div className="min-w-0 space-y-2">
       {editing ? (
-        <label id={labelId} htmlFor={inputId} className="label block">
+        <label id={labelId} htmlFor={inputId} className={`${labelClass} block`}>
           {label}
         </label>
       ) : (
-        <p id={labelId} className="label">
+        <p id={labelId} className={labelClass}>
           {label}
         </p>
       )}
@@ -203,8 +203,6 @@ export function ChipPicker({
               {error}
             </p>
           )}
-          {/* Always mounted when the field has one, so a screen reader hears what appears. */}
-          {below !== undefined && <div aria-live="polite">{below}</div>}
         </>
       )}
     </div>

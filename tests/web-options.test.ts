@@ -8,9 +8,7 @@ import {
   countryList,
   currenciesFor,
   currencyList,
-  EEA_SHORTCUT,
   languageList,
-  workCountryList,
   yearList,
 } from "../web/lib/options/built-in.ts";
 import {
@@ -398,11 +396,10 @@ describe("the short lists made in the browser", () => {
   });
 
   it("lists only countries and languages the form can add", () => {
-    for (const { value } of workCountryList()) {
+    for (const { value } of countryList()) {
       expect(addCountry([], value), value).toMatchObject({ error: null });
       expect(addCountry([], value).codes.length, value).toBeGreaterThan(0);
     }
-    expect(addCountry([], EEA_SHORTCUT).codes.length).toBeGreaterThan(25);
     for (const { value } of languageList()) {
       expect(addLanguage([], value), value).toEqual({ languages: [{ name: value }], error: null });
     }
@@ -415,11 +412,6 @@ describe("the short lists made in the browser", () => {
     ["ind", "India"],
   ])("finds the country %s as %s", (typed, country) => {
     expect(first(findOptions(countryList(), typed))).toBe(country);
-  });
-
-  it("finds the EU shortcut among the countries to work in", () => {
-    expect(first(findOptions(workCountryList(), "eu"))).toBe(EEA_SHORTCUT);
-    expect(values(countryList())).not.toContain(EEA_SHORTCUT);
   });
 
   it("lists fifty years, this one first", () => {
