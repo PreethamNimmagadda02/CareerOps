@@ -531,6 +531,7 @@
     animation: fade-in 200ms ease-out backwards !important;
   }
   .animate-sheet-out,
+  .animate-toast-out,
   .animate-scale-out {
     animation: fade-out 160ms ease-out forwards !important;
   }
@@ -559,6 +560,14 @@
   .fold {
     transition: opacity 200ms ease-out !important;
   }
+}
+
+/* The row that a change is about passes over the others on its way. After the utilities, whose tint
+   for an opened row would let the rows below show through. */
+tr[data-lead] {
+  position: relative;
+  z-index: 1;
+  background-color: hsl(var(--card));
 }
 
 /* Markdown report rendering */

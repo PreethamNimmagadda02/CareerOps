@@ -64,6 +64,7 @@ import { shownBefore } from "@/lib/shown-before";
 import { followScores, holdOrder, mergeScored, newScores } from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
 import { useHydrating } from "@/lib/use-hydrating";
+import { useGlide } from "@/lib/use-glide";
 import { useInList } from "@/lib/use-in-list";
 import { cn } from "@/lib/utils";
 import { waitWhileSeen } from "@/lib/wait-while-seen";
@@ -261,6 +262,9 @@ export function Dashboard({
   const [focusNum, setFocusNum] = React.useState<string | null>(null);
   const [flashNum, setFlashNum] = React.useState<string | null>(null);
   const [listRef, inList] = useInList();
+  const rowsRef = React.useRef<HTMLTableSectionElement>(null);
+  /** Called just before rows change places, so that they glide there. */
+  const glide = useGlide(rowsRef);
   const [held, setHeld] = React.useState<HeldOrder | null>(null);
   /** Asks for the jobs scored since the last answer. */
   const asOfRef = React.useRef(initial?.asOf ?? null);
@@ -413,6 +417,7 @@ export function Dashboard({
         const scored = reads.withChanges(jobs.filter((app) => fresh.has(app.num)));
         forgetDetails([...fresh]);
         holdRows([...fresh]);
+        glide();
         setApps((prev) => mergeScored(prev, scored));
       },
       numbers: refreshMetrics,
@@ -422,7 +427,7 @@ export function Dashboard({
     return () => {
       stopped = true;
     };
-  }, [running, reads, forgetDetails, holdRows, refreshMetrics]);
+  }, [running, reads, forgetDetails, holdRows, refreshMetrics, glide]);
 
   const {
     rows: sorted,
@@ -472,7 +477,10 @@ export function Dashboard({
     addOpen ||
     (expandedNum !== null && sorted.some((a) => a.num === expandedNum));
   // Leaving the list, or looking at it another way, puts its rows in order.
-  if (held && (!inUse || held.view !== view)) setHeld(null);
+  if (held && (!inUse || held.view !== view)) {
+    if (held.view === view) glide();
+    setHeld(null);
+  }
 
   const filtered = React.useMemo(() => {
     if (!held) return sorted;
@@ -498,6 +506,7 @@ export function Dashboard({
   }, [filtered]);
 
   const showInOrder = () => {
+    glide();
     setHeld(null);
     const list = document.getElementById("jobs");
     // The button goes away: the keyboard's place is the list, and its best jobs are at the top.
@@ -937,7 +946,14 @@ export function Dashboard({
               <ViewToggle onClick={cycleSort} label={`Sort: ${SORT_LABELS[sort]}`}>
                 <ArrowUpDown className="h-3.5 w-3.5" />
               </ViewToggle>
-              <ViewToggle pressed={grouped} onClick={() => setGrouped((g) => !g)} label="Group by status" />
+              <ViewToggle
+                pressed={grouped}
+                onClick={() => {
+                  glide();
+                  setGrouped((g) => !g);
+                }}
+                label="Group by status"
+              />
               <ViewToggle
                 pressed={hideStale}
                 onClick={() => setHideStale((h) => !h)}
@@ -993,7 +1009,7 @@ export function Dashboard({
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={rowsRef}>
                   <Rows
                     apps={filtered.length > drawn ? filtered.slice(0, drawn) : filtered}
                     details={details}
@@ -1275,6 +1291,7 @@ const AppRow = React.memo(function AppRow({
   return (
     <tr
       id={`app-${app.num}`}
+      data-glide={app.num}
       className={cn(
         "cursor-pointer border-t border-border/60 align-top transition-colors duration-150 hover:bg-accent/40",
         expanded && "bg-accent/30",
@@ -1425,7 +1442,7 @@ function Rows({
     if (grouped && norm !== prevStatus) {
       prevStatus = norm;
       rows.push(
-        <tr key={`group-${norm}`} className="border-t border-border/60 bg-muted/50">
+        <tr key={`group-${norm}`} data-glide={`group-${norm}`} className="border-t border-border/60 bg-muted/50">
           <th
             scope="colgroup"
             colSpan={COLUMNS}
@@ -1457,7 +1474,7 @@ function Rows({
     if (expanded) {
       const found = isEvaluated(app) ? (details.get(app.num) ?? "loading") : NO_DETAILS;
       rows.push(
-        <tr key={`${app.num}-detail`} className="bg-accent/20">
+        <tr key={`${app.num}-detail`} data-glide={`${app.num}-detail`} className="bg-accent/20">
           <td colSpan={COLUMNS} className="p-0">
             <div className="expand">
               <div>

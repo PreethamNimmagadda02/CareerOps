@@ -147,6 +147,9 @@ const config: Config = {
           from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(4px)" },
           to: { opacity: "1", transform: "translateY(0) scale(1)", filter: "blur(0)" },
         },
+        "toast-out": {
+          to: { opacity: "0", transform: "translateY(12px) scale(0.97)" },
+        },
         // A dialog, and the way it leaves: back along the path it came by.
         "sheet-in": {
           from: { opacity: "0", transform: "translateY(12px) scale(0.97)", filter: "blur(6px)" },
@@ -226,6 +229,7 @@ const config: Config = {
         "scale-in": "scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards",
         "scale-out": "scale-out 0.12s ease-out forwards",
         "toast-in": "toast-in 0.5s var(--spring) backwards",
+        "toast-out": "toast-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
         "sheet-in": "sheet-in 0.5s var(--spring) backwards",
         "sheet-out": "sheet-out 0.18s cubic-bezier(0.4, 0, 0.6, 1) forwards",
         shimmer: "shimmer 2s linear infinite",
