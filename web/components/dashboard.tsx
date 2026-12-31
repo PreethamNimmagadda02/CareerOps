@@ -63,7 +63,9 @@ import { isSetUp } from "@/lib/setup";
 import { shownBefore } from "@/lib/shown-before";
 import { followScores, holdOrder, mergeScored, newScores } from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
+import { keepPlace } from "@/lib/keep-place";
 import { useHydrating } from "@/lib/use-hydrating";
+import { FOLD_MS } from "@/lib/use-leaving";
 import { useGlide } from "@/lib/use-glide";
 import { useInList } from "@/lib/use-in-list";
 import { useStatusChanges } from "@/lib/use-status-changes";
@@ -257,6 +259,8 @@ export function Dashboard({
   /** The row asked to wait before tailoring again (the server answered 429). */
   const [tailorWaitNum, setTailorWaitNum] = React.useState<string | null>(null);
   const [expandedNum, setExpandedNum] = React.useState<string | null>(null);
+  /** The job whose details are folding shut. */
+  const [foldingNum, setFoldingNum] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
   /** The row "Next up" just opened: scrolled to once, and tinted for a moment. */
   const [focusNum, setFocusNum] = React.useState<string | null>(null);
@@ -269,7 +273,13 @@ export function Dashboard({
   /** Asks for the jobs scored since the last answer. */
   const asOfRef = React.useRef(initial?.asOf ?? null);
   /** What is on the screen, for answers that arrive later. */
-  const screenRef = React.useRef({ apps, rows: [] as Application[], view: "", inUse: false });
+  const screenRef = React.useRef({
+    apps,
+    rows: [] as Application[],
+    view: "",
+    inUse: false,
+    expandedNum,
+  });
   /** Epoch ms of the last successful load — gates the on-focus refresh. */
   const lastLoadedAtRef = React.useRef(0);
   const [reads] = React.useState(trackReads);
@@ -506,7 +516,7 @@ export function Dashboard({
   const outOfOrder = held !== null && filtered.some((app, i) => app !== sorted[i]);
 
   React.useLayoutEffect(() => {
-    screenRef.current = { apps, rows: filtered, view, inUse };
+    screenRef.current = { apps, rows: filtered, view, inUse, expandedNum };
   });
 
   // Rows that change places must not take the page with them, as the browser would have it.
@@ -753,10 +763,29 @@ export function Dashboard({
     [load, refreshProgress],
   );
 
-  const toggleExpanded = React.useCallback(
-    (num: string) => setExpandedNum((cur) => (cur === num ? null : num)),
-    [],
-  );
+  const keepPlaceRef = React.useRef<(() => void) | null>(null);
+  const toggleExpanded = React.useCallback((num: string) => {
+    const open = screenRef.current.expandedNum;
+    const row = document.getElementById(`app-${num}`);
+    const openRow = open === null ? null : document.getElementById(`app-${open}`);
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+    if (row && openRow && openRow.compareDocumentPosition(row) & follows) {
+      // Details that fold above the row would take it from under the pointer.
+      keepPlaceRef.current = keepPlace(row);
+    } else {
+      setFoldingNum(open);
+    }
+    setExpandedNum(open === num ? null : num);
+  }, []);
+  React.useLayoutEffect(() => {
+    keepPlaceRef.current?.();
+    keepPlaceRef.current = null;
+  }, [expandedNum]);
+  React.useEffect(() => {
+    if (foldingNum === null) return;
+    const timer = window.setTimeout(() => setFoldingNum(null), FOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [foldingNum]);
 
   const cycleSort = () => {
     const order: SortMode[] = ["score", "date", "company", "status"];
@@ -1000,6 +1029,7 @@ export function Dashboard({
                     grouped={grouped}
                     scoring={running === "evaluate:all"}
                     expandedNum={expandedNum}
+                    foldingNum={foldingNum}
                     flashNum={flashNum}
                     onToggleExpanded={toggleExpanded}
                     senderName={name}
@@ -1169,6 +1199,7 @@ interface RowHandlers {
   /** The pointer or the keyboard is on this job's row, or on none any more. */
   onPeek: (app: Application | null) => void;
   expandedNum: string | null;
+  foldingNum: string | null;
   onToggleExpanded: (num: string) => void;
   onChangeStatus: (app: Application, status: string) => void;
   onFollowUp: (app: Application, action: "done" | "dismiss") => Promise<void>;
@@ -1389,6 +1420,7 @@ function Rows({
   grouped,
   scoring,
   expandedNum,
+  foldingNum,
   flashNum,
   onToggleExpanded,
   senderName,
@@ -1445,12 +1477,12 @@ function Rows({
       />,
     );
 
-    if (expanded) {
+    if (expanded || foldingNum === app.num) {
       const found = isEvaluated(app) ? (details.get(app.num) ?? "loading") : NO_DETAILS;
       rows.push(
         <tr key={`${app.num}-detail`} data-glide={`${app.num}-detail`} className="bg-accent/20">
           <td colSpan={COLUMNS} className="p-0">
-            <div className="expand">
+            <div className="expand" data-leaving={expanded ? undefined : ""} inert={!expanded}>
               <div>
                 <div className="px-4 pb-6 pt-2 sm:pl-[3.75rem] sm:pr-6">
                   {/* What needs an answer comes first: a follow-up due, a posting taken down. */}
