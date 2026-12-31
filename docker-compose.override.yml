@@ -10,9 +10,13 @@ services:
   app:
     build:
       target: dev
-    entrypoint: ["npm"]
-    # Run the Next.js development server inside the container
-    command: ["run", "dev", "--prefix", "web"]
+    # The code comes from this folder, but the Prisma client lives in the
+    # container and the tables in the database. Bring both up to date first, so
+    # after a branch switch or a pull `docker compose restart app` is enough.
+    # Otherwise every query fails on a column one of them doesn't know.
+    entrypoint: ["sh", "-c"]
+    command:
+      - npx prisma migrate deploy && npx prisma generate && exec npm run dev --prefix web
     environment:
       - NODE_ENV=development
     # Mount source code so changes are reflected instantly.

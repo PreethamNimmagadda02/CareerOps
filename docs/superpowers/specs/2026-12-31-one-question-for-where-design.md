@@ -1,6 +1,6 @@
 # One question for where you'll work
 
-Date: 2026-12-31. Status: approved.
+Date: 2026-12-31. Status: released on 2026-12-31.
 
 ## Why
 
