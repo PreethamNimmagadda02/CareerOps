@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import { fieldOfTitle, levelOf, levelOfTitle, stepsAbove } from "../src/lib/work-kinds.js";
+
+describe("levelOfTitle", () => {
+  it("reads the level a title names", () => {
+    expect(levelOfTitle("Senior Backend Engineer")).toBe("senior");
+    expect(levelOfTitle("Staff Software Engineer")).toBe("lead");
+    expect(levelOfTitle("Engineering Manager")).toBe("manager");
+    expect(levelOfTitle("Machine Learning Intern")).toBe("intern");
+    expect(levelOfTitle("Software Engineer")).toBeNull();
+  });
+
+  it("reads short forms, numerals and words after a comma", () => {
+    expect(levelOfTitle("Sr. Software Engineer")).toBe("senior");
+    expect(levelOfTitle("Software Engineer II")).toBe("mid");
+    expect(levelOfTitle("Software Engineer III")).toBe("senior");
+    expect(levelOfTitle("Manager, Data Engineering")).toBe("manager");
+    expect(levelOfTitle("VP, Engineering")).toBe("director");
+    expect(levelOfTitle("Head of Product – India")).toBe("director");
+    expect(levelOfTitle("Associate Software Engineer")).toBe("junior");
+    expect(levelOfTitle("Graduate Engineer Trainee")).toBe("intern");
+  });
+
+  it("does not take a job that manages a product, a project or accounts for a manager of people", () => {
+    expect(levelOfTitle("Product Manager")).toBeNull();
+    expect(levelOfTitle("Senior Product Manager")).toBe("senior");
+    expect(levelOfTitle("Performance Marketing Manager")).toBeNull();
+    expect(levelOfTitle("Key Account Manager")).toBeNull();
+    expect(levelOfTitle("Senior Engineering Manager")).toBe("manager");
+  });
+
+  it("does not read a level into words that only look like one", () => {
+    expect(levelOfTitle("Lead Generation Specialist")).toBeNull();
+    expect(levelOfTitle("Internal Tools Engineer")).toBeNull();
+    expect(levelOfTitle("Associate Director, Finance")).toBe("director");
+  });
+});
+
+describe("fieldOfTitle", () => {
+  it("reads the field of titles outside software too", () => {
+    expect(fieldOfTitle("Backend Engineer")).toBe("software");
+    expect(fieldOfTitle("Data Scientist")).toBe("data-ai");
+    expect(fieldOfTitle("Performance Marketing Manager")).toBe("marketing");
+    expect(fieldOfTitle("Financial Controller")).toBe("finance");
+    expect(fieldOfTitle("Talent Acquisition Partner")).toBe("people-hr");
+    expect(fieldOfTitle("Wizard")).toBeNull();
+  });
+
+  it("goes by the job, not by one word in it", () => {
+    expect(fieldOfTitle("Product Marketing Manager")).toBe("marketing");
+    expect(fieldOfTitle("AI Product Manager")).toBe("product");
+    expect(fieldOfTitle("Sales Engineer")).toBe("sales");
+    expect(fieldOfTitle("Customer Support Engineer")).toBe("customer-support");
+    expect(fieldOfTitle("Design Verification Engineer")).toBe("hardware");
+    expect(fieldOfTitle("Product Designer")).toBe("design");
+    expect(fieldOfTitle("Salesforce Developer")).toBe("software");
+    expect(fieldOfTitle("Machine Learning Engineer")).toBe("data-ai");
+    expect(fieldOfTitle("People Operations Specialist")).toBe("people-hr");
+    expect(fieldOfTitle("Supply Chain Analyst")).toBe("operations");
+    expect(fieldOfTitle("Legal Counsel")).toBe("legal");
+    expect(fieldOfTitle("Staff Nurse")).toBe("healthcare");
+    expect(fieldOfTitle("Research Scientist, Biology")).toBe("science-research");
+  });
+
+  it("can't tell for an engineer of bridges or plants, and never says other", () => {
+    expect(fieldOfTitle("Civil Engineer")).toBeNull();
+    expect(fieldOfTitle("Chemical Process Engineer")).toBeNull();
+    expect(fieldOfTitle("Mechanical Engineer")).toBe("hardware");
+    expect(fieldOfTitle("")).toBeNull();
+  });
+});
+
+describe("levelOf", () => {
+  it("gives a person a level", () => {
+    expect(levelOf(0.4, ["Machine Learning Intern"])).toBe("junior");
+    expect(levelOf(4, ["Software Engineer"])).toBe("mid");
+    expect(levelOf(8, ["Senior Product Manager"])).toBe("senior");
+    expect(levelOf(3, ["Engineering Manager"])).toBe("manager"); // the newest title wins over years
+    expect(levelOf(null, [])).toBeNull();
+  });
+
+  it("goes by years when the newest title names no level", () => {
+    expect(levelOf(2.9, ["Software Engineer"])).toBe("junior");
+    expect(levelOf(3, ["Software Engineer"])).toBe("mid");
+    expect(levelOf(6, ["Software Engineer"])).toBe("senior");
+    expect(levelOf(10, ["Software Engineer"])).toBe("lead");
+    expect(levelOf(4, [])).toBe("mid");
+  });
+
+  it("goes by the newest title, not an older one", () => {
+    expect(levelOf(5, ["Software Engineer", "Engineering Manager"])).toBe("mid");
+    expect(levelOf(null, ["Senior Analyst"])).toBe("senior");
+  });
+
+  it("never puts someone below their years for a junior word in the title", () => {
+    expect(levelOf(7, ["Associate"])).toBe("senior");
+    expect(levelOf(1, ["Junior Developer"])).toBe("junior");
+    expect(levelOf(null, ["Marketing Intern"])).toBe("junior");
+  });
+});
+
+describe("stepsAbove", () => {
+  it("counts steps on the ladder", () => {
+    expect(stepsAbove("senior", "junior")).toBe(2);
+    expect(stepsAbove("junior", "senior")).toBe(-2);
+    expect(stepsAbove("mid", "mid")).toBe(0);
+  });
+});
