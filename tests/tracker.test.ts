@@ -36,10 +36,6 @@ vi.mock("../src/lib/rescore.js", async (importOriginal) => ({
 
 vi.mock("../src/lib/minio.js", () => ({
   uploadReport: vi.fn().mockResolvedValue("001-acme-2026-06-16.md"),
-  reportObjectUrl: vi.fn(
-    (userId: string, filename: string) =>
-      `https://minio.local/careerops/Reports/${userId}/${filename}`,
-  ),
 }));
 
 describe("reportFilename", () => {
@@ -108,7 +104,7 @@ describe("saveScore", () => {
   // A report there described an older score.
   it("takes away the report of an earlier score", async () => {
     await save();
-    expect(written().data).toMatchObject({ reportName: "", reportUrl: null });
+    expect(written().data).toMatchObject({ reportName: "" });
   });
 
   it("returns false when the row is gone", async () => {
@@ -370,9 +366,7 @@ describe("getApplications", () => {
         role: "Engineer",
         score: "N/A",
         status: "Evaluated",
-        pdf: "❌",
         reportName: "",
-        reportUrl: null,
         url: "https://acme.com/jobs/1",
         jdText: null,
         jdError: "x",

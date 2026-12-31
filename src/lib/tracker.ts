@@ -12,7 +12,7 @@ import type { CV } from "./cv-store.js";
 import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
-import { reportObjectUrl, uploadReport } from "./minio.js";
+import { uploadReport } from "./minio.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { personFrom, rescoreJobs } from "./rescore.js";
 
@@ -31,9 +31,7 @@ export async function getApplications(userId: string): Promise<ApplicationRow[]>
     role: app.role,
     score: app.score,
     status: app.status,
-    pdf: app.pdf,
     reportName: app.reportName,
-    reportUrl: app.reportUrl,
     url: app.url,
     jdText: app.jdText,
     jdError: app.jdError,
@@ -177,7 +175,6 @@ export async function saveScore(id: string, userId: string, scored: ScoredJob): 
       scoredText: scored.text,
       jdError: null,
       reportName: "",
-      reportUrl: null,
       updatedAt: new Date(),
     },
   });
@@ -196,7 +193,7 @@ export async function saveReport(
 ): Promise<boolean> {
   const { count } = await db.application.updateMany({
     where: { id, userId, reportName: "", evaluatedAt },
-    data: { reportName, reportUrl: reportObjectUrl(userId, reportName), scoredText: null },
+    data: { reportName, scoredText: null },
   });
   return count > 0;
 }

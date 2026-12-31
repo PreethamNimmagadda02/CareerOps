@@ -43,7 +43,6 @@ import {
 } from "../../src/lib/tailored-resume-store.js";
 import { requireUserId } from "@/lib/session";
 import { GET as downloadPdf } from "../../web/app/api/applications/[id]/tailored-resume/pdf/route.ts";
-import { readDashboardMetrics } from "../../web/lib/metrics-db.ts";
 import { readApplications } from "../../web/lib/tracker.ts";
 import { VERIFIED } from "../fixtures/tailor.js";
 import { s3Delete } from "./setup/clients.js";
@@ -89,7 +88,6 @@ async function makeApp(userId: string) {
       score: "4.2/5",
       scoreNumeric: 4.2,
       status: AppStatus.Evaluated,
-      pdf: "❌",
       reportName: "",
     },
   });
@@ -101,11 +99,6 @@ async function approvedRow(userId: string, applicationId: string) {
   expect(await saveTailorDraft(userId, applicationId, VERIFIED)).toBe(true);
   expect(await saveUserDraft(userId, applicationId, VERIFIED, true)).toBe("saved");
 }
-
-const pdfColumn = async (id: string) =>
-  (await db.application.findUniqueOrThrow({ where: { id }, select: { pdf: true } })).pdf;
-
-const withPdf = async (userId: string) => (await readDashboardMetrics(userId)).metrics.withPdf;
 
 /**
  * A small but valid PDF, padded with comment lines so the download crosses several stream
@@ -208,11 +201,10 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     });
   });
 
-  it("approves a draft, marks it ready and counts the PDF, in one transaction", async () => {
+  it("approves a draft and marks it ready", async () => {
     const user = await makeUser();
     const app = await makeApp(user.id);
     const other = await makeApp(user.id);
-    const countBefore = await withPdf(user.id);
 
     await approvedRow(user.id, app.id);
     const rendering = await getTailoredResume(user.id, app.id);
@@ -226,10 +218,8 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
       pdfKey: key,
       error: null,
     });
-    expect(await pdfColumn(app.id)).toBe("✅");
-    expect(await withPdf(user.id)).toBe(countBefore + 1);
 
-    // A row that isn't rendering: false, and the application is left alone.
+    // A row that isn't rendering: false, and it is left alone.
     expect(await startTailoring(user.id, other.id)).toBe("started");
     expect(await saveTailorDraft(user.id, other.id, VERIFIED)).toBe(true);
     expect(await markTailorReady(user.id, other.id, cvPdfObjectKey(user.id, other.id))).toBe(false);
@@ -237,10 +227,8 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
       status: "draft",
       pdfKey: null,
     });
-    expect(await pdfColumn(other.id)).toBe("❌");
     // The ready row isn't rendering any more either.
     expect(await markTailorReady(user.id, app.id, key)).toBe(false);
-    expect(await withPdf(user.id)).toBe(countBefore + 1);
   });
 
   it("the prune keeps a job with a tailored résumé and deletes its untouched twin", async () => {
@@ -341,15 +329,6 @@ describe.skipIf(!ISOLATED)("tailored résumés (live Postgres and MinIO)", () =>
     expect(view(edited.id)).toEqual({ tailorStatus: "draft", tailoredPdf: true });
     expect(view(retried.id)).toEqual({ tailorStatus: "failed", tailoredPdf: true });
     expect(view(keyless.id)).toEqual({ tailorStatus: "ready", tailoredPdf: false });
-
-    // The row's icon and "With PDF" agree: the jobs with ✅ are exactly the jobs with a PDF.
-    const ticked = await db.application.findMany({
-      where: { userId: user.id, pdf: { contains: "✅" } },
-      select: { id: true },
-    });
-    const withIcon = applications.filter((a) => a.tailoredPdf).map((a) => a.num);
-    expect(withIcon.sort()).toEqual(ticked.map((a) => a.id).sort());
-    expect(await withPdf(user.id)).toBe(4);
   });
 
   it("deleting the application deletes its tailored résumé", async () => {

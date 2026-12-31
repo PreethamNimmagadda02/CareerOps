@@ -107,7 +107,6 @@ export async function PATCH(request: Request) {
   try {
     const body: null | {
       num?: string;
-      reportNumber?: string;
       newStatus?: string;
       notes?: unknown;
       jdText?: unknown;
@@ -160,12 +159,7 @@ export async function PATCH(request: Request) {
     if (followUp !== null && followUp !== "done" && followUp !== "dismiss") {
       return NextResponse.json({ error: "Unknown follow-up action." }, { status: 400 });
     }
-    if (newStatus !== null && num === undefined && !body.reportNumber) {
-      return NextResponse.json({ error: "Provide either num or reportNumber" }, { status: 400 });
-    }
-    if ((notes !== null || jdText !== null || followUp !== null || referralCopied) && !num) {
-      return NextResponse.json({ error: "num is required" }, { status: 400 });
-    }
+    if (!num) return NextResponse.json({ error: "num is required" }, { status: 400 });
     if (notes !== null && notes.length > NOTES_MAX_CHARS) {
       return NextResponse.json(
         { error: `Notes can be at most ${NOTES_MAX_CHARS.toLocaleString("en-US")} characters.` },
@@ -188,7 +182,6 @@ export async function PATCH(request: Request) {
       const changed = await updateApplicationStatus({
         userId,
         num,
-        reportNumber: body.reportNumber,
         newStatus: newStatus as AppStatus,
       });
       if (!changed) return notFound();
@@ -196,14 +189,14 @@ export async function PATCH(request: Request) {
       response.appliedAt = changed.appliedAt?.toISOString() ?? null;
       response.changeId = changed.changeId;
     }
-    if (notes !== null && !(await updateApplicationNotes({ userId, num: num!, notes }))) {
+    if (notes !== null && !(await updateApplicationNotes({ userId, num, notes }))) {
       return notFound();
     }
-    if (jdText !== null && !(await saveJobDescription({ userId, num: num!, jdText }))) {
+    if (jdText !== null && !(await saveJobDescription({ userId, num, jdText }))) {
       return notFound();
     }
     if (followUp !== null) {
-      const stamped = await recordFollowUp({ userId, num: num!, action: followUp });
+      const stamped = await recordFollowUp({ userId, num, action: followUp });
       if (!stamped) {
         return NextResponse.json(
           { error: "This job's status has changed. Refresh to see the latest." },
@@ -212,7 +205,7 @@ export async function PATCH(request: Request) {
       }
       response.lastFollowUpAt = stamped.toISOString();
     }
-    if (referralCopied && !(await recordReferralDraft({ userId, num: num! }))) {
+    if (referralCopied && !(await recordReferralDraft({ userId, num }))) {
       return notFound();
     }
 

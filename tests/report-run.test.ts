@@ -33,11 +33,7 @@ vi.mock("../src/lib/postings.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/postings.js")>()),
   getPostingJD: m.getPostingJD,
 }));
-vi.mock("../src/lib/minio.js", () => ({
-  uploadReport: m.uploadReport,
-  reportObjectUrl: (userId: string, filename: string) =>
-    `https://minio.local/careerops/Reports/${userId}/${filename}`,
-}));
+vi.mock("../src/lib/minio.js", () => ({ uploadReport: m.uploadReport }));
 vi.mock("../src/lib/db.js", () => ({
   closeDb: vi.fn(),
   db: {
@@ -209,12 +205,8 @@ describe("writeReportFor", () => {
     expect([userId, uploaded]).toEqual(["u1", "005-acme-corp-2026-12-23.md"]);
     expect(m.updateMany).toHaveBeenCalledWith({
       where: { id: "app-1", userId: "u1", reportName: "", evaluatedAt: SCORED_AT },
-      data: {
-        reportName: uploaded,
-        reportUrl: `https://minio.local/careerops/Reports/u1/${uploaded}`,
-        // The text was kept for this report only.
-        scoredText: null,
-      },
+      // The text was kept for this report only.
+      data: { reportName: uploaded, scoredText: null },
     });
   });
 

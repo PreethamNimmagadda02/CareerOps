@@ -386,7 +386,6 @@ export async function matchNewPostingsForUser(
         ...(others.length > 0 ? { otherPlaces: jsonPlaces(others) } : {}),
         score: "N/A",
         status: AppStatus.Evaluated,
-        pdf: "❌",
         reportName: "",
       })),
       skipDuplicates: true,

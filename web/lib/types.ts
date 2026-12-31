@@ -133,11 +133,7 @@ export interface ScoreDimensionView {
 export interface Metrics {
   total: number;
   byStatus: Record<string, number>;
-  avgScore: number;
-  topScore: number;
-  withPdf: number;
   topMatches: number;
-  scored: number;
 }
 
 /** Counts backing the dashboard's filter tabs, computed server-side in SQL. */

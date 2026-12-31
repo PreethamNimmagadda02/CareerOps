@@ -5,7 +5,6 @@ import {
   downloadReport,
   listUserObjects,
   reportObjectKey,
-  reportObjectUrl,
 } from "../../src/lib/minio.js";
 import { uploadResume, downloadResume, deleteResume } from "../../web/lib/storage.ts";
 import { e2eUserId } from "./setup/fixtures.js";
@@ -51,11 +50,6 @@ describe("MinIO report storage (live)", () => {
 
   it("returns null when downloading a missing report", async () => {
     expect(await downloadReport(userA, "does-not-exist.md")).toBeNull();
-  });
-
-  it("builds a browser-resolvable public URL", async () => {
-    const url = reportObjectUrl(userA, "001-acme-2026-06-28.md");
-    expect(url).toMatch(new RegExp(`/careerops/Reports/${userA}/001-acme-2026-06-28\\.md$`));
   });
 });
 

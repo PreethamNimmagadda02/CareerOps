@@ -36,7 +36,6 @@ describe("Postgres application tracker (live)", () => {
             role: "Backend Engineer",
             score: "N/A",
             status: "Evaluated",
-            pdf: "❌",
             reportName: "",
           },
         }),

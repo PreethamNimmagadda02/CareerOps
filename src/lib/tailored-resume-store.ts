@@ -16,8 +16,7 @@ import { TAILOR_ERRORS, type TailoredCv, type TailorStatus } from "./tailor.js";
  *     save edits  → draft      (`saveUserDraft` without approval)
  *     approve     → rendering  (`saveUserDraft` with approval)
  *
- * `pdfKey` is written only by `markTailorReady`, in the same transaction that
- * sets `Application.pdf` to ✅, and neither is ever cleared. So once a PDF is
+ * `pdfKey` is written only by `markTailorReady` and is never cleared. So once a PDF is
  * stored it stays the user's to download in every state, as the last PDF until
  * the next render replaces it at the same key (P5-FW-I1).
  *
@@ -170,33 +169,22 @@ export async function markTailorFailed(
 }
 
 /**
- * The PDF is stored: `rendering` → `ready`, and the application's PDF column
- * becomes ✅, in one transaction. Returns whether the row was still `rendering`.
+ * The PDF is stored: `rendering` → `ready`. Returns whether the row was still `rendering`.
  *
- * The application is touched only when the row moved. A row leaves `rendering`
- * before its job ends only when `reconcileTailoredResume` failed it as stuck (the
- * user may then have edited it or tried again: `rendering` itself isn't
- * editable). This run's key isn't saved then, so on a row with no PDF yet a ✅
- * would count one the row doesn't offer. Setting both together keeps "With PDF"
- * and the row's download in step.
+ * A row leaves `rendering` before its job ends only when `reconcileTailoredResume` failed it as
+ * stuck (the user may then have edited it or tried again: `rendering` itself isn't editable).
+ * This run's key isn't saved then.
  */
 export async function markTailorReady(
   userId: string,
   applicationId: string,
   pdfKey: string,
 ): Promise<boolean> {
-  return db.$transaction(async (tx) => {
-    const { count } = await tx.tailoredResume.updateMany({
-      where: { userId, applicationId, status: "rendering" },
-      data: { status: "ready", pdfKey, error: null },
-    });
-    if (count === 0) return false;
-    await tx.application.updateMany({
-      where: { id: applicationId, userId },
-      data: { pdf: "✅" },
-    });
-    return true;
+  const { count } = await db.tailoredResume.updateMany({
+    where: { userId, applicationId, status: "rendering" },
+    data: { status: "ready", pdfKey, error: null },
   });
+  return count > 0;
 }
 
 /**

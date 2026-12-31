@@ -35,9 +35,7 @@ async function makeApplication(userId: string): Promise<string> {
       role: "Engineer",
       score: "N/A",
       status: AppStatus.Evaluated,
-      pdf: "❌",
       reportName: "001-acme-2026-12-30.md",
-      reportUrl: "https://minio.test/001",
       jdError: "a robot check",
       url: `https://e2e-score.test/${randomUUID()}`,
     },
@@ -84,7 +82,6 @@ describe.skipIf(!isolatedDatabase("score-first.e2e.ts"))(
         scoreNumeric: 4.2,
         scoredText: "What the model saw.",
         reportName: "",
-        reportUrl: null,
         jdError: null,
         evaluatedAt: expect.any(Date),
       });

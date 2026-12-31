@@ -12,7 +12,6 @@
  *   MINIO_ACCESS_KEY     — MinIO root user / access key
  *   MINIO_SECRET_KEY     — MinIO root password / secret key
  *   MINIO_BUCKET         — bucket name (default: "careerops")
- *   MINIO_PUBLIC_ENDPOINT— browser-reachable endpoint for public URLs
  */
 
 import {
@@ -32,27 +31,6 @@ const BUCKET = process.env.MINIO_BUCKET ?? "careerops";
 /** Build the MinIO object key for a user's report. */
 export function reportObjectKey(userId: string, filename: string): string {
   return `Reports/${userId}/${filename}`;
-}
-
-/**
- * Build the public URL for a report stored in MinIO.
- *
- * @param userId   — the owner's user id
- * @param filename — e.g. "001-acme-2026-06-22.md"
- */
-export function reportObjectUrl(userId: string, filename: string): string {
-  const endpoint = (process.env.MINIO_PUBLIC_ENDPOINT ?? process.env.MINIO_ENDPOINT ?? "").replace(
-    /\/$/,
-    "",
-  );
-
-  if (!endpoint) {
-    // If no endpoint is configured, assume native AWS S3
-    const region = process.env.AWS_REGION || "us-east-1";
-    return `https://${BUCKET}.s3.${region}.amazonaws.com/${reportObjectKey(userId, filename)}`;
-  }
-
-  return `${endpoint}/${BUCKET}/${reportObjectKey(userId, filename)}`;
 }
 
 /** Build the MinIO object key for a tailored résumé PDF. */

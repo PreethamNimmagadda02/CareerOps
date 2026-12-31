@@ -3,7 +3,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import {
   reportObjectKey,
-  reportObjectUrl,
   cvPdfObjectKey,
   uploadCvPdf,
   uploadReport,
@@ -34,12 +33,7 @@ vi.mock("@aws-sdk/client-s3", () => {
   };
 });
 
-const ENV_KEYS = [
-  "MINIO_ENDPOINT",
-  "MINIO_PUBLIC_ENDPOINT",
-  "MINIO_ACCESS_KEY",
-  "MINIO_SECRET_KEY",
-] as const;
+const ENV_KEYS = ["MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(() => {
@@ -48,7 +42,6 @@ beforeEach(() => {
   process.env.MINIO_ENDPOINT = "http://minio:9000";
   process.env.MINIO_ACCESS_KEY = "access";
   process.env.MINIO_SECRET_KEY = "secret";
-  delete process.env.MINIO_PUBLIC_ENDPOINT;
 });
 
 afterEach(() => {
@@ -58,22 +51,9 @@ afterEach(() => {
   }
 });
 
-describe("report key + url helpers", () => {
+describe("report keys", () => {
   it("namespaces report keys per user", () => {
     expect(reportObjectKey("user-1", "001-acme.md")).toBe("Reports/user-1/001-acme.md");
-  });
-
-  it("builds a public URL from MINIO_PUBLIC_ENDPOINT and trims a trailing slash", () => {
-    process.env.MINIO_PUBLIC_ENDPOINT = "https://files.example.com/";
-    expect(reportObjectUrl("user-1", "001-acme.md")).toBe(
-      "https://files.example.com/careerops/Reports/user-1/001-acme.md",
-    );
-  });
-
-  it("falls back to MINIO_ENDPOINT when no public endpoint is set", () => {
-    expect(reportObjectUrl("user-1", "001-acme.md")).toBe(
-      "http://minio:9000/careerops/Reports/user-1/001-acme.md",
-    );
   });
 });
 

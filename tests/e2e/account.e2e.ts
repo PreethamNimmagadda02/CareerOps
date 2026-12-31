@@ -128,7 +128,6 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres and MinIO)"
           score: "4.2/5",
           scoreNumeric: 4.2,
           status: AppStatus.Evaluated,
-          pdf: "❌",
           reportName: "",
         },
       });

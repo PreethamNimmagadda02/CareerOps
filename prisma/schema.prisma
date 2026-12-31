@@ -113,9 +113,7 @@ model Application {
   role      String
   score     String
   status    AppStatus
-  pdf       String
   reportName    String
-  reportUrl String?
   url       String?
   /// Where the role is based, as the job board lists it (copied from the
   /// matched Posting at scan time, or entered when a job is added by hand).
@@ -142,8 +140,6 @@ model Application {
   /// Interview or Offer. Null until then (and for rows from before this was
   /// tracked, whose real date is unknown).
   appliedAt       DateTime?
-  /// When the status last changed, whichever way. Null until the first change.
-  statusChangedAt DateTime?
   /// When the candidate last said they followed up on this application.
   lastFollowUpAt  DateTime?
   createdAt DateTime  @default(now())

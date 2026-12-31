@@ -76,7 +76,6 @@ async function card(owner: string, name: string, location: string, extra: object
       score: "4.1/5",
       scoreNumeric: 4.1,
       status: AppStatus.Evaluated,
-      pdf: "❌",
       reportName: "",
       ...extra,
     },

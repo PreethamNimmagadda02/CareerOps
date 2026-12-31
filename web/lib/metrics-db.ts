@@ -45,20 +45,13 @@ export interface DashboardMetrics {
 // survive the JS template literal and reach Postgres as a real regex.
 
 export async function readDashboardMetrics(userId: string): Promise<DashboardMetrics> {
-  const [byStatusGroups, scoreAgg, pdfCount, applyCountRows, evaluatedTabCountRows, topMatchesRows] =
+  const [byStatusGroups, applyCountRows, evaluatedTabCountRows, topMatchesRows] =
     await Promise.all([
       db.application.groupBy({
         by: ["status"],
         where: { userId },
         _count: { _all: true },
       }),
-      db.application.aggregate({
-        where: { userId, scoreNumeric: { gt: 0 } },
-        _avg: { scoreNumeric: true },
-        _max: { scoreNumeric: true },
-        _count: { _all: true },
-      }),
-      db.application.count({ where: { userId, pdf: { contains: "✅" } } }),
       // "Apply now" tab: nothing done about it yet, and either an explicit
       // APPLY_NOW verdict or (no verdict yet) a strong effective score ≥ 4 —
       // the SQL form of `inTab`, legacy-score fallback included.
@@ -97,18 +90,7 @@ export async function readDashboardMetrics(userId: string): Promise<DashboardMet
     total += g._count._all;
   }
 
-  const nonActionable =
-    (byStatus.skip ?? 0) + (byStatus.rejected ?? 0) + (byStatus.discarded ?? 0);
-
-  const metrics: Metrics = {
-    total,
-    byStatus,
-    avgScore: scoreAgg._avg.scoreNumeric ?? 0,
-    topScore: scoreAgg._max.scoreNumeric ?? 0,
-    withPdf: pdfCount,
-    topMatches: topMatchesCount,
-    scored: scoreAgg._count._all,
-  };
+  const metrics: Metrics = { total, byStatus, topMatches: topMatchesCount };
 
   const tabCounts: TabCounts = {
     all: total,

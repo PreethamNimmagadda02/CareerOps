@@ -110,7 +110,6 @@ async function makeMatch(userId: string, fields: MatchFields) {
       score: "4.5/5",
       scoreNumeric: 4.5,
       status: fields.status ?? AppStatus.Evaluated,
-      pdf: "",
       reportName: "",
       recommendation: fields.recommendation ?? "APPLY_NOW",
       eligibilityStatus: fields.eligibilityStatus === undefined ? "ok" : fields.eligibilityStatus,

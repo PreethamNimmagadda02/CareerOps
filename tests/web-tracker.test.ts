@@ -9,7 +9,7 @@ vi.mock("../src/lib/db.js", () => ({
       create: vi.fn(),
       updateMany: vi.fn(),
     },
-    applicationEvent: { create: vi.fn(), findMany: vi.fn(), delete: vi.fn() },
+    applicationEvent: { create: vi.fn(), findFirst: vi.fn(), delete: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -267,11 +267,7 @@ describe("status changes", () => {
       status: "Evaluated",
       appliedAt: null,
     });
-    expect(updateData()).toMatchObject({
-      status: "Applied",
-      statusChangedAt: expect.any(Date),
-      appliedAt: expect.any(Date),
-    });
+    expect(updateData()).toEqual({ status: "Applied", appliedAt: expect.any(Date) });
     expect(db.applicationEvent.create).toHaveBeenCalledTimes(1);
     expect(vi.mocked(db.applicationEvent.create).mock.calls[0]?.[0].data).toEqual({
       userId: USER,
@@ -439,12 +435,15 @@ describe("status changes", () => {
     const undo = (over: Partial<Parameters<typeof undoStatusChange>[0]> = {}) =>
       undoStatusChange({ userId: USER, num: ROW_ID, changeId: EVENT, ...over });
 
-    /** The job's newest status events, newest first. */
-    function eventsAre(
-      ...events: { id?: string; fromStatus: string | null; toStatus: string; at: Date }[]
-    ) {
-      vi.mocked(db.applicationEvent.findMany).mockResolvedValue(
-        events.map((event, i) => ({ id: i === 0 ? EVENT : OLDER_EVENT, ...event })) as never,
+    /** The job's newest status change; none when the history is empty. */
+    function newestChangeIs(change?: {
+      id?: string;
+      fromStatus: string | null;
+      toStatus: string;
+      at: Date;
+    }) {
+      vi.mocked(db.applicationEvent.findFirst).mockResolvedValue(
+        (change ? { id: EVENT, ...change } : null) as never,
       );
     }
 
@@ -457,18 +456,15 @@ describe("status changes", () => {
 
     it("puts a mistaken Applied back, with the date it left and its line in the history", async () => {
       rowIs({ status: "Applied", appliedAt: D2 });
-      eventsAre(
-        { fromStatus: "Evaluated", toStatus: "Applied", at: D2 },
-        { fromStatus: "SKIP", toStatus: "Evaluated", at: D1 },
-      );
+      newestChangeIs({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
 
       expect(await undo()).toEqual({ undone: true, status: "Evaluated", appliedAt: null });
       expect(theUpdate()).toEqual({
         where: { id: ROW_ID, userId: USER, status: "Applied" },
-        data: { status: "Evaluated", statusChangedAt: D1, appliedAt: null },
+        data: { status: "Evaluated", appliedAt: null },
       });
       expect(db.applicationEvent.delete).toHaveBeenCalledWith({ where: { id: EVENT } });
-      expect(vi.mocked(db.applicationEvent.findMany).mock.calls[0]?.[0]).toMatchObject({
+      expect(vi.mocked(db.applicationEvent.findFirst).mock.calls[0]?.[0]).toMatchObject({
         where: { applicationId: ROW_ID, userId: USER, kind: "status" },
         orderBy: { at: "desc" },
       });
@@ -476,38 +472,35 @@ describe("status changes", () => {
 
     it("keeps an applied date that an older change gave", async () => {
       rowIs({ status: "Applied", appliedAt: D1 });
-      eventsAre({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
+      newestChangeIs({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
 
       expect(await undo()).toEqual({ undone: true, status: "Evaluated", appliedAt: D1 });
-      expect(updateData()).toEqual({ status: "Evaluated", statusChangedAt: null });
+      expect(updateData()).toEqual({ status: "Evaluated" });
     });
 
     it("leaves the job alone when it was changed again since", async () => {
       rowIs({ status: "Interview", appliedAt: D1 });
-      eventsAre(
-        { id: OLDER_EVENT, fromStatus: "Applied", toStatus: "Interview", at: D2 },
-        { id: EVENT, fromStatus: "Evaluated", toStatus: "Applied", at: D1 },
-      );
+      newestChangeIs({ id: OLDER_EVENT, fromStatus: "Applied", toStatus: "Interview", at: D2 });
       await leavesItAlone({ status: "Interview", appliedAt: D1 });
     });
 
     it("leaves the job alone when its status isn't the one the change gave", async () => {
       rowIs({ status: "Discarded", appliedAt: D1 });
-      eventsAre({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
+      newestChangeIs({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
       await leavesItAlone({ status: "Discarded", appliedAt: D1 });
     });
 
     it("leaves the job alone when the change doesn't say what came before, or is gone", async () => {
       rowIs({ status: "Applied", appliedAt: D1 });
-      eventsAre({ fromStatus: null, toStatus: "Applied", at: D2 });
+      newestChangeIs({ fromStatus: null, toStatus: "Applied", at: D2 });
       await leavesItAlone({ status: "Applied", appliedAt: D1 });
-      eventsAre();
+      newestChangeIs();
       await leavesItAlone({ status: "Applied", appliedAt: D1 });
     });
 
     it("keeps the history when another request changes the job at that moment", async () => {
       rowIs({ status: "Applied", appliedAt: D2 });
-      eventsAre({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
+      newestChangeIs({ fromStatus: "Evaluated", toStatus: "Applied", at: D2 });
       vi.mocked(db.application.updateMany).mockResolvedValue({ count: 0 } as never);
 
       expect(await undo()).toMatchObject({ undone: false });

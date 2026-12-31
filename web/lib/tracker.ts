@@ -107,8 +107,6 @@ export async function readApplications(
       remote: true,
       comp: true,
       insights: true,
-      pdf: true,
-      reportUrl: true,
       scoredText: true,
       manual: true,
     },
@@ -256,36 +254,6 @@ export async function readApplicationDetails(
 }
 
 /**
- * Resolve a single application's id from a report number, scoped to one user,
- * with a targeted indexed query rather than loading the user's whole set.
- *
- * `reportName` is stored either as the filename form ("005-acme-….md") or the
- * legacy markdown-link form ("[005](…)"), so we match a small set of leading
- * prefixes. The trailing "-"/"]" prevents "5" from matching "50-…". Returns the
- * id, or null when the user has no matching report.
- */
-export async function findAppIdByReportNumber(
-  userId: string,
-  reportNumber: number,
-): Promise<string | null> {
-  if (!Number.isFinite(reportNumber)) return null;
-  const padded = String(reportNumber).padStart(3, "0");
-  const app = await db.application.findFirst({
-    where: {
-      userId,
-      OR: [
-        { reportName: { startsWith: `${padded}-` } },
-        { reportName: { startsWith: `[${padded}]` } },
-        { reportName: { startsWith: `${reportNumber}-` } },
-        { reportName: { startsWith: `[${reportNumber}]` } },
-      ],
-    },
-    select: { id: true },
-  });
-  return app?.id ?? null;
-}
-
-/**
  * Application ids are UUIDs. Anything else can't name a row, and Postgres
  * rejects it outright, so check before querying instead of surfacing a raw
  * database error.
@@ -310,7 +278,6 @@ export interface StatusNow {
 /**
  * Move an application to a new status, stamp the dates and log the change.
  *
- * - `statusChangedAt` is set on every real change.
  * - `appliedAt` is set once, the first time the job reaches an applied-or-later
  *   status, and never cleared or moved afterwards. A job already applied-or-later
  *   with no date (applied to before dates were tracked) stays dateless.
@@ -323,18 +290,11 @@ export interface StatusNow {
  */
 export async function updateApplicationStatus(opts: {
   userId: string;
-  num?: string;
-  reportNumber?: string;
+  num: string;
   newStatus: AppStatus;
 }): Promise<StatusNow | null> {
-  let targetId = opts.num;
-
-  if (targetId === undefined && opts.reportNumber) {
-    targetId =
-      (await findAppIdByReportNumber(opts.userId, parseInt(opts.reportNumber, 10))) ?? undefined;
-  }
-
-  if (targetId === undefined || !APPLICATION_ID_RE.test(targetId)) return null;
+  const targetId = opts.num;
+  if (!APPLICATION_ID_RE.test(targetId)) return null;
 
   // The userId in the filter guarantees a user can only ever change their own
   // rows, even if they guess another row's id.
@@ -368,7 +328,6 @@ export async function updateApplicationStatus(opts: {
       },
       data: {
         status: opts.newStatus,
-        statusChangedAt: now,
         ...(firstApplied ? { appliedAt: now } : {}),
       },
     });
@@ -422,10 +381,9 @@ export async function undoStatusChange(opts: {
   const row = await current();
   if (!row) return null;
 
-  const [change, before] = await db.applicationEvent.findMany({
+  const change = await db.applicationEvent.findFirst({
     where: { applicationId: opts.num, userId: opts.userId, kind: "status" },
     orderBy: { at: "desc" },
-    take: 2,
     select: { id: true, fromStatus: true, toStatus: true, at: true },
   });
   const from = change?.fromStatus;
@@ -437,11 +395,7 @@ export async function undoStatusChange(opts: {
   const undone = await db.$transaction(async (tx) => {
     const { count } = await tx.application.updateMany({
       where: { ...mine, status: row.status },
-      data: {
-        status: from,
-        statusChangedAt: before?.at ?? null,
-        ...(gaveDate ? { appliedAt: null } : {}),
-      },
+      data: { status: from, ...(gaveDate ? { appliedAt: null } : {}) },
     });
     if (count === 0) return false;
     await tx.applicationEvent.delete({ where: { id: change.id } });
@@ -627,7 +581,6 @@ export async function addManualApplication(opts: {
         manual: true,
         score: "N/A",
         status: AppStatus.Evaluated,
-        pdf: "❌",
         reportName: "",
       },
       select: { id: true },

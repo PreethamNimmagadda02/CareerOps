@@ -76,9 +76,7 @@ export interface ApplicationRow {
   role: string;
   score: string;
   status: AppStatus;
-  pdf: string;
   reportName: string;
-  reportUrl: string | null;
   url: string | null;
   /** Job description the candidate pasted; scoring uses it instead of the link. */
   jdText?: string | null;

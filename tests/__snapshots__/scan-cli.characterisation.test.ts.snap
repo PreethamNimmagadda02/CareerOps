@@ -39,7 +39,6 @@ exports[`matches, adds and prunes with --compact 1`] = `
           "company": "Globex",
           "date": "2026-12-22",
           "location": "Remote, US",
-          "pdf": "❌",
           "reportName": "",
           "role": "Platform Engineer",
           "score": "N/A",
