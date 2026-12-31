@@ -61,7 +61,13 @@ import type { DashboardData } from "@/lib/page-data";
 import type { PipelineCommand } from "@/lib/pipeline";
 import { isSetUp } from "@/lib/setup";
 import { shownBefore } from "@/lib/shown-before";
-import { followScores, holdOrder, mergeScored, newScores } from "@/lib/live-scores";
+import {
+  followScores,
+  holdOrder,
+  landingDelays,
+  mergeScored,
+  newScores,
+} from "@/lib/live-scores";
 import { useApplicationDetails, type DetailsState } from "@/lib/use-application-details";
 import { keepPlace } from "@/lib/keep-place";
 import { useHydrating } from "@/lib/use-hydrating";
@@ -124,6 +130,10 @@ const SORT_LABELS: Record<SortMode, string> = {
 
 /** How long a row opened from "Next up" stays tinted, so the eye finds it. */
 const FLASH_MS = 1600;
+
+/** After this long the last of the scores that came together has counted up. */
+const LANDED_MS = 1000;
+const NOTHING_LANDS: ReadonlyMap<string, number> = new Map();
 
 /** The one line under the greeting: what is waiting, in the candidate's own numbers. */
 function summaryLine(toApply: number | null, followUps: number): string {
@@ -319,6 +329,18 @@ export function Dashboard({
     }));
   }, []);
 
+  /** The scores that have just come in, until they have counted up. */
+  const [landing, setLanding] = React.useState<ReadonlyMap<string, number>>(NOTHING_LANDS);
+  React.useEffect(() => {
+    if (landing.size === 0) return;
+    const timer = window.setTimeout(() => setLanding(NOTHING_LANDS), LANDED_MS);
+    return () => window.clearTimeout(timer);
+  }, [landing]);
+  const land = React.useCallback((scored: string[]) => {
+    const rows = screenRef.current.rows.map((app) => app.num);
+    setLanding(landingDelays(rows, scored));
+  }, []);
+
   // Metrics + tab counts are aggregated server-side (SQL), so they stay correct
   // and cheap regardless of how many application rows are actually loaded below.
   const refreshMetrics = React.useCallback(async () => {
@@ -350,7 +372,9 @@ export function Dashboard({
         const { apps: shown } = screenRef.current;
         // A job that isn't in the list yet has no place to keep.
         const known = new Set(shown.map((app) => app.num));
-        holdRows(newScores(shown, read).filter((num) => known.has(num)));
+        const scored = newScores(shown, read).filter((num) => known.has(num));
+        holdRows(scored);
+        if (scored.length > 0) land(scored);
         setApps(overlay(reads.withChanges(read)));
       };
       const [{ jobs, asOf }] = await Promise.all([
@@ -374,7 +398,7 @@ export function Dashboard({
       // Also after a background load: the one it overtook may have shown the placeholders.
       if (isNewest()) setLoading(false);
     }
-  }, [reads, overlay, refreshMetrics, forgetDetails, holdRows]);
+  }, [reads, overlay, refreshMetrics, forgetDetails, holdRows, land]);
 
   // Nothing to ask for when every job came with the page, unless Back brought an old page. A click
   // on the logo sends the page again: this one stays, and only notes the new data for Back.
@@ -442,6 +466,7 @@ export function Dashboard({
         const scored = overlay(reads.withChanges(jobs.filter((app) => fresh.has(app.num))));
         forgetDetails([...fresh]);
         holdRows([...fresh]);
+        if (fresh.size > 0) land([...fresh]);
         glide();
         setApps((prev) => mergeScored(prev, scored));
       },
@@ -452,7 +477,7 @@ export function Dashboard({
     return () => {
       stopped = true;
     };
-  }, [running, reads, overlay, forgetDetails, holdRows, refreshMetrics, glide]);
+  }, [running, reads, overlay, forgetDetails, holdRows, land, refreshMetrics, glide]);
 
   const {
     rows: sorted,
@@ -1028,6 +1053,7 @@ export function Dashboard({
                     onPeek={peek}
                     grouped={grouped}
                     scoring={running === "evaluate:all"}
+                    landing={landing}
                     expandedNum={expandedNum}
                     foldingNum={foldingNum}
                     flashNum={flashNum}
@@ -1277,6 +1303,7 @@ function RowLinks({
 const AppRow = React.memo(function AppRow({
   app,
   waiting,
+  landing,
   expanded,
   flash,
   onPeek,
@@ -1287,6 +1314,8 @@ const AppRow = React.memo(function AppRow({
   app: Application;
   /** A run is going that will score this job. */
   waiting: boolean;
+  /** Its score has just come in, and counts up this many ms from now. */
+  landing: number | undefined;
   expanded: boolean;
   flash: boolean;
   onPeek: RowHandlers["onPeek"];
@@ -1329,7 +1358,7 @@ const AppRow = React.memo(function AppRow({
         </button>
       </td>
       <td className="whitespace-nowrap px-2 py-2.5">
-        <ScoreBadge score={app.score} />
+        <ScoreBadge score={app.score} landing={landing} />
       </td>
       <td className="max-w-0 py-3 pl-2 pr-4 sm:pr-2">
         <p className="flex flex-col gap-x-2 sm:flex-row sm:items-baseline">
@@ -1373,7 +1402,9 @@ const AppRow = React.memo(function AppRow({
         <span className="mt-1 flex items-center justify-between gap-3 md:hidden">
           <span className="min-w-0">
             {waiting && <WaitingForScore />}
-            {app.recommendation && <RecommendationBadge recommendation={app.recommendation} />}
+            {app.recommendation && (
+              <RecommendationBadge recommendation={app.recommendation} landing={landing} />
+            )}
             {blockedReason && (
               <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
             )}
@@ -1388,7 +1419,11 @@ const AppRow = React.memo(function AppRow({
         </span>
       </td>
       <td className="hidden max-w-[14rem] px-3 py-3 md:table-cell">
-        {waiting ? <WaitingForScore /> : <RecommendationBadge recommendation={app.recommendation} />}
+        {waiting ? (
+          <WaitingForScore />
+        ) : (
+          <RecommendationBadge recommendation={app.recommendation} landing={landing} />
+        )}
         {blockedReason && (
           <span className="mt-0.5 block text-xs text-ctp-red">{blockedReason.text}</span>
         )}
@@ -1419,6 +1454,7 @@ function Rows({
   onPeek,
   grouped,
   scoring,
+  landing,
   expandedNum,
   foldingNum,
   flashNum,
@@ -1438,6 +1474,7 @@ function Rows({
   grouped: boolean;
   /** Whether jobs are being scored now. */
   scoring: boolean;
+  landing: ReadonlyMap<string, number>;
   senderName: string | null;
   flashNum: string | null;
 }) {
@@ -1468,6 +1505,7 @@ function Rows({
         key={app.num}
         app={app}
         waiting={scoring && app.score === null && !app.jdError}
+        landing={landing.get(app.num)}
         expanded={expanded}
         flash={flashNum === app.num}
         onPeek={onPeek}

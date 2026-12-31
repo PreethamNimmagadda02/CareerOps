@@ -65,6 +65,19 @@ export async function followScores({
   }
 }
 
+/**
+ * When each score that just came counts up (ms from now): one after the other down the list, close
+ * enough that the last doesn't keep anyone waiting.
+ */
+export function landingDelays(
+  rows: readonly string[],
+  scored: readonly string[],
+): Map<string, number> {
+  const fresh = new Set(scored);
+  const landing = rows.filter((num) => fresh.has(num));
+  return new Map(landing.map((num, i) => [num, Math.min(i * 40, 400)]));
+}
+
 /** What the pointer or the keyboard did, and whether that was in the list. */
 export type ListEvent =
   | { type: "enter" | "leave"; pointer: string }

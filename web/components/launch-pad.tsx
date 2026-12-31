@@ -7,6 +7,7 @@ import { ArrowRight, Check, Lock, MapPin, Pencil, Radar, RotateCw, Sparkles } fr
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Confetti } from "@/components/ui/confetti";
+import { useCountUp } from "@/components/ui/count-up";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { seenScoreCookie } from "@/lib/seen-score";
@@ -320,27 +321,6 @@ function StepAction({
 // cookie's older score.
 let closedScore: number | null = null;
 
-/** Ease-out count-up from 0 → target over `duration` ms. The reward animation. */
-function useCountUp(target: number | null, duration = 800): number {
-  const [value, setValue] = React.useState(0);
-  React.useEffect(() => {
-    if (target == null) return;
-    let raf = 0;
-    let start: number | null = null;
-    const tick = (t: number) => {
-      if (start == null) start = t;
-      const p = Math.min(1, (t - start) / duration);
-      const eased = 1 - Math.pow(1 - p, 3); // ease-out cubic
-      setValue(target * eased);
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else setValue(target);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, duration]);
-  return value;
-}
-
 export function LaunchPad({
   onboarding,
   seenScore,
@@ -357,7 +337,7 @@ export function LaunchPad({
   }, [seen]);
   // Hooks must run unconditionally, so drive the count-up before any early
   // return; it's only rendered in the reveal branch below.
-  const revealScore = useCountUp(onboarding?.topScore ?? null);
+  const revealScore = useCountUp(onboarding?.topScore ?? 0, { from: 0 });
 
   if (!onboarding) {
     if (!loading) return null;

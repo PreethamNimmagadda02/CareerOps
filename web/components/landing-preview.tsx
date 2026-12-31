@@ -4,6 +4,7 @@ import * as React from "react";
 import { Radar } from "lucide-react";
 
 import { ScoreBadge, StatusBadge } from "@/components/status-badge";
+import { useCountUp } from "@/components/ui/count-up";
 import { cn } from "@/lib/utils";
 
 /**
@@ -45,30 +46,8 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-function useCountUp(target: number, run: boolean, duration = 700): number {
-  const [v, setV] = React.useState(run ? 0 : target);
-  React.useEffect(() => {
-    if (!run) {
-      setV(target);
-      return;
-    }
-    let raf = 0;
-    let start: number | null = null;
-    const tick = (t: number) => {
-      if (start === null) start = t;
-      const p = Math.min(1, (t - start) / duration);
-      setV(target * (1 - Math.pow(1 - p, 3)));
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else setV(target);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, run, duration]);
-  return v;
-}
-
-function PreviewRow({ role, revealed, animate }: { role: Role; revealed: boolean; animate: boolean }) {
-  const score = useCountUp(role.score, revealed && animate);
+function PreviewRow({ role, revealed }: { role: Role; revealed: boolean }) {
+  const score = useCountUp(revealed ? role.score : 0, { from: 0, duration: 700 });
   return (
     <li
       className={cn(
@@ -203,7 +182,7 @@ export function LandingPreview() {
         {/* Scored roles */}
         <ul className="divide-y divide-border/70">
           {rows.map((r, i) => (
-            <PreviewRow key={`${cycle}-${i}`} role={r} revealed={i < revealed} animate={!reduced} />
+            <PreviewRow key={`${cycle}-${i}`} role={r} revealed={i < revealed} />
           ))}
         </ul>
 

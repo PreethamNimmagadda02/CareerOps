@@ -1,3 +1,4 @@
+import { CountUp } from "@/components/ui/count-up";
 import { cn } from "@/lib/utils";
 import { statusLabel } from "@/lib/status";
 
@@ -44,14 +45,21 @@ const RECOMMENDATION_STYLES: Record<string, { label: string; dot: string; text: 
   SKIP: { label: "Skip", dot: "bg-ctp-red", text: "text-muted-foreground" },
 };
 
+/** A mark that has just come in fades in, `landing` ms from now. One that was there stays put. */
+const fadeIn = (landing: number | undefined) =>
+  landing === undefined ? undefined : { animationDelay: `${landing}ms` };
+
 /**
  * The evaluation verdict (Apply now / Tweak & apply / Monitor / Skip).
- * Answers "what should I do with this role?" without opening the report.
+ * Answers "what should I do with this role?" without opening the report. One that has just come
+ * in fades in with its score (see `ScoreBadge`).
  */
 export function RecommendationBadge({
   recommendation,
+  landing,
 }: {
   recommendation: string | null | undefined;
+  landing?: number;
 }) {
   if (!recommendation) return <span className="text-xs text-muted-foreground">—</span>;
   const style = RECOMMENDATION_STYLES[recommendation];
@@ -61,7 +69,9 @@ export function RecommendationBadge({
       className={cn(
         "inline-flex items-center gap-1.5 whitespace-nowrap text-[0.8125rem] font-medium",
         style.text,
+        landing !== undefined && "animate-fade-in",
       )}
+      style={fadeIn(landing)}
     >
       <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", style.dot)} />
       {style.label}
@@ -72,9 +82,10 @@ export function RecommendationBadge({
 /**
  * A role's score as a figure. A strong match (4 or more) sits on the signal colour's tint,
  * the one place a list row uses it; a weak one steps back. The number is always there, so
- * the tint is never the only thing that tells them apart.
+ * the tint is never the only thing that tells them apart. A score that has just come in counts
+ * up to its figure, `landing` ms from now.
  */
-export function ScoreBadge({ score }: { score: number | null }) {
+export function ScoreBadge({ score, landing }: { score: number | null; landing?: number }) {
   if (score === null) {
     return (
       <span className="inline-flex min-w-[2.5rem] justify-center text-sm text-muted-foreground">
@@ -93,9 +104,15 @@ export function ScoreBadge({ score }: { score: number | null }) {
       className={cn(
         "num inline-flex h-7 min-w-[2.5rem] items-center justify-center rounded-lg px-1.5 text-[0.8125rem] font-semibold",
         tone,
+        landing !== undefined && "animate-fade-in",
       )}
+      style={fadeIn(landing)}
     >
-      {score.toFixed(1)}
+      {landing === undefined ? (
+        score.toFixed(1)
+      ) : (
+        <CountUp value={score} from={0} decimals={1} duration={500} delay={landing} />
+      )}
     </span>
   );
 }
