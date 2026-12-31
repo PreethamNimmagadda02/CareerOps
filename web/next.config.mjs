@@ -37,7 +37,7 @@ const nextConfig = {
       })),
     ];
   },
-  // The repo root (parent of web/) is where route handlers read data/ and reports/.
+  // The repo root (parent of web/): route handlers import the shared code in ../src.
   outputFileTracingRoot: join(__dirname, ".."),
   // Keep these node-oriented libs out of the webpack bundle — they're loaded at
   // runtime by route handlers (resume extraction).

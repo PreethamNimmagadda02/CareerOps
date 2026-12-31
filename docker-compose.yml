@@ -50,8 +50,7 @@ services:
       /bin/sh -c "
         mc alias set local http://minio:9000 $$MINIO_ACCESS_KEY $$MINIO_SECRET_KEY &&
         mc mb --ignore-existing local/$$MINIO_BUCKET &&
-        mc anonymous set download local/$$MINIO_BUCKET &&
-        echo '✅ MinIO bucket ready (anonymous download enabled)'
+        echo '✅ MinIO bucket ready'
       "
     restart: "no"
 
@@ -94,9 +93,6 @@ services:
       - AUTH_GITHUB_SECRET=${AUTH_GITHUB_SECRET:-}
       # MinIO S3 — internal Docker network URL (used for SDK calls)
       - MINIO_ENDPOINT=http://minio:9000
-      # Browser-reachable URL baked into stored reportUrl values. The host port
-      # 9000 is published, so localhost works from the user's browser.
-      - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - MINIO_BUCKET=${MINIO_BUCKET}
@@ -108,10 +104,6 @@ services:
       minio-init:
         condition: service_completed_successfully
     volumes:
-      # Map the necessary data directories so config persists
-      - ./data:/app/data
-      - ./config:/app/config
-      - ./cv.md:/app/cv.md
       # Mount the local `.env` if API keys are needed inside the container
       - ./.env:/app/.env
 
@@ -144,8 +136,6 @@ services:
       migrate:
         condition: service_completed_successfully
     volumes:
-      - ./data:/app/data
-      - ./config:/app/config
       - ./.env:/app/.env
 
   # Pipeline worker — consumes the Postgres job queue and runs the heavy
@@ -165,7 +155,6 @@ services:
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-2}
       # MinIO S3 — internal Docker network URL (used for SDK calls)
       - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - MINIO_BUCKET=${MINIO_BUCKET}
@@ -177,9 +166,6 @@ services:
       minio-init:
         condition: service_completed_successfully
     volumes:
-      - ./data:/app/data
-      - ./config:/app/config
-      - ./cv.md:/app/cv.md
       # LLM provider keys (NVIDIA_API_KEY, etc.) are read from the mounted .env.
       - ./.env:/app/.env
 

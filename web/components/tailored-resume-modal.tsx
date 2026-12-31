@@ -68,7 +68,7 @@ function announcementFor(prev: TailorViewStatus, view: TailoredResumeView): stri
  * a draft or a PDF is being made, and stops when that settles or the review closes.
  *
  * `onClose(changed)`: `changed` is true when the job's row may now look different (its Tailor
- * button label, its download icon, the "With PDF" count), so the dashboard reloads it.
+ * button label, its download icon), so the dashboard reloads it.
  */
 export function TailoredResumeModal({
   applicationId,

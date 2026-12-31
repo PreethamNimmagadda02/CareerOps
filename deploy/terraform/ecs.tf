@@ -104,8 +104,6 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
 
 # ── Shared environment variables injected into all task definitions ──────────────
 locals {
-  db_url    = "postgresql://${var.db_username}:${var.db_password}@${aws_db_instance.postgres.address}:5432/${var.db_name}?schema=public"
-
   common_env = [
     { name = "NODE_ENV", value = "production" },
     { name = "AWS_REGION", value = var.aws_region },

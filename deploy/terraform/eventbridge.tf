@@ -57,7 +57,7 @@ resource "aws_ecs_task_definition" "scanner" {
   }])
 }
 
-# Every 6 hours (or whatever scan_interval_seconds is set to)
+# Every 6 hours
 resource "aws_scheduler_schedule" "scan" {
   name       = "${var.app_name}-scan-portals"
   group_name = "default"

@@ -8,7 +8,6 @@ export default tseslint.config(
     ignores: [
       "dist/**",
       "node_modules/**",
-      "dashboard/**",
       "coverage/**",
       "web/**",
       // Local, gitignored tooling (installed agent skills, notes, review history).

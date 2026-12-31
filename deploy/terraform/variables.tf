@@ -128,9 +128,3 @@ variable "scan_memory" {
   type        = number
   default     = 2048
 }
-
-variable "scan_interval_seconds" {
-  description = "Seconds between portal scans (EventBridge rate expression)"
-  type        = number
-  default     = 21600 # 6 hours
-}

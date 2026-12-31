@@ -5,7 +5,6 @@ coverage
 .github
 .vscode
 .claude
-dashboard
 reports
 output
 data/*.md
