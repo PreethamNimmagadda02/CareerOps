@@ -34,3 +34,8 @@ services:
       - /app/node_modules
       - /app/web/node_modules
       - /app/web/.next
+
+  # The scan opens job boards in eight browser pages at once and takes every core
+  # it can get, which leaves the app above unable to answer until it ends.
+  scan-scheduler:
+    cpus: 3
