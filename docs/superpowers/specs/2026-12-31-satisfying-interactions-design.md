@@ -1,6 +1,6 @@
 # Satisfying interactions
 
-Date: 2026-12-31. Status: draft, waiting for the owner's approval.
+Date: 2026-12-31. Status: approved on 2026-12-31, being built.
 
 ## Why
 
