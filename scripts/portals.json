@@ -1225,11 +1225,6 @@
     "api": "https://boards-api.greenhouse.io/v1/boards/labelbox/jobs"
   },
   {
-    "name": "Lacework",
-    "careersUrl": "https://www.lacework.com/careers",
-    "api": null
-  },
-  {
     "name": "Lambda Labs",
     "careersUrl": "https://jobs.ashbyhq.com/lambda",
     "api": null
@@ -1247,11 +1242,6 @@
   {
     "name": "LangChain",
     "careersUrl": "https://jobs.ashbyhq.com/langchain",
-    "api": null
-  },
-  {
-    "name": "Langfuse",
-    "careersUrl": "https://jobs.ashbyhq.com/langfuse",
     "api": null
   },
   {
@@ -2503,11 +2493,6 @@
     "name": "Transcarent",
     "careersUrl": "https://job-boards.greenhouse.io/transcarent",
     "api": "https://boards-api.greenhouse.io/v1/boards/transcarent/jobs"
-  },
-  {
-    "name": "Treasury Prime",
-    "careersUrl": "https://job-boards.greenhouse.io/treasuryprime",
-    "api": "https://boards-api.greenhouse.io/v1/boards/treasuryprime/jobs"
   },
   {
     "name": "Trigger.dev",
@@ -7080,11 +7065,6 @@
     "api": null
   },
   {
-    "name": "AffirmedRx",
-    "careersUrl": "https://job-boards.greenhouse.io/affirmedrxpbc",
-    "api": null
-  },
-  {
     "name": "Nextech Systems",
     "careersUrl": "https://jobs.lever.co/nextech",
     "api": null
@@ -8877,11 +8857,6 @@
   {
     "name": "ASOS plc",
     "careersUrl": "https://jobs.smartrecruiters.com/ASOS",
-    "api": null
-  },
-  {
-    "name": "F. Schumacher & Co.",
-    "careersUrl": "https://job-boards.greenhouse.io/fschumacherco",
     "api": null
   },
   {
