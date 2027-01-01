@@ -29,7 +29,7 @@ resource "aws_ecr_lifecycle_policy" "app" {
 # ── IAM Roles ────────────────────────────────────────────────────────────────────
 # ECS Task Execution Role — allows ECS to pull images + write logs
 resource "aws_iam_role" "ecs_execution" {
-  name = "${var.app_name}-ecs-execution"
+  name = "${var.app_name}-ecs-execution${var.global_name_suffix}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -61,7 +61,7 @@ resource "aws_iam_role_policy" "ecs_execution_secrets" {
 
 # ECS Task Role — runtime permissions for app code (S3)
 resource "aws_iam_role" "ecs_task" {
-  name = "${var.app_name}-ecs-task"
+  name = "${var.app_name}-ecs-task${var.global_name_suffix}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -237,7 +237,9 @@ resource "aws_ecs_service" "worker" {
   name            = "${var.app_name}-worker"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.worker.arn
-  desired_count   = 1
+  # A new stack starts with the worker stopped; from then on the count is driven
+  # at runtime (see ignore_changes below).
+  desired_count   = 0
 
   # Spot is ~70% cheaper and the worker sits idle most of the time. AWS can
   # reclaim the task with two minutes' notice; ECS starts a replacement and the

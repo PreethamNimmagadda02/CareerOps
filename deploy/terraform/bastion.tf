@@ -23,7 +23,7 @@ data "aws_ami" "amazon_linux" {
 }
 
 resource "aws_iam_role" "bastion" {
-  name = "${var.app_name}-bastion-ssm"
+  name = "${var.app_name}-bastion-ssm${var.global_name_suffix}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -41,7 +41,7 @@ resource "aws_iam_role_policy_attachment" "bastion_ssm" {
 }
 
 resource "aws_iam_instance_profile" "bastion" {
-  name = "${var.app_name}-bastion"
+  name = "${var.app_name}-bastion${var.global_name_suffix}"
   role = aws_iam_role.bastion.name
 }
 

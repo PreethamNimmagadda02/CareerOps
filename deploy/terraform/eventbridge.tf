@@ -3,7 +3,7 @@
 # "In AWS this maps to an EventBridge schedule firing an ECS task"
 
 resource "aws_iam_role" "eventbridge_scheduler" {
-  name = "${var.app_name}-eventbridge-scheduler"
+  name = "${var.app_name}-eventbridge-scheduler${var.global_name_suffix}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -61,6 +61,7 @@ resource "aws_ecs_task_definition" "scanner" {
 resource "aws_scheduler_schedule" "scan" {
   name       = "${var.app_name}-scan-portals"
   group_name = "default"
+  state      = var.scan_enabled ? "ENABLED" : "DISABLED"
 
   flexible_time_window {
     mode                      = "FLEXIBLE"
