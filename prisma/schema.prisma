@@ -168,19 +168,6 @@ model Application {
   /// profile changes.
   eligibilityStatus String?
 
-  // ── Fit before scoring ──────────────────────────────────────────────────
-  // Worked out without AI from the posting's facts and the person
-  // (`fitOf` in src/lib/job-fit.ts) and stored by `refitJobs`
-  // (src/lib/fit-store.ts), so a list of 240 jobs isn't worked out per request.
-  /// "likely" | "possible" | "unlikely"; null for a job with no posting behind it.
-  fit       String?
-  /// Why the job is unlikely, in a few words; null otherwise.
-  fitReason String?
-  /// 0 to 1, higher is likelier.
-  fitOrder  Float?
-  /// The job is in the set the AI scores (`chosen` in src/lib/job-fit.ts).
-  chosen    Boolean @default(false)
-
   user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   events ApplicationEvent[]
   tailoredResume TailoredResume?
@@ -316,13 +303,6 @@ model Posting {
   /// scan had added as remote, so no scan hands that user the job again
   /// (src/lib/preference-fit.ts). Null until then.
   eligibility  Json?
-  /// What one AI call read from the description: `JobFacts`
-  /// (src/lib/job-facts.ts). Null until read, and again when the description
-  /// changes.
-  facts        Json?
-  /// When `facts` were read; while there are none, when reading them was last
-  /// tried.
-  factsAt      DateTime?
 
   // Per-user matching queries the active corpus.
   @@index([active])

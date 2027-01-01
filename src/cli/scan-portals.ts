@@ -14,16 +14,12 @@
  *   npm run scan:portals -- [--fallback] [--concurrency N]
  *                           [--browser-concurrency N] [--limit N]
  *                           [--no-jd] [--jd-board-limit N] [--jd-limit N]
- *                           [--jd-concurrency N] [--facts-limit N] [--no-refresh]
- *
- * `--facts-limit` is the most postings whose job facts are read, one short AI call each
- * (default 2000; 0 reads none).
+ *                           [--jd-concurrency N] [--no-refresh]
  */
 import { parseArgs } from "node:util";
 
 import { numberOr, SWITCH, TEXT } from "../lib/args.js";
 import { enqueueBackgroundRefresh } from "../lib/background-refresh.js";
-import { FACTS_PER_SCAN } from "../lib/facts-run.js";
 import { runGlobalScan } from "../lib/global-scan.js";
 import { closeDb } from "../lib/db.js";
 import { log } from "../lib/logger.js";
@@ -42,7 +38,6 @@ async function main(): Promise<void> {
       "jd-concurrency": TEXT,
       "jd-board-limit": TEXT,
       "jd-limit": TEXT,
-      "facts-limit": TEXT,
       "no-refresh": SWITCH,
     },
   });
@@ -55,7 +50,6 @@ async function main(): Promise<void> {
     jdConcurrency: numberOr(values["jd-concurrency"], 6),
     jdBoardLimit: numberOr(values["jd-board-limit"], 1000),
     jdLimit: numberOr(values["jd-limit"], 100),
-    factsLimit: numberOr(values["facts-limit"], FACTS_PER_SCAN),
   });
 
   // Trust levels are current once the scan returns, so the refreshes see them.
@@ -74,8 +68,7 @@ async function main(): Promise<void> {
   log.info(
     `📊 portals=${stats.portals} fetched=${stats.fetched} upserted=${stats.upserted} ` +
       `retired=${stats.deactivated} failed=${stats.failed} ` +
-      `jdCached=${stats.jdFetched} jdFailed=${stats.jdFailed} ` +
-      `facts=${stats.factsRead} factsFailed=${stats.factsFailed} trust=${stats.trustAssessed} ` +
+      `jdCached=${stats.jdFetched} jdFailed=${stats.jdFailed} trust=${stats.trustAssessed} ` +
       `in ${stats.seconds}s`,
   );
 }

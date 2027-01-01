@@ -33,13 +33,7 @@ import { parseEvaluation } from "./evaluation.js";
 import { placeInfo } from "./geo/places.js";
 import { employerKey, sharedTexts } from "./job-copies.js";
 import { bestFitFirst, candidateFrom, yearsAsked } from "./job-fit.js";
-import {
-  getPostingFacts,
-  getPostingJDs,
-  getPostingSources,
-  setPostingJD,
-  type StoredFacts,
-} from "./postings.js";
+import { getPostingJDs, getPostingSources, setPostingJD } from "./postings.js";
 import { removeMisfits, RULED_OUT_WHY } from "./preference-fit.js";
 import { personFrom, standingOn } from "./rescore.js";
 import { readScoreInputs, scoredInsights, scoreJob } from "./scoring.js";
@@ -47,7 +41,7 @@ import { comparablePay } from "./stated-pay.js";
 import { getApplications, markJdUnreadable, rejudgeAfterEvaluate, saveScore } from "./tracker.js";
 import { getProfile } from "./profile-store.js";
 import { getCV } from "./cv-store.js";
-import { validateCandidateReadiness, wantedTitles } from "./profile-validation.js";
+import { validateCandidateReadiness } from "./profile-validation.js";
 import { profileCountry, profileCurrency } from "./user-locale.js";
 import type { ProviderConfig } from "../types.js";
 
@@ -248,21 +242,17 @@ export async function evaluatePending(
   }
 
   // The best fits first, so a limited run spends its calls on them, and a long
-  // one shows them early. Sorted before the limit, by what the shared scan read
-  // from each job's description (its facts) against the person. A job whose
-  // facts nobody has read yet stands mid-list, in the order it came.
-  if (cvRec && targets.length > 1) {
-    const wanted = profileRec ? wantedTitles(profileRec) : [];
-    const candidate = candidateFrom(cvRec, new Date(), wanted);
-    const known: Map<string, StoredFacts> = await getPostingFacts(
-      targets.flatMap((job) => (job.url ? [job.url] : [])),
-    );
-    targets = bestFitFirst(targets, candidate, (job) => {
-      const read = known.get(job.url ?? "");
-      return { title: job.role, facts: read?.facts ?? null, minYears: read?.minYears ?? null };
+  // one shows them early. Sorted before the limit; the jobs whose description is
+  // missing are sorted again below, once it is read.
+  const candidate = cvRec ? candidateFrom(cvRec, new Date()) : null;
+  const sortByFit = (jobs: Target[]): Target[] => {
+    if (!candidate || jobs.length < 2) return jobs;
+    return bestFitFirst(jobs, candidate, (job) => {
+      const text = descriptions.get(job.num);
+      return text !== undefined && checkJdReadable(text).ok ? `${job.role}\n${text}` : null;
     });
-  }
-  targets = targets.slice(0, limit);
+  };
+  targets = sortByFit(targets).slice(0, limit);
 
   if (!targets.length) {
     log.info("✅ No pending N/A jobs to evaluate. All done!");
@@ -492,7 +482,7 @@ export async function evaluatePending(
   };
 
   // The stored descriptions are scored while the rest are read, so the first scores come at once.
-  await Promise.all([scoreAll(ready), readMissing().then(() => scoreAll(waiting))]);
+  await Promise.all([scoreAll(ready), readMissing().then(() => scoreAll(sortByFit(waiting)))]);
 
   log.rule("═");
   log.info(

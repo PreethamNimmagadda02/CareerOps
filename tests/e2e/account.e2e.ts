@@ -129,9 +129,6 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres and MinIO)"
           scoreNumeric: 4.2,
           status: AppStatus.Evaluated,
           reportName: "",
-          fit: "likely",
-          fitOrder: 0.9,
-          chosen: true,
         },
       });
       applicationIds.set(id, app.id);
@@ -212,13 +209,6 @@ describe.skipIf(!ISOLATED)("account export and delete (live Postgres and MinIO)"
     ]);
     expect(exp!.storedFiles).toEqual(fileKeys.get(A)!.slice().sort());
     expect(exp!.applications.map((a) => a.id)).toEqual([applicationIds.get(A)]);
-    // What the list says about the job's fit is the person's data too.
-    expect(exp!.applications[0]).toMatchObject({
-      fit: "likely",
-      fitReason: null,
-      fitOrder: 0.9,
-      chosen: true,
-    });
     expect(exp!.jobs).toHaveLength(2);
     for (const job of exp!.jobs) expect(Object.keys(job)).not.toContain("log");
     expect(exp!.profile).not.toBeNull();

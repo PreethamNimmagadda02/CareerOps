@@ -275,6 +275,5 @@ npm run test -- --reporter=verbose
 
 ## See Also
 
-- [The Chooser Check](chooser-check.md) — Does the chooser pick the jobs the AI scores highest? Run before any change to it
 - [Architecture Overview](../architecture/overview.md) — How to structure testable code
 - [Operations: Debugging](../operations/troubleshooting.md) — Debugging failures

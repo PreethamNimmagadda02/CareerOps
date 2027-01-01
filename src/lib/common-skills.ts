@@ -1,6 +1,6 @@
 /**
  * The commonest skills across professions, under the names people use. The profile page's dropdown
- * lists them first, and a job's fit counts the ones its posting requires that the CV has
+ * lists them first, and a job's fit is worked out from the ones its description names
  * (`src/lib/job-fit.ts`). Pure data. One entry a line: the name, then other names it is found by.
  */
 export interface ListedSkill {

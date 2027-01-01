@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium } from "playwright";
 
-import { readFactsFor } from "../src/lib/facts-run.js";
 import { runGlobalScan } from "../src/lib/global-scan.js";
 import { checkJdReadable } from "../src/lib/jd.js";
 import {
@@ -21,7 +20,6 @@ import {
   dropCachedJDs,
   dropSharedJDs,
   fillPostingJDs,
-  getPostingsNeedingFacts,
   getPostingsNeedingJD,
   markPostingJDTried,
   refreshPostingTrust,
@@ -53,15 +51,8 @@ vi.mock("../src/lib/job-description.js", () => ({
 vi.mock("../src/lib/logger.js", () => ({
   log: { info: vi.fn(), step: vi.fn(), warn: vi.fn(), error: vi.fn(), rule: vi.fn() },
 }));
-vi.mock("../src/lib/facts-run.js", () => ({
-  FACTS_PER_SCAN: 2000,
-  FACTS_RETRY_MS: 86_400_000,
-  FACTS_STEP_MS: 900_000,
-  readFactsFor: vi.fn(),
-}));
 vi.mock("../src/lib/postings.js", () => ({
   CLOSE_AFTER_MISSED_SCANS: 2,
-  getPostingsNeedingFacts: vi.fn(async () => []),
   upsertPostings: vi.fn(),
   deactivatePostingsNotSeenSince: vi.fn(),
   getActivePostings: vi.fn(),
@@ -409,7 +400,6 @@ describe("runGlobalScan: a careers page whose job list didn't load", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(loadPortals).mockResolvedValue([acme]);
-    vi.mocked(getPostingsNeedingFacts).mockResolvedValue([]);
     vi.mocked(hasStructuredApi).mockReturnValue(false);
     vi.mocked(chromium.launch).mockResolvedValue({ close: vi.fn() } as never);
     vi.mocked(companiesWithJobs).mockResolvedValue(new Set(["Acme"]));
@@ -487,7 +477,6 @@ describe("runGlobalScan: boards and careers pages", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(hasStructuredApi).mockImplementation((c) => /lever/.test(c.careers_url ?? ""));
-    vi.mocked(getPostingsNeedingFacts).mockResolvedValue([]);
     vi.mocked(chromium.launch).mockResolvedValue({ close } as never);
     vi.mocked(companiesWithJobs).mockResolvedValue(new Set());
     vi.mocked(upsertPostings).mockImplementation(async (jobs) => jobs.length);
@@ -558,121 +547,5 @@ describe("runGlobalScan: boards and careers pages", () => {
     expect(vi.mocked(chromium.launch).mock.calls[0]![0]).toMatchObject({
       args: ["--blink-settings=imagesEnabled=false"],
     });
-  });
-});
-
-describe("runGlobalScan: job facts", () => {
-  const DUE = [
-    { url: "https://jobs.test/1", company: "Acme", title: "Engineer", location: "", jd: "text" },
-  ];
-  const NOW = new Date("2027-01-02T06:00:00Z");
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
-    vi.mocked(loadPortals).mockResolvedValue([]);
-    vi.mocked(upsertPostings).mockResolvedValue(0);
-    vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
-    vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
-    vi.mocked(dropCachedJDs).mockResolvedValue(0);
-    vi.mocked(dropSharedJDs).mockResolvedValue(0);
-    vi.mocked(readListedDescriptions).mockResolvedValue({ saved: 0, failedBoards: 0 });
-    vi.mocked(refreshPostingTrust).mockResolvedValue({
-      assessed: 0,
-      changed: 0,
-      backfilled: 0,
-      levels: { high: 0, medium: 0, low: 0 },
-    });
-    vi.mocked(getPostingsNeedingFacts).mockResolvedValue(DUE);
-    vi.mocked(readFactsFor).mockResolvedValue({
-      read: 5,
-      failed: 1,
-      stopped: false,
-      outOfTime: false,
-    });
-  });
-  afterEach(() => void vi.useRealTimers());
-
-  it("reads facts after descriptions and before listings are rated, up to 2,000 a scan", async () => {
-    const stats = await runGlobalScan();
-
-    // The ones tried in the last day wait: an answer that couldn't be read rarely can an hour later.
-    expect(getPostingsNeedingFacts).toHaveBeenCalledWith(2000, new Date("2027-01-01T06:00:00Z"));
-    // The step has a quarter of an hour: every user's refresh waits behind it.
-    expect(readFactsFor).toHaveBeenCalledWith(DUE, { withinMs: 900_000 });
-    expect(first(vi.mocked(getPostingsNeedingJD))).toBeLessThan(
-      first(vi.mocked(getPostingsNeedingFacts)),
-    );
-    expect(first(vi.mocked(readFactsFor))).toBeLessThan(first(vi.mocked(refreshPostingTrust)));
-    expect(stats).toMatchObject({ factsRead: 5, factsFailed: 1 });
-    expect(log.info).toHaveBeenCalledWith("   🧾 Job facts: 5 read, 1 failed.");
-  });
-
-  it("takes the limit from its options", async () => {
-    await runGlobalScan({ factsLimit: 7 });
-    expect(getPostingsNeedingFacts).toHaveBeenCalledWith(7, expect.any(Date));
-  });
-
-  it("reads none with factsLimit 0", async () => {
-    const stats = await runGlobalScan({ factsLimit: 0 });
-
-    expect(getPostingsNeedingFacts).not.toHaveBeenCalled();
-    expect(readFactsFor).not.toHaveBeenCalled();
-    expect(stats).toMatchObject({ factsRead: 0, factsFailed: 0 });
-  });
-
-  it("asks the AI nothing, and says nothing, when no posting waits for its facts", async () => {
-    vi.mocked(getPostingsNeedingFacts).mockResolvedValue([]);
-
-    await runGlobalScan();
-
-    expect(readFactsFor).not.toHaveBeenCalled();
-    expect(vi.mocked(log.info).mock.calls.flat().join("\n")).not.toContain("Job facts");
-  });
-
-  it("finishes the scan when reading facts throws", async () => {
-    vi.mocked(readFactsFor).mockRejectedValue(new Error("connection lost"));
-
-    const stats = await runGlobalScan();
-
-    expect(refreshPostingTrust).toHaveBeenCalled();
-    expect(stats).toMatchObject({ factsRead: 0, factsFailed: 0 });
-    expect(log.warn).toHaveBeenCalledWith("⚠️  Reading job facts failed: connection lost");
-  });
-
-  it("says when the AI service stopped answering", async () => {
-    vi.mocked(readFactsFor).mockResolvedValue({
-      read: 2,
-      failed: 0,
-      stopped: true,
-      outOfTime: false,
-    });
-
-    await runGlobalScan();
-
-    expect(log.warn).toHaveBeenCalledWith(
-      "⚠️  Job facts: 2 read, 0 failed, then the AI service stopped answering; the next scan goes on.",
-    );
-  });
-
-  it("says when the step ran out of time", async () => {
-    vi.mocked(readFactsFor).mockResolvedValue({
-      read: 40,
-      failed: 1,
-      stopped: false,
-      outOfTime: true,
-    });
-
-    const stats = await runGlobalScan();
-
-    expect(stats).toMatchObject({ factsRead: 40, factsFailed: 1 });
-    expect(log.info).toHaveBeenCalledWith(
-      "   🧾 Job facts: 40 read, 1 failed, then the step's 15 minutes were up; the next scan goes on.",
-    );
-  });
-
-  it("still reads facts on a scan told not to read descriptions", async () => {
-    await runGlobalScan({ fetchJD: false });
-    expect(readFactsFor).toHaveBeenCalledWith(DUE, { withinMs: 900_000 });
   });
 });

@@ -1,26 +1,14 @@
 /**
- * How well a job fits a person, worked out in code, so a run can score the best fits first and a
- * list can say which jobs are likely ones. It compares what is known about the job (the facts an
- * AI read from its description once, for everyone) with what is known about the person (the
- * skills, years, level and fields their CV and wanted titles give).
+ * How well a job fits a CV, worked out from the words alone, so a run can score the best fits
+ * first. It compares the skills and the years of experience a description asks for with the CV's.
  *
- * It never gives a score: the score a user sees is the model's. A job nothing is known about lands
- * mid-list, and nobody's job is called unlikely for what isn't known. Pure.
+ * It only orders work. The score a user sees is the model's, a job is never dropped for its fit,
+ * and a description that names no skill or years (or isn't stored yet) lands mid-list. Pure.
  */
 import { COMMON_SKILLS } from "./common-skills.js";
 import type { CV } from "./cv-store.js";
 import { foldText } from "./geo/fold.js";
-import type { JobFacts } from "./job-facts.js";
-import { aboutYears, farShort } from "./scoring.js";
 import { AMBIGUOUS_SKILLS, KNOWN_SKILLS } from "./skill-lexicon.js";
-import {
-  type Field,
-  fieldOfTitle,
-  isNearField,
-  type Level,
-  levelOf,
-  stepsAbove,
-} from "./work-kinds.js";
 
 /** What a job is compared with. */
 export interface Candidate {
@@ -33,10 +21,6 @@ export interface Candidate {
   own: readonly string[];
   /** Years worked, internships left out, or null when the CV's periods couldn't be read. */
   years: number | null;
-  /** Where they stand, from their years and their newest job's title, or null when neither says. */
-  level: Level | null;
-  /** The fields of the jobs they have held and of the titles they want. Empty when none is told. */
-  fields: ReadonlySet<Field>;
 }
 
 // ─── Skills ───────────────────────────────────────────────────────────────────
@@ -122,6 +106,15 @@ export function skillsIn(text: string): Set<string> {
     }
   });
   return found;
+}
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whether folded `text` has `item` as whole words, or anywhere in a script without spaces. */
+function hasOwn(text: string, item: string): boolean {
+  if (!text.includes(item)) return false;
+  if (/[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u.test(item)) return true;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped(item)}(?![\\p{L}\\p{N}])`, "u").test(text);
 }
 
 // ─── Years ────────────────────────────────────────────────────────────────────
@@ -268,31 +261,13 @@ export function yearsWorked(experience: CV["experience"], now: Date): number | n
   return months / 12;
 }
 
-// ─── The person ───────────────────────────────────────────────────────────────
+// ─── Fit ──────────────────────────────────────────────────────────────────────
 
 /** With fewer listed skills than this, a CV's own words are looked for as well. */
 const FEW_SKILLS = 5;
 
-/** The titles of a CV's jobs, newest first: by their periods when each can be read, else as written. */
-function titlesNewestFirst(experience: CV["experience"], now: Date): string[] {
-  const jobs = experience.map((job) => ({
-    title: (job.role ?? "").trim(),
-    span: periodMonths(job.period ?? "", now),
-  }));
-  if (jobs.every(({ span }) => span !== null)) {
-    jobs.sort(
-      (a, b) => (b.span?.to ?? 0) - (a.span?.to ?? 0) || (b.span?.from ?? 0) - (a.span?.from ?? 0),
-    );
-  }
-  return jobs.map(({ title }) => title).filter((title) => title !== "");
-}
-
-/**
- * What a job is compared with, from a CV: every skill it names anywhere, the years worked, and the
- * level and fields its jobs' titles give. `targetTitles` are the titles the person wants: their
- * fields count as the person's too.
- */
-export function candidateFrom(cv: CV, now: Date, targetTitles: readonly string[] = []): Candidate {
+/** What a job is compared with, from a CV: every skill it names anywhere, and the years worked. */
+export function candidateFrom(cv: CV, now: Date): Candidate {
   const items = (cv.skills ?? []).flatMap((group) => group.items ?? []);
   const text = [
     cv.summary,
@@ -303,180 +278,61 @@ export function candidateFrom(cv: CV, now: Date, targetTitles: readonly string[]
   ].join("\n");
   const skills = skillsIn(text);
   const own = skills.size < FEW_SKILLS ? items.flatMap((item) => item.split(/[,;()|]/)) : [];
-  const jobs = cv.experience ?? [];
-  // A CV that lists no jobs says nothing about how long the person has worked: its summary may
-  // say twelve years. Only a list of nothing but internships means a beginner.
-  const years = jobs.length === 0 ? null : yearsWorked(jobs, now);
-  const titles = titlesNewestFirst(jobs, now);
-  const fields = new Set<Field>();
-  for (const title of [...titles, ...targetTitles]) {
-    const field = fieldOfTitle(title);
-    if (field !== null) fields.add(field);
-  }
   return {
     skills,
     own: [...new Set(own.map(foldText))].filter((item) => item.length > 1 && !skills.has(item)),
-    years,
-    level: levelOf(years, titles),
-    fields,
+    years: yearsWorked(cv.experience ?? [], now),
   };
 }
 
-// ─── Fit ──────────────────────────────────────────────────────────────────────
-
-export type FitLabel = "likely" | "possible" | "unlikely";
-
-export interface Fit {
-  /** The job's place among the person's jobs, 0 to 1: the higher, the earlier it is scored. */
-  order: number;
-  label: FitLabel;
-  /** Why the job is unlikely, in a few words for the list; null for the other labels. */
-  reason: string | null;
-}
-
-/** What is known about a job. */
-export interface FitJob {
-  title: string;
-  /** What the AI read from its description, or null when it hasn't been read. */
-  facts: JobFacts | null;
-  /** The years of experience its posting was quoted asking for, or null. */
-  minYears: number | null;
-}
-
-/** From this order up a job is "likely": the chooser expects a score of 4.0 or more. */
-export const LIKELY_FROM = 0.7;
-/** Where a job nothing is known about stands. */
-export const POSSIBLE_MID = 0.5;
-/** Every "unlikely" job is below this, and no other is. */
-const UNLIKELY_BELOW = 0.3;
-
-/** How much each comparison counts. A starting point, tuned against the chooser check. */
-const WEIGHT = { level: 0.35, skills: 0.45, field: 0.2 };
-/** What a comparison counts as when one side of it isn't known. */
-const NOT_KNOWN = 0.6;
-
-/** How close the job's level is to the person's, 0 to 1. */
-function levelPart(job: Level, person: Level | null): number {
-  if (person === null) return NOT_KNOWN;
-  const steps = stepsAbove(job, person);
-  if (steps === 0) return 1;
-  if (Math.abs(steps) === 1) return 0.7;
-  return steps === -2 ? 0.4 : 0;
-}
-
-/**
- * The share of the `required` skills the person has. A skill the shared list doesn't know is left
- * out unless the CV's own words have it: nothing can tell whether the person has it.
- */
-function skillsPart(required: readonly string[], candidate: Candidate): number {
-  let known = 0;
-  let had = 0;
-  for (const skill of required) {
-    const names = skillsIn(skill);
-    const written = foldText(skill).trim();
-    const has =
-      candidate.own.includes(written) ||
-      candidate.skills.has(written) ||
-      [...names].some((name) => candidate.skills.has(name));
-    if (has) had += 1;
-    if (has || names.size > 0) known += 1;
-  }
-  return known === 0 ? NOT_KNOWN : had / known;
-}
-
-/** Whether `field` is a different kind of work from everything the person has done or wants. */
-function isAnotherField(field: Field, fields: ReadonlySet<Field>): boolean {
-  if (fields.size === 0 || field === "other" || fields.has(field)) return false;
-  return ![...fields].some((own) => isNearField(own, field));
-}
-
-/**
- * Why the score's own sums would hold this job at 2.9 for this person (`limitOn` in scoring.ts), in
- * a few words, or null. Only from what is known about the person. The first that applies.
- */
-function whyUnlikely(
-  facts: JobFacts,
-  minYears: number | null,
-  candidate: Candidate,
-): string | null {
-  if (isAnotherField(facts.field, candidate.fields)) {
-    return `a different kind of work: ${facts.kind}`;
-  }
-  if (candidate.level !== null && stepsAbove(facts.level, candidate.level) >= 2) {
-    return `a ${facts.level} role`;
-  }
-  const { years } = candidate;
-  if (minYears !== null && years !== null && farShort(minYears, years)) {
-    const has = years < 0.75 ? "less than one" : `about ${aboutYears(years)}`;
-    return `asks for ${minYears}+ years, you have ${has}`;
-  }
-  return null;
-}
-
-/** To four places: the sums of the weights are not exact in binary, and 0.7 has to be 0.7. */
-const rounded = (order: number): number => Math.round(order * 1e4) / 1e4;
-
-/** How well `job` fits `candidate`: its place in the order, its label, and why when unlikely. */
-export function fitOf(job: FitJob, candidate: Candidate): Fit {
-  const { facts, minYears } = job;
-  if (facts === null) return { order: POSSIBLE_MID, label: "possible", reason: null };
-  const blend =
-    WEIGHT.level * levelPart(facts.level, candidate.level) +
-    WEIGHT.skills * skillsPart(facts.required, candidate) +
-    WEIGHT.field * (candidate.fields.has(facts.field) ? 1 : NOT_KNOWN);
-
-  const reason = whyUnlikely(facts, minYears, candidate);
-  if (reason !== null) {
-    // The best of the unlikely jobs still come first among them.
-    return { order: rounded(blend * (UNLIKELY_BELOW - 0.01)), label: "unlikely", reason };
-  }
-  const order = rounded(Math.min(1, Math.max(UNLIKELY_BELOW, blend)));
-  return { order, label: order >= LIKELY_FROM ? "likely" : "possible", reason: null };
-}
+/** What a description that names no skills counts as: a third of them matched. */
+const NO_SKILLS = { matched: 2, named: 6 };
+/** What a description that doesn't say how many years counts as. */
+const YEARS_NOT_SAID = 0.6;
+/** This many years short halves the fit for experience. */
+const HALVING_GAP = 2;
 
 /**
  * `jobs` with the best fits first; jobs that fit the same keep the order they came in. `describe`
- * gives what is known about a job.
+ * gives a job's title and description, or null when there is none to read yet.
+ *
+ * A fit is half skills and half years. Skills: the share of the skills a description names that the
+ * CV has, where one that few of these jobs name counts for more than one nearly all do. Years: full
+ * when the CV has what is asked, less for each year it is short.
  */
 export function bestFitFirst<T>(
   jobs: readonly T[],
   candidate: Candidate,
-  describe: (job: T) => FitJob,
+  describe: (job: T) => string | null,
 ): T[] {
-  return jobs
-    .map((job) => ({ job, order: fitOf(describe(job), candidate).order }))
-    .sort((a, b) => b.order - a.order)
-    .map(({ job }) => job);
-}
-
-// ─── The chosen set ───────────────────────────────────────────────────────────
-
-/** A person's chosen set has at least this many jobs, when their list has them. */
-export const CHOSEN_FLOOR = 20;
-
-export interface Choosable {
-  /** The job's fit, or null when none has been worked out. */
-  fit: Fit | null;
-  /** The person added it by hand. */
-  manual: boolean;
-  /** Its page couldn't be read, and no description was pasted. */
-  unreadable: boolean;
-}
-
-/**
- * The jobs an AI scores without being asked: every "likely" one, filled up to `CHOSEN_FLOOR` with
- * the next in the order. A job whose page couldn't be read is passed over, so the next takes its
- * place. Hand-added jobs are always chosen, and don't count towards the floor.
- */
-export function chosen<T extends Choosable>(jobs: readonly T[]): Set<T> {
-  const picked = new Set<T>(jobs.filter((job) => job.manual));
-  const ranked = jobs
-    .flatMap((job) =>
-      job.manual || job.unreadable || job.fit === null ? [] : [{ job, fit: job.fit }],
-    )
-    .sort((a, b) => b.fit.order - a.fit.order);
-  ranked.forEach(({ job, fit }, place) => {
-    if (fit.label === "likely" || place < CHOSEN_FLOOR) picked.add(job);
+  const read = jobs.map((job) => {
+    const text = describe(job);
+    if (text === null) return { named: new Set<string>(), asked: null };
+    const folded = foldText(text);
+    const own = candidate.own.filter((item) => hasOwn(folded, item));
+    return { named: new Set([...skillsIn(text), ...own]), asked: yearsAsked(text) };
   });
-  return picked;
+
+  const jobsNaming = new Map<string, number>();
+  for (const { named } of read) {
+    for (const skill of named) jobsNaming.set(skill, (jobsNaming.get(skill) ?? 0) + 1);
+  }
+  const weight = (skill: string): number =>
+    Math.log((jobs.length + 1) / ((jobsNaming.get(skill) ?? 0) + 0.5));
+  const own = new Set(candidate.own);
+
+  const fits = read.map(({ named, asked }) => {
+    let { matched, named: total } = NO_SKILLS;
+    for (const skill of named) {
+      total += weight(skill);
+      if (candidate.skills.has(skill) || own.has(skill)) matched += weight(skill);
+    }
+    const short = asked === null || candidate.years === null ? null : asked - candidate.years;
+    const years = short === null ? YEARS_NOT_SAID : 1 / (1 + Math.max(0, short) / HALVING_GAP);
+    return (matched / total + years) / 2;
+  });
+  return jobs
+    .map((job, i) => ({ job, fit: fits[i] ?? 0 }))
+    .sort((a, b) => b.fit - a.fit)
+    .map(({ job }) => job);
 }

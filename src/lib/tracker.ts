@@ -12,7 +12,6 @@ import type { CV } from "./cv-store.js";
 import type { EvaluationInsights } from "./evaluation.js";
 import { slugify, today } from "./text.js";
 import { db } from "./db.js";
-import { refitJobs } from "./fit-store.js";
 import { uploadReport } from "./minio.js";
 import { getProfile, type Profile } from "./profile-store.js";
 import { personFrom, rescoreJobs } from "./rescore.js";
@@ -236,23 +235,11 @@ export async function rejudgeEligibility(userId: string, ctx: EligibilityContext
  * Bring every stored eligibility status and score in line with a profile: neither
  * needs the model again. `cv` gives the years of work, and the languages when the
  * profile lists none; without one the scores are left as they are, since the years
- * they counted would be lost. Then each job's fit is worked out again (`refitJobs`): it
- * follows the same profile and CV.
+ * they counted would be lost.
  */
 export async function rejudgeJobs(userId: string, profile: Profile, cv: CV | null): Promise<void> {
   await rejudgeEligibility(userId, eligibilityContext(profile, cv));
-  if (!cv) return;
-  await rescoreJobs(userId, personFrom(profile, cv, new Date()));
-  // Which jobs fit best follows the profile and the CV too. The statuses and scores above are
-  // stored by now: a failure here is logged (the user id and the reason only) and fails nothing.
-  try {
-    await refitJobs(userId);
-  } catch (err) {
-    console.error(
-      `[fit] could not work out which jobs fit best for user ${userId}:`,
-      err instanceof Error ? err.message : "unknown error",
-    );
-  }
+  if (cv) await rescoreJobs(userId, personFrom(profile, cv, new Date()));
 }
 
 /**

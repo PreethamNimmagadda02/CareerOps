@@ -579,8 +579,6 @@ export async function addManualApplication(opts: {
         location: location ? location.slice(0, 300) : null,
         jdText: jdText || null,
         manual: true,
-        // In the set the AI scores from the start: the person asked for this job.
-        chosen: true,
         score: "N/A",
         status: AppStatus.Evaluated,
         reportName: "",

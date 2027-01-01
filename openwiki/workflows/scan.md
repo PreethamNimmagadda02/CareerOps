@@ -199,45 +199,6 @@ npm run scan:portals
 
 The browser reads the `careersUrl` and extracts all visible job listings. It's slower but works with any website.
 
-## Job Facts
-
-After the shared scan has stored the postings and read their descriptions, it asks the AI one short question for each description that has no facts yet:
-
-- the kind of work, in a few words, and its field (one of a fixed list, see `src/lib/work-kinds.ts`);
-- the level, on one ladder: intern, junior, mid, senior, lead, manager, director;
-- the skills it requires, and the ones it only prefers;
-- who can be hired, in the same lines a score asks for (sponsorship, work authorisation, fewest years, clearance, where remote work is allowed, languages).
-
-The answer is stored with the posting and shared by every user. It says nothing about any person. Each person's jobs are then ordered and labelled from it without another AI call (see [Evaluate Workflow](./evaluate.md)).
-
-- One scan reads at most 2,000 (`--facts-limit N`; `0` reads none). The rest wait for the next scan.
-- The step takes at most 15 minutes of a scan (`FACTS_STEP_MS` in `src/lib/facts-run.ts`). A busy AI service slows it down; when the time is up it says how far it got, and the next scan goes on.
-- A posting whose answer couldn't be read is asked about again after a day.
-- When the AI service is busy or gone, the scan still finishes and says how far the step got. When the service refuses the key, the step stops asking at once and marks no posting as tried.
-- A description that changes loses its facts, and they are read again.
-
-`npm run facts` works through a backlog outside a scan (see [CLI Commands](../operations/cli.md)).
-
-### Off Until the AI Service Is Paid For
-
-**Every scan command passes `--facts-limit 0` today**, so no scan reads any facts:
-
-- `scan:portals` and `scan:portals:prod` in `package.json` (the second is what production's scheduled task runs);
-- the `scan-scheduler` in `docker-compose.yml`.
-
-Left on, each scan would make up to 2,000 AI calls, four times a day, and the free service has refused every call for hours after about 1,000. `tests/facts-off-until-paid.test.ts` fails when one of the three loses the flag.
-
-To turn the step on, once production calls a paid service:
-
-1. Remove `--facts-limit 0` from the three commands, and change `tests/facts-off-until-paid.test.ts` with them. Deploy.
-2. Read a first 200 and look at the result: `npm run facts -- --limit 200`. If more than a few in a hundred fail, fix the prompt or the reading (`src/lib/job-facts.ts`) before going on. A posting whose answer can't be read is asked about again every day for as long as it is open.
-3. Work through the rest: `npm run facts`, again until it prints `0 left`. Don't wait for the scans to do it: they read 2,000 a run.
-
-### What the Facts Change
-
-- **The order jobs are scored in.** A posting without facts stands mid-list as "possible" for everyone. So while no facts are read, a person's jobs are scored in the order they arrived. That is a worse order than the one this replaced, which compared each stored description's skills and years with the CV. **So this code should reach production together with the paid service, not before it,** and step 3 above follows straight after.
-- **Who is shown a job.** The facts include who can be hired, stored where a score stores the same thing (`Posting.eligibility`). The next match reads it, so a job whose description rules a person out stays off their list without anyone's score having read it first. How many jobs that keeps off lists hasn't been measured yet.
-
 ## Concurrency & Performance
 
 ### API Scanning (Structured)
@@ -326,7 +287,6 @@ npm run evaluate -- --limit 5
 - `src/cli/scan.ts`, `src/lib/user-match.ts` — One user's scan
 - `src/lib/scanner.ts` — Picks the board's API or the browser for each company
 - `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
-- `src/lib/job-facts.ts`, `src/lib/facts-run.ts` — The job-facts prompt, and the run that asks it
 - `src/lib/matching.ts` — Title, location, and engineering filters
 - `src/lib/job-opening.ts` — Asks a job's board whether the job is still open
 - `src/lib/job-url.ts` — Tells whether two links are one job: only click tracking (`utm_…`, `gh_src`) is ignored, because many employers tell their jobs apart by the query (`?gh_jid=…`)

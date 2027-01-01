@@ -80,12 +80,8 @@ export interface JobScore {
 }
 
 /** Years as a person says them: to the half year, and to the year from five on. */
-export const aboutYears = (count: number): number =>
+const about = (count: number): number =>
   count < 5 ? Math.round(count * 2) / 2 : Math.round(count);
-
-/** Whether `years` of work are so far short of the `asked` ones that the score is held at 2.9. */
-export const farShort = (asked: number, years: number): boolean =>
-  asked - years > 3 && years < asked / 2;
 
 /** How far short of the years asked for the user is, as a rating. */
 function ratingForGap(gap: number): number {
@@ -97,7 +93,7 @@ function ratingForGap(gap: number): number {
 
 /** "Asks for 5+ years; you have less than one." */
 const shortfall = (asked: number, has: number): string =>
-  `Asks for ${asked}+ years; you have ${has < 0.75 ? "less than one" : `about ${aboutYears(has)}`}.`;
+  `Asks for ${asked}+ years; you have ${has < 0.75 ? "less than one" : `about ${about(has)}`}.`;
 
 /**
  * The level, with the years counted: when the job asks for more than the user has, the model's
@@ -159,7 +155,7 @@ function limitOn(
     return { most: 2.9, because: level.reason ?? "It is two or more levels away from yours." };
   }
   const asked = inputs.yearsAsked;
-  if (asked !== null && years !== null && farShort(asked, years)) {
+  if (asked !== null && years !== null && asked - years > 3 && years < asked / 2) {
     return { most: 2.9, because: shortfall(asked, years) };
   }
   const place = inListedPlace ? null : inputs.location;

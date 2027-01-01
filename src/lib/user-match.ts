@@ -26,7 +26,6 @@ import {
   type OtherPlace,
   type TrackedJob,
 } from "./job-copies.js";
-import { refitJobs } from "./fit-store.js";
 import { normalizeJobUrl } from "./job-url.js";
 import { log } from "./logger.js";
 import { engineeringMatch, isHighSignal, locationMatch } from "./matching.js";
@@ -453,16 +452,6 @@ export async function matchNewPostingsForUser(
   const misfits = fit.status === "ok" ? fit.removed : 0;
   if (misfits > 0) {
     log.step(`🧹 Removed ${misfits} job(s) that no longer fit your job preferences.`);
-  }
-
-  // ── 4. Work out which jobs fit best ──────────────────────────────────────
-  // Last, over the list as the steps above left it. This is also how the facts
-  // the shared scan read since the last match reach the list. The match has
-  // done its work by now: a failure here is logged and doesn't fail it.
-  try {
-    await refitJobs(userId);
-  } catch (err) {
-    log.warn(`⚠️  Couldn't work out which jobs fit best: ${(err as Error).message}`);
   }
 
   return { status: "ok", shortlist, added, pruned, misfits };

@@ -26,28 +26,14 @@ Reports of the best jobs are queued, written and uploaded to MinIO
 
 ## Which Jobs Are Scored First
 
-A run scores the jobs that fit the person best first, so a limited run (`--limit`, or the background refresh) spends its AI calls on them. The fit is worked out in code, in `src/lib/job-fit.ts`, with no AI call of its own. It compares two things:
+A run scores the jobs that fit the CV best first, so a limited run (`--limit`, or the background refresh) spends its AI calls on them. The fit is worked out without AI, in `src/lib/job-fit.ts`, half from each of:
 
-- **The job's facts** — what the shared scan's short AI call read from the job's description, once for everyone: its kind of work, field, level and required skills ([Job Facts](scan.md#job-facts)), and the years its posting was quoted asking for.
-- **The person** — the skills their CV names, the years its jobs cover (internships left out), their level (from those years and their newest job's title) and their fields (from the titles of the jobs they have held and the titles they want). A CV that lists no jobs gives no years and no level, and nothing is held against the person for it. A grade title ("Assistant Manager", "Deputy Manager", "AVP") names no level either: firms in India give these to people a few years in, so the years decide.
+- **Skills** — the share of the skills a description names that the CV has. The skills come from the list the profile page suggests (`src/lib/common-skills.ts`); one that few of the pending jobs name counts for more. General ones, such as "Teamwork" or "Agile", don't count.
+- **Years of experience** — the years a description asks for against the years the CV's jobs cover, internships left out.
 
-Each job gets a place in the order and one of three labels:
+A job without a stored description lands mid-list, and jobs that fit the same keep their order (oldest first; newest first in the background refresh). The fit only sets the order: no job is dropped for it, and it isn't shown.
 
-| Label        | When                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **unlikely** | Only where the score's own sums would hold the job at 2.9 (`limitOn` in `src/lib/scoring.ts`), and only from something known about the person. The first that applies: a different kind of work (another field, and not a neighbouring one such as data for a software person), a level two or more steps above theirs, or far more years than they have. It carries its reason in a few words: "a lead role", "asks for 8+ years, you have about 3". |
-| **likely**   | The level, the required skills and the field together come to 0.7 or more of a full match.                                                                                                                                                                                                                                                                                                                                                            |
-| **possible** | Everything else, and every job whose facts nobody has read yet (it stands mid-list).                                                                                                                                                                                                                                                                                                                                                                  |
-
-The order is a blend of the level (0.35: the same level counts in full, one step either way 0.7, two steps below 0.4), the share of the required skills the CV has (0.45) and the field (0.2). A required skill the shared skills list doesn't know is left out of the share, so nobody is marked down for a skill nothing can check. Leading and managing stand on the same rung: from "senior", a first team is one step up, as a staff role is. These weights are a starting point; the chooser check tunes them.
-
-Jobs that fit the same keep their order (oldest first; newest first in the background refresh). In this release the fit only sets the order: every job is still scored, none is dropped for its fit, and the label isn't shown.
-
-**Kept with the job.** The label, its reason, the place in the order and whether the job is chosen are stored on the person's row (`fit`, `fitReason`, `fitOrder`, `chosen`) by `refitJobs` (`src/lib/fit-store.ts`), so a list isn't worked out again on every request. They are worked out at the end of every match, which is also how facts the shared scan has read reach the list, and wherever scores are worked out again after a profile or CV change. A row whose link no posting has gets no label.
-
-**The chosen set** is every "likely" job the person hasn't closed out (Discarded, Rejected or SKIP), filled up to 20 with the next jobs in the order. A job they applied to or are interviewing for stays in it. A job added by hand is always in it, on top of the 20. A job whose page couldn't be read is passed over until its description is pasted, or until its posting has facts: those are read from a description, so one is at hand. Nothing reads the chosen mark in this release.
-
-Facts are read from stored descriptions by the shared scan, so a job whose description a run reads itself has no facts until the next shared scan. Most descriptions are stored already: the shared scan reads some, and a user's scan stores the description of each new job when it checks that the job is still open.
+Most descriptions are stored already: the shared scan reads some, and a user's scan stores the description of each new job when it checks that the job is still open.
 
 ## Running an Evaluation
 
