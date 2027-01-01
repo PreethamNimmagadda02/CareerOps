@@ -1,0 +1,137 @@
+{
+  "name": "Sneha Iyer",
+  "software": true,
+  "profile": {
+    "candidate": {
+      "full_name": "Sneha Iyer",
+      "email": "sneha.iyer@example.com",
+      "phone": "+91 90000 00004",
+      "location": "Chennai, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Machine Learning Engineer",
+        "ML Engineer",
+        "Data Scientist",
+        "Applied Scientist",
+        "AI Engineer"
+      ],
+      "avoid": ["intern", "director", "vp"]
+    },
+    "narrative": {
+      "headline": "Machine learning engineer who gets models into production",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Chennai",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE"]
+    },
+    "matching": {
+      "role_domains": ["machine learning", "ml", "data", "applied", "ai"],
+      "role_nouns": ["engineer", "scientist"],
+      "include_titles": [
+        "machine learning engineer",
+        "ml engineer",
+        "data scientist",
+        "applied scientist",
+        "ai engineer"
+      ],
+      "exclude_titles": ["intern", "director", "vp"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "director", "vp"],
+      "preferred_locations": [
+        "chennai",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Machine learning engineer with five years of experience. Trains and serves ranking and fraud models in Python and PyTorch, and owns their monitoring after launch.",
+    "skills": [
+      {
+        "category": "Machine learning",
+        "items": [
+          "Python",
+          "PyTorch",
+          "scikit-learn",
+          "XGBoost",
+          "Natural Language Processing",
+          "MLflow",
+          "Large Language Models"
+        ]
+      },
+      {
+        "category": "Engineering",
+        "items": ["SQL", "Docker", "Kubernetes", "AWS", "FastAPI", "Apache Spark"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Marina Lending",
+        "role": "Machine Learning Engineer",
+        "period": "Feb 2024 - Present",
+        "highlights": [
+          "Built the fraud model that blocks 0.8% of applications and saved INR 6 crore in its first year",
+          "Serve models behind FastAPI on Kubernetes with drift alerts"
+        ],
+        "location": "Chennai, India"
+      },
+      {
+        "company": "Adyar Commerce",
+        "role": "Data Scientist",
+        "period": "Jan 2022 - Jan 2024",
+        "highlights": [
+          "Trained the search-ranking model that raised click-through by 11%",
+          "Ran 25 A/B tests with the product team"
+        ],
+        "location": "Chennai, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "Indian Institute of Technology Madras",
+        "degree": "M.Tech",
+        "field": "Data Science",
+        "period": "2020 - 2022",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "name": "Farhan Khan",
+  "software": false,
+  "profile": {
+    "candidate": {
+      "full_name": "Farhan Khan",
+      "email": "farhan.khan@example.com",
+      "phone": "+91 90000 00012",
+      "location": "Hyderabad, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Customer Success Manager",
+        "Senior Customer Success Manager",
+        "Account Manager",
+        "Client Success Manager",
+        "Customer Success Specialist"
+      ],
+      "avoid": ["intern", "vp", "director", "engineer"]
+    },
+    "narrative": {
+      "headline": "Customer success manager who renews by making customers succeed",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Hyderabad",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE"]
+    },
+    "matching": {
+      "role_domains": ["customer success", "account", "client success"],
+      "role_nouns": ["manager", "specialist"],
+      "include_titles": [
+        "customer success manager",
+        "senior customer success manager",
+        "account manager",
+        "client success manager",
+        "customer success specialist"
+      ],
+      "exclude_titles": ["intern", "vp", "director", "engineer"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "vp", "director", "engineer"],
+      "preferred_locations": [
+        "hyderabad",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Customer success manager with four years of looking after business customers of software products. Manages 45 accounts worth USD 2 million a year, with 96% of that renewed.",
+    "skills": [
+      {
+        "category": "Customer success",
+        "items": [
+          "Customer success",
+          "Account management",
+          "Customer onboarding",
+          "Renewals",
+          "Customer retention",
+          "Upselling"
+        ]
+      },
+      {
+        "category": "Tools",
+        "items": ["Salesforce", "Zendesk", "Gainsight", "Microsoft Excel", "SQL"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Gachibowli Software",
+        "role": "Customer Success Manager",
+        "period": "Oct 2024 - Present",
+        "highlights": [
+          "Manage 45 accounts worth USD 2 million a year: 96% renewed",
+          "Grew revenue from existing accounts by 18% through upsells",
+          "Run quarterly reviews with each customer's leadership"
+        ],
+        "location": "Hyderabad, India"
+      },
+      {
+        "company": "Banjara Support Co",
+        "role": "Customer Support Specialist",
+        "period": "Jan 2023 - Sep 2024",
+        "highlights": [
+          "Answered 60 tickets a day with 97% satisfaction",
+          "Wrote the onboarding guide new customers still use"
+        ],
+        "location": "Hyderabad, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "Osmania University",
+        "degree": "BBA",
+        "field": "Business Administration",
+        "period": "2019 - 2022",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

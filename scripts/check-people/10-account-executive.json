@@ -1,0 +1,131 @@
+{
+  "name": "Siddharth Malhotra",
+  "software": false,
+  "profile": {
+    "candidate": {
+      "full_name": "Siddharth Malhotra",
+      "email": "siddharth.malhotra@example.com",
+      "phone": "+91 90000 00010",
+      "location": "Gurugram, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Account Executive",
+        "Enterprise Account Executive",
+        "Senior Account Executive",
+        "Sales Manager",
+        "Business Development Manager"
+      ],
+      "avoid": ["intern", "vp", "engineer", "retail"]
+    },
+    "narrative": {
+      "headline": "Enterprise seller who closes by solving the buyer's problem",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Gurugram",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE"]
+    },
+    "matching": {
+      "role_domains": ["sales", "business development"],
+      "role_nouns": ["manager"],
+      "include_titles": [
+        "account executive",
+        "enterprise account executive",
+        "senior account executive",
+        "sales manager",
+        "business development manager"
+      ],
+      "exclude_titles": ["intern", "vp", "engineer", "retail"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "vp", "engineer", "retail"],
+      "preferred_locations": ["gurugram", "india", "singapore", "united arab emirates"],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Enterprise account executive with eight years of selling software to large companies. Carried a yearly quota of USD 1.5 million and beat it four years running.",
+    "skills": [
+      {
+        "category": "Sales",
+        "items": [
+          "Enterprise sales",
+          "Negotiation",
+          "Account management",
+          "Pipeline management",
+          "Cold calling",
+          "Solution selling",
+          "Contract negotiation"
+        ]
+      },
+      {
+        "category": "Tools",
+        "items": ["Salesforce", "HubSpot", "LinkedIn Sales Navigator", "Microsoft Excel"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Cyber Hub Software",
+        "role": "Enterprise Account Executive",
+        "period": "Aug 2022 - Present",
+        "highlights": [
+          "Closed USD 1.9 million of new business last year against a quota of 1.5 million",
+          "Won the company's three largest banking customers",
+          "Coach two new account executives"
+        ],
+        "location": "Gurugram, India"
+      },
+      {
+        "company": "Sohna Road Systems",
+        "role": "Account Executive",
+        "period": "Jan 2019 - Jul 2022",
+        "highlights": [
+          "Sold HR software to mid-size companies across North India",
+          "Built a pipeline of 40 qualified deals a quarter from cold outreach"
+        ],
+        "location": "Gurugram, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "Delhi University",
+        "degree": "B.Com",
+        "field": "Commerce",
+        "period": "2015 - 2018",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

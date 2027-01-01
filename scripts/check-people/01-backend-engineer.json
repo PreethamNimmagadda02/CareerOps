@@ -1,0 +1,130 @@
+{
+  "name": "Aarav Mehta",
+  "software": true,
+  "profile": {
+    "candidate": {
+      "full_name": "Aarav Mehta",
+      "email": "aarav.mehta@example.com",
+      "phone": "+91 90000 00001",
+      "location": "Bengaluru, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Backend Engineer",
+        "Software Engineer",
+        "Software Development Engineer",
+        "Platform Engineer"
+      ],
+      "avoid": ["director", "vp", "principal", "intern"]
+    },
+    "narrative": {
+      "headline": "Backend engineer who builds payment systems that stay up",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work"
+    },
+    "location": {
+      "country": "India",
+      "city": "Bengaluru",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": []
+    },
+    "matching": {
+      "role_domains": ["backend", "software", "software development", "platform"],
+      "role_nouns": ["engineer"],
+      "include_titles": [
+        "backend engineer",
+        "software engineer",
+        "software development engineer",
+        "platform engineer"
+      ],
+      "exclude_titles": ["director", "vp", "principal", "intern"],
+      "strong_titles": [],
+      "seniority_exclusions": ["director", "vp", "principal", "intern"],
+      "preferred_locations": ["bengaluru", "india"],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Backend engineer with four years in payments. Builds and runs Go and Java services on PostgreSQL and Kafka, and has taken two services from design to production.",
+    "skills": [
+      {
+        "category": "Languages",
+        "items": ["Go", "Java", "SQL", "Python"]
+      },
+      {
+        "category": "Systems",
+        "items": [
+          "PostgreSQL",
+          "Kafka",
+          "Redis",
+          "Docker",
+          "Kubernetes",
+          "AWS",
+          "gRPC",
+          "REST APIs"
+        ]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Nimbus Pay",
+        "role": "Software Engineer II",
+        "period": "Jul 2024 - Present",
+        "highlights": [
+          "Own the settlement service: 40 million transactions a month, 99.98% uptime",
+          "Cut p99 latency of the ledger API from 420 ms to 130 ms by reworking its PostgreSQL queries and indexes",
+          "Mentor two new graduates"
+        ],
+        "location": "Bengaluru, India"
+      },
+      {
+        "company": "Kaveri Labs",
+        "role": "Software Engineer",
+        "period": "Jan 2023 - Jun 2024",
+        "highlights": [
+          "Built a Kafka pipeline that replaced nightly batch reconciliation",
+          "Wrote the Go client library three teams use for idempotent payment calls"
+        ],
+        "location": "Bengaluru, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "National Institute of Technology Karnataka",
+        "degree": "B.Tech",
+        "field": "Computer Science",
+        "period": "2018 - 2022",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

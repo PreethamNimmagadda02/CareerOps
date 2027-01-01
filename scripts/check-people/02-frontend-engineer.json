@@ -1,0 +1,131 @@
+{
+  "name": "Diya Nair",
+  "software": true,
+  "profile": {
+    "candidate": {
+      "full_name": "Diya Nair",
+      "email": "diya.nair@example.com",
+      "phone": "+91 90000 00002",
+      "location": "Kochi, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Frontend Engineer",
+        "Frontend Developer",
+        "Software Engineer",
+        "UI Engineer",
+        "Web Developer"
+      ],
+      "avoid": ["director", "vp", "principal", "staff"]
+    },
+    "narrative": {
+      "headline": "Frontend engineer who cares how fast a page feels",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Kochi",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE"]
+    },
+    "matching": {
+      "role_domains": ["frontend", "software", "ui", "web"],
+      "role_nouns": ["engineer", "developer"],
+      "include_titles": [
+        "frontend engineer",
+        "frontend developer",
+        "software engineer",
+        "ui engineer",
+        "web developer"
+      ],
+      "exclude_titles": ["director", "vp", "principal", "staff"],
+      "strong_titles": [],
+      "seniority_exclusions": ["director", "vp", "principal", "staff"],
+      "preferred_locations": ["kochi", "india", "singapore", "united arab emirates"],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Frontend engineer with three years of React and TypeScript. Ships design-system components and has halved load time on a checkout used by two million people a month.",
+    "skills": [
+      {
+        "category": "Frontend",
+        "items": [
+          "React",
+          "TypeScript",
+          "JavaScript",
+          "Next.js",
+          "HTML",
+          "CSS",
+          "Tailwind CSS",
+          "Redux"
+        ]
+      },
+      {
+        "category": "Quality",
+        "items": ["Jest", "Playwright", "Web accessibility", "Storybook"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Malabar Cart",
+        "role": "Frontend Engineer",
+        "period": "Mar 2025 - Present",
+        "highlights": [
+          "Rebuilt the checkout in Next.js: largest contentful paint down from 4.1 s to 1.9 s",
+          "Own 30 components of the design system, each with accessibility tests"
+        ],
+        "location": "Kochi, India"
+      },
+      {
+        "company": "Periyar Software",
+        "role": "Associate Software Engineer",
+        "period": "Jan 2024 - Feb 2025",
+        "highlights": [
+          "Built React dashboards for logistics customers",
+          "Added Playwright tests that caught 14 regressions before release"
+        ],
+        "location": "Kochi, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "Cochin University of Science and Technology",
+        "degree": "B.Tech",
+        "field": "Information Technology",
+        "period": "2019 - 2023",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

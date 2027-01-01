@@ -1,0 +1,138 @@
+{
+  "name": "Neha Joshi",
+  "software": false,
+  "profile": {
+    "candidate": {
+      "full_name": "Neha Joshi",
+      "email": "neha.joshi@example.com",
+      "phone": "+91 90000 00011",
+      "location": "Pune, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Operations Manager",
+        "Senior Operations Manager",
+        "Program Manager",
+        "Business Operations Manager",
+        "Supply Chain Manager"
+      ],
+      "avoid": ["intern", "vp", "engineer", "associate"]
+    },
+    "narrative": {
+      "headline": "Operations manager who fixes the process, not the symptom",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Pune",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE"]
+    },
+    "matching": {
+      "role_domains": ["operations", "program", "business operations", "supply chain"],
+      "role_nouns": ["manager"],
+      "include_titles": [
+        "operations manager",
+        "senior operations manager",
+        "program manager",
+        "business operations manager",
+        "supply chain manager"
+      ],
+      "exclude_titles": ["intern", "vp", "engineer", "associate"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "vp", "engineer", "associate"],
+      "preferred_locations": [
+        "pune",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Operations manager with nine years in logistics and customer operations. Runs fulfilment for 18 cities with a team of 60 and a budget of INR 22 crore.",
+    "skills": [
+      {
+        "category": "Operations",
+        "items": [
+          "Operations management",
+          "Supply chain management",
+          "Process improvement",
+          "Vendor management",
+          "Inventory management",
+          "Lean",
+          "Six Sigma"
+        ]
+      },
+      {
+        "category": "Tools",
+        "items": ["Microsoft Excel", "SQL", "Tableau", "SAP", "Project management"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Hinjewadi Logistics",
+        "role": "Operations Manager",
+        "period": "Feb 2022 - Present",
+        "highlights": [
+          "Run fulfilment in 18 cities: on-time delivery up from 87% to 95%",
+          "Manage six team leads and 54 staff",
+          "Renegotiated carrier contracts, saving INR 3 crore a year"
+        ],
+        "location": "Pune, India"
+      },
+      {
+        "company": "Kothrud Retail",
+        "role": "Assistant Operations Manager",
+        "period": "Jun 2018 - Jan 2022",
+        "highlights": [
+          "Set up two warehouses and their inventory process",
+          "Cut stock write-offs by 40% with weekly cycle counts"
+        ],
+        "location": "Pune, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "Symbiosis Institute of Business Management",
+        "degree": "MBA",
+        "field": "Operations",
+        "period": "2016 - 2018",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

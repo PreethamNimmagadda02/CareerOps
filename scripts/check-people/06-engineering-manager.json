@@ -1,0 +1,141 @@
+{
+  "name": "Vikram Rao",
+  "software": true,
+  "profile": {
+    "candidate": {
+      "full_name": "Vikram Rao",
+      "email": "vikram.rao@example.com",
+      "phone": "+91 90000 00006",
+      "location": "Bengaluru, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Engineering Manager",
+        "Software Engineering Manager",
+        "Senior Engineering Manager",
+        "Head of Engineering"
+      ],
+      "avoid": ["intern", "junior", "associate"]
+    },
+    "narrative": {
+      "headline": "Engineering manager who grows teams that ship",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Bengaluru",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE"]
+    },
+    "matching": {
+      "role_domains": ["engineering", "software engineering", "head of"],
+      "role_nouns": ["manager", "engineering"],
+      "include_titles": [
+        "engineering manager",
+        "software engineering manager",
+        "senior engineering manager",
+        "head of engineering"
+      ],
+      "exclude_titles": ["intern", "junior", "associate"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "junior", "associate"],
+      "preferred_locations": [
+        "bengaluru",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Engineering manager with eleven years in software, the last four leading teams. Manages twelve engineers across two teams building a logistics platform.",
+    "skills": [
+      {
+        "category": "Leadership",
+        "items": [
+          "People management",
+          "Hiring",
+          "Roadmap planning",
+          "Agile",
+          "Stakeholder management"
+        ]
+      },
+      {
+        "category": "Technical",
+        "items": ["Java", "Microservices", "AWS", "System design", "PostgreSQL", "Kafka"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Cauvery Freight",
+        "role": "Engineering Manager",
+        "period": "Jan 2023 - Present",
+        "highlights": [
+          "Manage twelve engineers in two teams; hired seven of them",
+          "Delivered the route-planning rewrite two months early",
+          "Run quarterly planning with product and operations"
+        ],
+        "location": "Bengaluru, India"
+      },
+      {
+        "company": "Cauvery Freight",
+        "role": "Senior Software Engineer",
+        "period": "Mar 2019 - Dec 2022",
+        "highlights": [
+          "Designed the dispatch service in Java on AWS",
+          "Led a squad of five as its technical lead"
+        ],
+        "location": "Bengaluru, India"
+      },
+      {
+        "company": "Hebbal Softworks",
+        "role": "Software Engineer",
+        "period": "Jan 2016 - Feb 2019",
+        "highlights": ["Built billing microservices in Java and PostgreSQL"],
+        "location": "Bengaluru, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "R.V. College of Engineering",
+        "degree": "B.E.",
+        "field": "Computer Science",
+        "period": "2011 - 2015",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

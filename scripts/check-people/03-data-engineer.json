@@ -1,0 +1,132 @@
+{
+  "name": "Rohan Verma",
+  "software": true,
+  "profile": {
+    "candidate": {
+      "full_name": "Rohan Verma",
+      "email": "rohan.verma@example.com",
+      "phone": "+91 90000 00003",
+      "location": "Hyderabad, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Senior Data Engineer",
+        "Data Engineer",
+        "Analytics Engineer",
+        "Data Platform Engineer"
+      ],
+      "avoid": ["intern", "junior", "vp"]
+    },
+    "narrative": {
+      "headline": "Data engineer who makes pipelines people can trust",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Hyderabad",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE", "US", "CA", "NL", "AU"]
+    },
+    "matching": {
+      "role_domains": ["data", "analytics", "data platform"],
+      "role_nouns": ["engineer"],
+      "include_titles": [
+        "senior data engineer",
+        "data engineer",
+        "analytics engineer",
+        "data platform engineer"
+      ],
+      "exclude_titles": ["intern", "junior", "vp"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "junior", "vp"],
+      "preferred_locations": [
+        "hyderabad",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany",
+        "united states",
+        "canada",
+        "netherlands",
+        "australia"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Senior data engineer with eight years of building data platforms. Runs Spark and Airflow pipelines that feed finance and product reporting for a company of 3,000.",
+    "skills": [
+      {
+        "category": "Data",
+        "items": ["Apache Spark", "Airflow", "SQL", "dbt", "Snowflake", "Kafka", "Python", "Scala"]
+      },
+      {
+        "category": "Cloud",
+        "items": ["AWS", "Terraform", "Docker", "Databricks"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Deccan Retail Tech",
+        "role": "Senior Data Engineer",
+        "period": "Apr 2022 - Present",
+        "highlights": [
+          "Lead a team of four that moved 300 pipelines from cron jobs to Airflow",
+          "Cut the Snowflake bill by 35% by rewriting the 20 costliest models in dbt",
+          "Set the data-quality checks every new pipeline must pass"
+        ],
+        "location": "Hyderabad, India"
+      },
+      {
+        "company": "Musi Analytics",
+        "role": "Data Engineer",
+        "period": "Jun 2019 - Mar 2022",
+        "highlights": [
+          "Built Spark jobs that process 2 TB a day of clickstream data",
+          "Introduced Kafka for near-real-time inventory feeds"
+        ],
+        "location": "Hyderabad, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "International Institute of Information Technology Hyderabad",
+        "degree": "B.Tech",
+        "field": "Computer Science",
+        "period": "2015 - 2019",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

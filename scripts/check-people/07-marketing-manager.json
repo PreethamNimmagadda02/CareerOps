@@ -1,0 +1,147 @@
+{
+  "name": "Priya Sharma",
+  "software": false,
+  "profile": {
+    "candidate": {
+      "full_name": "Priya Sharma",
+      "email": "priya.sharma@example.com",
+      "phone": "+91 90000 00007",
+      "location": "Mumbai, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Marketing Manager",
+        "Performance Marketing Manager",
+        "Growth Marketing Manager",
+        "Digital Marketing Manager",
+        "Senior Marketing Manager"
+      ],
+      "avoid": ["intern", "vp", "engineer"]
+    },
+    "narrative": {
+      "headline": "Performance marketer who treats every rupee as an experiment",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Mumbai",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE", "US", "CA", "NL", "AU"]
+    },
+    "matching": {
+      "role_domains": [
+        "marketing",
+        "performance marketing",
+        "growth marketing",
+        "digital marketing"
+      ],
+      "role_nouns": ["manager"],
+      "include_titles": [
+        "marketing manager",
+        "performance marketing manager",
+        "growth marketing manager",
+        "digital marketing manager",
+        "senior marketing manager"
+      ],
+      "exclude_titles": ["intern", "vp", "engineer"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "vp", "engineer"],
+      "preferred_locations": [
+        "mumbai",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany",
+        "united states",
+        "canada",
+        "netherlands",
+        "australia"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Marketing manager with seven years in performance and lifecycle marketing for consumer apps. Manages a yearly budget of INR 9 crore across paid search, paid social and CRM.",
+    "skills": [
+      {
+        "category": "Marketing",
+        "items": [
+          "Performance marketing",
+          "Google Ads",
+          "Meta Ads",
+          "SEO",
+          "Email marketing",
+          "Marketing automation",
+          "Content strategy"
+        ]
+      },
+      {
+        "category": "Analysis",
+        "items": ["Google Analytics", "A/B testing", "SQL", "Microsoft Excel", "HubSpot"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Bandra Foods",
+        "role": "Marketing Manager",
+        "period": "May 2023 - Present",
+        "highlights": [
+          "Own paid acquisition: cut the cost of a new customer by 28% in a year",
+          "Lead a team of four across paid media and CRM",
+          "Built the lifecycle emails that brought back 12% of lapsed customers"
+        ],
+        "location": "Mumbai, India"
+      },
+      {
+        "company": "Worli Media",
+        "role": "Senior Marketing Executive",
+        "period": "Jul 2019 - Apr 2023",
+        "highlights": [
+          "Ran Google Ads and Meta Ads for six consumer brands",
+          "Grew organic traffic 3x through SEO for a travel client"
+        ],
+        "location": "Mumbai, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "Narsee Monjee Institute of Management Studies",
+        "degree": "MBA",
+        "field": "Marketing",
+        "period": "2017 - 2019",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}

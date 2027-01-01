@@ -1,0 +1,142 @@
+{
+  "name": "Meera Krishnan",
+  "software": false,
+  "profile": {
+    "candidate": {
+      "full_name": "Meera Krishnan",
+      "email": "meera.krishnan@example.com",
+      "phone": "+91 90000 00009",
+      "location": "Bengaluru, India",
+      "linkedin": "",
+      "portfolio_url": "",
+      "languages": [
+        {
+          "name": "English",
+          "level": "Fluent"
+        },
+        {
+          "name": "Hindi",
+          "level": "Fluent"
+        }
+      ]
+    },
+    "target_roles": {
+      "primary": [
+        "Product Designer",
+        "Senior Product Designer",
+        "UX Designer",
+        "UI/UX Designer",
+        "Interaction Designer"
+      ],
+      "avoid": ["intern", "vp", "engineer", "graphic"]
+    },
+    "narrative": {
+      "headline": "Product designer who tests before she polishes",
+      "exit_story": ""
+    },
+    "compensation": {
+      "target_range": "",
+      "currency": "",
+      "location_flexibility": "Open to remote work and to relocating abroad"
+    },
+    "location": {
+      "country": "India",
+      "city": "Bengaluru",
+      "timezone": "Asia/Kolkata",
+      "visa_status": "Indian citizen; needs sponsorship outside India",
+      "work_countries": ["IN"],
+      "sponsor_countries": ["SG", "AE", "GB", "DE", "US", "CA", "NL", "AU"]
+    },
+    "matching": {
+      "role_domains": ["product", "ux", "ui ux", "interaction"],
+      "role_nouns": ["designer"],
+      "include_titles": [
+        "product designer",
+        "senior product designer",
+        "ux designer",
+        "ui/ux designer",
+        "interaction designer"
+      ],
+      "exclude_titles": ["intern", "vp", "engineer", "graphic"],
+      "strong_titles": [],
+      "seniority_exclusions": ["intern", "vp", "engineer", "graphic"],
+      "preferred_locations": [
+        "bengaluru",
+        "india",
+        "singapore",
+        "united arab emirates",
+        "united kingdom",
+        "germany",
+        "united states",
+        "canada",
+        "netherlands",
+        "australia"
+      ],
+      "work_setups": ["remote", "hybrid", "on_site"],
+      "eligible_locations": []
+    }
+  },
+  "cv": {
+    "summary": "Product designer with six years of designing mobile and web apps. Leads design for a banking app used by five million people, from research to shipped screens.",
+    "skills": [
+      {
+        "category": "Design",
+        "items": [
+          "Figma",
+          "User research",
+          "Interaction design",
+          "Prototyping",
+          "Design systems",
+          "Usability testing",
+          "Wireframing"
+        ]
+      },
+      {
+        "category": "Working with others",
+        "items": ["Product strategy", "Accessibility", "Adobe Creative Suite"]
+      }
+    ],
+    "experience": [
+      {
+        "company": "Ulsoor Bank Tech",
+        "role": "Senior Product Designer",
+        "period": "Jun 2023 - Present",
+        "highlights": [
+          "Lead design of the payments flow: failed payments down 19% after the redesign",
+          "Run usability tests with eight customers every fortnight",
+          "Built the design system 14 designers use"
+        ],
+        "location": "Bengaluru, India"
+      },
+      {
+        "company": "Indiranagar Studio",
+        "role": "Product Designer",
+        "period": "Jan 2021 - May 2023",
+        "highlights": [
+          "Designed three consumer apps from first sketch to launch",
+          "Introduced research interviews before every project"
+        ],
+        "location": "Bengaluru, India"
+      }
+    ],
+    "education": [
+      {
+        "institution": "National Institute of Design",
+        "degree": "B.Des",
+        "field": "Interaction Design",
+        "period": "2016 - 2020",
+        "details": ""
+      }
+    ],
+    "languages": [
+      {
+        "language": "English",
+        "proficiency": "Fluent"
+      },
+      {
+        "language": "Hindi",
+        "proficiency": "Fluent"
+      }
+    ]
+  }
+}
