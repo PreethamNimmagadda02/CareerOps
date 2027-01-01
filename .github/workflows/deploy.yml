@@ -6,7 +6,7 @@ on:
   workflow_dispatch:  # Allow manual trigger from GitHub UI
 
 env:
-  AWS_REGION: ap-southeast-2
+  AWS_REGION: ap-south-1
   APP_NAME: careerops
 
 jobs:

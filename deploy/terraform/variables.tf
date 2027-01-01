@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region to deploy to"
   type        = string
-  default     = "ap-southeast-2"
+  default     = "ap-south-1"
 }
 
 variable "app_name" {

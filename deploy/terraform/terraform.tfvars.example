@@ -4,10 +4,18 @@
 # terraform.tfvars is git-ignored — never commit it.
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Pre-filled from your existing AWS account (ap-southeast-2, account 302388404732)
-aws_region  = "ap-southeast-2"
+# Pre-filled from your existing AWS account (ap-south-1, account 302388404732)
+aws_region  = "ap-south-1"
 app_name    = "careerops"
 environment = "prod"
+
+# Production was built in Mumbai while the first stack still ran in Sydney, so its
+# account-wide names (IAM roles, the reports bucket) carry the region. Keep this
+# value: changing it renames those roles and replaces the bucket.
+global_name_suffix  = "-ap-south-1"
+# The myApplications application belongs to Sydney; none exists in this region.
+aws_application_arn = ""
+# scan_enabled = false   # only for a second stack: one stack alone may scan the job boards
 
 # ── Database ──────────────────────────────────────────────────────────────────
 db_name     = "careerops"
