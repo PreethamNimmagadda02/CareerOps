@@ -29,7 +29,7 @@ Reports of the best jobs are queued, written and uploaded to MinIO
 A run scores the jobs that fit the person best first, so a limited run (`--limit`, or the background refresh) spends its AI calls on them. The fit is worked out in code, in `src/lib/job-fit.ts`, with no AI call of its own. It compares two things:
 
 - **The job's facts** — what the shared scan's short AI call read from the job's description, once for everyone: its kind of work, field, level and required skills ([Job Facts](scan.md#job-facts)), and the years its posting was quoted asking for.
-- **The person** — the skills their CV names, the years its jobs cover (internships left out), their level (from those years and their newest job's title) and their fields (from the titles of the jobs they have held and the titles they want).
+- **The person** — the skills their CV names, the years its jobs cover (internships left out), their level (from those years and their newest job's title) and their fields (from the titles of the jobs they have held and the titles they want). A CV that lists no jobs gives no years and no level, and nothing is held against the person for it. A grade title ("Assistant Manager", "Deputy Manager", "AVP") names no level either: firms in India give these to people a few years in, so the years decide.
 
 Each job gets a place in the order and one of three labels:
 
@@ -45,7 +45,7 @@ Jobs that fit the same keep their order (oldest first; newest first in the backg
 
 **Kept with the job.** The label, its reason, the place in the order and whether the job is chosen are stored on the person's row (`fit`, `fitReason`, `fitOrder`, `chosen`) by `refitJobs` (`src/lib/fit-store.ts`), so a list isn't worked out again on every request. They are worked out at the end of every match, which is also how facts the shared scan has read reach the list, and wherever scores are worked out again after a profile or CV change. A row whose link no posting has gets no label.
 
-**The chosen set** is every "likely" job the person hasn't acted on, filled up to 20 with the next jobs in the order. A job added by hand is always in it, on top of the 20; a job whose page couldn't be read is passed over until its description is pasted. Nothing reads the chosen mark in this release.
+**The chosen set** is every "likely" job the person hasn't closed out (Discarded, Rejected or SKIP), filled up to 20 with the next jobs in the order. A job they applied to or are interviewing for stays in it. A job added by hand is always in it, on top of the 20. A job whose page couldn't be read is passed over until its description is pasted, or until its posting has facts: those are read from a description, so one is at hand. Nothing reads the chosen mark in this release.
 
 Facts are read from stored descriptions by the shared scan, so a job whose description a run reads itself has no facts until the next shared scan. Most descriptions are stored already: the shared scan reads some, and a user's scan stores the description of each new job when it checks that the job is still open.
 

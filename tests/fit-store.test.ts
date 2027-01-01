@@ -205,26 +205,31 @@ describe("refitJobs", () => {
     expect(m.executeRaw).not.toHaveBeenCalled();
   });
 
-  it("chooses every likely job and fills up to the floor, over the open rows only", async () => {
+  it("chooses every likely job and fills up to the floor, leaving out what the person closed out", async () => {
     const possible = Array.from({ length: CHOSEN_FLOOR + 5 }, (_, i) => row(`p${i}`));
+    const kept = ["open", "applied", "interview"];
+    const closedOut = ["discarded", "rejected", "skipped"];
     rows = [
       ...possible,
       row("applied", { status: "Applied" }),
-      row("closed", { status: "Discarded" }),
+      row("interview", { status: "Interview" }),
+      row("discarded", { status: "Discarded" }),
+      row("rejected", { status: "Rejected" }),
+      row("skipped", { status: "SKIP" }),
       row("open"),
     ];
     for (const { url } of possible) postings.set(url as string, NO_FACTS);
-    for (const id of ["applied", "closed", "open"]) postings.set(`https://jobs.test/${id}`, LIKELY);
+    for (const id of [...kept, ...closedOut]) postings.set(`https://jobs.test/${id}`, LIKELY);
     await refitJobs("u1");
     const marks = written();
     const isChosen = (id: string) => marks[id]?.[3];
-    expect(isChosen("open")).toBe(true);
-    // A job the person applied to or closed out keeps its label and is never chosen.
-    expect(marks.applied).toEqual(["likely", null, 1, false]);
-    expect(marks.closed).toEqual(["likely", null, 1, false]);
-    // The likely job and the first nineteen of the rest, in the order they came.
+    // A job the person applied to is still theirs to see scored. Only Discarded, Rejected and
+    // SKIP are left out, as a background run leaves them out; they keep their label.
+    for (const id of kept) expect(marks[id], id).toEqual(["likely", null, 1, true]);
+    for (const id of closedOut) expect(marks[id], id).toEqual(["likely", null, 1, false]);
+    // The three likely jobs, and the first seventeen of the rest in the order they came.
     expect(possible.filter(({ id }) => isChosen(id)).map(({ id }) => id)).toEqual(
-      possible.slice(0, CHOSEN_FLOOR - 1).map(({ id }) => id),
+      possible.slice(0, CHOSEN_FLOOR - kept.length).map(({ id }) => id),
     );
   });
 
@@ -239,6 +244,19 @@ describe("refitJobs", () => {
     // Asked of the database as: a reading error, and no description pasted since.
     const asked = m.findMany.mock.calls.map(([args]) => args.where).find((where) => where.jdError);
     expect(asked).toMatchObject({ userId: "u1", jdError: { not: null }, jdText: null });
+  });
+
+  it("chooses a job whose own page once couldn't be read, once its posting has been read", async () => {
+    // The shared scan read the description another way: the old error says nothing any more.
+    rows = [row("read-since"), row("still-unread")];
+    postings.set("https://jobs.test/read-since", LIKELY);
+    postings.set("https://jobs.test/still-unread", NO_FACTS);
+    unreadable = ["read-since", "still-unread"];
+    await refitJobs("u1");
+    expect(written()).toEqual({
+      "read-since": ["likely", null, 1, true],
+      "still-unread": ["possible", null, 0.5, false],
+    });
   });
 
   it("always chooses a hand-added job, on top of the floor", async () => {

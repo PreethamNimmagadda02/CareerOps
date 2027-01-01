@@ -56,6 +56,7 @@ vi.mock("../src/lib/logger.js", () => ({
 vi.mock("../src/lib/facts-run.js", () => ({
   FACTS_PER_SCAN: 2000,
   FACTS_RETRY_MS: 86_400_000,
+  FACTS_STEP_MS: 900_000,
   readFactsFor: vi.fn(),
 }));
 vi.mock("../src/lib/postings.js", () => ({
@@ -583,7 +584,12 @@ describe("runGlobalScan: job facts", () => {
       levels: { high: 0, medium: 0, low: 0 },
     });
     vi.mocked(getPostingsNeedingFacts).mockResolvedValue(DUE);
-    vi.mocked(readFactsFor).mockResolvedValue({ read: 5, failed: 1, stopped: false });
+    vi.mocked(readFactsFor).mockResolvedValue({
+      read: 5,
+      failed: 1,
+      stopped: false,
+      outOfTime: false,
+    });
   });
   afterEach(() => void vi.useRealTimers());
 
@@ -592,7 +598,8 @@ describe("runGlobalScan: job facts", () => {
 
     // The ones tried in the last day wait: an answer that couldn't be read rarely can an hour later.
     expect(getPostingsNeedingFacts).toHaveBeenCalledWith(2000, new Date("2027-01-01T06:00:00Z"));
-    expect(readFactsFor).toHaveBeenCalledWith(DUE);
+    // The step has a quarter of an hour: every user's refresh waits behind it.
+    expect(readFactsFor).toHaveBeenCalledWith(DUE, { withinMs: 900_000 });
     expect(first(vi.mocked(getPostingsNeedingJD))).toBeLessThan(
       first(vi.mocked(getPostingsNeedingFacts)),
     );
@@ -634,7 +641,12 @@ describe("runGlobalScan: job facts", () => {
   });
 
   it("says when the AI service stopped answering", async () => {
-    vi.mocked(readFactsFor).mockResolvedValue({ read: 2, failed: 0, stopped: true });
+    vi.mocked(readFactsFor).mockResolvedValue({
+      read: 2,
+      failed: 0,
+      stopped: true,
+      outOfTime: false,
+    });
 
     await runGlobalScan();
 
@@ -643,8 +655,24 @@ describe("runGlobalScan: job facts", () => {
     );
   });
 
+  it("says when the step ran out of time", async () => {
+    vi.mocked(readFactsFor).mockResolvedValue({
+      read: 40,
+      failed: 1,
+      stopped: false,
+      outOfTime: true,
+    });
+
+    const stats = await runGlobalScan();
+
+    expect(stats).toMatchObject({ factsRead: 40, factsFailed: 1 });
+    expect(log.info).toHaveBeenCalledWith(
+      "   🧾 Job facts: 40 read, 1 failed, then the step's 15 minutes were up; the next scan goes on.",
+    );
+  });
+
   it("still reads facts on a scan told not to read descriptions", async () => {
     await runGlobalScan({ fetchJD: false });
-    expect(readFactsFor).toHaveBeenCalledWith(DUE);
+    expect(readFactsFor).toHaveBeenCalledWith(DUE, { withinMs: 900_000 });
   });
 });

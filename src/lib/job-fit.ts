@@ -303,8 +303,11 @@ export function candidateFrom(cv: CV, now: Date, targetTitles: readonly string[]
   ].join("\n");
   const skills = skillsIn(text);
   const own = skills.size < FEW_SKILLS ? items.flatMap((item) => item.split(/[,;()|]/)) : [];
-  const years = yearsWorked(cv.experience ?? [], now);
-  const titles = titlesNewestFirst(cv.experience ?? [], now);
+  const jobs = cv.experience ?? [];
+  // A CV that lists no jobs says nothing about how long the person has worked: its summary may
+  // say twelve years. Only a list of nothing but internships means a beginner.
+  const years = jobs.length === 0 ? null : yearsWorked(jobs, now);
+  const titles = titlesNewestFirst(jobs, now);
   const fields = new Set<Field>();
   for (const title of [...titles, ...targetTitles]) {
     const field = fieldOfTitle(title);

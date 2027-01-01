@@ -96,6 +96,13 @@ const INTERN_WORDS =
 const MANAGES_NO_TEAM =
   /\b(?:product|project|program|programme|accounts?|marketing|community|brand|content|campaign|category|growth|partner|partnerships?|relationship|case|media|success|sales|business development|territory|area|portfolio|events?|seo|pr|communications|engagement|client|vendor|release|risk|compliance) manager\b/;
 const MANAGER_WORDS = /\b(?:manager|mgr)\b/;
+/**
+ * Grades, not teams or seats on the board: what Indian firms and banks call people some years in.
+ * An Assistant Manager may be three years out of college, and an Assistant Vice President is no
+ * director. Such a title names no level, so their years say where they stand.
+ */
+const GRADE_WORDS =
+  /\b(?:assistant|asst\.?|deputy|dy\.?|associate) (?:[\p{L}&]+ ){0,2}(?:manager|mgr)\b|\b(?:assistant|asst\.?|associate) (?:vice president|vp)\b|\bavp\b/u;
 /** "Staff" is a level only before a maker's job: a Staff Nurse and a Staff Accountant are not leads. */
 const LEAD_WORDS =
   /\b(?:principal|distinguished)\b|\bstaff (?:[\p{L}+#./-]+ ){0,2}(?:engineer|developer|scientist|designer|researcher|architect|sre)\b|\blead\b(?! (?:generation|gen|qualification|management|development|nurturing)\b)/u;
@@ -115,6 +122,7 @@ const NUMBERED: ReadonlyArray<readonly [RegExp, Level]> = [
 export function levelOfTitle(title: string): Level | null {
   const text = titleText(title);
   if (!text) return null;
+  if (GRADE_WORDS.test(text)) return null;
   if (DIRECTOR_WORDS.test(text)) return "director";
   if (INTERN_WORDS.test(text)) return "intern";
   if (MANAGER_WORDS.test(text) && !MANAGES_NO_TEAM.test(text)) return "manager";

@@ -14,7 +14,8 @@
  *       a user, matches them against the postings, keeps 200 jobs, scores every one, reads the
  *       missing facts, runs the chooser and measures it.
  *
- * It says which AI service it would call and how often, and calls it only with --yes.
+ * It says which AI service it would call and how often, and calls it only with --yes. Without
+ * --yes, and with nothing left to ask, it measures what is stored and asks nothing.
  * It ends with 0 when the check passed, 1 when it failed, 2 when there was too little to tell
  * (or nothing was asked), and 3 when it could not run.
  */
@@ -275,11 +276,17 @@ async function checkPeople(dir: string, yes: boolean): Promise<0 | 1 | 2> {
   const checked: CheckedPerson[] = [];
   for (const { person, userId, urls } of users) {
     log.info(`\n── ${person.name} ──`);
-    // A job whose page couldn't be read is tried once: the count above leaves it out, so a check
-    // that is run again asks for nothing it didn't say it would.
-    const run = await evaluatePending(userId, { limit: LIST_SIZE, skipUnreadable: true });
-    if (run.status === "not_ready") throw new Refused(`${person.name} is not ready to be scored.`);
-    await readFacts(await postingsToRead(urls));
+    // The AI is asked only with --yes. Without it the run got this far because nothing was
+    // counted as left to ask, and the steps that ask are left out all the same: a scoring run
+    // would still score a job whose page once failed, when its posting has a description now.
+    if (yes) {
+      // A job whose page couldn't be read is tried once: the count above leaves it out.
+      const run = await evaluatePending(userId, { limit: LIST_SIZE, skipUnreadable: true });
+      if (run.status === "not_ready") {
+        throw new Refused(`${person.name} is not ready to be scored.`);
+      }
+      await readFacts(await postingsToRead(urls));
+    }
     await refitJobs(userId);
 
     const rows = await db.application.findMany({

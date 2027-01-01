@@ -70,7 +70,7 @@ npm run evaluate:dry \
 **See:** [Evaluate Workflow](../workflows/evaluate.md)
 
 ### npm run facts
-Read the job facts of open postings that have a description and no facts yet: one short AI call each, stored for all users. The shared scan does this for up to 2,000 postings a run; this works through a backlog.
+Read the job facts of open postings that have a description and no facts yet: one short AI call each, stored for all users. The shared scan can do this for up to 2,000 postings a run, and this works through a backlog. The scan's own step is off (`--facts-limit 0`) until the AI service is paid for, so today this command is the only thing that reads facts: see the link below before running it.
 
 ```bash
 npm run facts -- \

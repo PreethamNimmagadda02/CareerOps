@@ -26,6 +26,7 @@ import {
   FACTS_AT_ONCE,
   FACTS_PER_SCAN,
   FACTS_RETRY_MS,
+  FACTS_STEP_MS,
   FACTS_WITHIN_MS,
   readFactsFor,
 } from "../src/lib/facts-run.js";
@@ -82,7 +83,7 @@ describe("readFactsFor", () => {
 
     const run = await readFactsFor(THREE, { send, model: "m1" });
 
-    expect(run).toEqual({ read: 3, failed: 0, stopped: false });
+    expect(run).toEqual({ read: 3, failed: 0, stopped: false, outOfTime: false });
     expect(send).toHaveBeenCalledTimes(3);
     for (const { url, jd } of THREE) {
       expect(m.setPostingFacts).toHaveBeenCalledWith(
@@ -107,7 +108,7 @@ describe("readFactsFor", () => {
 
     const run = await readFactsFor([THREE[0]!], { send, model: "m1" });
 
-    expect(run).toEqual({ read: 0, failed: 1, stopped: false });
+    expect(run).toEqual({ read: 0, failed: 1, stopped: false, outOfTime: false });
     expect(send).toHaveBeenCalledTimes(3); // asked again, as a cut-off answer would be
     expect(m.markPostingFactsTried).toHaveBeenCalledWith(THREE[0]!.url);
     expect(m.setPostingFacts).not.toHaveBeenCalled();
@@ -121,7 +122,7 @@ describe("readFactsFor", () => {
 
     const run = await readFactsFor(THREE, { send, model: "m1" });
 
-    expect(run).toEqual({ read: 2, failed: 1, stopped: false });
+    expect(run).toEqual({ read: 2, failed: 1, stopped: false, outOfTime: false });
     expect(m.setPostingFacts.mock.calls.map(([url]) => url).sort()).toEqual(
       [THREE[0]!.url, THREE[2]!.url].sort(),
     );
@@ -135,7 +136,7 @@ describe("readFactsFor", () => {
 
     const run = await readFactsFor(THREE, { send, model: "m1", giveUpMs: 20 });
 
-    expect(run).toEqual({ read: 0, failed: 0, stopped: true });
+    expect(run).toEqual({ read: 0, failed: 0, stopped: true, outOfTime: false });
     expect(m.setPostingFacts).not.toHaveBeenCalled();
     expect(m.markPostingFactsTried).not.toHaveBeenCalled();
   });
@@ -148,8 +149,50 @@ describe("readFactsFor", () => {
     const run = await readFactsFor(THREE, { send, model: "m1" });
 
     // A wrong key says nothing about the postings: they are asked about again once it is right.
-    expect(run).toEqual({ read: 0, failed: 0, stopped: true });
+    expect(run).toEqual({ read: 0, failed: 0, stopped: true, outOfTime: false });
     expect(m.markPostingFactsTried).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing more once the service has refused the key", async () => {
+    const send = vi.fn(async () => {
+      throw httpError(401);
+    });
+    const many = Array.from({ length: 6 }, (_, i) => posting(`Engineer ${i}`));
+
+    const run = await readFactsFor(many, { send, model: "m1", atOnce: 1 });
+
+    expect(run).toEqual({ read: 0, failed: 0, stopped: true, outOfTime: false });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(m.markPostingFactsTried).not.toHaveBeenCalled();
+  });
+
+  it("asks about no new posting once its time is up, and leaves the rest untouched", async () => {
+    const send = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return answer();
+    });
+    const many = Array.from({ length: 10 }, (_, i) => posting(`Engineer ${i}`));
+
+    const run = await readFactsFor(many, { send, model: "m1", atOnce: 1, withinMs: 50 });
+
+    expect(run.outOfTime).toBe(true);
+    expect(run.stopped).toBe(false);
+    expect(run.failed).toBe(0);
+    expect(run.read).toBeGreaterThan(0);
+    expect(run.read).toBeLessThan(many.length);
+    // The rest were not asked about and not marked: they are first in line at the next scan.
+    expect(send).toHaveBeenCalledTimes(run.read);
+    expect(m.markPostingFactsTried).not.toHaveBeenCalled();
+  });
+
+  it("is not out of time when every posting was asked about in time", async () => {
+    const run = await readFactsFor(THREE, {
+      send: async () => answer(),
+      model: "m1",
+      withinMs: 60_000,
+    });
+
+    expect(run).toEqual({ read: 3, failed: 0, stopped: false, outOfTime: false });
   });
 
   it("counts a late answer for a replaced text as not read", async () => {
@@ -157,7 +200,7 @@ describe("readFactsFor", () => {
 
     const run = await readFactsFor([THREE[0]!], { send: async () => answer(), model: "m1" });
 
-    expect(run).toEqual({ read: 0, failed: 0, stopped: false });
+    expect(run).toEqual({ read: 0, failed: 0, stopped: false, outOfTime: false });
     expect(m.markPostingFactsTried).not.toHaveBeenCalled();
   });
 
@@ -169,7 +212,7 @@ describe("readFactsFor", () => {
 
     const run = await readFactsFor(THREE, { send: async () => answer(), model: "m1" });
 
-    expect(run).toEqual({ read: 2, failed: 1, stopped: false });
+    expect(run).toEqual({ read: 2, failed: 1, stopped: false, outOfTime: false });
   });
 
   it("asks at most so many at once", async () => {
@@ -216,13 +259,18 @@ describe("readFactsFor", () => {
       model: "m1",
     });
 
-    expect(run).toEqual({ read: 0, failed: 1, stopped: false });
+    expect(run).toEqual({ read: 0, failed: 1, stopped: false, outOfTime: false });
     expect(send).not.toHaveBeenCalled();
     expect(m.markPostingFactsTried).toHaveBeenCalledWith(THREE[0]!.url);
   });
 
   it("does nothing, and looks for no service, when there is nothing to read", async () => {
-    expect(await readFactsFor([])).toEqual({ read: 0, failed: 0, stopped: false });
+    expect(await readFactsFor([])).toEqual({
+      read: 0,
+      failed: 0,
+      stopped: false,
+      outOfTime: false,
+    });
     expect(m.resolveEvaluateProvider).not.toHaveBeenCalled();
   });
 });
@@ -264,7 +312,7 @@ describe("readFactsFor with the service the run is set up for", () => {
 
     const run = await readFactsFor(THREE);
 
-    expect(run).toEqual({ read: 0, failed: 0, stopped: true });
+    expect(run).toEqual({ read: 0, failed: 0, stopped: true, outOfTime: false });
     expect(m.callLLM).not.toHaveBeenCalled();
     expect(m.markPostingFactsTried).not.toHaveBeenCalled();
     expect(m.warn).toHaveBeenCalledWith(expect.stringContaining("No API key"));
@@ -275,7 +323,12 @@ describe("readFactsFor with the service the run is set up for", () => {
       throw new Error('Unknown provider "nope".');
     });
 
-    expect(await readFactsFor(THREE)).toEqual({ read: 0, failed: 0, stopped: true });
+    expect(await readFactsFor(THREE)).toEqual({
+      read: 0,
+      failed: 0,
+      stopped: true,
+      outOfTime: false,
+    });
     expect(m.warn).toHaveBeenCalledWith(expect.stringContaining("Unknown provider"));
   });
 });
@@ -286,5 +339,9 @@ describe("the numbers", () => {
     expect(FACTS_WITHIN_MS).toBe(30_000);
     expect(FACTS_PER_SCAN).toBe(2000);
     expect(FACTS_RETRY_MS).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it("give the scan's step a quarter of an hour", () => {
+    expect(FACTS_STEP_MS).toBe(15 * 60 * 1000);
   });
 });

@@ -47,6 +47,24 @@ describe("the check's people, as a set", () => {
     );
   });
 
+  it("has three or more people with the grade titles Indian firms use, in and outside software", () => {
+    // "Assistant Manager", "Deputy Manager", "AVP": a grade, so the chooser must place them by
+    // their years. A set without them could pass while these people's lists come out upside down.
+    const graded = PEOPLE.filter(([, { cv }]) =>
+      /\b(?:assistant|deputy|associate) (?:\w+ )?manager\b|\bavp\b|\bassistant vice president\b/i.test(
+        cv.experience[0]?.role ?? "",
+      ),
+    );
+    expect(graded.length).toBeGreaterThanOrEqual(3);
+    expect(graded.some(([, person]) => person.software)).toBe(true);
+    expect(graded.some(([, person]) => !person.software)).toBe(true);
+    for (const [, { cv, profile }] of graded) {
+      const years = yearsWorked(cv.experience, NOW) ?? 0;
+      const level = candidateFrom(cv, NOW, wantedTitles(profile)).level;
+      expect(level).toBe(years < 3 ? "junior" : years < 6 ? "mid" : years < 10 ? "senior" : "lead");
+    }
+  });
+
   it("covers marketing, finance, design, sales and operations", () => {
     const fields = new Set(
       PEOPLE.flatMap(([, { cv, profile }]) => [

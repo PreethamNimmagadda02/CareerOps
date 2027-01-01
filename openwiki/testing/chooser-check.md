@@ -18,7 +18,7 @@ npm run check:chooser -- --stored [--no-read] [--yes]
 npm run check:chooser -- --people scripts/check-people [--yes]
 ```
 
-Both say which AI service they would call and how often, and stop there. They call it only with `--yes`.
+Both say which AI service they would call and how often, and stop there. They call it only with `--yes`. Without `--yes` no step that can ask the AI runs at all, even when the count says nothing is left to ask.
 
 |              | `--stored`                                                                                                               | `--people`                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -29,9 +29,11 @@ Both say which AI service they would call and how often, and stop there. They ca
 
 With today's postings, `--people` asks for about 2,400 scores and about 2,100 short calls.
 
+**`--stored --yes` on a real database changes who is shown a job.** The facts it reads include who can be hired, stored on `Posting.eligibility`, which the next match reads: a job whose description rules a person out then stays off their list ([Scan: What the Facts Change](../workflows/scan.md#what-the-facts-change)). `--stored --no-read` writes nothing.
+
 ## The People
 
-`scripts/check-people/` holds twelve made-up professionals, one JSON file each: `{ "name", "software", "profile", "cv" }`. Six work in software and six outside it (marketing, finance, design, sales, operations, customer success). All live in Indian cities and have 2 to 12 years of work. `tests/check-people.test.ts` holds the set to that.
+`scripts/check-people/` holds twelve made-up professionals, one JSON file each: `{ "name", "software", "profile", "cv" }`. Six work in software and six outside it (marketing, finance, design, sales, operations, customer success). All live in Indian cities and have 2 to 12 years of work. Three hold the grade titles firms in India use (an AVP, an Assistant Manager, a Deputy Manager), which say less about a person's level than the words suggest. `tests/check-people.test.ts` holds the set to that.
 
 The check tests the chooser, not how many jobs India has. From India and remote work alone most people outside software get fewer than 100 jobs, so each person is also open to as many other countries as their list needs: none for the backend engineer, eight for the financial analyst.
 
@@ -129,6 +131,8 @@ The command ends with:
 ## When It Fails
 
 The chooser is tuned with `LIKELY_FROM`, `WEIGHT` and `CHOSEN_FLOOR` in `src/lib/job-fit.ts`, and with the level rungs (`RUNG`) and the neighbouring fields (`NEAR_FIELDS`) in `src/lib/work-kinds.ts`. Change them, run the whole test suite, and run the check again: the scores are kept, so a tuning round asks the AI nothing.
+
+**A pass reached by tuning is optimistic.** The settings were then fitted to these twelve people, and the same twelve judged them. Before trusting it, add people the tuning never saw (new files in `scripts/check-people/`; the run makes and scores only the new ones, about 200 scores each) and see that the check still passes with the settings unchanged.
 
 If no setting passes within 30 jobs a person, the cut does not go out. The "Found by scoring the first…" line is then what the owner decides from.
 

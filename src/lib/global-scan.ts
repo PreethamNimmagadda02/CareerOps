@@ -12,7 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
-import { FACTS_PER_SCAN, FACTS_RETRY_MS, readFactsFor } from "./facts-run.js";
+import { FACTS_PER_SCAN, FACTS_RETRY_MS, FACTS_STEP_MS, readFactsFor } from "./facts-run.js";
 import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
 import {
   boardDescription,
@@ -367,13 +367,19 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     try {
       const due = await getPostingsNeedingFacts(factsLimit, new Date(Date.now() - FACTS_RETRY_MS));
       if (due.length > 0) {
-        const run = await readFactsFor(due);
+        // Every user's refresh waits behind this step, so it has a time limit.
+        const run = await readFactsFor(due, { withinMs: FACTS_STEP_MS });
         factsRead = run.read;
         factsFailed = run.failed;
         const counts = `${run.read} read, ${run.failed} failed`;
         if (run.stopped) {
           log.warn(
             `⚠️  Job facts: ${counts}, then the AI service stopped answering; the next scan goes on.`,
+          );
+        } else if (run.outOfTime) {
+          const minutes = Math.round(FACTS_STEP_MS / 60_000);
+          log.info(
+            `   🧾 Job facts: ${counts}, then the step's ${minutes} minutes were up; the next scan goes on.`,
           );
         } else {
           log.info(`   🧾 Job facts: ${counts}.`);

@@ -543,9 +543,27 @@ describe("candidateFrom", () => {
     const old = { summary: "Python developer" } as CV;
     const candidate = candidateFrom(old, NOW);
     expect([...candidate.skills]).toEqual(["python"]);
+    expect(candidate.years).toBeNull();
+    expect(candidate.level).toBeNull();
+    expect(candidate.fields.size).toBe(0);
+  });
+
+  it("knows neither years nor level from a CV that lists no jobs", () => {
+    // The summary may say "12 years": nothing here says they are a beginner.
+    const summaryOnly = { ...cv(["Go", "PostgreSQL"]), summary: "Backend engineer, 12 years." };
+    const candidate = candidateFrom(summaryOnly, NOW, ["Backend Engineer"]);
+    expect(candidate.years).toBeNull();
+    expect(candidate.level).toBeNull();
+    const senior = facts({ level: "lead", required: ["Go", "PostgreSQL"] });
+    const fit = fitOf({ title: "Staff Backend Engineer", facts: senior, minYears: 10 }, candidate);
+    expect(fit.label).not.toBe("unlikely");
+  });
+
+  it("takes someone who has only interned for a beginner", () => {
+    const interned = cv(["Go"], [job("Software Engineering Intern", "Jun 2026 - Aug 2026")]);
+    const candidate = candidateFrom(interned, NOW);
     expect(candidate.years).toBe(0);
     expect(candidate.level).toBe("junior");
-    expect(candidate.fields.size).toBe(0);
   });
 
   it("keeps the CV's own words for its skills when the shared list knows few of them", () => {

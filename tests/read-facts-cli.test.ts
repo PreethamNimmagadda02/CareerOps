@@ -38,6 +38,7 @@ beforeEach(() => {
     read: postings.length,
     failed: 0,
     stopped: false,
+    outOfTime: false,
   }));
 });
 
@@ -89,7 +90,7 @@ it("stops when nothing is left", async () => {
 
 it("stops, and fails, when the AI service stops answering before anything was read", async () => {
   m.getPostingsNeedingFacts.mockImplementation(async (n: number) => lot(n));
-  m.readFactsFor.mockResolvedValue({ read: 0, failed: 0, stopped: true });
+  m.readFactsFor.mockResolvedValue({ read: 0, failed: 0, stopped: true, outOfTime: false });
 
   const run = await runCli(load, [], m.closeDb);
 
@@ -101,7 +102,7 @@ it("stops, and fails, when the AI service stops answering before anything was re
 
 it("fails when every answer failed", async () => {
   m.getPostingsNeedingFacts.mockResolvedValueOnce(lot(3)).mockResolvedValueOnce([]);
-  m.readFactsFor.mockResolvedValue({ read: 0, failed: 3, stopped: false });
+  m.readFactsFor.mockResolvedValue({ read: 0, failed: 3, stopped: false, outOfTime: false });
 
   await runCli(load, [], m.closeDb);
 

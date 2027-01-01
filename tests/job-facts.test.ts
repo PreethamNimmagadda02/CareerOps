@@ -50,6 +50,42 @@ describe("parseFacts", () => {
     ).toBeNull();
   });
 
+  const levelFrom = (written: string) =>
+    parseFacts(ANSWER.replace("LEVEL: senior", `LEVEL: ${written}`), JD, "m1").facts?.level ?? null;
+  const fieldFrom = (written: string) =>
+    parseFacts(ANSWER.replace("FIELD: software", `FIELD: ${written}`), JD, "m1").facts?.field ??
+    null;
+
+  it("reads the word it asked for when the model adds to it", () => {
+    expect(levelFrom("mid-level")).toBe("mid");
+    expect(levelFrom("Senior level")).toBe("senior");
+    expect(levelFrom("senior (6+ years)")).toBe("senior");
+    expect(levelFrom("senior — asks for 6 years")).toBe("senior");
+    expect(levelFrom("lead / staff")).toBe("lead");
+    expect(levelFrom("director or above")).toBe("director");
+    expect(fieldFrom("Software (backend)")).toBe("software");
+    expect(fieldFrom("finance, accounting")).toBe("finance");
+    expect(fieldFrom("data / ai")).toBe("data-ai");
+    expect(fieldFrom("customer support - success team")).toBe("customer-support");
+  });
+
+  it("still gives nothing for a word that isn't on the lists, whatever follows it", () => {
+    for (const written of ["Senior II", "entry", "staff (senior)", "mid to senior", "N/A"]) {
+      expect(levelFrom(written), written).toBeNull();
+    }
+    for (const written of ["Engineering", "Engineering (software)", "tech / software"]) {
+      expect(fieldFrom(written), written).toBeNull();
+    }
+  });
+
+  it("reads the facts under a heading written in bold, or under none", () => {
+    const bold = ANSWER.replace("## JOB FACTS", "**JOB FACTS**");
+    expect(parseFacts(bold, JD, "m1").facts?.level).toBe("senior");
+    const bare = ANSWER.replace("## JOB FACTS\n", "");
+    expect(parseFacts(bare, JD, "m1").facts?.field).toBe("software");
+    expect(parseFacts(bare, JD, "m1").eligibility?.minYears.value).toBe(5);
+  });
+
   it("gives nothing for an answer without the section, or with the template copied back", () => {
     expect(parseFacts("I can't help with that.", JD, "m1")).toEqual({
       facts: null,

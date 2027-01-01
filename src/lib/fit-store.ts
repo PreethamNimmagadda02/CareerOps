@@ -14,13 +14,22 @@ import { getProfile } from "./profile-store.js";
 import { wantedTitles } from "./profile-validation.js";
 
 const FIT_WRITE_CHUNK = 500;
+/**
+ * The jobs the person closed out. They are left out of the chosen set, as a background scoring run
+ * leaves them out (`skipClosedOut` in evaluate-run.ts). A job they applied to is not one of them.
+ */
+const CLOSED_OUT: ReadonlySet<AppStatus> = new Set<AppStatus>([
+  AppStatus.Discarded,
+  AppStatus.Rejected,
+  AppStatus.SKIP,
+]);
 
 /**
  * Work out the fit of every job on the user's list and which of them are chosen, and store what
  * changed. Returns how many rows changed. Without a CV nothing is changed.
  *
  * Every row gets a label, or none when no posting has its link. The chosen set is worked out over
- * the jobs the person hasn't acted on (status Evaluated): every other row is not chosen.
+ * the jobs the person hasn't closed out (Discarded, Rejected, SKIP): those are never chosen.
  */
 export async function refitJobs(userId: string): Promise<number> {
   const [profile, cv] = await Promise.all([getProfile(userId), getCV(userId)]);
@@ -44,7 +53,8 @@ export async function refitJobs(userId: string): Promise<number> {
       },
     }),
     // A page that couldn't be read, and no description pasted since. Asked on its own, so the
-    // pasted descriptions themselves stay in the database.
+    // pasted descriptions themselves stay in the database. Whether the posting has been read
+    // another way since is settled below, from its facts.
     db.application.findMany({
       where: { userId, jdError: { not: null }, jdText: null },
       select: { id: true },
@@ -61,9 +71,12 @@ export async function refitJobs(userId: string): Promise<number> {
     const fit = read
       ? fitOf({ title: row.role, facts: read.facts, minYears: read.minYears }, candidate)
       : null;
-    return { row, fit, manual: row.manual, unreadable: unreadable.has(row.id) };
+    // Facts are read from a description, so a posting that has them can be scored whatever this
+    // row's own page did last time: a scoring run uses the stored description.
+    const unread = unreadable.has(row.id) && !read?.facts;
+    return { row, fit, manual: row.manual, unreadable: unread };
   });
-  const picked = chosen(jobs.filter(({ row }) => row.status === AppStatus.Evaluated));
+  const picked = chosen(jobs.filter(({ row }) => !CLOSED_OUT.has(row.status)));
 
   const changes = jobs.flatMap((job) => {
     const { row, fit } = job;

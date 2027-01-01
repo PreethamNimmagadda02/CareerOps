@@ -137,6 +137,21 @@ function listWord(value: string): string {
     .replace(/[\s_/]+/g, "-");
 }
 
+/** What a model adds after the word it was asked for: "senior (6+ years)", "lead / staff". */
+const ADDED = /\s*(?:[([{,;:—–]|\s-\s|\s\/\s|\sor\s).*$/u;
+
+/**
+ * The word of a list that `value` names, or null. The value as a whole comes first: "Data / AI"
+ * is `data-ai`. Then what stands before the model's own addition: "senior (6+ years)",
+ * "lead / staff", "mid-level". A word that isn't on the list stays off it: "Senior II".
+ */
+function onList<T extends string>(value: string, isOne: (word: unknown) => word is T): T | null {
+  const whole = listWord(value);
+  if (isOne(whole)) return whole;
+  const first = listWord(value.replace(ADDED, "")).replace(/-level$/, "");
+  return isOne(first) ? first : null;
+}
+
 /** Skills as written, without repeats. A comma inside brackets belongs to the skill: "Cloud (AWS, GCP)". */
 function readSkills(value: string): string[] {
   const seen = new Set<string>();
@@ -157,9 +172,9 @@ function readSkills(value: string): string[] {
 }
 
 /**
- * Read an answer to `buildFactsPrompt`. Both are null when the answer has no readable JOB FACTS
- * section: no kind of work, or a field or level that isn't on the lists. The eligibility is read
- * and its quotes checked against `jdText` by the code that reads them from a score.
+ * Read an answer to `buildFactsPrompt`. Both are null when the answer has no readable job facts:
+ * no kind of work, or a field or level that isn't on the lists. The eligibility is read and its
+ * quotes checked against `jdText` by the code that reads them from a score.
  */
 export function parseFacts(
   answer: string,
@@ -167,8 +182,9 @@ export function parseFacts(
   model: string,
 ): { facts: JobFacts | null; eligibility: EligibilityFacts | null } {
   const nothing = { facts: null, eligibility: null };
-  const body = section(answer, "JOB[_ ]FACTS");
-  if (body === null) return nothing;
+  // A heading written some other way ("**JOB FACTS**"), or left out: the lines are looked for in
+  // the whole answer. None of the eligibility lines has one of their labels.
+  const body = section(answer, "JOB[_ ]FACTS") ?? answer;
 
   // The first real line for each key wins; a template line copied back doesn't count.
   const lines: Partial<Record<FactKey, string>> = {};
@@ -182,9 +198,9 @@ export function parseFacts(
   }
 
   const kind = readKind(lines.kind ?? "");
-  const field = listWord(lines.field ?? "");
-  const level = listWord(lines.level ?? "");
-  if (kind === null || !isField(field) || !isLevel(level)) return nothing;
+  const field = onList(lines.field ?? "", isField);
+  const level = onList(lines.level ?? "", isLevel);
+  if (kind === null || field === null || level === null) return nothing;
 
   return {
     facts: {

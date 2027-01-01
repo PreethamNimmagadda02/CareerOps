@@ -89,7 +89,7 @@
     "experience": [
       {
         "company": "Deccan Retail Tech",
-        "role": "Senior Data Engineer",
+        "role": "AVP - Data Engineering",
         "period": "Apr 2022 - Present",
         "highlights": [
           "Lead a team of four that moved 300 pipelines from cron jobs to Airflow",

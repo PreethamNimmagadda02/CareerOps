@@ -213,25 +213,49 @@ describe("refitJobs (live)", () => {
     expect(rows.filter((row) => row.chosen)).toHaveLength(CHOSEN_FLOOR + 1);
   });
 
-  it("passes over a job whose page couldn't be read, until its description is pasted", async () => {
-    const unread = { userId, url: urlOf("likely-1") };
+  it("keeps a job whose own page once failed, when its posting has been read since", async () => {
+    const failed = { userId, url: urlOf("likely-1") };
     await db.application.updateMany({
-      where: unread,
+      where: failed,
       data: { jdError: "the site asked for a sign-in" },
     });
     await refitJobs(userId);
+    // The posting has facts, so its description is at hand whatever this row's page did.
     expect((await stored()).find((row) => row.name === "likely-1")).toMatchObject({
       fit: "likely",
-      chosen: false,
+      chosen: true,
     });
+    await db.application.updateMany({ where: failed, data: { jdError: null } });
+  });
+
+  it("passes over a job nobody could read, until its description is pasted", async () => {
+    // A posting nobody has read: no facts. Its row's page couldn't be read either.
+    await db.posting.create({
+      data: { url: urlOf("unread-0"), company: "e2e-fit-store", title: "Engineer" },
+    });
+    postingUrls.push(urlOf("unread-0"));
+    await job(userId, "unread-0", { jdError: "the site asked for a sign-in" });
+    const unread = { userId, url: urlOf("unread-0") };
+    const marks = async () => {
+      const rows = await stored();
+      return ["unread-0", "director-0"].map((name) => rows.find((row) => row.name === name));
+    };
+
+    await refitJobs(userId);
+    // Without facts it sits mid-list, ahead of the director job, and is still passed over.
+    expect(await marks()).toMatchObject([
+      { fit: "possible", fitOrder: 0.5, chosen: false },
+      { fit: "unlikely", chosen: true },
+    ]);
 
     await db.application.updateMany({
       where: unread,
       data: { jdText: "The description, pasted." },
     });
     await refitJobs(userId);
-    expect((await stored()).find((row) => row.name === "likely-1")).toMatchObject({ chosen: true });
-    await db.application.updateMany({ where: unread, data: { jdError: null, jdText: null } });
+    expect(await marks()).toMatchObject([{ chosen: true }, { chosen: false }]);
+    await db.application.deleteMany({ where: unread });
+    await refitJobs(userId);
   });
 
   it("follows the CV", async () => {

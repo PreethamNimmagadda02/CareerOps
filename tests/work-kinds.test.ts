@@ -36,6 +36,23 @@ describe("levelOfTitle", () => {
     expect(levelOfTitle("Senior Engineering Manager")).toBe("manager");
   });
 
+  it("takes a grade for a grade, not for a team or a seat on the board", () => {
+    // What Indian firms call people a few years in. The years say where they stand.
+    expect(levelOfTitle("Assistant Manager - Finance")).toBeNull();
+    expect(levelOfTitle("Asst. Manager, Accounts Payable")).toBeNull();
+    expect(levelOfTitle("Deputy Manager - Operations")).toBeNull();
+    expect(levelOfTitle("Associate Manager")).toBeNull();
+    expect(levelOfTitle("Assistant General Manager")).toBeNull();
+    expect(levelOfTitle("Assistant Vice President")).toBeNull();
+    expect(levelOfTitle("AVP - Credit Risk")).toBeNull();
+    expect(levelOfTitle("Associate Vice President, Sales")).toBeNull();
+    // These still name their level.
+    expect(levelOfTitle("Senior Manager - Finance")).toBe("manager");
+    expect(levelOfTitle("General Manager")).toBe("manager");
+    expect(levelOfTitle("Vice President, Engineering")).toBe("director");
+    expect(levelOfTitle("Director of Finance")).toBe("director");
+  });
+
   it("does not read a level into words that only look like one", () => {
     expect(levelOfTitle("Lead Generation Specialist")).toBeNull();
     expect(levelOfTitle("Internal Tools Engineer")).toBeNull();
@@ -103,6 +120,15 @@ describe("levelOf", () => {
     expect(levelOf(7, ["Associate"])).toBe("senior");
     expect(levelOf(1, ["Junior Developer"])).toBe("junior");
     expect(levelOf(null, ["Marketing Intern"])).toBe("junior");
+  });
+});
+
+describe("levelOf, for a grade title", () => {
+  it("places the person by their years", () => {
+    expect(levelOf(3, ["Assistant Manager - Finance", "Management Trainee"])).toBe("mid");
+    expect(levelOf(6.5, ["Deputy Manager - Operations"])).toBe("senior");
+    expect(levelOf(9, ["Assistant Vice President"])).toBe("senior");
+    expect(levelOf(null, ["Assistant Manager"])).toBeNull();
   });
 });
 

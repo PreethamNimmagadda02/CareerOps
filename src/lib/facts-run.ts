@@ -4,10 +4,11 @@
  *
  * The shared scan reads a capped number after it has read descriptions, and `npm run facts` works
  * through the postings that already had one. A run never fails its caller: a posting that can't be
- * read is marked tried and comes round again, and when the service stops answering the rest wait
- * for the next run.
+ * read is marked tried and comes round again, and when the service stops answering, or the run's
+ * time is up, the rest wait for the next run.
  */
 import { askMany, NoAnswers } from "./ask-many.js";
+import { mapLimit } from "./concurrency.js";
 import { resolveEvaluateProvider } from "./evaluate-run.js";
 import { checkJdReadable, MAX_JD_CHARS } from "./jd.js";
 import { buildFactsPrompt, FACTS_MAX_TOKENS, parseFacts } from "./job-facts.js";
@@ -23,6 +24,12 @@ export const FACTS_WITHIN_MS = 30_000;
 export const FACTS_PER_SCAN = 2000;
 /** A posting whose facts couldn't be read is asked again after this long. */
 export const FACTS_RETRY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long the shared scan's step may go on starting calls. A service that refuses most calls and
+ * answers a few never counts as gone, and every user's refresh waits behind the step. A healthy
+ * service reads 2,000 in about half of this.
+ */
+export const FACTS_STEP_MS = 15 * 60 * 1000;
 
 export interface FactsRunResult {
   /** Facts read and stored. */
@@ -31,6 +38,8 @@ export interface FactsRunResult {
   failed: number;
   /** The service stopped answering, or can't be asked at all: the rest wait, untouched. */
   stopped: boolean;
+  /** The run's time was up before every posting was asked about: the rest wait, untouched. */
+  outOfTime: boolean;
 }
 
 export interface FactsRunOptions {
@@ -41,6 +50,11 @@ export interface FactsRunOptions {
   model?: string;
   /** How long to go on without one answer before the run stops. Default: `askMany`'s. */
   giveUpMs?: number;
+  /**
+   * No posting is asked about after this long. The calls already going are waited for. Default:
+   * no limit.
+   */
+  withinMs?: number;
 }
 
 /** The one call and the model's name, or null when no service can be asked. */
@@ -85,17 +99,20 @@ export async function readFactsFor(
   postings: readonly PostingToRead[],
   opts: FactsRunOptions = {},
 ): Promise<FactsRunResult> {
-  const result: FactsRunResult = { read: 0, failed: 0, stopped: false };
+  const result: FactsRunResult = { read: 0, failed: 0, stopped: false, outOfTime: false };
   if (postings.length === 0) return result;
   const ai = service(opts);
   if (!ai) return { ...result, stopped: true };
 
   // One queue for the run, so a busy service slows every call down together.
+  const atOnce = opts.atOnce ?? FACTS_AT_ONCE;
   const ask = askMany({
     send: ai.send,
-    atOnce: opts.atOnce ?? FACTS_AT_ONCE,
+    atOnce,
     ...(opts.giveUpMs !== undefined && { giveUpMs: opts.giveUpMs }),
   });
+  const end = opts.withinMs === undefined ? Infinity : Date.now() + opts.withinMs;
+  const timeIsUp = (): boolean => Date.now() >= end;
   const tried = (url: string) => markPostingFactsTried(url).catch(() => {});
 
   const readOne = async (posting: PostingToRead): Promise<Outcome> => {
@@ -122,16 +139,21 @@ export async function readFactsFor(
     return (await setPostingFacts(posting.url, posting.jd, facts, eligibility)) ? "read" : "late";
   };
 
-  await Promise.all(
-    postings.map(async (posting) => {
-      const outcome = await readOne(posting).catch((err: unknown): Outcome => {
-        log.warn(`⚠️  Couldn't store the facts of ${posting.url}: ${(err as Error).message}`);
-        return "failed";
-      });
-      if (outcome === "read") result.read += 1;
-      else if (outcome === "failed") result.failed += 1;
-      else if (outcome === "stopped") result.stopped = true;
-    }),
-  );
+  // As many postings in hand as calls may go at once, so one that hasn't been asked about yet can
+  // still be left alone: once the service is gone or the key refused, and once the time is up.
+  await mapLimit([...postings], atOnce, async (posting) => {
+    if (result.stopped) return;
+    if (timeIsUp()) {
+      result.outOfTime = true;
+      return;
+    }
+    const outcome = await readOne(posting).catch((err: unknown): Outcome => {
+      log.warn(`⚠️  Couldn't store the facts of ${posting.url}: ${(err as Error).message}`);
+      return "failed";
+    });
+    if (outcome === "read") result.read += 1;
+    else if (outcome === "failed") result.failed += 1;
+    else if (outcome === "stopped") result.stopped = true;
+  });
   return result;
 }

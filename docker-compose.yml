@@ -112,6 +112,9 @@ services:
   # every SCAN_INTERVAL_SECONDS), then queues a background `refresh` for each
   # active user; the `worker` service runs them. In AWS this maps to an
   # EventBridge schedule firing an ECS task running `dist/cli/scan-portals.js`.
+  # `--facts-limit 0` keeps the scan from asking the AI for job facts (up to
+  # 2,000 short calls a scan) until the AI service is paid for: see "Job Facts"
+  # in openwiki/workflows/scan.md. tests/facts-off-until-paid.test.ts holds it.
   scan-scheduler:
     build:
       context: .
@@ -122,7 +125,7 @@ services:
       - >
         while true; do
           echo "[scan-scheduler] starting global scan $(date -u)";
-          node dist/cli/scan-portals.js --fallback --concurrency 12 --browser-concurrency 8 || echo "[scan-scheduler] scan failed";
+          node dist/cli/scan-portals.js --fallback --concurrency 12 --browser-concurrency 8 --facts-limit 0 || echo "[scan-scheduler] scan failed";
           echo "[scan-scheduler] sleeping ${SCAN_INTERVAL_SECONDS:-21600}s";
           sleep ${SCAN_INTERVAL_SECONDS:-21600};
         done
