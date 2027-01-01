@@ -38,7 +38,7 @@ resource "aws_db_instance" "postgres" {
 
 # ── S3 bucket (replaces MinIO) ──────────────────────────────────────────────────
 resource "aws_s3_bucket" "reports" {
-  bucket        = "${var.app_name}-reports-${data.aws_caller_identity.current.account_id}"
+  bucket        = "${var.app_name}-reports-${data.aws_caller_identity.current.account_id}${var.global_name_suffix}"
   force_destroy = false
 
   tags = { Name = "${var.app_name}-reports" }

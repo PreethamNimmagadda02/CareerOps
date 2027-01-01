@@ -19,13 +19,15 @@ provider "aws" {
   region = var.aws_region
 
   default_tags {
-    tags = {
-      Project        = var.app_name
-      Environment    = var.environment
-      ManagedBy      = "terraform"
-      # Links resources to the existing CareerOps Application in Resource Groups
-      awsApplication = "arn:aws:resource-groups:ap-southeast-2:302388404732:group/CareerOps/07l7h5h56a17el3u2zn4rybbz2"
-    }
+    tags = merge(
+      {
+        Project     = var.app_name
+        Environment = var.environment
+        ManagedBy   = "terraform"
+      },
+      # Links resources to the CareerOps Application in Resource Groups, where there is one.
+      var.aws_application_arn == "" ? {} : { awsApplication = var.aws_application_arn },
+    )
   }
 }
 
