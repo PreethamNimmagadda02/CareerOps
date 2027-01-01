@@ -34,6 +34,8 @@ const STATS = {
   deactivated: 7,
   jdFetched: 100,
   jdFailed: 3,
+  factsRead: 55,
+  factsFailed: 2,
   trustAssessed: 118,
   seconds: 61,
 };
@@ -167,4 +169,17 @@ it("exits 1 when the scan fails", async () => {
 
   expect(run.exitCode).toBe(1);
   expect(run.lines).toContain("❌ Fatal: no portals file");
+});
+
+it("reads up to 2,000 postings' facts a scan unless told another number", async () => {
+  await runCli(load, ["--fallback"], m.closeDb);
+  expect(m.runGlobalScan).toHaveBeenLastCalledWith(expect.objectContaining({ factsLimit: 2000 }));
+
+  await runCli(load, ["--fallback", "--facts-limit", "0"], m.closeDb);
+  expect(m.runGlobalScan).toHaveBeenLastCalledWith(expect.objectContaining({ factsLimit: 0 }));
+});
+
+it("says how many facts were read in the stats line", async () => {
+  const run = await runCli(load, ["--fallback"], m.closeDb);
+  expect(run.lines.find((l) => l.startsWith("📊 portals=40"))).toContain("facts=55 factsFailed=2");
 });

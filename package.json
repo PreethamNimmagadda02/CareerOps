@@ -20,6 +20,7 @@
     "refresh": "tsx src/cli/refresh.ts",
     "report": "tsx src/cli/report.ts",
     "reports": "tsx src/cli/reports.ts",
+    "facts": "tsx src/cli/read-facts.ts",
     "tailor": "tsx src/cli/tailor.ts",
     "render-cv": "tsx src/cli/render-cv.ts",
     "portals": "tsx src/cli/portals.ts",

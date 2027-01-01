@@ -6,6 +6,7 @@ import { db } from "../../src/lib/db.js";
 import { parseEligibility } from "../../src/lib/eligibility.js";
 import type { JobFacts } from "../../src/lib/job-facts.js";
 import {
+  countPostingsNeedingFacts,
   dropCachedJDs,
   getPostingFacts,
   getPostingsNeedingFacts,
@@ -126,6 +127,19 @@ describe("getPostingsNeedingFacts (live)", () => {
     await posting("limit-b", { jd: JD });
     expect(await getPostingsNeedingFacts(1)).toHaveLength(1);
     expect(await getPostingsNeedingFacts(0)).toEqual([]);
+  });
+});
+
+describe("countPostingsNeedingFacts (live)", () => {
+  it("counts the open postings that have a description and no facts", async () => {
+    const before = await countPostingsNeedingFacts();
+    await posting("count-me", { jd: JD });
+    await posting("count-tried", { jd: JD, factsAt: day(20) });
+    await posting("count-no-description");
+    await posting("count-has-facts", { jd: JD, facts: FACTS, factsAt: day(3) });
+    await posting("count-closed", { jd: JD, active: false });
+
+    expect(await countPostingsNeedingFacts()).toBe(before + 2);
   });
 });
 

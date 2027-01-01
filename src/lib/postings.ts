@@ -339,6 +339,18 @@ export interface PostingToRead {
   jd: string;
 }
 
+/** An open posting that has a description and no facts yet. */
+const NEEDS_FACTS = {
+  active: true,
+  jd: { not: null },
+  facts: { equals: Prisma.DbNull },
+} as const;
+
+/** How many open postings have a description and no facts yet. */
+export async function countPostingsNeedingFacts(): Promise<number> {
+  return db.posting.count({ where: NEEDS_FACTS });
+}
+
 /**
  * Open postings with a description and no facts: never tried first, oldest-discovered first, then
  * the ones tried, the longest ago first (`markPostingFactsTried`). At most `limit`. With
@@ -351,9 +363,7 @@ export async function getPostingsNeedingFacts(
   if (limit <= 0) return [];
   const rows = await db.posting.findMany({
     where: {
-      active: true,
-      jd: { not: null },
-      facts: { equals: Prisma.DbNull },
+      ...NEEDS_FACTS,
       ...(triedBefore && {
         OR: [{ factsAt: null }, { factsAt: { lt: triedBefore } }],
       }),

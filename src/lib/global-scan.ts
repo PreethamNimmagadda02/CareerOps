@@ -12,6 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser } from "playwright";
 
 import { mapLimit } from "./concurrency.js";
+import { FACTS_PER_SCAN, FACTS_RETRY_MS, readFactsFor } from "./facts-run.js";
 import { checkJdReadable, JD_CHECK_CHARS } from "./jd.js";
 import {
   boardDescription,
@@ -28,6 +29,7 @@ import {
   dropCachedJDs,
   dropSharedJDs,
   fillPostingJDs,
+  getPostingsNeedingFacts,
   getPostingsNeedingJD,
   markPostingJDTried,
   refreshPostingTrust,
@@ -60,6 +62,9 @@ export interface GlobalScanOptions {
   /** Max postings per run whose page is opened for the JD: the slow way, for those no
    * board gives. Drains the same way. Default 100. */
   jdLimit?: number;
+  /** Max postings per run whose job facts are read, one short AI call each
+   * (src/lib/facts-run.ts). Drains the same way. Default FACTS_PER_SCAN; 0 reads none. */
+  factsLimit?: number;
 }
 
 export interface GlobalScanStats {
@@ -71,6 +76,8 @@ export interface GlobalScanStats {
   deactivated: number;
   jdFetched: number;
   jdFailed: number;
+  factsRead: number;
+  factsFailed: number;
   trustAssessed: number;
   seconds: number;
 }
@@ -349,6 +356,34 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     }
   }
 
+  // ── Job facts: what one short AI call reads from a description, once for everyone. Each
+  // user's jobs are ordered and labelled from them without another call (src/lib/job-fit.ts).
+  // Best-effort like the descriptions: a service that is busy or gone never fails the scan, and
+  // what wasn't read waits for the next one.
+  let factsRead = 0;
+  let factsFailed = 0;
+  const factsLimit = opts.factsLimit ?? FACTS_PER_SCAN;
+  if (factsLimit > 0) {
+    try {
+      const due = await getPostingsNeedingFacts(factsLimit, new Date(Date.now() - FACTS_RETRY_MS));
+      if (due.length > 0) {
+        const run = await readFactsFor(due);
+        factsRead = run.read;
+        factsFailed = run.failed;
+        const counts = `${run.read} read, ${run.failed} failed`;
+        if (run.stopped) {
+          log.warn(
+            `⚠️  Job facts: ${counts}, then the AI service stopped answering; the next scan goes on.`,
+          );
+        } else {
+          log.info(`   🧾 Job facts: ${counts}.`);
+        }
+      }
+    } catch (err) {
+      log.warn(`⚠️  Reading job facts failed: ${(err as Error).message}`);
+    }
+  }
+
   // ── Listing trust: rate every active posting once the corpus is up to date
   // (saved, closed, JDs cached). It reads the whole corpus, so it also runs on
   // capped scans. Best-effort — a failure is logged and the scan still finishes.
@@ -374,6 +409,8 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     deactivated,
     jdFetched,
     jdFailed,
+    factsRead,
+    factsFailed,
     trustAssessed,
     seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
   };
@@ -382,6 +419,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
       `${stats.upserted} upserted, ${stats.deactivated} retired, ${stats.failed} board(s) failed, ` +
       `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
+      `${stats.factsRead} job facts read, ` +
       `${stats.trustAssessed} listing(s) rated${trustNote}`,
   );
   return stats;

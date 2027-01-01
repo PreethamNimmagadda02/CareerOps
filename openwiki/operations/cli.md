@@ -69,6 +69,18 @@ npm run evaluate:dry \
 
 **See:** [Evaluate Workflow](../workflows/evaluate.md)
 
+### npm run facts
+Read the job facts of open postings that have a description and no facts yet: one short AI call each, stored for all users. The shared scan does this for up to 2,000 postings a run; this works through a backlog.
+
+```bash
+npm run facts -- \
+  --limit 500            # Most postings to read (default 5000)
+```
+
+**Output:** `📊 N read, N failed, N left`. Run it again to go on. A posting it couldn't read is left for a day.
+
+**See:** [Scan Workflow](../workflows/scan.md#job-facts)
+
 ## Portal Management
 
 ### npm run portals -- list

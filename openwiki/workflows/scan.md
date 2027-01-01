@@ -199,6 +199,24 @@ npm run scan:portals
 
 The browser reads the `careersUrl` and extracts all visible job listings. It's slower but works with any website.
 
+## Job Facts
+
+After the shared scan has stored the postings and read their descriptions, it asks the AI one short question for each description that has no facts yet:
+
+- the kind of work, in a few words, and its field (one of a fixed list, see `src/lib/work-kinds.ts`);
+- the level, on one ladder: intern, junior, mid, senior, lead, manager, director;
+- the skills it requires, and the ones it only prefers;
+- who can be hired, in the same lines a score asks for (sponsorship, work authorisation, fewest years, clearance, where remote work is allowed, languages).
+
+The answer is stored with the posting and shared by every user. It says nothing about any person. Each person's jobs are then ordered and labelled from it without another AI call (see [Evaluate Workflow](./evaluate.md)).
+
+- One scan reads at most 2,000 (`--facts-limit N`; `0` reads none). The rest wait for the next scan.
+- A posting whose answer couldn't be read is asked about again after a day.
+- When the AI service is busy or gone, the scan still finishes and says how far the step got.
+- A description that changes loses its facts, and they are read again.
+
+`npm run facts` works through a backlog outside a scan (see [CLI Commands](../operations/cli.md)).
+
 ## Concurrency & Performance
 
 ### API Scanning (Structured)
@@ -287,6 +305,7 @@ npm run evaluate -- --limit 5
 - `src/cli/scan.ts`, `src/lib/user-match.ts` — One user's scan
 - `src/lib/scanner.ts` — Picks the board's API or the browser for each company
 - `src/lib/sources/` — One reader per board: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio, Workday
+- `src/lib/job-facts.ts`, `src/lib/facts-run.ts` — The job-facts prompt, and the run that asks it
 - `src/lib/matching.ts` — Title, location, and engineering filters
 - `src/lib/job-opening.ts` — Asks a job's board whether the job is still open
 - `src/lib/job-url.ts` — Tells whether two links are one job: only click tracking (`utm_…`, `gh_src`) is ignored, because many employers tell their jobs apart by the query (`?gh_jid=…`)
