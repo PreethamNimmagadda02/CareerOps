@@ -8,7 +8,9 @@
  * against each posting its board no longer listed, and closes it
  * (`active = false`, `closedAt` stamped) only once it has been missed on
  * `CLOSE_AFTER_MISSED_SCANS` successful scans in a row. Listing it again
- * reopens it and resets the count.
+ * reopens it and resets the count. `closeUnconfirmedPostings` then closes what
+ * no scan has listed for `CLOSE_AFTER_UNSEEN_HOURS`, which covers the boards
+ * that can't be read.
  *
  * `refreshPostingTrust` is the trust pass that runs once after each shared scan:
  * it rates every active posting high, medium or low from SQL group stats and
@@ -44,6 +46,12 @@ import type { Job } from "../types.js";
  * close open jobs.
  */
 export const CLOSE_AFTER_MISSED_SCANS = 2;
+
+/**
+ * A posting closes once no scan has listed it for this long, whether or not its board could be
+ * read. Scans run every six hours, so that is four in a row.
+ */
+export const CLOSE_AFTER_UNSEEN_HOURS = 24;
 
 /**
  * Insert-or-refresh a batch of scanned postings. Returns rows written. A posting
@@ -116,6 +124,34 @@ export async function deactivatePostingsNotSeenSince(
 
   const { count } = await db.posting.updateMany({
     where: { active: true, missedScans: { gte: CLOSE_AFTER_MISSED_SCANS }, ...scope },
+    data: { active: false, closedAt: new Date() },
+  });
+  return count;
+}
+
+/**
+ * Close every active posting that no scan has listed in the `CLOSE_AFTER_UNSEEN_HOURS` before the
+ * scan that started at `scanStartedAt`: `active` goes false and `closedAt` is stamped. Returns the
+ * number closed.
+ *
+ * Why its board didn't list it makes no difference: the board refused, failed or was read in part,
+ * or the employer is switched off. `deactivatePostingsNotSeenSince` can't retire those, since it
+ * only counts a miss against a board read in full.
+ *
+ * Returns null, and closes nothing, when that scan listed less than half of the active postings.
+ * A scan that read so little had a problem of its own (no network, a blocked address), and after
+ * a day of such scans this would otherwise close every job there is.
+ */
+export async function closeUnconfirmedPostings(scanStartedAt: Date): Promise<number | null> {
+  const [open, listed] = await Promise.all([
+    db.posting.count({ where: { active: true } }),
+    db.posting.count({ where: { active: true, lastSeenAt: { gte: scanStartedAt } } }),
+  ]);
+  if (listed * 2 < open) return null;
+
+  const unseenSince = new Date(scanStartedAt.getTime() - CLOSE_AFTER_UNSEEN_HOURS * 3_600_000);
+  const { count } = await db.posting.updateMany({
+    where: { active: true, lastSeenAt: { lt: unseenSince } },
     data: { active: false, closedAt: new Date() },
   });
   return count;

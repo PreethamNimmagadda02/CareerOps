@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/lib/db.js", () => ({
   db: {
-    posting: { updateMany: vi.fn(), findMany: vi.fn() },
+    posting: { updateMany: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
   },
@@ -14,6 +14,7 @@ import { db } from "../src/lib/db.js";
 import {
   CLOSE_AFTER_MISSED_SCANS,
   backfillGroupKeys,
+  closeUnconfirmedPostings,
   deactivatePostingsNotSeenSince,
   getActivePostings,
   refreshPostingTrust,
@@ -98,6 +99,58 @@ describe("deactivatePostingsNotSeenSince", () => {
       active: true,
       missedScans: { gte: CLOSE_AFTER_MISSED_SCANS },
     });
+  });
+});
+
+describe("closeUnconfirmedPostings", () => {
+  const DAY_BEFORE_SCAN = new Date("2026-12-21T06:00:00Z");
+
+  /** The store has `open` active postings, and the scan that just ran listed `listed` of them. */
+  function corpus(open: number, listed: number): void {
+    vi.mocked(db.posting.count).mockImplementation((async (query: {
+      where: { lastSeenAt?: unknown };
+    }) => (query.where.lastSeenAt ? listed : open)) as never);
+  }
+
+  it("closes the open postings no scan has listed for 24 hours, stamping closedAt", async () => {
+    corpus(100, 90);
+    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 7 } as never);
+
+    expect(await closeUnconfirmedPostings(SCAN_START)).toBe(7);
+
+    expect(vi.mocked(db.posting.updateMany).mock.calls).toEqual([
+      [
+        {
+          where: { active: true, lastSeenAt: { lt: DAY_BEFORE_SCAN } },
+          data: { active: false, closedAt: expect.any(Date) },
+        },
+      ],
+    ]);
+  });
+
+  it("takes what the scan listed to be the open postings stamped with its start or later", async () => {
+    corpus(100, 90);
+    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    await closeUnconfirmedPostings(SCAN_START);
+
+    const wheres = vi.mocked(db.posting.count).mock.calls.map(([query]) => query?.where);
+    expect(wheres).toContainEqual({ active: true });
+    expect(wheres).toContainEqual({ active: true, lastSeenAt: { gte: SCAN_START } });
+  });
+
+  it("closes nothing when the scan listed less than half of the open postings", async () => {
+    corpus(100, 49);
+
+    expect(await closeUnconfirmedPostings(SCAN_START)).toBeNull();
+    expect(db.posting.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("still closes when the scan listed exactly half of the open postings", async () => {
+    corpus(100, 50);
+    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 3 } as never);
+
+    expect(await closeUnconfirmedPostings(SCAN_START)).toBe(3);
   });
 });
 

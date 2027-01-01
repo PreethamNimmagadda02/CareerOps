@@ -67,7 +67,7 @@ async function main(): Promise<void> {
 
   log.info(
     `📊 portals=${stats.portals} fetched=${stats.fetched} upserted=${stats.upserted} ` +
-      `retired=${stats.deactivated} failed=${stats.failed} ` +
+      `retired=${stats.deactivated} unconfirmed=${stats.unconfirmed} failed=${stats.failed} ` +
       `jdCached=${stats.jdFetched} jdFailed=${stats.jdFailed} trust=${stats.trustAssessed} ` +
       `in ${stats.seconds}s`,
   );

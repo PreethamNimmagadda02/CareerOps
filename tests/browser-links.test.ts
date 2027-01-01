@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { looksLikeJob, pickJobLinks, type PageAnchor } from "../src/lib/sources/browser-links.js";
+import {
+  jobsOnPage,
+  looksLikeJob,
+  pickJobLinks,
+  type PageAnchor,
+} from "../src/lib/sources/browser-links.js";
 
 /** One link the page reported, with the defaults of an ordinary job card. */
 function a(partial: Partial<PageAnchor> = {}): PageAnchor {
@@ -217,7 +222,7 @@ describe("pickJobLinks", () => {
         parentText: `Senior Backend Engineer ${i}`,
       }),
     );
-    const jobs = pickJobLinks(anchors, ctx);
+    const jobs = jobsOnPage(anchors, ctx);
     expect(jobs).toHaveLength(80);
     expect(jobs.map((j) => j.url)).toEqual(anchors.slice(0, 80).map((x) => x.href));
   });
@@ -228,7 +233,7 @@ describe("pickJobLinks", () => {
       a({ href: "https://acme.com/jobs/2", lines: ["Staff Data Engineer"] }),
       a({ href: "https://acme.com/jobs/3", lines: ["Staff ML Engineer"] }),
     ];
-    const jobs = pickJobLinks(anchors, { ...ctx, cap: 2 });
+    const jobs = jobsOnPage(anchors, { ...ctx, cap: 2 });
     expect(jobs.map((j) => j.url)).toEqual(["https://acme.com/jobs/1", "https://acme.com/jobs/2"]);
   });
 });
@@ -683,6 +688,33 @@ describe("a careers page whose job list hasn't loaded", () => {
     expect(looksLikeJob(link(title, url))).toBe(true);
   });
 
+  // Titles job boards listed on 2027-01-01, of kinds the word list didn't know: it missed 15% of them.
+  it.each([
+    "Channel Account Leader (East Coast)",
+    "Delivery Driver",
+    "Shift Supervisor",
+    "Forklift Operator",
+    "Member of Technical Staff",
+    "Chief of Staff to the CEO",
+    "Software Engineering Internship",
+    "Content Strategist",
+    "Vice President, Finance",
+    "Registered Nurse",
+    "Senior Medical Communications Writer",
+    "Research Infrastructure Programmer",
+    "Customer Advocate",
+  ])("knows the job %s by its title alone", (title) => {
+    expect(looksLikeJob(link(title, "https://acme.com/open/role"))).toBe(true);
+  });
+
+  // Words left out of the list on purpose: they name jobs, and menu links as often.
+  it.each(["Partner Directory", "Our Staff", "Principal Financial Group", "Graduate programmes"])(
+    "still takes %s for a menu link",
+    (title) => {
+      expect(looksLikeJob(link(title, "https://acme.com/open/role"))).toBe(false);
+    },
+  );
+
   it.each(["javascript:void(0)", "mailto:jobs@acme.com", "tel:+15550100"])(
     "never takes a link that opens no page as a job: %s",
     (href) => {
@@ -698,5 +730,113 @@ describe("a careers page whose job list hasn't loaded", () => {
       title: "Strategic Account Executive - Federal",
       location: "Professional, Austin, US",
     });
+  });
+});
+
+describe("a careers page's menu links are not saved as jobs", () => {
+  /** A link with a one-line label of its own, as a menu or a job list gives it. */
+  const link = (title: string, href: string): PageAnchor =>
+    a({ href, lines: [title], parentText: title });
+  const titles = (anchors: PageAnchor[], cap = ctx.cap): string[] =>
+    jobsOnPage(anchors, { ...ctx, cap }).map((job) => job.title);
+
+  // Each was an open "job" in production on 2027-01-01, under another employer's name.
+  it.each([
+    ["Board of Directors", "https://investor.acme.com/corporate-governance/board-of-directors"],
+    ["Kilkenny, Ireland", "https://www.acme.com/company/careers/featured-locations/ireland"],
+    ["Search Jobs", "https://careersatacme.com/job-search/"],
+    ["Early Careers", "https://www.acme.com/company/careers/earlycareers"],
+    ["Marketing", "https://careers.acme.com/us/en/c/marketing-jobs"],
+    ["Life at Acme", "https://www.acme.com/careers/life-at-acme/"],
+    ["Growth & Strategy", "https://www.acme.com/careers?department=growth-strategy"],
+  ])("drops the menu link %s", (title, href) => {
+    expect(titles([link(title, href)])).toEqual([]);
+  });
+
+  it("counts the cap in jobs, so a menu link takes no job's place", () => {
+    const anchors = [
+      link("Life at Acme", "https://acme.com/careers/life-at-acme"),
+      link("Early Careers", "https://acme.com/careers/early-careers"),
+      link("Backend Engineer", "https://acme.com/jobs/1001"),
+      link("Data Analyst", "https://acme.com/jobs/1002"),
+    ];
+    expect(titles(anchors, 2)).toEqual(["Backend Engineer", "Data Analyst"]);
+  });
+
+  it("keeps a job whose title names no role when two plain jobs share its folder", () => {
+    const anchors = [
+      link("Founding Product Engineer", "https://acme.com/careers/founding-product-engineer"),
+      link("Account Executive", "https://acme.com/careers/account-executive"),
+      link("Customer Advocate", "https://acme.com/careers/customer-advocate"),
+    ];
+    expect(titles(anchors)).toEqual([
+      "Founding Product Engineer",
+      "Account Executive",
+      "Customer Advocate",
+    ]);
+  });
+
+  it("keeps a job under a department label, found before the plain jobs beside it", () => {
+    // sakana.ai: some cards give the department as the link's first line.
+    const anchors = [
+      link("CORPORATE", "https://acme.ai/careers/internal-auditor/"),
+      link("Research Scientist", "https://acme.ai/careers/research-scientist/"),
+      link("Software Engineer", "https://acme.ai/careers/software-engineer/"),
+    ];
+    expect(titles(anchors)).toEqual(["CORPORATE", "Research Scientist", "Software Engineer"]);
+  });
+
+  it("doesn't take a menu link for a job because one job shares its folder", () => {
+    const anchors = [
+      link("Founding Product Engineer", "https://acme.com/careers/founding-product-engineer"),
+      link("Life at Acme", "https://acme.com/careers/life-at-acme"),
+    ];
+    expect(titles(anchors)).toEqual(["Founding Product Engineer"]);
+  });
+
+  it("doesn't take a menu link for a job because jobs sit in another folder", () => {
+    const anchors = [
+      link("Backend Engineer", "https://acme.com/jobs/backend-engineer"),
+      link("Data Analyst", "https://acme.com/jobs/data-analyst"),
+      link("Early Careers", "https://acme.com/careers/early-careers"),
+    ];
+    expect(titles(anchors)).toEqual(["Backend Engineer", "Data Analyst"]);
+  });
+
+  it("doesn't take a page at the top of the site for a job, whatever sits beside it", () => {
+    // A jobs site's own sections: two name a job in their title, the third is an article.
+    const anchors = [
+      link("Financial Consultant careers", "https://acmejobs.com/financial-consultant"),
+      link("Branch Manager careers", "https://acmejobs.com/branch-manager"),
+      link("Career changers", "https://acmejobs.com/career-changers"),
+    ];
+    expect(titles(anchors)).toEqual(["Financial Consultant careers", "Branch Manager careers"]);
+  });
+
+  it("reads the job's name from its card when the link says only 'View position'", () => {
+    // cyera.io: each job's only link is a button, and the card around it has the name.
+    const card = "Sales Engineer - Canada Calgary Sales Full-time View position";
+    const anchors = [
+      a({
+        href: "https://www.comeet.com/jobs/acme/17.008/careers/4C.A33",
+        lines: ["View position"],
+        parentText: card,
+      }),
+    ];
+    expect(titles(anchors)).toEqual([card]);
+  });
+
+  it("tells the jobs a page lists by a query from its other queries", () => {
+    const anchors = [
+      link("Research Scientist", "https://acme.com/Careers.action?jobs=true&position=scientist"),
+      link("Data Center Specialist", "https://acme.com/Careers.action?jobs=true&position=dc"),
+      link("Data Programmer", "https://acme.com/Careers.action?jobs=true&position=programmer"),
+      link("Growth & Strategy", "https://acme.com/Careers.action?department=growth-strategy"),
+    ];
+    expect(titles(anchors)).toEqual([
+      "Research Scientist",
+      "Data Center Specialist",
+      "Data Programmer",
+    ]);
   });
 });
