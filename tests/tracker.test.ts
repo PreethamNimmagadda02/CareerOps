@@ -11,10 +11,12 @@ import {
   markJdUnreadable,
   rejudgeAfterEvaluate,
   rejudgeEligibility,
+  rejudgeJobs,
   reportFilename,
   saveScore,
   writeReport,
 } from "../src/lib/tracker.js";
+import { refitJobs } from "../src/lib/fit-store.js";
 import { db } from "../src/lib/db.js";
 
 vi.mock("../src/lib/db.js", () => ({
@@ -33,6 +35,9 @@ vi.mock("../src/lib/rescore.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/rescore.js")>()),
   rescoreJobs: vi.fn(),
 }));
+
+// Has its own tests (fit-store.test.ts).
+vi.mock("../src/lib/fit-store.js", () => ({ refitJobs: vi.fn() }));
 
 vi.mock("../src/lib/minio.js", () => ({
   uploadReport: vi.fn().mockResolvedValue("001-acme-2026-06-16.md"),
@@ -209,6 +214,45 @@ describe("rejudgeEligibility", () => {
 });
 
 // FR3-I6: statuses stored during an evaluate run are re-judged against the profile as it is at the end.
+describe("rejudgeJobs", () => {
+  const profile = { location: { visa_status: "Indian citizen", country: "India" } } as never;
+  const cv = { experience: [] } as unknown as CV;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.application.findMany).mockResolvedValue([]);
+    vi.mocked(rescoreJobs).mockResolvedValue(0);
+    vi.mocked(refitJobs).mockResolvedValue(0);
+  });
+
+  it("works out each job's fit again, after the scores", async () => {
+    await rejudgeJobs("user-1", profile, cv);
+
+    expect(vi.mocked(refitJobs).mock.calls).toEqual([["user-1"]]);
+    expect(vi.mocked(refitJobs).mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(rescoreJobs).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("leaves the fit alone without a CV: there is nothing to compare a job with", async () => {
+    await rejudgeJobs("user-1", profile, null);
+
+    expect(refitJobs).not.toHaveBeenCalled();
+  });
+
+  it("does not fail when the fit can't be worked out, and logs the reason without profile data", async () => {
+    vi.mocked(refitJobs).mockRejectedValueOnce(new Error("db down"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(rejudgeJobs("user-1", profile, cv)).resolves.toBeUndefined();
+
+    expect(logged.mock.calls).toEqual([
+      ["[fit] could not work out which jobs fit best for user user-1:", "db down"],
+    ]);
+    logged.mockRestore();
+  });
+});
+
 describe("rejudgeAfterEvaluate", () => {
   const CANNOT_SPONSOR = factsWith({
     sponsorship: { value: "no", quote: "We cannot sponsor visas" },

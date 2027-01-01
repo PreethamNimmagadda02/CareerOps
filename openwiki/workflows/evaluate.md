@@ -43,6 +43,10 @@ The order is a blend of the level (0.35: the same level counts in full, one step
 
 Jobs that fit the same keep their order (oldest first; newest first in the background refresh). In this release the fit only sets the order: every job is still scored, none is dropped for its fit, and the label isn't shown.
 
+**Kept with the job.** The label, its reason, the place in the order and whether the job is chosen are stored on the person's row (`fit`, `fitReason`, `fitOrder`, `chosen`) by `refitJobs` (`src/lib/fit-store.ts`), so a list isn't worked out again on every request. They are worked out at the end of every match, which is also how facts the shared scan has read reach the list, and wherever scores are worked out again after a profile or CV change. A row whose link no posting has gets no label.
+
+**The chosen set** is every "likely" job the person hasn't acted on, filled up to 20 with the next jobs in the order. A job added by hand is always in it, on top of the 20; a job whose page couldn't be read is passed over until its description is pasted. Nothing reads the chosen mark in this release.
+
 Facts are read from stored descriptions by the shared scan, so a job whose description a run reads itself has no facts until the next shared scan. Most descriptions are stored already: the shared scan reads some, and a user's scan stores the description of each new job when it checks that the job is still open.
 
 ## Running an Evaluation

@@ -42,6 +42,8 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: m.postingCorpusStatus,
 }));
 vi.mock("../src/lib/url-validator.js", () => ({ validateJobUrls: m.validateJobUrls }));
+// Working out each job's fit has its own tests (fit-store.test.ts).
+vi.mock("../src/lib/fit-store.js", () => ({ refitJobs: async () => 0 }));
 // The scan's last step is its own module with its own tests (preference-fit.test.ts).
 vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),

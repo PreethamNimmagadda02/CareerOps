@@ -93,6 +93,8 @@ vi.mock("../src/lib/postings.js", () => ({
   getActivePostings: async () => postings().filter((each) => each.active),
   postingCorpusStatus: async () => ({ active: 1, lastSeenAt: new Date() }),
 }));
+// Working out each job's fit has its own tests (fit-store.test.ts).
+vi.mock("../src/lib/fit-store.js", () => ({ refitJobs: async () => 0 }));
 vi.mock("../src/lib/url-validator.js", () => ({
   validateJobUrls: async (jobs: { url: string }[]) => {
     m.checked.push(jobs.map((job) => job.url));

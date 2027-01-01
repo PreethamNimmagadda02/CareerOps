@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   validateJobUrls: vi.fn(),
   removeMisfits: vi.fn(),
   ruledOutUrls: vi.fn(),
+  refitJobs: vi.fn(),
 }));
 
 vi.mock("../src/lib/db.js", () => ({
@@ -36,6 +37,8 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: m.postingCorpusStatus,
 }));
 vi.mock("../src/lib/url-validator.js", () => ({ validateJobUrls: m.validateJobUrls }));
+// Working out each job's fit has its own tests (fit-store.test.ts).
+vi.mock("../src/lib/fit-store.js", () => ({ refitJobs: m.refitJobs }));
 // The scan's last step is its own module with its own tests (preference-fit.test.ts).
 vi.mock("../src/lib/preference-fit.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/preference-fit.js")>()),
@@ -97,6 +100,7 @@ beforeEach(() => {
   m.validateJobUrls.mockResolvedValue([]);
   m.removeMisfits.mockResolvedValue({ status: "ok", removed: 0, ruledOut: 0 });
   m.ruledOutUrls.mockResolvedValue(new Set());
+  m.refitJobs.mockResolvedValue(0);
 });
 
 afterEach(() => {
@@ -347,6 +351,36 @@ describe("the browser check", () => {
   it("checks three pages at a time unless told otherwise", async () => {
     await matchNewPostingsForUser("u1", { browserValidate: true });
     expect(m.validateJobUrls).toHaveBeenCalledWith(expect.any(Array), 3);
+  });
+});
+
+describe("the fit of each job on the list", () => {
+  it("is worked out again last, once the list is up to date", async () => {
+    await matchNewPostingsForUser("u1");
+    expect(m.refitJobs.mock.calls).toEqual([["u1"]]);
+    expect(m.refitJobs.mock.invocationCallOrder[0]).toBeGreaterThan(
+      m.removeMisfits.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("does not fail the match when it throws", async () => {
+    const without = await matchNewPostingsForUser("u1");
+    m.refitJobs.mockRejectedValue(new Error("db down"));
+    expect(await matchNewPostingsForUser("u1")).toEqual(without);
+    expect(lines).toContain("⚠️  Couldn't work out which jobs fit best: db down");
+  });
+
+  it("is left alone when the preferences aren't ready for a scan", async () => {
+    m.validateMatchingReadiness.mockReturnValue({ ok: false, missing: ["Job titles"] });
+    await matchNewPostingsForUser("u1");
+    expect(m.refitJobs).not.toHaveBeenCalled();
+  });
+
+  it("is left alone by a background run that finds no active postings", async () => {
+    m.postingCorpusStatus.mockResolvedValue({ active: 0, lastSeenAt: null });
+    m.getActivePostings.mockResolvedValue([]);
+    await matchNewPostingsForUser("u1", { skipPruneWhenEmpty: true });
+    expect(m.refitJobs).not.toHaveBeenCalled();
   });
 });
 

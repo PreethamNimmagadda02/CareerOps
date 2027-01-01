@@ -94,6 +94,23 @@ describe("addManualApplication", () => {
     );
   });
 
+  it("marks a hand-added job chosen from the start", async () => {
+    vi.mocked(db.posting.findFirst).mockResolvedValue(null);
+
+    const result = await addManualApplication({
+      userId: USER,
+      url: "https://jobs.example.com/9",
+      company: "Acme",
+      role: "Backend Engineer",
+    });
+
+    // In the set the AI scores before the next time the list's fits are worked out.
+    expect(result).toEqual({ ok: true, id: ROW_ID });
+    expect(db.application.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ manual: true, chosen: true }) }),
+    );
+  });
+
   it("refuses a job the candidate already tracks under another form of the link", async () => {
     vi.mocked(db.application.findFirst).mockResolvedValue({ id: "existing" } as never);
 

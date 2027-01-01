@@ -28,6 +28,8 @@ vi.mock("../src/lib/postings.js", () => ({
   postingCorpusStatus: async () => ({ active: 1, lastSeenAt: new Date() }),
 }));
 vi.mock("../src/lib/url-validator.js", () => ({ validateJobUrls: async () => [] }));
+// Working out each job's fit has its own tests (fit-store.test.ts).
+vi.mock("../src/lib/fit-store.js", () => ({ refitJobs: async () => 0 }));
 
 import { matchNewPostingsForUser } from "../src/lib/user-match.js";
 
