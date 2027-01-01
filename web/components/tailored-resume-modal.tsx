@@ -401,8 +401,8 @@ function Review({
           <Spinner decorative className="h-6 w-6 text-primary" />
           <p className="h-section">Tailoring your résumé…</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            We&apos;re picking and rewording lines from your CV to fit this job. It usually takes
-            about a minute. You can close this window; it keeps going.
+            We&apos;re picking and rewording lines from your CV to fit this job. It usually takes a
+            minute or two. You can close this window; it keeps going.
           </p>
         </div>
       )}

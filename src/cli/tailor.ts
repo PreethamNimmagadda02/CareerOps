@@ -117,6 +117,9 @@ async function main(): Promise<void> {
     loadCv: (u) => getCV(u),
     loadJobDescription,
     loadReport: downloadReport,
+    // Thinking on: without it the model copies the CV's lines and the draft comes back unchanged
+    // (see `thinkingBody` in llm.ts). It thinks for up to 12,000 of these tokens, and the answer
+    // took up to 105 seconds, so one attempt gets four minutes.
     askModel: (prompt) =>
       callLLM({
         prompt,
@@ -124,7 +127,9 @@ async function main(): Promise<void> {
         baseURL: provider.baseURL,
         model,
         temperature: 0.2,
-        maxTokens: 6000,
+        thinking: true,
+        maxTokens: 16_000,
+        timeoutMs: 240_000,
       }),
     saveDraft: saveTailorDraft,
     markFailed: (u, a, error) => markTailorFailed(u, a, error, "drafting"),

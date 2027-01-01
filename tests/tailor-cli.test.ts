@@ -204,7 +204,9 @@ it("exits 1 without failing the row when the row moved on", async () => {
   expect(m.markTailorFailed).not.toHaveBeenCalled();
 });
 
-it("asks the model with the run's provider, at temperature 0.2 and up to 6000 tokens", async () => {
+// 2027-01-01: without its thinking the model copied the CV's lines, so every draft came back
+// unchanged. Thinking takes 5,000 to 10,500 tokens and 50 to 105 seconds.
+it("asks the model with the run's provider, thinking on, with room and time for it", async () => {
   await run();
 
   expect(m.resolveEvaluateProvider).toHaveBeenCalledWith();
@@ -214,7 +216,9 @@ it("asks the model with the run's provider, at temperature 0.2 and up to 6000 to
     baseURL: "https://llm.example.com/v1",
     model: "m1",
     temperature: 0.2,
-    maxTokens: 6000,
+    thinking: true,
+    maxTokens: 16_000,
+    timeoutMs: 240_000,
   });
 });
 

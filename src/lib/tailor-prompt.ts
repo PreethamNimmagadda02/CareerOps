@@ -43,7 +43,8 @@ const RULES = [
   "",
   "RULES",
   `1. Every line you write comes from exactly one CV line. Put that line's path in "source", for example "summary" or "experience[2].highlights[1]".`,
-  "2. You may choose which lines to keep, reorder them, shorten them, and reword them using the job description's words when they mean the same thing.",
+  // An instruction, not a permission: told it "may" reword, the model copied every line.
+  "2. Tailor every line to this job. Reword it so it leads with what this job asks for, and where the job description uses another word for something the cited line already says, use the job description's word. Most lines should read differently from the CV; copy a line unchanged only when it already fits this job as written. You may also drop, reorder and shorten lines.",
   "3. Never add a fact that isn't in the cited line: no new numbers, percentages, dates, team sizes, tools, technologies, products, employers, titles, certifications or results. That includes facts about the candidate: never write that they are open to relocating, remote work or travel, or say anything about their citizenship, right to work, visa, clearance, pay or availability, unless the cited line says it.",
   "4. Copy every number exactly as the cited line has it, whether it is written in digits or in words. Don't round, convert or combine numbers, and don't write a number in words that the cited line gives in digits, or the other way round.",
   "5. Name a tool, technology or skill only if it appears somewhere in the CV. If the job asks for something the CV doesn't show, leave it out, and don't hint that the candidate has it.",

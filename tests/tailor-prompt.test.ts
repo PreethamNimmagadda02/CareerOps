@@ -62,6 +62,19 @@ describe("buildTailorPrompt", () => {
     ).toContain("(none)");
   });
 
+  // 2027-01-01: told that it "may" reword, the model copied every line; its own reasoning was
+  // "I can reword but don't have to".
+  it("tells the model to reword the lines for this job, not that it may", () => {
+    const prompt = build("x");
+    expect(prompt).toContain(
+      "\n2. Tailor every line to this job. Reword it so it leads with what this job asks for, and where the job description uses another word for something the cited line already says, use the job description's word.",
+    );
+    expect(prompt).toContain(
+      "Most lines should read differently from the CV; copy a line unchanged only when it already fits this job as written.",
+    );
+    expect(prompt).not.toContain("You may choose which lines to keep");
+  });
+
   // P5-D1: the truth check counts number words as numbers, so the prompt has to say so.
   it("tells the model that number words are numbers too", () => {
     expect(build("x")).toContain(

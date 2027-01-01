@@ -40,6 +40,30 @@ const MODEL_EXTRA_BODY: Record<string, Record<string, unknown>> = {
   "nvidia/nemotron-3-super-120b-a12b": THINKING_OFF,
 };
 
+/** What a thinking model's limit keeps for the answer itself. */
+const ANSWER_TOKENS = 4000;
+
+/**
+ * The extra fields for a caller that wants the model to think (`thinking: true`), for the models
+ * that have the switch above; nothing for any other model.
+ *
+ * Fast is not always enough. With its thinking off, Nemotron 3.5 Super VL sent a résumé's lines
+ * back word for word, whatever the prompt said (2027-01-01: the same reply from 7 different
+ * prompts). With it on, and told to reword, it did, in 50 to 105 seconds, after 5,000 to 10,500
+ * tokens of thinking.
+ *
+ * Thinking counts against `max_tokens`, so `reasoning_budget` ends it while ANSWER_TOKENS are
+ * left: without that, long thinking cuts the answer off. NVIDIA keeps to the budget to the token
+ * (asked for 3,000, it used 2,999).
+ */
+function thinkingBody(model: string, maxTokens: number): Record<string, unknown> {
+  if (!(model in MODEL_EXTRA_BODY)) return {};
+  return {
+    chat_template_kwargs: { enable_thinking: true },
+    reasoning_budget: Math.max(1, maxTokens - ANSWER_TOKENS),
+  };
+}
+
 /** Resolve a provider by name. Throws if the provider is unknown. */
 export function resolveProvider(providerArg: string): ProviderConfig {
   const provider = BUILTIN_PROVIDERS[providerArg];
@@ -119,6 +143,13 @@ export async function callLLM(opts: {
    * tries again itself (`askMany`). The client's own timeout ends with the headers.
    */
   onceWithinMs?: number;
+  /**
+   * Let the model think before it answers, if it has the switch (see `thinkingBody`). Slower by
+   * about a minute, and the thinking counts against `maxTokens`: give it room.
+   */
+  thinking?: boolean;
+  /** How long one attempt may take. 120 seconds unless given; a thinking call needs more. */
+  timeoutMs?: number;
 }): Promise<string> {
   const maxTokens = opts.maxTokens ?? 4096;
   const client = new OpenAI({
@@ -127,7 +158,7 @@ export async function callLLM(opts: {
     maxRetries: opts.onceWithinMs === undefined ? 4 : 0,
     // A full evaluation on Nemotron 3.5 Super takes ~40-50s with nothing else
     // running (6-8k chars of output); 60s cut slower answers off under load.
-    timeout: 120_000,
+    timeout: opts.timeoutMs ?? 120_000,
     fetch: fetchWithShortWaits,
   });
 
@@ -137,7 +168,7 @@ export async function callLLM(opts: {
       messages: [{ role: "user", content: opts.prompt }],
       temperature: opts.temperature ?? 0.3,
       max_tokens: maxTokens,
-      ...MODEL_EXTRA_BODY[opts.model],
+      ...(opts.thinking ? thinkingBody(opts.model, maxTokens) : MODEL_EXTRA_BODY[opts.model]),
     },
     opts.onceWithinMs === undefined
       ? undefined
