@@ -39,9 +39,48 @@ export function isField(value: unknown): value is Field {
   return typeof value === "string" && (FIELDS as readonly string[]).includes(value);
 }
 
+/**
+ * Where each level stands. Leading and managing share a rung: they are two tracks from "senior",
+ * so a senior person's first team is one step up, as a staff role is.
+ */
+const RUNG: Readonly<Record<Level, number>> = {
+  intern: 0,
+  junior: 1,
+  mid: 2,
+  senior: 3,
+  lead: 4,
+  manager: 4,
+  director: 5,
+};
+
 /** How many steps `job` is above `person` on the ladder; negative when below. */
 export function stepsAbove(job: Level, person: Level): number {
-  return LEVELS.indexOf(job) - LEVELS.indexOf(person);
+  return RUNG[job] - RUNG[person];
+}
+
+/** The fields people move between without changing the kind of work they do, each pair once. */
+const NEAR_FIELDS: readonly (readonly [Field, Field])[] = [
+  ["software", "data-ai"],
+  ["software", "hardware"],
+  ["software", "product"],
+  ["data-ai", "product"],
+  ["data-ai", "science-research"],
+  ["design", "product"],
+  ["design", "marketing"],
+  ["marketing", "product"],
+  ["marketing", "sales"],
+  ["sales", "customer-support"],
+  ["customer-support", "operations"],
+  ["finance", "operations"],
+  ["people-hr", "operations"],
+  ["operations", "product"],
+  ["hardware", "science-research"],
+  ["healthcare", "science-research"],
+];
+
+/** Whether `a` and `b` are two fields close enough that a job in one suits a person from the other. */
+export function isNearField(a: Field, b: Field): boolean {
+  return NEAR_FIELDS.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 }
 
 // ─── Level ───────────────────────────────────────────────────────────────────

@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
   getPostingJDs: vi.fn(),
+  getPostingFacts: vi.fn(),
   getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
   getApplications: vi.fn(),
@@ -39,7 +40,8 @@ vi.mock("../src/lib/owner.js", () => ({ resolveOwnerUserId: m.resolveOwnerUserId
 vi.mock("../src/lib/jobs.js", () => ({ queueReports: m.queueReports }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
-vi.mock("../src/lib/profile-validation.js", () => ({
+vi.mock("../src/lib/profile-validation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/profile-validation.js")>()),
   validateCandidateReadiness: m.validateCandidateReadiness,
 }));
 vi.mock("../src/lib/candidate-loader.js", () => ({
@@ -55,6 +57,7 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/postings.js", () => ({
   getPostingJDs: m.getPostingJDs,
+  getPostingFacts: m.getPostingFacts,
   getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
 }));
@@ -173,6 +176,8 @@ beforeEach(() => {
   m.getPostingJDs.mockImplementation(
     async (urls: string[]) => new Map([...posted].filter(([url]) => urls.includes(url))),
   );
+  // No posting's facts have been read: the jobs are scored in the order they come.
+  m.getPostingFacts.mockResolvedValue(new Map());
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);

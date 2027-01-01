@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { fieldOfTitle, levelOf, levelOfTitle, stepsAbove } from "../src/lib/work-kinds.js";
+import {
+  fieldOfTitle,
+  isNearField,
+  levelOf,
+  levelOfTitle,
+  stepsAbove,
+} from "../src/lib/work-kinds.js";
 
 describe("levelOfTitle", () => {
   it("reads the level a title names", () => {
@@ -105,5 +111,39 @@ describe("stepsAbove", () => {
     expect(stepsAbove("senior", "junior")).toBe(2);
     expect(stepsAbove("junior", "senior")).toBe(-2);
     expect(stepsAbove("mid", "mid")).toBe(0);
+  });
+
+  it("puts leading and managing on the same rung: they are two tracks, not two steps", () => {
+    expect(stepsAbove("manager", "lead")).toBe(0);
+    expect(stepsAbove("lead", "manager")).toBe(0);
+    // A senior person's first team is one step up, as a staff role is.
+    expect(stepsAbove("manager", "senior")).toBe(1);
+    expect(stepsAbove("lead", "senior")).toBe(1);
+    expect(stepsAbove("director", "lead")).toBe(1);
+    expect(stepsAbove("director", "manager")).toBe(1);
+    expect(stepsAbove("manager", "mid")).toBe(2);
+    expect(stepsAbove("director", "senior")).toBe(2);
+  });
+});
+
+describe("isNearField", () => {
+  it("knows the fields people move between", () => {
+    expect(isNearField("software", "data-ai")).toBe(true);
+    expect(isNearField("data-ai", "software")).toBe(true);
+    expect(isNearField("product", "design")).toBe(true);
+    expect(isNearField("sales", "marketing")).toBe(true);
+    expect(isNearField("operations", "people-hr")).toBe(true);
+  });
+
+  it("says no for fields that are a different kind of work", () => {
+    expect(isNearField("software", "finance")).toBe(false);
+    expect(isNearField("legal", "design")).toBe(false);
+    expect(isNearField("healthcare", "sales")).toBe(false);
+  });
+
+  it("does not count a field as near itself, nor 'other' as near anything", () => {
+    expect(isNearField("software", "software")).toBe(false);
+    expect(isNearField("other", "software")).toBe(false);
+    expect(isNearField("software", "other")).toBe(false);
   });
 });

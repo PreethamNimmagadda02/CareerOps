@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
   callLLM: vi.fn(),
   fetchJD: vi.fn(),
   getPostingJDs: vi.fn(),
+  getPostingFacts: vi.fn(),
   getPostingSources: vi.fn(),
   setPostingJD: vi.fn(),
   fetchGreenhouseDescription: vi.fn(),
@@ -34,7 +35,8 @@ vi.mock("dotenv/config", () => ({})); // the developer's .env must not leak in
 vi.mock("playwright", () => ({ chromium: { launch: m.launch } }));
 vi.mock("../src/lib/profile-store.js", () => ({ getProfile: m.getProfile }));
 vi.mock("../src/lib/cv-store.js", () => ({ getCV: m.getCV }));
-vi.mock("../src/lib/profile-validation.js", () => ({
+vi.mock("../src/lib/profile-validation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/profile-validation.js")>()),
   validateCandidateReadiness: m.validateCandidateReadiness,
 }));
 vi.mock("../src/lib/candidate-loader.js", () => ({
@@ -50,6 +52,7 @@ vi.mock("../src/lib/jd.js", async (importOriginal) => ({
 }));
 vi.mock("../src/lib/postings.js", () => ({
   getPostingJDs: m.getPostingJDs,
+  getPostingFacts: m.getPostingFacts,
   getPostingSources: m.getPostingSources,
   setPostingJD: m.setPostingJD,
 }));
@@ -102,7 +105,7 @@ const REPORT = [
   "",
 ].join("\n");
 
-// Has what the jobs' description asks for, so a job with one comes before a page nobody has read.
+// Has what the jobs' description asks for.
 const CV = {
   summary: "Backend engineer",
   skills: [{ category: "Backend", items: ["Go", "Postgres"] }],
@@ -181,6 +184,8 @@ beforeEach(() => {
   m.getPostingJDs.mockImplementation(
     async (urls: string[]) => new Map(urls.filter((u) => u !== WALL_URL).map((u) => [u, JD])),
   );
+  // No posting's facts have been read, so jobs are scored in the order they come.
+  m.getPostingFacts.mockResolvedValue(new Map());
   m.launch.mockResolvedValue({ close: m.browserClose });
   m.browserClose.mockResolvedValue(undefined);
   m.fetchJD.mockResolvedValue(SIGN_IN_WALL);
@@ -546,6 +551,25 @@ describe("which rows it scores first", () => {
     ],
   };
   const urlOf = (num: string) => `https://jobs.test/${num}`;
+  /** What the shared scan read from a stored description, and the years it was quoted asking for. */
+  const read = (over: object = {}, minYears: number | null = null) => ({
+    facts: {
+      kind: "Backend engineering",
+      field: "software",
+      level: "mid",
+      required: ["Python", "Docker"],
+      preferred: [],
+      model: "m",
+      ...over,
+    },
+    minYears,
+  });
+  // For PYTHON_CV: a likely job, a possible one, and one that asks for far more years.
+  const FACTS: Record<string, ReturnType<typeof read>> = {
+    python: read(),
+    some: read({ required: ["Python", "Angular"] }),
+    java: read({ required: ["Java", "Angular"] }, 8),
+  };
 
   beforeEach(() => {
     m.getCV.mockResolvedValue(PYTHON_CV);
@@ -553,15 +577,71 @@ describe("which rows it scores first", () => {
       const stored = Object.entries(STORED).map(([num, jd]) => [urlOf(num), jd] as const);
       return new Map(stored.filter(([url]) => urls.includes(url)));
     });
+    m.getPostingFacts.mockImplementation(async (urls: string[]) => {
+      const stored = Object.entries(FACTS).map(([num, facts]) => [urlOf(num), facts] as const);
+      return new Map(stored.filter(([url]) => urls.includes(url)));
+    });
   });
 
-  it("starts with the best fits for the CV's skills and years", async () => {
+  it("scores the likeliest jobs first, by their postings' facts", async () => {
     m.getApplications.mockResolvedValue([row("java"), row("some"), row("python")]);
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
     expect(updatedIds()).toEqual(["python", "some", "java"]);
     expect(lines).toContain(
       "📋 3 job(s) queued, the best fits for your skills and experience first:",
     );
+    // One read for the whole list.
+    expect(m.getPostingFacts.mock.calls).toEqual([
+      [[urlOf("java"), urlOf("some"), urlOf("python")]],
+    ]);
+  });
+
+  it("still scores every job", async () => {
+    m.getApplications.mockResolvedValue([row("java"), row("some"), row("python")]);
+    const result = await evaluatePending("u1", { limit: 99999, concurrency: 1 });
+    expect(result).toMatchObject({ status: "done", evaluated: 3 });
+    expect(updatedIds()).toContain("java");
+  });
+
+  it("puts a job whose facts nobody has read between the likely and the unlikely", async () => {
+    const pasted = row("pasted", { jdText: about("Go and Kafka", 3) });
+    m.getApplications.mockResolvedValue([row("java"), pasted, row("python")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python", "pasted", "java"]);
+  });
+
+  it("counts the titles the person wants among their fields", async () => {
+    const books = {
+      ...PYTHON_CV,
+      experience: [{ ...PYTHON_CV.experience[0], role: "Accountant" }],
+    };
+    m.getCV.mockResolvedValue(books);
+    m.getApplications.mockResolvedValue([row("some"), row("python")]);
+    m.getPostingFacts.mockResolvedValue(
+      new Map([
+        [urlOf("some"), read({ kind: "Bookkeeping", field: "finance", required: ["Tally"] })],
+        [urlOf("python"), FACTS.python],
+      ]),
+    );
+    // To an accountant, software is a different kind of work.
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["some", "python"]);
+
+    // Unless it is the work they are looking for.
+    m.saveScore.mockClear();
+    m.getProfile.mockResolvedValue({
+      location: { visa_status: "H-1B, needs sponsorship", country: "India" },
+      matching: { include_titles: ["Software Engineer"] },
+    });
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python", "some"]);
+  });
+
+  it("reads no facts for a single job: there is nothing to put in order", async () => {
+    m.getApplications.mockResolvedValue([row("python")]);
+    await evaluatePending("u1", { limit: 5, concurrency: 1 });
+    expect(updatedIds()).toEqual(["python"]);
+    expect(m.getPostingFacts).not.toHaveBeenCalled();
   });
 
   it("spends a limit on them, whichever rows are newest", async () => {
@@ -571,7 +651,7 @@ describe("which rows it scores first", () => {
     expect(m.launch).not.toHaveBeenCalled();
   });
 
-  it("reads the missing descriptions, keeps them, and puts those jobs in order too", async () => {
+  it("reads the missing descriptions and keeps them, those jobs in the order they came", async () => {
     m.getApplications.mockResolvedValue([row("new"), row("java"), row("best"), row("some")]);
     m.fetchJD.mockImplementation(async (_browser: unknown, url: string) =>
       url === urlOf("best") ? STORED.python : about("Java, Scala and Kafka", 10),
@@ -579,8 +659,8 @@ describe("which rows it scores first", () => {
     await evaluatePending("u1", { limit: 5, concurrency: 1 });
     const inOrder = (...nums: string[]) => updatedIds().filter((id) => nums.includes(id));
     expect(inOrder("some", "java")).toEqual(["some", "java"]);
-    // Of the two late ones, too, the better fit is asked first.
-    expect(inOrder("best", "new")).toEqual(["best", "new"]);
+    // A description read in this run has no facts yet: the shared scan reads them.
+    expect(inOrder("new", "best")).toEqual(["new", "best"]);
     expect(m.setPostingJD.mock.calls.map(([url]) => url)).toEqual([urlOf("new"), urlOf("best")]);
     expect(m.launch).toHaveBeenCalledTimes(1);
     expect(m.browserClose).toHaveBeenCalledTimes(1);
