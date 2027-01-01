@@ -3,6 +3,9 @@ services:
     image: postgres:16-alpine
     container_name: postgres
     restart: unless-stopped
+    # Time to close its files when stopped. Docker Desktop allowed 1 second here, and when that ran
+    # out it killed the database, which then had to recover at the next start.
+    stop_grace_period: 30s
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
