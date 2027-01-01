@@ -32,6 +32,7 @@ const STATS = {
   fetched: 900,
   upserted: 120,
   deactivated: 7,
+  unconfirmed: 5,
   jdFetched: 100,
   jdFailed: 3,
   trustAssessed: 118,
@@ -167,4 +168,10 @@ it("exits 1 when the scan fails", async () => {
 
   expect(run.exitCode).toBe(1);
   expect(run.lines).toContain("❌ Fatal: no portals file");
+});
+
+it("shows how many postings were closed for going unconfirmed, beside the retired ones", async () => {
+  const run = await runCli(load, ["--fallback"], m.closeDb);
+
+  expect(run.lines.find((l) => l.startsWith("📊"))).toContain("retired=7 unconfirmed=5 ");
 });

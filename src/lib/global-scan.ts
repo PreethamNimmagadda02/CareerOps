@@ -23,6 +23,7 @@ import {
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
+  closeUnconfirmedPostings,
   companiesWithJobs,
   deactivatePostingsNotSeenSince,
   dropCachedJDs,
@@ -47,7 +48,7 @@ export interface GlobalScanOptions {
   concurrency?: number;
   browserConcurrency?: number;
   useFallback?: boolean;
-  /** Cap the number of portals scanned (testing). Disables deactivation. */
+  /** Cap the number of portals scanned (testing). No posting is retired or closed by such a scan. */
   limitPortals?: number;
   /** Fetch and cache JD text for postings missing one. Default true. */
   fetchJD?: boolean;
@@ -68,7 +69,10 @@ export interface GlobalScanStats {
   failed: number;
   fetched: number;
   upserted: number;
+  /** Postings closed because their board, read in full, no longer lists them. */
   deactivated: number;
+  /** Postings closed because no scan has listed them for a day, whatever their board did. */
+  unconfirmed: number;
   jdFetched: number;
   jdFailed: number;
   trustAssessed: number;
@@ -292,9 +296,21 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   // read in full this run (see `companiesSafeToRetire`). Skip entirely on a
   // capped/test scan, which is partial.
   let deactivated = 0;
+  let unconfirmed = 0;
   if (!opts.limitPortals) {
     const scannedOkCompanies = companiesSafeToRetire(results, browserResults);
     deactivated = await deactivatePostingsNotSeenSince(scanStartedAt, scannedOkCompanies);
+
+    // Then the postings of the boards that couldn't be read: one that no scan has listed for a day
+    // is closed too, so a board that refuses every read doesn't keep its jobs open for ever.
+    const closed = await closeUnconfirmedPostings(scanStartedAt);
+    if (closed === null) {
+      log.warn(
+        "⚠️  This scan listed less than half of the open jobs, so none were closed for going unconfirmed.",
+      );
+    } else {
+      unconfirmed = closed;
+    }
   }
 
   // ── JD prefetch: cache job-description text once globally, so per-user
@@ -372,6 +388,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     fetched: jobs.length,
     upserted,
     deactivated,
+    unconfirmed,
     jdFetched,
     jdFailed,
     trustAssessed,
@@ -380,7 +397,8 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
 
   log.step(
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
-      `${stats.upserted} upserted, ${stats.deactivated} retired, ${stats.failed} board(s) failed, ` +
+      `${stats.upserted} upserted, ${stats.deactivated} retired, ` +
+      `${stats.unconfirmed} closed unconfirmed for a day, ${stats.failed} board(s) failed, ` +
       `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
       `${stats.trustAssessed} listing(s) rated${trustNote}`,
   );
