@@ -274,14 +274,15 @@ describe("scanCompanyBrowser: a job list that loads late", () => {
 
   it("reads the page once when it isn't asked to be patient", async () => {
     const { browser, page } = browserShowing((_loads, waits) => (waits > 1 ? [menu, job] : [menu]));
-    expect(titles(await scanCompanyBrowser(browser, company))).toEqual(["Turn on Job Alerts"]);
+    // The menu is all it saw, and a menu link is not a job.
+    expect(titles(await scanCompanyBrowser(browser, company))).toEqual([]);
     expect(page.goto).toHaveBeenCalledTimes(1);
   });
 
-  it("waits for the list when asked to be patient", async () => {
+  it("waits for the list when asked to be patient, and leaves the menu out of it", async () => {
     const { browser, page } = browserShowing((_loads, waits) => (waits > 4 ? [menu, job] : [menu]));
     const result = await scanCompanyBrowser(browser, company, { patient: true });
-    expect(titles(result)).toContain("Platform Engineer");
+    expect(titles(result)).toEqual(["Platform Engineer"]);
     expect(page.goto).toHaveBeenCalledTimes(1);
   });
 

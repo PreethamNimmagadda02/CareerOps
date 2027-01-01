@@ -39,9 +39,15 @@ export interface PageAnchor {
 const words =
   /(engineer|architect|developer|machine learning|software|backend|platform|solutions|forward deployed|deployed|ai|ml|llm|agent|automation)/i;
 // Whole words that name a job. Stricter than the two lists around it, which also match inside a word
-// ("DeveloperAccess"), and it knows the jobs that aren't engineering.
-const jobName =
-  /\b(?:engineer|architect|developer|scientist|researcher|specialist|manager|coordinator|recruiter|designer|director|counsel|attorney|representative|associate|technician|administrator|consultant|intern|lead|executive|analyst|officer|trader|accountant|assistant|advis[eo]r|head of)\b/i;
+// ("DeveloperAccess"), and it knows the jobs that aren't engineering. The second line was added
+// from the titles job boards list: each word named over a hundred jobs the first line missed, and
+// no menu link a careers page gave. "Partner", "principal", "agent", "staff" and "graduate" name
+// jobs too, but menu links as often ("Partner Directory"), so they are left out.
+const jobName = new RegExp(
+  "\\b(?:engineer|architect|developer|scientist|researcher|specialist|manager|coordinator|recruiter|designer|director|counsel|attorney|representative|associate|technician|administrator|consultant|intern|lead|executive|analyst|officer|trader|accountant|assistant|advis[eo]r|head of" +
+    "|leader|supervisor|operator|driver|expert|internship|strategist|president|planner|marketeer|handler|trainer|trainee|inspector|producer|therapist|buyer|nurse|machinist|controller|mechanic|chef|coach|programmer|ambassador|advocate|editor|writer|auditor|apprentice|member of technical staff|chief of staff)\\b",
+  "i",
+);
 // The number or id one job has in its address.
 const jobNumber = /\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}-/i;
 // Occupational nouns that mark real job titles specifically — unlike
@@ -59,7 +65,7 @@ const englishJobPath = /(job|career|greenhouse|ashby|lever|workable|workday|appl
 // next to the real title link, e.g. a separate "Apply Now" button that
 // shares the job's own URL.
 const genericCta =
-  /^(apply( now| today| here)?|join( today| now| our team| us)?|learn more|read more|view (more|all|all open positions|all roles|open positions|open roles)|see (more|all|all jobs)|clear all|explore|get started|sign up|subscribe|our values|talent community)$/i;
+  /^(apply( now| today| here)?|join( today| now| our team| us)?|learn more|read more|view (more|all|all open positions|all roles|open positions|open roles|position|role)|see (more|all|all jobs)|clear all|explore|get started|sign up|subscribe|our values|talent community)$/i;
 // Locale switchers rendered as "<language> (<Language>)" links.
 const localeSwitcher = /^[\p{L}\s]{1,20}\s*\([\p{L}\s]{1,20}\)$/u;
 
@@ -227,12 +233,14 @@ export function looksLikeJob({ title, url }: Pick<Job, "title" | "url">): boolea
  * Links come in page order. One job is kept per href: a title read from the
  * link's own text beats one taken from the card around a generic "Apply" link,
  * and between two of the same kind the longer title wins, keeping the position
- * of the first link seen. At most `cap` jobs are returned, counted after that
- * de-duplication.
+ * of the first link seen.
+ *
+ * Each link is judged alone here, so a careers site's own menu passes too ("Life at Acme" under
+ * /careers/). `jobsOnPage` reads the page as a whole and is what a scan saves.
  */
 export function pickJobLinks(
   anchors: readonly PageAnchor[],
-  ctx: { company: string; pageUrl: string; cap: number },
+  ctx: { company: string; pageUrl: string },
 ): Job[] {
   const byHref = new Map<string, Job & { fromAnchorText: boolean }>();
   for (const anchor of anchors) {
@@ -336,7 +344,53 @@ export function pickJobLinks(
     if (candidateIsBetter) byHref.set(href, candidate);
   }
 
-  return [...byHref.values()]
-    .slice(0, ctx.cap)
-    .map(({ fromAnchorText: _fromAnchorText, ...row }) => row);
+  return [...byHref.values()].map(({ fromAnchorText: _fromAnchorText, ...row }) => row);
+}
+
+/** This many plain jobs in one place make the other links in that place jobs too. */
+const PLAIN_JOBS_FOR_A_PLACE = 2;
+
+/**
+ * Where a link's page sits: its site and folder, and the names of its query. The jobs a page lists
+ * share one ("/careers/<job>", "?jobs=true&position=<job>"). Null for a page at the top of a site,
+ * which is a section of the site, never one job.
+ */
+function placeOf(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const folders = parsed.pathname.split("/").filter(Boolean);
+  const queryNames = [...new Set(parsed.searchParams.keys())].sort();
+  if (folders.length < 2 && queryNames.length === 0) return null;
+  return `${parsed.host}/${folders.slice(0, -1).join("/")}?${queryNames.join("&")}`;
+}
+
+/**
+ * The jobs a scan saves from one careers page: at most `cap` of the links `pickJobLinks` kept,
+ * counted after its de-duplication and after the links that aren't jobs are left out, so a menu
+ * link takes no job's place.
+ *
+ * A link stays when it is plainly a job by itself (`looksLikeJob`), or when it sits in the same
+ * place as `PLAIN_JOBS_FOR_A_PLACE` links that are: a job list names some jobs in ways no word list
+ * knows ("Customer Advocate"), and the jobs beside it say what it is.
+ */
+export function jobsOnPage(
+  anchors: readonly PageAnchor[],
+  ctx: { company: string; pageUrl: string; cap: number },
+): Job[] {
+  const links = pickJobLinks(anchors, ctx);
+  const plain = new Set(links.filter(looksLikeJob));
+  const plainJobsIn = new Map<string, number>();
+  for (const link of plain) {
+    const place = placeOf(link.url);
+    if (place !== null) plainJobsIn.set(place, (plainJobsIn.get(place) ?? 0) + 1);
+  }
+  const besideJobs = (link: Job): boolean => {
+    const place = placeOf(link.url);
+    return place !== null && (plainJobsIn.get(place) ?? 0) >= PLAIN_JOBS_FOR_A_PLACE;
+  };
+  return links.filter((link) => plain.has(link) || besideJobs(link)).slice(0, ctx.cap);
 }

@@ -1,7 +1,7 @@
 import type { Browser, Page } from "playwright";
 
 import type { Company, Job, ScanResult } from "../types.js";
-import { looksLikeJob, pickJobLinks, type PageAnchor } from "./sources/browser-links.js";
+import { jobsOnPage, looksLikeJob, type PageAnchor } from "./sources/browser-links.js";
 import { SOURCES, boardFor, readBoard, readGreenhouseApi } from "./sources/index.js";
 import type { JobSource } from "./sources/types.js";
 
@@ -82,7 +82,7 @@ async function discoverAtsBoard(page: Page): Promise<{ source: JobSource; slug: 
 /** The jobs linked from the page as it looks now. */
 async function jobLinksOn(page: Page, company: Company): Promise<Job[]> {
   // The page function only gathers facts about each candidate link; which
-  // links are jobs is decided in Node by pickJobLinks, where it can be tested.
+  // links are jobs is decided in Node by jobsOnPage, where it can be tested.
   const { pageUrl, anchors } = await page.evaluate(() => {
     // A page with real job postings renders many structurally-identical
     // cards; a marketing/nav link that happens to contain a keyword like
@@ -170,7 +170,7 @@ async function jobLinksOn(page: Page, company: Company): Promise<Job[]> {
 
     return { pageUrl: location.href, anchors };
   });
-  return pickJobLinks(anchors, {
+  return jobsOnPage(anchors, {
     company: company.name,
     pageUrl,
     cap: BROWSER_JOB_CAP,
