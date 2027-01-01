@@ -199,6 +199,17 @@ npm run scan:portals
 
 The browser reads the `careersUrl` and extracts all visible job listings. It's slower but works with any website.
 
+Only the links that are jobs are saved (`jobsOnPage` in `src/lib/sources/browser-links.ts`). A careers site's own menu sits at the same kind of address as its jobs ("Life at Acme" under `/careers/`), so a link is kept when its title names a role or its address carries a job number, or when it sits in the same folder as two links that do. A page that shows only its menu gives no jobs.
+
+### When a Posting Closes
+
+A posting is closed (`active = false`, `closedAt` set), never deleted, and a later scan that lists it opens it again. The shared scan closes one in two cases:
+
+- **Its board was read in full and no longer lists it**, on two scans in a row (`deactivatePostingsNotSeenSince`).
+- **No scan has listed it for 24 hours**, whatever the reason: its board refused or failed, was read only in part, or its employer is switched off (`closeUnconfirmedPostings`). A scan that listed less than half of the open postings skips this step and says so in its log, so an outage on our side doesn't empty the board.
+
+A scan run with `--limit` closes nothing.
+
 ## Concurrency & Performance
 
 ### API Scanning (Structured)
