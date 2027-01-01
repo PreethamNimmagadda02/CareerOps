@@ -17,20 +17,20 @@ There is no load balancer. API Gateway's HTTP API has no hourly charge and
 provides HTTPS; it caps requests at 30 seconds and 10 MB. Rate limits live in
 the web process's memory, so run a single web task.
 
-**Estimated monthly cost (minimal, Sydney):** ~$42/month
+**Estimated monthly cost (Mumbai, list prices on 2027-01-01, before tax):** ~$48/month
 | Service | Size | ~Cost |
 |---|---|---|
-| RDS PostgreSQL | db.t4g.micro (ARM), 20 GB | ~$21 |
-| ECS Fargate (app) | 0.25 vCPU, 0.5 GB | ~$11 |
+| RDS PostgreSQL | db.t4g.micro (ARM), 20 GB | ~$18 |
+| ECS Fargate (app) | 0.5 vCPU, 1 GB | ~$19 |
 | Public IPv4 address (app task) | 1 | ~$4 |
-| ECS Fargate Spot (worker, scans) | 1 vCPU, 2 GB, on demand | ~$3 |
+| ECS Fargate (four scans a day) and Fargate Spot (worker) | 1 vCPU, 2 GB, only while running | ~$4 |
 | API Gateway, S3, Secrets, ECR | on-demand | ~$2 |
 | CloudWatch Logs | 14-day retention | ~$1 |
 
 Two more savings were looked at on 2026-12-30 and left out:
 
-- **ARM tasks** (20% cheaper). At the app's 0.25 vCPU, ten test tasks of each kind took 125 ms for a
-  dashboard on ARM and 102 ms on x86. At 1 vCPU they are about equal.
+- **ARM tasks** (20% cheaper). At 0.25 vCPU, the app's size at the time, ten test tasks of each kind
+  took 125 ms for a dashboard on ARM and 102 ms on x86. At 1 vCPU they are about equal.
 - **Scans on Spot** (about $2 a month). A scan saves its jobs at the end, so one that AWS stops
   midway brings its new jobs six hours late.
 
