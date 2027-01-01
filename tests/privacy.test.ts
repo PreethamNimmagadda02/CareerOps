@@ -60,9 +60,7 @@ describe("the privacy notice", () => {
   });
 
   it("names the region the app is deployed to", () => {
-    expect(tf("variables.tf")).toMatch(
-      /variable "aws_region"[\s\S]*?default\s*=\s*"ap-south-1"/,
-    );
+    expect(tf("variables.tf")).toMatch(/variable "aws_region"[\s\S]*?default\s*=\s*"ap-south-1"/);
     expect(HOSTING).toEqual({
       provider: "Amazon Web Services (AWS)",
       region: "ap-south-1",
