@@ -38,8 +38,8 @@ export function aiProviderNames(): string {
 /** Where everything is stored: `aws_region` in `deploy/terraform/variables.tf`. */
 export const HOSTING = {
   provider: "Amazon Web Services (AWS)",
-  region: "ap-southeast-2",
-  place: "Sydney, Australia",
+  region: "ap-south-1",
+  place: "Mumbai, India",
 } as const;
 
 /** CloudWatch log retention, `retention_in_days` in `deploy/terraform/main.tf`. */

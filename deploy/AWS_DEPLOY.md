@@ -50,7 +50,7 @@ Configure AWS CLI with your credentials:
 aws configure
 # AWS Access Key ID: <your key>
 # AWS Secret Access Key: <your secret>
-# Default region: ap-southeast-2
+# Default region: ap-south-1
 # Default output format: json
 ```
 
@@ -71,7 +71,7 @@ cd deploy/terraform
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Edit `terraform.tfvars` — the region (`ap-southeast-2`) and account details are already pre-filled. You only need to set your secrets:
+Edit `terraform.tfvars` — the region (`ap-south-1`) and account details are already pre-filled. You only need to set your secrets:
 
 ### 2. Initialize Terraform
 
@@ -106,7 +106,7 @@ When complete, note the outputs — especially `app_url` and `ecr_repository_url
 
 ```bash
 # Log in to ECR (region pre-filled from your account)
-aws ecr get-login-password --region ap-southeast-2 | \
+aws ecr get-login-password --region ap-south-1 | \
   docker login --username AWS --password-stdin \
   $(terraform output -raw ecr_repository_url | cut -d/ -f1)
 ```
@@ -304,7 +304,7 @@ tasks get 512 MB.
    RDS_HOST=$(terraform output -raw rds_endpoint)
    aws ec2 start-instances --instance-ids "$BASTION"   # only if it is stopped
    aws ec2 wait instance-status-ok --instance-ids "$BASTION"
-   aws ssm start-session --region ap-southeast-2 --target "$BASTION" \
+   aws ssm start-session --region ap-south-1 --target "$BASTION" \
      --document-name AWS-StartPortForwardingSessionToRemoteHost \
      --parameters "{\"host\":[\"$RDS_HOST\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"15432\"]}"
    ```
@@ -320,11 +320,11 @@ tasks get 512 MB.
      | sed -E 's#@[^/@]+/#@localhost:15432/#')
 
    # Reads every file and prints what it holds; writes nothing.
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+   AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
      npm run sponsors:import -- data/uscis/fy2024.csv data/uscis/fy2025.csv --dry-run
 
    # Imports the files one at a time, with a line per file.
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+   AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
      npm run sponsors:import -- data/uscis/fy2024.csv data/uscis/fy2025.csv
    ```
 
@@ -377,17 +377,17 @@ jobs the new code scored, until they are scored again.
 
    ```bash
    # The UK register (GB), dated this year; add --year 2025 to date it otherwise.
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+   AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
      npm run sponsors:import -- --source uk-register data/sponsors/uk-register-2026-12.csv --dry-run
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+   AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
      npm run sponsors:import -- --source uk-register data/sponsors/uk-register-2026-12.csv
 
    # Any other country's list: its two-letter country code, and the header of
    # the column with the employer names (case and spaces don't matter).
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+   AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
      npm run sponsors:import -- --source generic --country NL --name-column "Organisation" \
      data/sponsors/nl-sponsors.csv --dry-run
-   AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+   AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
      npm run sponsors:import -- --source generic --country NL --name-column "Organisation" \
      data/sponsors/nl-sponsors.csv
    ```
@@ -409,9 +409,9 @@ would add and writes nothing. Companies already there are never changed. The
 next scheduled scan reads the new ones.
 
 ```bash
-AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
   npm run portals -- import scripts/portals.json --dry-run
-AWS_REGION=ap-southeast-2 DATABASE_URL="$PROD_DB_URL" \
+AWS_REGION=ap-south-1 DATABASE_URL="$PROD_DB_URL" \
   npm run portals -- import scripts/portals.json
 ```
 
