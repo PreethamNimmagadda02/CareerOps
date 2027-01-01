@@ -106,15 +106,15 @@ variable "career_ops_user_email" {
 
 # ── Compute sizing (keep small for minimal cost) ─────────────────────────────────
 variable "app_cpu" {
-  description = "CPU units for web app task (256 = 0.25 vCPU)"
+  description = "CPU units for web app task (512 = 0.5 vCPU)"
   type        = number
-  default     = 256
+  default     = 512
 }
 
 variable "app_memory" {
-  description = "Memory (MB) for web app task"
+  description = "Memory (MB) for web app task (Fargate allows no less than 1024 with 512 CPU units)"
   type        = number
-  default     = 512
+  default     = 1024
 }
 
 variable "worker_cpu" {

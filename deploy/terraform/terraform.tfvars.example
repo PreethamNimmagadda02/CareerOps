@@ -46,8 +46,8 @@ opencode_api_key = ""                  # https://opencode.ai/auth (optional)
 career_ops_user_email = "you@example.com"
 
 # ── Compute (minimal sizes — upgrade if tasks OOM) ────────────────────────────
-app_cpu    = 256  # 0.25 vCPU
-app_memory = 512  # 0.5 GB
+app_cpu    = 512   # 0.5 vCPU
+app_memory = 1024  # 1 GB (the least Fargate allows with 0.5 vCPU)
 
 worker_cpu    = 1024  # 1 vCPU (Playwright needs headroom)
 worker_memory = 2048  # 2 GB
