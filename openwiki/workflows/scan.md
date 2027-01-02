@@ -208,6 +208,11 @@ A posting is closed (`active = false`, `closedAt` set), never deleted, and a lat
 - **Its board was read in full and no longer lists it**, on two scans in a row (`deactivatePostingsNotSeenSince`).
 - **No scan has listed it for 24 hours**, whatever the reason: its board refused or failed, was read only in part, or its employer is switched off (`closeUnconfirmedPostings`). A scan that listed less than half of the open postings skips this step and says so in its log, so an outage on our side doesn't empty the board.
 
+Before the second rule closes a posting, the scan asks its board whether the job is still open (`askBoard`), for employers that are switched on. Greenhouse, SmartRecruiters, Lever and Ashby can say; Workday and careers pages can't, so theirs close. This keeps the jobs past the first 1,000 of a SmartRecruiters board, which the scan never lists.
+
+- **Open:** the posting stays and counts as seen by this scan, so it isn't asked about again for a day.
+- **No answer** (the board was busy or unreachable): it waits for the next scan, until it has been unlisted for 48 hours. A scan asks about 1,000 postings at most; the rest wait in the same way.
+
 A scan run with `--limit` closes nothing.
 
 ## Concurrency & Performance

@@ -20,7 +20,7 @@ Postgres Portal (enabled companies)
 global-scan.ts → scanner.ts + sources/ (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
   Recruitee, Personio, Workday; Playwright for the rest and for boards that fail)
     ↓
-Postgres Posting (saved by URL; closed after two missed scans, or a day unlisted)
+Postgres Posting (saved by URL; closed after two missed scans, or a day unlisted unless its board says it is open)
     ↓
 Cache job descriptions, rate listing trust
     ↓
