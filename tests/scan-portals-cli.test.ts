@@ -33,6 +33,7 @@ const STATS = {
   upserted: 120,
   deactivated: 7,
   unconfirmed: 5,
+  confirmed: 3,
   jdFetched: 100,
   jdFailed: 3,
   trustAssessed: 118,
@@ -173,5 +174,7 @@ it("exits 1 when the scan fails", async () => {
 it("shows how many postings were closed for going unconfirmed, beside the retired ones", async () => {
   const run = await runCli(load, ["--fallback"], m.closeDb);
 
-  expect(run.lines.find((l) => l.startsWith("📊"))).toContain("retired=7 unconfirmed=5 ");
+  expect(run.lines.find((l) => l.startsWith("📊"))).toContain(
+    "retired=7 unconfirmed=5 confirmed=3 ",
+  );
 });

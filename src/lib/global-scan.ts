@@ -20,6 +20,7 @@ import {
   readListedDescriptions,
   type DescribedPosting,
 } from "./job-description.js";
+import { askBoard, canAskBoard } from "./job-opening.js";
 import { log } from "./logger.js";
 import { loadPortals } from "./portals-db.js";
 import {
@@ -34,6 +35,8 @@ import {
   refreshPostingTrust,
   setPostingJD,
   upsertPostings,
+  type BoardAnswers,
+  type UnconfirmedPosting,
 } from "./postings.js";
 import {
   companiesSafeToRetire,
@@ -73,6 +76,8 @@ export interface GlobalScanStats {
   deactivated: number;
   /** Postings closed because no scan has listed them for a day, whatever their board did. */
   unconfirmed: number;
+  /** Postings no scan has listed for a day, kept because their board says the job is open. */
+  confirmed: number;
   jdFetched: number;
   jdFailed: number;
   trustAssessed: number;
@@ -86,11 +91,15 @@ export interface GlobalScanStats {
 const PAGE_RETRY_MS = 7 * 86_400_000;
 
 /**
- * How boards are asked for one job's description: this many at a time, each taking at least this
- * long. So at most 7.5 requests a second, even if all go to one: SmartRecruiters allows 10.
+ * How boards are asked about one job, for its description or whether it is open: this many at a
+ * time, each taking at least this long. So at most 7.5 requests a second, even if all go to one:
+ * SmartRecruiters allows 10.
  */
 const BOARD_READS_AT_ONCE = 3;
 const BOARD_READ_MS = 400;
+
+/** The most postings one scan asks boards about: a little over two minutes' worth. */
+const BOARD_ASKS_PER_SCAN = 1000;
 
 /** A browser that leaves pictures out: only text and links are read, and pictures take the most work. */
 const launchBrowser = (): Promise<Browser> =>
@@ -159,6 +168,28 @@ async function readAgain(
     );
   }
   return results.map((r) => retried.get(r.company) ?? r);
+}
+
+/**
+ * Ask the boards whether these postings are still open. Only for the employers that are switched on
+ * (`companies`), and where the board can be asked about one job. The ones past
+ * `BOARD_ASKS_PER_SCAN` count as unanswered, so a later scan asks about them.
+ */
+async function askBoards(
+  postings: UnconfirmedPosting[],
+  companies: ReadonlySet<string>,
+): Promise<BoardAnswers> {
+  const askable = postings.filter((p) => companies.has(p.company) && canAskBoard(p));
+  const answers: BoardAnswers = {
+    open: [],
+    unanswered: askable.slice(BOARD_ASKS_PER_SCAN).map((p) => p.url),
+  };
+  await mapLimit(askable.slice(0, BOARD_ASKS_PER_SCAN), BOARD_READS_AT_ONCE, async (posting) => {
+    const [answer] = await Promise.all([askBoard(posting), sleep(BOARD_READ_MS)]);
+    if (answer === null) answers.unanswered.push(posting.url);
+    else if (answer.open) answers.open.push(posting.url);
+  });
+  return answers;
 }
 
 /**
@@ -297,19 +328,25 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   // capped/test scan, which is partial.
   let deactivated = 0;
   let unconfirmed = 0;
+  let confirmed = 0;
   if (!opts.limitPortals) {
     const scannedOkCompanies = companiesSafeToRetire(results, browserResults);
     deactivated = await deactivatePostingsNotSeenSince(scanStartedAt, scannedOkCompanies);
 
-    // Then the postings of the boards that couldn't be read: one that no scan has listed for a day
-    // is closed too, so a board that refuses every read doesn't keep its jobs open for ever.
-    const closed = await closeUnconfirmedPostings(scanStartedAt);
-    if (closed === null) {
+    // Then the postings of the boards that couldn't be read in full: one that no scan has listed for
+    // a day is closed too, so a board that refuses every read doesn't keep its jobs open for ever.
+    // Not one its board says is open: a long board is read only so far.
+    const names = new Set(companies.map((c) => c.name));
+    const unlisted = await closeUnconfirmedPostings(scanStartedAt, (postings) =>
+      askBoards(postings, names),
+    );
+    if (unlisted === null) {
       log.warn(
         "⚠️  This scan listed less than half of the open jobs, so none were closed for going unconfirmed.",
       );
     } else {
-      unconfirmed = closed;
+      unconfirmed = unlisted.closed;
+      confirmed = unlisted.stillOpen;
     }
   }
 
@@ -389,6 +426,7 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
     upserted,
     deactivated,
     unconfirmed,
+    confirmed,
     jdFetched,
     jdFailed,
     trustAssessed,
@@ -398,7 +436,8 @@ export async function runGlobalScan(opts: GlobalScanOptions = {}): Promise<Globa
   log.step(
     `✅ Global scan done in ${stats.seconds}s — ${stats.fetched} postings fetched, ` +
       `${stats.upserted} upserted, ${stats.deactivated} retired, ` +
-      `${stats.unconfirmed} closed unconfirmed for a day, ${stats.failed} board(s) failed, ` +
+      `${stats.unconfirmed} closed unconfirmed for a day, ` +
+      `${stats.confirmed} kept as their board still has them, ${stats.failed} board(s) failed, ` +
       `${stats.jdFetched} JD(s) cached, ${stats.jdFailed} JD fetch(es) failed, ` +
       `${stats.trustAssessed} listing(s) rated${trustNote}`,
   );

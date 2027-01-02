@@ -9,8 +9,8 @@
  * (`active = false`, `closedAt` stamped) only once it has been missed on
  * `CLOSE_AFTER_MISSED_SCANS` successful scans in a row. Listing it again
  * reopens it and resets the count. `closeUnconfirmedPostings` then closes what
- * no scan has listed for `CLOSE_AFTER_UNSEEN_HOURS`, which covers the boards
- * that can't be read.
+ * no scan has listed for `CLOSE_AFTER_UNSEEN_HOURS`, unless its board says the
+ * job is open, which covers the boards that can't be read in full.
  *
  * `refreshPostingTrust` is the trust pass that runs once after each shared scan:
  * it rates every active posting high, medium or low from SQL group stats and
@@ -49,9 +49,19 @@ export const CLOSE_AFTER_MISSED_SCANS = 2;
 
 /**
  * A posting closes once no scan has listed it for this long, whether or not its board could be
- * read. Scans run every six hours, so that is four in a row.
+ * read, unless the board says it is open. Scans run every six hours, so that is four in a row.
  */
 export const CLOSE_AFTER_UNSEEN_HOURS = 24;
+
+/**
+ * A posting whose board was asked and didn't answer waits for the next scan, until it has been
+ * unlisted for this long. The jobs past the end of a long board are never listed again, so one busy
+ * moment of that board would otherwise close them all for good.
+ */
+const CLOSE_UNANSWERED_AFTER_HOURS = 48;
+
+/** The most postings one statement names: Postgres takes 32,767 values at a time. */
+const URL_CHUNK = 1000;
 
 /**
  * Insert-or-refresh a batch of scanned postings. Returns rows written. A posting
@@ -129,32 +139,92 @@ export async function deactivatePostingsNotSeenSince(
   return count;
 }
 
+/** A posting no scan has listed for a day. */
+export interface UnconfirmedPosting {
+  url: string;
+  company: string;
+  source: string;
+}
+
+/** What the boards said about such postings, by link. One in neither list is closed. */
+export interface BoardAnswers {
+  /** The board still has the job. */
+  open: string[];
+  /** The board could say, but didn't this time. */
+  unanswered: string[];
+}
+
+/** Update these postings, a chunk at a time, where `where` still holds. Returns how many. */
+async function updateByUrl(
+  urls: string[],
+  where: Prisma.PostingWhereInput,
+  data: Prisma.PostingUpdateManyMutationInput,
+): Promise<number> {
+  let updated = 0;
+  for (let i = 0; i < urls.length; i += URL_CHUNK) {
+    const { count } = await db.posting.updateMany({
+      where: { url: { in: urls.slice(i, i + URL_CHUNK) }, ...where },
+      data,
+    });
+    updated += count;
+  }
+  return updated;
+}
+
 /**
- * Close every active posting that no scan has listed in the `CLOSE_AFTER_UNSEEN_HOURS` before the
- * scan that started at `scanStartedAt`: `active` goes false and `closedAt` is stamped. Returns the
- * number closed.
+ * Close the active postings that no scan has listed in the `CLOSE_AFTER_UNSEEN_HOURS` before the
+ * scan that started at `scanStartedAt`: `active` goes false and `closedAt` is stamped.
  *
  * Why its board didn't list it makes no difference: the board refused, failed or was read in part,
  * or the employer is switched off. `deactivatePostingsNotSeenSince` can't retire those, since it
  * only counts a miss against a board read in full.
  *
+ * `askBoards` is asked about them first, the ones unlisted longest first. One that is open at its
+ * board stays, and counts as seen by this scan, so it isn't asked about again for a day. One whose
+ * board didn't answer waits, up to `CLOSE_UNANSWERED_AFTER_HOURS`.
+ *
  * Returns null, and closes nothing, when that scan listed less than half of the active postings.
  * A scan that read so little had a problem of its own (no network, a blocked address), and after
  * a day of such scans this would otherwise close every job there is.
  */
-export async function closeUnconfirmedPostings(scanStartedAt: Date): Promise<number | null> {
+export async function closeUnconfirmedPostings(
+  scanStartedAt: Date,
+  askBoards: (postings: UnconfirmedPosting[]) => Promise<BoardAnswers>,
+): Promise<{ closed: number; stillOpen: number } | null> {
   const [open, listed] = await Promise.all([
     db.posting.count({ where: { active: true } }),
     db.posting.count({ where: { active: true, lastSeenAt: { gte: scanStartedAt } } }),
   ]);
   if (listed * 2 < open) return null;
 
-  const unseenSince = new Date(scanStartedAt.getTime() - CLOSE_AFTER_UNSEEN_HOURS * 3_600_000);
-  const { count } = await db.posting.updateMany({
-    where: { active: true, lastSeenAt: { lt: unseenSince } },
-    data: { active: false, closedAt: new Date() },
+  const hoursBefore = (hours: number) => new Date(scanStartedAt.getTime() - hours * 3_600_000);
+  const unlisted = { active: true, lastSeenAt: { lt: hoursBefore(CLOSE_AFTER_UNSEEN_HOURS) } };
+  const postings = await db.posting.findMany({
+    where: unlisted,
+    orderBy: { lastSeenAt: "asc" },
+    select: { url: true, company: true, source: true, lastSeenAt: true },
   });
-  return count;
+
+  const answers = await askBoards(postings);
+  const openAtBoard = new Set(answers.open);
+  const unanswered = new Set(answers.unanswered);
+  const waitsSince = hoursBefore(CLOSE_UNANSWERED_AFTER_HOURS);
+  const closing = postings.filter(
+    ({ url, lastSeenAt }) =>
+      !openAtBoard.has(url) &&
+      !(unanswered.has(url) && lastSeenAt.getTime() >= waitsSince.getTime()),
+  );
+
+  const stillOpen = await updateByUrl([...openAtBoard], unlisted, {
+    lastSeenAt: scanStartedAt,
+    missedScans: 0,
+  });
+  const closed = await updateByUrl(
+    closing.map(({ url }) => url),
+    unlisted,
+    { active: false, closedAt: new Date() },
+  );
+  return { closed, stillOpen };
 }
 
 /** Which of these companies have an active posting that is plainly a job, not a menu link. */

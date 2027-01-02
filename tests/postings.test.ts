@@ -104,53 +104,142 @@ describe("deactivatePostingsNotSeenSince", () => {
 
 describe("closeUnconfirmedPostings", () => {
   const DAY_BEFORE_SCAN = new Date("2026-12-21T06:00:00Z");
+  const TWO_DAYS_BEFORE_SCAN = new Date("2026-12-20T06:00:00Z");
+  const unseen = (url: string, lastSeenAt = new Date("2026-12-21T00:00:00Z")) => ({
+    url,
+    company: "Acme",
+    source: "https://board.test/acme",
+    lastSeenAt,
+  });
+  const nobodyAnswers = async () => ({ open: [], unanswered: [] });
 
   /** The store has `open` active postings, and the scan that just ran listed `listed` of them. */
-  function corpus(open: number, listed: number): void {
+  function corpus(open: number, listed: number, notSeen: ReturnType<typeof unseen>[] = []): void {
     vi.mocked(db.posting.count).mockImplementation((async (query: {
       where: { lastSeenAt?: unknown };
     }) => (query.where.lastSeenAt ? listed : open)) as never);
+    vi.mocked(db.posting.findMany).mockResolvedValue(notSeen as never);
+    vi.mocked(db.posting.updateMany).mockImplementation((async (query: {
+      where: { url: { in: string[] } };
+    }) => ({ count: query.where.url.in.length })) as never);
+  }
+
+  /** The links each kind of update was given. */
+  function updated(): { closed: string[]; kept: string[] } {
+    const calls = vi.mocked(db.posting.updateMany).mock.calls.map(([query]) => query);
+    const urls = (active: boolean) =>
+      calls
+        .filter((q) => (q.data.active === false) === active)
+        .flatMap((q) => (q.where?.url as { in: string[] }).in);
+    return { closed: urls(true), kept: urls(false) };
   }
 
   it("closes the open postings no scan has listed for 24 hours, stamping closedAt", async () => {
-    corpus(100, 90);
-    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 7 } as never);
+    corpus(100, 90, [unseen("a"), unseen("b")]);
 
-    expect(await closeUnconfirmedPostings(SCAN_START)).toBe(7);
+    expect(await closeUnconfirmedPostings(SCAN_START, nobodyAnswers)).toEqual({
+      closed: 2,
+      stillOpen: 0,
+    });
 
+    expect(vi.mocked(db.posting.findMany).mock.calls[0]?.[0]?.where).toEqual({
+      active: true,
+      lastSeenAt: { lt: DAY_BEFORE_SCAN },
+    });
     expect(vi.mocked(db.posting.updateMany).mock.calls).toEqual([
       [
         {
-          where: { active: true, lastSeenAt: { lt: DAY_BEFORE_SCAN } },
+          where: { url: { in: ["a", "b"] }, active: true, lastSeenAt: { lt: DAY_BEFORE_SCAN } },
           data: { active: false, closedAt: expect.any(Date) },
         },
       ],
     ]);
   });
 
+  it("keeps a posting its board says is open, and counts that as seen by this scan", async () => {
+    corpus(100, 90, [unseen("open"), unseen("gone")]);
+
+    const result = await closeUnconfirmedPostings(SCAN_START, async () => ({
+      open: ["open"],
+      unanswered: [],
+    }));
+
+    expect(result).toEqual({ closed: 1, stillOpen: 1 });
+    expect(updated()).toEqual({ closed: ["gone"], kept: ["open"] });
+    const kept = vi.mocked(db.posting.updateMany).mock.calls.find(([q]) => q.data.active !== false);
+    expect(kept?.[0].data).toEqual({ lastSeenAt: SCAN_START, missedScans: 0 });
+  });
+
+  it("waits for a board that didn't answer, until the posting is 48 hours unlisted", async () => {
+    corpus(100, 90, [
+      unseen("older", new Date(TWO_DAYS_BEFORE_SCAN.getTime() - 1)),
+      unseen("just 48 hours", TWO_DAYS_BEFORE_SCAN),
+      unseen("newer"),
+    ]);
+
+    const result = await closeUnconfirmedPostings(SCAN_START, async (postings) => ({
+      open: [],
+      unanswered: postings.map((p) => p.url),
+    }));
+
+    expect(result).toEqual({ closed: 1, stillOpen: 0 });
+    expect(updated()).toEqual({ closed: ["older"], kept: [] });
+  });
+
+  it("asks about the postings unlisted longest first", async () => {
+    corpus(100, 90, [unseen("a")]);
+    const ask = vi.fn(nobodyAnswers);
+
+    await closeUnconfirmedPostings(SCAN_START, ask);
+
+    expect(vi.mocked(db.posting.findMany).mock.calls[0]?.[0]?.orderBy).toEqual({
+      lastSeenAt: "asc",
+    });
+    expect(ask).toHaveBeenCalledWith([expect.objectContaining(unseen("a"))]);
+  });
+
+  it("names at most 1,000 postings in one statement", async () => {
+    const urls = Array.from({ length: 2_500 }, (_, i) => `job-${i}`);
+    corpus(
+      10_000,
+      7_500,
+      urls.map((url) => unseen(url)),
+    );
+
+    expect(await closeUnconfirmedPostings(SCAN_START, nobodyAnswers)).toMatchObject({
+      closed: 2_500,
+    });
+
+    const sizes = vi
+      .mocked(db.posting.updateMany)
+      .mock.calls.map(([q]) => (q.where?.url as { in: string[] }).in.length);
+    expect(sizes).toEqual([1_000, 1_000, 500]);
+    expect(updated().closed).toEqual(urls);
+  });
+
   it("takes what the scan listed to be the open postings stamped with its start or later", async () => {
     corpus(100, 90);
-    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 0 } as never);
 
-    await closeUnconfirmedPostings(SCAN_START);
+    await closeUnconfirmedPostings(SCAN_START, nobodyAnswers);
 
     const wheres = vi.mocked(db.posting.count).mock.calls.map(([query]) => query?.where);
     expect(wheres).toContainEqual({ active: true });
     expect(wheres).toContainEqual({ active: true, lastSeenAt: { gte: SCAN_START } });
   });
 
-  it("closes nothing when the scan listed less than half of the open postings", async () => {
-    corpus(100, 49);
+  it("asks and closes nothing when the scan listed less than half of the open postings", async () => {
+    corpus(100, 49, [unseen("a")]);
+    const ask = vi.fn(nobodyAnswers);
 
-    expect(await closeUnconfirmedPostings(SCAN_START)).toBeNull();
+    expect(await closeUnconfirmedPostings(SCAN_START, ask)).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
     expect(db.posting.updateMany).not.toHaveBeenCalled();
   });
 
   it("still closes when the scan listed exactly half of the open postings", async () => {
-    corpus(100, 50);
-    vi.mocked(db.posting.updateMany).mockResolvedValue({ count: 3 } as never);
+    corpus(100, 50, [unseen("a")]);
 
-    expect(await closeUnconfirmedPostings(SCAN_START)).toBe(3);
+    expect(await closeUnconfirmedPostings(SCAN_START, nobodyAnswers)).toMatchObject({ closed: 1 });
   });
 });
 

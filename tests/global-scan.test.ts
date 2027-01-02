@@ -12,6 +12,7 @@ import {
   readJobDescription,
   readListedDescriptions,
 } from "../src/lib/job-description.js";
+import { askBoard, canAskBoard } from "../src/lib/job-opening.js";
 import { log } from "../src/lib/logger.js";
 import { loadPortals } from "../src/lib/portals-db.js";
 import {
@@ -49,6 +50,7 @@ vi.mock("../src/lib/job-description.js", () => ({
   readJobDescription: vi.fn(),
   readListedDescriptions: vi.fn(),
 }));
+vi.mock("../src/lib/job-opening.js", () => ({ askBoard: vi.fn(), canAskBoard: vi.fn() }));
 vi.mock("../src/lib/logger.js", () => ({
   log: { info: vi.fn(), step: vi.fn(), warn: vi.fn(), error: vi.fn(), rule: vi.fn() },
 }));
@@ -96,7 +98,7 @@ describe("runGlobalScan trust pass", () => {
     });
     vi.mocked(upsertPostings).mockResolvedValue(1);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
-    vi.mocked(closeUnconfirmedPostings).mockResolvedValue(0);
+    vi.mocked(closeUnconfirmedPostings).mockResolvedValue({ closed: 0, stillOpen: 0 });
     vi.mocked(getPostingsNeedingJD).mockResolvedValue([]);
     vi.mocked(dropCachedJDs).mockResolvedValue(0);
     vi.mocked(dropSharedJDs).mockResolvedValue(0);
@@ -156,7 +158,7 @@ describe("runGlobalScan description pass", () => {
     vi.mocked(loadPortals).mockResolvedValue([]);
     vi.mocked(upsertPostings).mockResolvedValue(0);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
-    vi.mocked(closeUnconfirmedPostings).mockResolvedValue(0);
+    vi.mocked(closeUnconfirmedPostings).mockResolvedValue({ closed: 0, stillOpen: 0 });
     vi.mocked(refreshPostingTrust).mockResolvedValue({
       assessed: 0,
       changed: 0,
@@ -409,7 +411,7 @@ describe("runGlobalScan: a careers page whose job list didn't load", () => {
     vi.mocked(companiesWithJobs).mockResolvedValue(new Set(["Acme"]));
     vi.mocked(upsertPostings).mockImplementation(async (jobs) => jobs.length);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
-    vi.mocked(closeUnconfirmedPostings).mockResolvedValue(0);
+    vi.mocked(closeUnconfirmedPostings).mockResolvedValue({ closed: 0, stillOpen: 0 });
     vi.mocked(refreshPostingTrust).mockRejectedValue(new Error("not needed here"));
   });
 
@@ -486,7 +488,7 @@ describe("runGlobalScan: boards and careers pages", () => {
     vi.mocked(companiesWithJobs).mockResolvedValue(new Set());
     vi.mocked(upsertPostings).mockImplementation(async (jobs) => jobs.length);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(0);
-    vi.mocked(closeUnconfirmedPostings).mockResolvedValue(0);
+    vi.mocked(closeUnconfirmedPostings).mockResolvedValue({ closed: 0, stillOpen: 0 });
     vi.mocked(refreshPostingTrust).mockRejectedValue(new Error("not needed here"));
     vi.mocked(scanCompany).mockImplementation(async (c) => good(c));
     vi.mocked(scanCompanyBrowser).mockImplementation(async (_b, c) => ({
@@ -572,7 +574,7 @@ describe("runGlobalScan: postings no scan has confirmed for a day", () => {
     });
     vi.mocked(upsertPostings).mockResolvedValue(0);
     vi.mocked(deactivatePostingsNotSeenSince).mockResolvedValue(2);
-    vi.mocked(closeUnconfirmedPostings).mockResolvedValue(5);
+    vi.mocked(closeUnconfirmedPostings).mockResolvedValue({ closed: 5, stillOpen: 3 });
     vi.mocked(refreshPostingTrust).mockRejectedValue(new Error("not needed here"));
   });
 
@@ -580,18 +582,22 @@ describe("runGlobalScan: postings no scan has confirmed for a day", () => {
     const stats = await scan();
 
     const startedAt = vi.mocked(upsertPostings).mock.calls[0]![1];
-    expect(vi.mocked(closeUnconfirmedPostings).mock.calls).toEqual([[startedAt]]);
+    expect(vi.mocked(closeUnconfirmedPostings).mock.calls).toEqual([
+      [startedAt, expect.any(Function)],
+    ]);
     expect(first(vi.mocked(closeUnconfirmedPostings))).toBeGreaterThan(
       first(vi.mocked(upsertPostings)),
     );
-    expect(stats).toMatchObject({ deactivated: 2, unconfirmed: 5 });
+    expect(stats).toMatchObject({ deactivated: 2, unconfirmed: 5, confirmed: 3 });
   });
 
-  it("names them in the scan log apart from the retired ones", async () => {
+  it("names them in the scan log apart from the retired ones and the ones kept", async () => {
     await scan();
 
     expect(log.step).toHaveBeenCalledWith(
-      expect.stringContaining("2 retired, 5 closed unconfirmed for a day"),
+      expect.stringContaining(
+        "2 retired, 5 closed unconfirmed for a day, 3 kept as their board still has them",
+      ),
     );
   });
 
@@ -599,7 +605,7 @@ describe("runGlobalScan: postings no scan has confirmed for a day", () => {
     const stats = await scan({ limitPortals: 1 });
 
     expect(closeUnconfirmedPostings).not.toHaveBeenCalled();
-    expect(stats.unconfirmed).toBe(0);
+    expect(stats).toMatchObject({ unconfirmed: 0, confirmed: 0 });
   });
 
   it("warns, and counts none, when the scan listed too little for any to be closed", async () => {
@@ -607,7 +613,82 @@ describe("runGlobalScan: postings no scan has confirmed for a day", () => {
 
     const stats = await scan();
 
-    expect(stats.unconfirmed).toBe(0);
+    expect(stats).toMatchObject({ unconfirmed: 0, confirmed: 0 });
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("less than half"));
+  });
+
+  describe("asking their boards first", () => {
+    const posting = (url: string, company = "Acme") => ({
+      url,
+      company,
+      source: "https://board.test/acme",
+    });
+    /** Ask as the scan does, by running what it hands to `closeUnconfirmedPostings`. */
+    const ask = async (postings: ReturnType<typeof posting>[]) => {
+      await scan();
+      return vi.mocked(closeUnconfirmedPostings).mock.calls[0]![1](postings);
+    };
+
+    beforeEach(() => {
+      vi.mocked(canAskBoard).mockReturnValue(true);
+      vi.mocked(askBoard).mockResolvedValue({ open: true, description: null });
+    });
+
+    it("tells apart the open jobs, the closed ones and the boards that didn't answer", async () => {
+      vi.mocked(askBoard).mockImplementation(async ({ url }) =>
+        url === "silent" ? null : { open: url === "open", description: null },
+      );
+
+      expect(await ask([posting("open"), posting("gone"), posting("silent")])).toEqual({
+        open: ["open"],
+        unanswered: ["silent"],
+      });
+    });
+
+    it("doesn't wait for an answer from a board that can't be asked", async () => {
+      vi.mocked(canAskBoard).mockImplementation(({ url }) => url !== "workday");
+
+      expect(await ask([posting("workday")])).toEqual({ open: [], unanswered: [] });
+      expect(askBoard).not.toHaveBeenCalled();
+    });
+
+    it("doesn't ask for an employer that is switched off, so its jobs close", async () => {
+      vi.mocked(loadPortals).mockResolvedValue([
+        acme,
+        { name: "Off", careers_url: "https://boards.greenhouse.io/off", enabled: "false" },
+      ]);
+
+      expect(await ask([posting("a", "Off"), posting("b", "Removed")])).toEqual({
+        open: [],
+        unanswered: [],
+      });
+      expect(askBoard).not.toHaveBeenCalled();
+    });
+
+    it("asks about 1,000 jobs at most, the first ones, and leaves the rest unanswered", async () => {
+      const urls = Array.from({ length: 1_002 }, (_, i) => `job-${i}`);
+
+      const answers = await ask(urls.map((url) => posting(url)));
+
+      expect(answers.open).toHaveLength(1_000);
+      expect(answers.unanswered).toEqual(["job-1000", "job-1001"]);
+    });
+
+    it("asks at most 3 at a time, and each for no less than 0.4 s", async () => {
+      // At most 7.5 requests a second: SmartRecruiters allows 10.
+      let now = 0;
+      let most = 0;
+      vi.mocked(askBoard).mockImplementation(async () => {
+        most = Math.max(most, (now += 1));
+        await new Promise((resolve) => setImmediate(resolve));
+        now -= 1;
+        return { open: true, description: null };
+      });
+
+      await ask(["a", "b", "c", "d", "e", "f", "g"].map((url) => posting(url)));
+
+      expect(most).toBe(3);
+      expect(vi.mocked(sleep).mock.calls).toEqual(Array.from({ length: 7 }, () => [400]));
+    });
   });
 });
